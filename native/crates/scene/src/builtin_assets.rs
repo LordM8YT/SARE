@@ -178,6 +178,11 @@ pub const ALL: &[Builtin] = &[
         label: "Checkpoint",
         category: GAMEPLAY,
     },
+    Builtin {
+        name: "marker-vehicle",
+        label: "Parked vehicle",
+        category: GAMEPLAY,
+    },
 ];
 
 /// Catalog category of gameplay assets.
@@ -433,6 +438,13 @@ pub fn model(name: &str) -> Option<Model> {
             };
             s.cuboid([-0.6, -0.06, 0.0], [0.6, 0.06, 2.2], panel);
             s.cuboid([0.38, -0.12, 1.0], [0.48, 0.12, 1.08], [0.85, 0.75, 0.4]);
+        }
+        "marker-vehicle" => {
+            // A car-sized plate with an arrow to the nose (+Y).
+            let color = [0.43, 0.67, 1.0];
+            s.cuboid([-1.0, -2.3, 0.0], [1.0, 2.3, 0.05], color);
+            s.cuboid([-0.9, -1.2, 0.05], [0.9, 1.4, 1.3], [0.3, 0.45, 0.7]);
+            s.cuboid([-0.15, 2.3, 0.0], [0.15, 3.1, 0.08], color);
         }
         marker if editor_only(marker) => {
             let color = match marker {

@@ -14,7 +14,7 @@ use sa_scene::world_layout::{Node, NodeId};
 use sa_scene::world_logic::{self, Action, Component, Kept, Weather, MAX_ZONE};
 
 /// Behaviours offered by "Add behaviour", as the built-in preset they copy.
-const ADD: [(&str, &str, &str); 4] = [
+const ADD: [(&str, &str, &str); 5] = [
     (
         "Trigger zone",
         "marker-trigger",
@@ -34,6 +34,11 @@ const ADD: [(&str, &str, &str); 4] = [
         "Spawn point",
         "marker-spawn",
         "Players start here, facing the object's +Y",
+    ),
+    (
+        "Parked vehicle",
+        "marker-vehicle",
+        "One of the world's vehicles stands here, nose along +Y, for anyone to drive",
     ),
 ];
 
@@ -89,9 +94,17 @@ pub fn inspector(build: &mut BuildMode, ui: &mut Ui, id: NodeId, node: &Node) {
             });
             let mut edited = component.clone();
             let targets = targets(build, id);
+            let vehicles = build.doc.info.vehicles.clone();
             let mut wants_destination = false;
             ui.add_enabled_ui(!locked, |ui| {
-                fields(ui, &mut edited, &targets, id, &mut wants_destination)
+                fields(
+                    ui,
+                    &mut edited,
+                    &targets,
+                    &vehicles,
+                    id,
+                    &mut wants_destination,
+                )
             });
             if edited != *component {
                 build.preview("Edit gameplay", &[id], |n| {
@@ -190,6 +203,7 @@ fn fields(
     ui: &mut Ui,
     component: &mut Component,
     targets: &[(NodeId, String)],
+    vehicles: &[sa_scene::content_pack::VehicleSpec],
     id: NodeId,
     wants_destination: &mut bool,
 ) {
@@ -205,6 +219,56 @@ fn fields(
         );
     }
     match component {
+        Component::Vehicle(parked) => {
+            let shown = if parked.model.is_empty() {
+                "First vehicle (F9's car)".to_owned()
+            } else {
+                vehicles
+                    .iter()
+                    .find(|v| v.model == parked.model)
+                    .map_or_else(
+                        || format!("{} (not in this world)", parked.model),
+                        |v| v.name.clone(),
+                    )
+            };
+            ui.horizontal(|ui| {
+                ui.label("Vehicle");
+                egui::ComboBox::from_id_salt(("parked-vehicle", id))
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut parked.model,
+                            String::new(),
+                            "First vehicle (F9's car)",
+                        );
+                        for vehicle in vehicles {
+                            ui.selectable_value(
+                                &mut parked.model,
+                                vehicle.model.clone(),
+                                &vehicle.name,
+                            );
+                        }
+                    });
+            });
+            ui.horizontal(|ui| {
+                let mut own = parked.color.is_some();
+                if ui.checkbox(&mut own, "Own colour").changed() {
+                    parked.color = own.then_some([200, 40, 40]);
+                }
+                if let Some(colour) = &mut parked.color {
+                    ui.color_edit_button_srgb(colour);
+                }
+            });
+            ui.label(
+                RichText::new(if vehicles.is_empty() {
+                    "This world has no vehicles yet: import one in Workspace › Vehicles. Until then it is SARE Kart."
+                } else {
+                    "Stands here when the world is played on a server, nose along the arrow (+Y): everyone sees the same vehicle and anyone can get in. Try it with Test › Server; playtest and offline play do not show it yet."
+                })
+                .small()
+                .color(MUTED),
+            );
+        }
         Component::Spawn(_) => {
             ui.label(
                 RichText::new(

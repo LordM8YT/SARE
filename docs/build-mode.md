@@ -364,8 +364,10 @@ ones; placing one attaches its behaviour:
 | Trigger zone | Actions when a player walks in, and when they walk out |
 | Interaction point | A prompt, and actions when the player presses E |
 | Checkpoint | Numbered stops of a timed course; numbers count up as you place them |
+| Parked vehicle | One of the world's vehicles (Workspace › Vehicles; empty is F9's car) stands here, nose along the arrow, with an optional own colour. On a server it is a server vehicle: everyone sees the same one and anyone can drive it. Playtest and offline play do not show it yet |
 
-Markers (spawn points, pads, destinations, zones, checkpoints) show only in
+Markers (spawn points, pads, destinations, zones, checkpoints, parked
+vehicles) show only in
 Build Mode. Doors are real objects.
 
 **Zones** are boxes. *Zone size* is width, depth and height in metres; the
@@ -727,4 +729,5 @@ Milestone 1 and part of milestone 2 are in. Still to come, roughly in order:
 - Roads: junctions where roads meet, and road surfaces that follow the
   terrain under them by themselves (today: set the points' heights).
 - Visual scripting (blocks instead of Lua), publishing worlds to servers.
-- Vehicles: parked vehicles placed in the world, and boats.
+- Vehicles: parked vehicles in playtest and offline play (today only on
+  servers), and boats.
