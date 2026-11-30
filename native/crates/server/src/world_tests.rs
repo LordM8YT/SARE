@@ -549,3 +549,32 @@ fn world_scripts_run_once_per_instance_on_the_server() {
         2
     );
 }
+
+#[test]
+fn parked_vehicles_become_server_vehicles() {
+    use sa_net::entities::{EntityKind, ModelRef};
+    let server = server_with(|layout| {
+        let next = layout["next_id"].as_u64().unwrap();
+        layout["next_id"] = (next + 2).into();
+        let nodes = layout["nodes"].as_array_mut().unwrap();
+        nodes.push(serde_json::json!({
+            "id": next, "name": "Parked taxi", "asset": "builtin:marker-vehicle",
+            "transform": {"position": [3.0, 4.0, 0.5], "rotation": [0, 0, 90.0], "scale": [1, 1, 1]},
+            "gameplay": {"kind": "vehicle", "model": "taxi", "color": [10, 20, 30]}
+        }));
+        // No model: the world's first vehicle, and gameplay-sample has none.
+        nodes.push(serde_json::json!({
+            "id": next + 1, "name": "Parked default", "asset": "builtin:marker-vehicle",
+            "transform": {"position": [0.0, 0.0, 0.0]},
+            "gameplay": {"kind": "vehicle", "model": ""}
+        }));
+    });
+    let state = server.shared.borrow();
+    let cars = state.entities.all(EntityKind::Vehicle);
+    assert_eq!(cars.len(), 1, "only the parked taxi has a model");
+    let car = &state.entities.get(cars[0]).unwrap().state;
+    let anchor = sa_scene::content_pack::ANCHOR;
+    assert_eq!(car.model, ModelRef::Name("taxi".into()));
+    assert_eq!(car.position, [3.0 + anchor[0], 4.0 + anchor[1], 0.5]);
+    assert_eq!((car.heading, car.color), (90.0, Some([10, 20, 30])));
+}

@@ -1376,6 +1376,7 @@ fn gameplay_color(component: &Component) -> Color32 {
         Component::Trigger(_) => Color32::from_rgb(245, 155, 60),
         Component::Interact(_) => Color32::from_rgb(80, 215, 230),
         Component::Checkpoint(_) => Color32::from_rgb(245, 215, 60),
+        Component::Vehicle(_) => Color32::from_rgb(110, 170, 255),
     }
 }
 
@@ -1402,6 +1403,17 @@ fn draw_gameplay(build: &BuildMode, view: &View, painter: &egui::Painter) {
             Component::Interact(i) if !i.prompt.is_empty() => format!("E: {}", i.prompt),
             Component::Interact(_) => format!("E: {}", node.name),
             Component::Checkpoint(c) => format!("Checkpoint {}", c.order),
+            Component::Vehicle(v) if v.model.is_empty() => "Parked: F9's car".to_owned(),
+            Component::Vehicle(v) => format!(
+                "Parked: {}",
+                build
+                    .doc
+                    .info
+                    .vehicles
+                    .iter()
+                    .find(|s| s.model == v.model)
+                    .map_or(v.model.as_str(), |s| s.name.as_str())
+            ),
         };
         let at = world[&node.id];
         let mut top = to_render(at.position) + Vec3::Y * 1.8;

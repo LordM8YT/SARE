@@ -214,7 +214,9 @@ pub fn load(shared: &Shared, server_root: &Path, id: &str) {
         );
         return;
     };
+    let mut first_vehicle = None;
     let layout = sa_scene::content_pack::Manifest::read(&folder).and_then(|manifest| {
+        first_vehicle = manifest.vehicles.first().map(|v| v.model.clone());
         let Some(file) = manifest.world.layout else {
             return Ok(None);
         };
@@ -240,6 +242,7 @@ pub fn load(shared: &Shared, server_root: &Path, id: &str) {
                     }
                 ),
             );
+            park_vehicles(shared, &layout, first_vehicle.as_deref());
             shared.borrow_mut().world = Some(game);
         }
         Ok(None) => {}
@@ -248,6 +251,45 @@ pub fn load(shared: &Shared, server_root: &Path, id: &str) {
             format!("World gameplay of {id} not loaded: {error:#}"),
         ),
     }
+}
+
+/// Who owns the world's parked vehicles (no resource stops them).
+pub const WORLD_OWNER: &str = "world";
+
+/// Create the world's parked vehicles as server vehicles, so every player
+/// sees the same ones and anyone can drive them.
+fn park_vehicles(shared: &Shared, layout: &Layout, first_model: Option<&str>) {
+    let parked = sa_scene::world_logic::parked_vehicles(layout, first_model);
+    if parked.is_empty() {
+        return;
+    }
+    let anchor = sa_scene::content_pack::ANCHOR;
+    let mut made = 0;
+    for vehicle in parked {
+        let [x, y, z] = vehicle.position;
+        let mut state = shared.borrow_mut();
+        let created = state.entities.create(
+            WORLD_OWNER,
+            sa_net::entities::EntityKind::Vehicle,
+            sa_net::entities::ModelRef::Name(vehicle.model.clone()),
+            [x + anchor[0], y + anchor[1], z],
+            vehicle.heading.rem_euclid(360.0),
+        );
+        match created {
+            Ok(handle) => {
+                state.entities.set_color(handle, vehicle.color);
+                made += 1;
+            }
+            Err(reason) => {
+                drop(state);
+                out(
+                    shared,
+                    format!("Parked vehicle {}: {reason}", vehicle.model),
+                );
+            }
+        }
+    }
+    out(shared, format!("World: {made} parked vehicles"));
 }
 
 /// A player's feet in the pack's Blender axes, from the pose the server has.

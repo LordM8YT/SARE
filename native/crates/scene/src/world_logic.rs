@@ -118,10 +118,12 @@ pub enum Component {
     Trigger(Trigger),
     Interact(Interact),
     Checkpoint(Checkpoint),
+    Vehicle(ParkedVehicle),
 }
 impl Tagged for Component {
     const TAG: &'static str = "kind";
-    const KINDS: &'static [&'static str] = &["spawn", "trigger", "interact", "checkpoint"];
+    const KINDS: &'static [&'static str] =
+        &["spawn", "trigger", "interact", "checkpoint", "vehicle"];
 }
 impl Component {
     /// Name shown in the editor.
@@ -131,12 +133,13 @@ impl Component {
             Self::Trigger(_) => "Trigger zone",
             Self::Interact(_) => "Interaction",
             Self::Checkpoint(_) => "Checkpoint",
+            Self::Vehicle(_) => "Parked vehicle",
         }
     }
     /// The zone size, for kinds that have a zone.
     pub fn size(&self) -> Option<[f32; 3]> {
         match self {
-            Self::Spawn(_) => None,
+            Self::Spawn(_) | Self::Vehicle(_) => None,
             Self::Trigger(t) => Some(t.size),
             Self::Interact(i) => Some(i.size),
             Self::Checkpoint(c) => Some(c.size),
@@ -144,7 +147,7 @@ impl Component {
     }
     pub fn size_mut(&mut self) -> Option<&mut [f32; 3]> {
         match self {
-            Self::Spawn(_) => None,
+            Self::Spawn(_) | Self::Vehicle(_) => None,
             Self::Trigger(t) => Some(&mut t.size),
             Self::Interact(i) => Some(&mut i.size),
             Self::Checkpoint(c) => Some(&mut c.size),
@@ -155,16 +158,69 @@ impl Component {
         match self {
             Self::Trigger(t) => vec![&t.on_enter, &t.on_leave],
             Self::Interact(i) => vec![&i.actions],
-            Self::Spawn(_) | Self::Checkpoint(_) => Vec::new(),
+            Self::Spawn(_) | Self::Checkpoint(_) | Self::Vehicle(_) => Vec::new(),
         }
     }
     pub fn action_lists_mut(&mut self) -> Vec<&mut Vec<Kept<Action>>> {
         match self {
             Self::Trigger(t) => vec![&mut t.on_enter, &mut t.on_leave],
             Self::Interact(i) => vec![&mut i.actions],
-            Self::Spawn(_) | Self::Checkpoint(_) => Vec::new(),
+            Self::Spawn(_) | Self::Checkpoint(_) | Self::Vehicle(_) => Vec::new(),
         }
     }
+}
+
+/// A drivable vehicle standing here when the world starts, nose along the
+/// object's +Y. `model` is one of the world's vehicles (`content.json`
+/// `vehicles`); servers create it as a server vehicle anyone can drive.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ParkedVehicle {
+    pub model: String,
+    /// Paint as sRGB; the model's own colour when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// A parked vehicle ready to create: model, base position and heading
+/// (degrees, Blender axes: 0 faces +Y, counter-clockwise) and paint.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parked {
+    pub node: NodeId,
+    pub model: String,
+    pub position: [f32; 3],
+    pub heading: f32,
+    pub color: Option<[u8; 3]>,
+}
+
+/// Every parked vehicle of a layout, in layout order. An empty model is
+/// `first_model` (the world's first vehicle); without one it is left out.
+pub fn parked_vehicles(layout: &Layout, first_model: Option<&str>) -> Vec<Parked> {
+    let world = layout.world_transforms();
+    layout
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            let Some(Component::Vehicle(parked)) = node.gameplay.as_ref().and_then(Kept::known)
+            else {
+                return None;
+            };
+            let model = if parked.model.is_empty() {
+                first_model?.to_owned()
+            } else {
+                parked.model.clone()
+            };
+            let at = world.get(&node.id).copied().unwrap_or(node.transform);
+            Some(Parked {
+                node: node.id,
+                model,
+                position: at.position,
+                heading: at.rotation[2],
+                color: parked.color,
+            })
+        })
+        .collect()
 }
 
 /// Players start here. With several, the first in the World Outliner wins.
@@ -1053,6 +1109,7 @@ impl World {
                     spawn.get_or_insert(Pose::of(&node.transform));
                     continue;
                 }
+                Component::Vehicle(_) => continue,
                 Component::Trigger(t) => ZoneKind::Trigger(t.clone()),
                 Component::Interact(i) => ZoneKind::Interact(i.clone()),
                 Component::Checkpoint(c) => {
@@ -2049,6 +2106,7 @@ pub fn preset(builtin: &str, next_order: u32) -> Option<Component> {
     };
     Some(match builtin {
         "marker-spawn" => Component::Spawn(Spawn::default()),
+        "marker-vehicle" => Component::Vehicle(ParkedVehicle::default()),
         "marker-trigger" => Component::Trigger(Trigger {
             size: [4.0, 4.0, 3.0],
             once: false,
