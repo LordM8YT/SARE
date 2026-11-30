@@ -11,7 +11,7 @@ use std::{
 
 /// The official directory (Render, docs/sare-directory.md). `SARE_DIRECTORY` or the setting
 /// override it.
-pub const DEFAULT_DIRECTORY: &str = "https://sare-directory.onrender.com";
+pub const DEFAULT_DIRECTORY: &str = sa_net::directory::OFFICIAL_URL;
 
 pub struct Friends {
     key: Option<ed25519_dalek::SigningKey>,

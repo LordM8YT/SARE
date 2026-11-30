@@ -149,8 +149,9 @@ To update: `git pull`, build again, `sudo install ...` and
 
 ## Publish to Discover
 
-Creators publish worlds from SARE Studio, and every SARE Client lists them
-under **Discover**. The directory checks and stores each world; it keeps
+Creators publish worlds from SARE Studio (*Workspace › Sharing › 🌍 Publish
+to Discover*, see [build-mode.md](build-mode.md)), and every SARE Client
+lists them under **Discover**. The directory checks and stores each world; it keeps
 nothing on its own disk, so it still runs on Render's free plan.
 
 - **Storage is the SARE repository itself.** Each world is a pre-release

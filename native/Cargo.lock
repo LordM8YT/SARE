@@ -3448,10 +3448,12 @@ dependencies = [
  "glam 0.30.10",
  "png",
  "sa-lua",
+ "sa-net",
  "sa-scene",
  "serde",
  "serde_json",
  "sha2",
+ "ureq",
  "zip",
 ]
 

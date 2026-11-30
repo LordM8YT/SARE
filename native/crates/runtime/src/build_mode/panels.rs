@@ -551,6 +551,13 @@ fn menu_bar(build: &mut BuildMode, ui: &mut Ui) {
             {
                 build.export_world();
             }
+            if ui
+                .button("Publish to Discover…")
+                .on_hover_text("Let everyone with SARE Client find and play this world")
+                .clicked()
+            {
+                build.open_discover();
+            }
             ui.separator();
             if ui.button("Import model (.glb)…").clicked() {
                 // The system's file picker first; the window then asks for
@@ -3944,6 +3951,13 @@ fn sharing(build: &mut BuildMode, ui: &mut Ui, info: &WorldInfo) {
         {
             build.export_world();
         }
+        if ui
+            .button("🌍 Publish to Discover…")
+            .on_hover_text("Let everyone with SARE Client find and play this world")
+            .clicked()
+        {
+            build.open_discover();
+        }
     });
 }
 
@@ -4208,7 +4222,7 @@ fn export_dialog(build: &mut BuildMode, ctx: &egui::Context) {
                     ));
                     ui.label(
                         RichText::new(
-                            "Send the ZIP to friends: they unpack it into SARE's content folder. To list it in Discover, upload the ZIP (for example to a GitHub release), put its link in the entry and add the entry to community/worlds.json with a pull request. The steps are also in the .share.txt file beside the ZIP.",
+                            "Send the ZIP to friends: they unpack it into SARE's content folder. To list it in Discover for everyone, use 🌍 Publish to Discover in Workspace › Sharing.",
                         )
                         .small()
                         .color(MUTED),
@@ -4413,6 +4427,7 @@ fn dialogs(build: &mut BuildMode, root: &mut Ui) {
     let ctx = root.ctx().clone();
     world_dialogs(build, &ctx);
     export_dialog(build, &ctx);
+    super::discover::dialog(build, &ctx);
     build.net_graphs_window(&ctx);
     if let Some(recovery) = &build.recovery {
         let saved = recovery.document.layout.nodes.len();
