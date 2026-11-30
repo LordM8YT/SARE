@@ -908,13 +908,6 @@ impl Script {
     pub const MAX_SCRIPTS: usize = 64;
     pub const LUA: &'static str = "lua";
     pub const JAVASCRIPT: &'static str = "javascript";
-    pub fn is_javascript(&self) -> bool {
-        self.language == Self::JAVASCRIPT
-    }
-    /// A language this SARE runs (a newer one's are kept, not run).
-    pub fn is_known_language(&self) -> bool {
-        self.language == Self::LUA || self.is_javascript()
-    }
     pub fn new(name: impl Into<String>, source: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -923,6 +916,13 @@ impl Script {
             language: Self::LUA.into(),
             extra: Map::new(),
         }
+    }
+    pub fn is_javascript(&self) -> bool {
+        self.language == Self::JAVASCRIPT
+    }
+    /// A language this SARE runs (a newer one's are kept, not run).
+    pub fn is_known_language(&self) -> bool {
+        self.language == Self::LUA || self.is_javascript()
     }
 }
 
