@@ -29,6 +29,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The official directory (Render, docs/sare-directory.md).
+pub const OFFICIAL_URL: &str = "https://sare-directory.onrender.com";
 const ID_DOMAIN: &str = "sare-id-v1";
 const SIGN_DOMAIN: &str = "sare-directory-v1";
 /// A heartbeat counts this long; clients send one every minute.
@@ -596,7 +598,7 @@ mod tests {
     #[cfg(feature = "directory")]
     #[test]
     fn the_http_service_publishes_worlds() {
-        use crate::worlds::tests::{publish_for, temp, world_zip, Memory};
+        use crate::worlds::service::tests::{publish_for, temp, world_zip, Memory};
         let dir = temp("http");
         let memory = std::sync::Arc::new(Memory::default());
         let worlds = crate::worlds::Worlds::new(Box::new(memory.clone()), []);

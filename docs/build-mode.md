@@ -207,6 +207,16 @@ Click **Workspace** in the Explorer. Under *Sharing*:
   `community/worlds.json` (only the download link is left to fill in), and
   **Open folder** shows the ZIP. The same steps are written to a
   `.share.txt` file next to it.
+- **🌍 Publish to Discover…** (also *File → Publish to Discover…*) puts the
+  world in every SARE Client's Discover with one click. The window shows the
+  name, version, author and licence it will use and takes up to five tags
+  (kept in the world's hidden `.sare-discover.json`). **Publish** saves,
+  exports and uploads the world in the background through the SARE
+  directory (`SARE_DIRECTORY` picks another one); the official directory can
+  take half a minute to wake up. The world belongs to your SARE ID, the same
+  key as Friends: only it can publish updates (raise the version first) or
+  **Unpublish**. Players see a new world or update within a few minutes.
+  See [Publish to Discover](sare-directory.md#publish-to-discover).
 
 Before it packs, Export checks the world and lists what to fix first: no
 licence to share under, no author or description, no cover, gameplay

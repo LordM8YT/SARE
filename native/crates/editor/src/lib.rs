@@ -14,6 +14,7 @@
 //! egui and the existing wgpu renderer. See docs/build-mode.md.
 pub mod catalog;
 pub mod command_bar;
+pub mod discover;
 pub mod history;
 pub mod ops;
 pub mod project;

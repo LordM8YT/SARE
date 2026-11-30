@@ -12,6 +12,7 @@
 mod arrange;
 mod attributes_ui;
 mod command;
+mod discover;
 mod gameplay_ui;
 pub mod gpu;
 pub mod local_test;
@@ -238,6 +239,8 @@ pub struct BuildMode {
     pub cover: Cover,
     /// The last Export world, shown until closed.
     pub export: Option<ExportReport>,
+    /// Workspace › Sharing › Publish to Discover, while it is open.
+    discover: Option<discover::DiscoverDialog>,
 }
 
 /// Where File › Open world keeps the recent worlds: beside the settings.
@@ -336,6 +339,7 @@ impl BuildMode {
             ui: panels::UiState::default(),
             cover: Cover::Idle,
             export: None,
+            discover: None,
             saved_models: std::collections::HashMap::new(),
             local_test: None,
             pacing: pacing::Pacing::default(),
