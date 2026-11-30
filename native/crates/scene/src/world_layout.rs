@@ -875,13 +875,6 @@ impl WorldLook {
         let w = self.warmth.clamp(-1.0, 1.0);
         [1.0 + 0.14 * w, 1.0 + 0.02 * w, 1.0 - 0.16 * w]
     }
-    pub fn is_javascript(&self) -> bool {
-        self.language == Self::JAVASCRIPT
-    }
-    /// A language this SARE runs (a newer one's are kept, not run).
-    pub fn is_known_language(&self) -> bool {
-        self.language == Self::LUA || self.is_javascript()
-    }
 }
 
 /// A Lua script in a world: on an object, or for the whole world in its
@@ -923,6 +916,13 @@ impl Script {
             language: Self::LUA.into(),
             extra: Map::new(),
         }
+    }
+    pub fn is_javascript(&self) -> bool {
+        self.language == Self::JAVASCRIPT
+    }
+    /// A language this SARE runs (a newer one's are kept, not run).
+    pub fn is_known_language(&self) -> bool {
+        self.language == Self::LUA || self.is_javascript()
     }
 }
 
