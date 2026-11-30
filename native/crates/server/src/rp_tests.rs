@@ -931,3 +931,96 @@ fn rp_town_job_resources_plug_into_the_job_tools() {
         heard(p[1], "to the hospital please") && notified(p[0], "reached 1 unit")
     });
 }
+
+/// A place of SARE RP Oslo, read from the generated Lua so the test follows
+/// layout.py: `key = { x = .., y = .., z = .. }` or `key = vector4(..)`.
+fn oslo_place(file: &str, key: &str) -> [f32; 3] {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../server-data/resources/[sare-rp]")
+            .join(file),
+    )
+    .unwrap();
+    let section = text.split("['sare-rp-oslo'] = {").nth(1).unwrap();
+    let line = section
+        .lines()
+        .find(|l| l.trim_start().starts_with(&format!("{key} =")))
+        .unwrap_or_else(|| panic!("{key} in {file}"));
+    let numbers: Vec<f32> = line
+        .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    let n = if line.contains("vector4") {
+        &numbers[1..]
+    } else {
+        &numbers[..]
+    };
+    [n[0], n[1], n[2]]
+}
+
+#[test]
+fn rp_oslo_uses_its_own_spawns_places_and_job_sites() {
+    let mut server = Sarebox::boot_with(
+        "sare-rp-oslo",
+        &[
+            "sets content_pack sare-rp-oslo",
+            "ensure mapmanager",
+            "ensure chat",
+            "ensure spawnmanager",
+            "ensure sarebox_core",
+            "ensure sarebox_admin",
+            "ensure [sare-rp]",
+            "ensure spawn_probe",
+        ],
+        &[],
+        |root| {
+            let probe = root.join("resources/spawn_probe");
+            std::fs::create_dir_all(&probe).unwrap();
+            std::fs::write(
+                probe.join("fxmanifest.lua"),
+                "fx_version 'cerulean'\ngame 'common'\nserver_script 'server.lua'\n",
+            )
+            .unwrap();
+            std::fs::write(
+                probe.join("server.lua"),
+                "RegisterCommand('spawnpoints', function()\n\
+                 local list = exports.mapmanager:getSpawnPoints()\n\
+                 print(('%d spawn points, first x=%d'):format(#list, math.floor(list[1].x)))\n\
+                 end, true)\n",
+            )
+            .unwrap();
+        },
+    );
+    // The map resource holds Oslo's 24 spawn points and none of Town's.
+    server.run("spawnpoints");
+    let output = server.output();
+    assert!(output.contains("24 spawn points, first x=3"), "{output}");
+    let mut anna = server.join();
+    make_character(&mut server, &mut anna);
+
+    // The client learns the map from the server: the Oslo bank shows its hint.
+    let bank = oslo_place("sare_rp_core/shared/locations-oslo.lua", "bank");
+    assert!(
+        (bank[0] - BANK[0]).hypot(bank[1] - BANK[1]) > 50.0,
+        "Oslo's bank is not Town's"
+    );
+    go(&mut server, &mut anna, bank);
+    server.until(&mut [&mut anna], "the bank hint", |_, p| {
+        p[0].text().contains("[H] Bank")
+    });
+    interact(&mut server, &mut anna, "Bank");
+
+    // Jobs use their Oslo block: police duty at the Grønland desk.
+    let id = server.id(&anna);
+    server.run(&format!("setjob {id} police 1"));
+    server.until(&mut [&mut anna], "the job", |_, p| {
+        hud(p[0]).contains("LSPD - Officer (off duty)")
+    });
+    let desk = oslo_place("sare_job_police/config.lua", "duty");
+    go(&mut server, &mut anna, desk);
+    interact(&mut server, &mut anna, "LSPD");
+    pick(&mut server, &mut anna, "Go on duty");
+    server.until(&mut [&mut anna], "on duty", |_, p| {
+        hud(p[0]).contains("LSPD - Officer") && !hud(p[0]).contains("off duty")
+    });
+}
