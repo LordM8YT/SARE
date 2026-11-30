@@ -989,6 +989,8 @@ def main():
     build_edges()
     textures = make_textures(ground)
     objects = build_objects(textures)
+    import props
+    props.place(sys.modules[__name__])
     tris = sum(sum(len(f) - 2 for f in p.faces) for p in PARTS.values())
     print(f'SARE RP Oslo: {len(objects)} objects, {n} buildings, {tris} triangles, '
           f'{W * PX / 1000:.1f} x {H * PX / 1000:.1f} km')
