@@ -68,6 +68,9 @@ get positions with `/coords` in game or **Copy position** in Build Mode. Guide:
 
 ## Run it on your PC
 
+For the staged local-first rollout and acceptance checklist, see the
+[ SARE RP server project plan ](../../../docs/sare-rp-server-project.md).
+
 1. **Create the server.** Run `start-server.cmd` (Windows) or
    `./start-server.sh` (Linux) in an empty server folder and pick
    **SARE RP Town**. Without a console, use
