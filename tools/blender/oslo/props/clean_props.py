@@ -47,9 +47,11 @@ LOD0 = 5000
 # collision: 'box' = bounding box, 'trunk' = thin cylinder at the base,
 #            'none' = walk through it.
 PROPS = {
-    'tree_birch':    (11.0, 'trunk', 1500, 300),
-    'tree_spruce':   (14.0, 'trunk', 1500, 300),
-    'tree_linden':   (12.0, 'trunk', 1500, 300),
+    # Trees: decimating leaf cards tears them apart, so LOD1 stays close to
+    # LOD0 and LOD2 is a simple crown-and-trunk shape (see tree_proxy).
+    'tree_birch':    (11.0, 'trunk', 4000, 150),
+    'tree_spruce':   (14.0, 'trunk', 4000, 150),
+    'tree_linden':   (12.0, 'trunk', 4000, 150),
     'lamp_classic':  (4.5,  'trunk', 800, 150),
     'lamp_modern':   (8.0,  'trunk', 800, 150),
     'bench_park':    (0.9,  'box', 800, 150),
@@ -61,7 +63,7 @@ PROPS = {
     'kiosk':         (3.0,  'box', 1000, 200),
     'bike_rack':     (1.1,  'box', 1200, 250),
     'planter':       (1.0,  'box', 600, 120),
-    'bush':          (1.4,  'none', 600, 120),
+    'bush':          (1.4,  'none', 600, 80),
     'boulder':       (1.8,  'box', 600, 120),
     'facade_bygard': (17.0, 'box', 1600, 300),
     'villa_wood':    (8.5,  'box', 1500, 300),
@@ -130,15 +132,93 @@ def fit(obj, height):
 
 
 def decimate(obj, target):
-    n = tris(obj)
-    if n <= target:
-        return
-    mod = obj.modifiers.new('Decimate', 'DECIMATE')
-    mod.decimate_type = 'COLLAPSE'
-    mod.ratio = target / n
-    mod.use_collapse_triangulate = True
-    bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.modifier_apply(modifier=mod.name)
+    """Collapse edges until the mesh has at most `target` triangles, or as
+    close as the mesh allows (loose leaf cards stop collapsing; welding them
+    together tears the model apart, so that is not done)."""
+    for _ in range(4):
+        n = tris(obj)
+        if n <= target:
+            return
+        mod = obj.modifiers.new('Decimate', 'DECIMATE')
+        mod.decimate_type = 'COLLAPSE'
+        mod.ratio = max(target / n, 0.01)
+        mod.use_collapse_triangulate = True
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        if tris(obj) > n * 0.95:
+            break
+    if tris(obj) > target:
+        print(f'  {obj.name}: {tris(obj)} triangles, wanted {target}')
+
+
+def face_colours(obj, image):
+    """sRGB texture colour under the centre of every face."""
+    import numpy as np
+    if image is None:
+        return np.full((len(obj.data.polygons), 3), 0.5, np.float32)
+    w, h = image.size
+    px = np.array(image.pixels[:], np.float32).reshape(h, w, 4)
+    uv = obj.data.uv_layers.active.data
+    out = []
+    for f in obj.data.polygons:
+        u = sum(uv[i].uv.x for i in f.loop_indices) / len(f.loop_indices)
+        v = sum(uv[i].uv.y for i in f.loop_indices) / len(f.loop_indices)
+        out.append(px[int(v % 1 * (h - 1)), int(u % 1 * (w - 1)), :3])
+    return np.array(out)
+
+
+def linear(c):
+    """Mean sRGB colour as a linear RGBA colour attribute value."""
+    import numpy as np
+    m = np.mean(c, axis=0) if len(c) else np.array([0.5, 0.5, 0.5])
+    return (*[float(((x + 0.055) / 1.055) ** 2.4 if x > 0.04045 else x / 12.92) for x in m], 1.0)
+
+
+def tree_proxy(obj, name, image, target):
+    """Far LOD for trees and bushes: a solid crown (the convex hull of the
+    leaves, simplified) on a six-sided trunk, coloured from the texture.
+    Decimating leaf cards instead leaves a few floating triangles."""
+    cols = face_colours(obj, image)
+    green = (cols[:, 1] > cols[:, 0] * 1.05) & (cols[:, 1] > cols[:, 2] * 1.05)
+    polys = obj.data.polygons
+    leaves = [f for f in polys if green[f.index]] or list(polys)
+    trunk = [f for f in polys if not green[f.index]]
+    crown_col = linear(cols[green] if green.any() else cols)
+    trunk_col = linear(cols[~green])
+    # the trunk reaches up to where the crown starts
+    split = 0.0 if name.startswith('NOCOL_bush') else min(f.center.z for f in leaves) + 0.5
+    bm = bmesh.new()
+    verts = [bm.verts.new(obj.data.vertices[i].co) for f in leaves for i in f.vertices]
+    bmesh.ops.remove_doubles(bm, verts=verts, dist=0.01)
+    hull = bmesh.ops.convex_hull(bm, input=bm.verts)
+    for g in hull['geom_interior'] + hull['geom_unused']:
+        if isinstance(g, bmesh.types.BMVert) and g.is_valid:
+            bm.verts.remove(g)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    crown = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(crown)
+    decimate(crown, max(target - 12, 24))
+    n_crown = len(crown.data.polygons)
+    if split > 0:
+        r = max(0.12, min(obj.dimensions.x, obj.dimensions.y) * 0.035)
+        bm = bmesh.new()
+        bm.from_mesh(crown.data)
+        bmesh.ops.create_cone(bm, cap_ends=False, segments=6, radius1=r, radius2=r * 0.7,
+                              depth=split * 1.2, matrix=__import__('mathutils').Matrix.Translation((0, 0, split * 0.6)))
+        bm.to_mesh(crown.data)
+        bm.free()
+    attr = crown.data.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
+    for poly in crown.data.polygons:
+        col = crown_col if poly.index < n_crown else trunk_col
+        for li in poly.loop_indices:
+            attr.data[li].color = col
+    crown.data.color_attributes.active_color = attr
+    mat = bpy.data.materials.new(f'{name}_plain')
+    crown.data.materials.append(mat)
+    merge_and_triangulate(crown)
+    return crown
 
 
 def copy_lod(obj, name, target):
@@ -210,14 +290,19 @@ def clean(name, src):
     size = fit(obj, height)
     obj.name = obj.data.name = f'NOCOL_{name}_LOD0'
     textured = simplify_material(obj, name)
+    image = obj.data.materials[0].node_tree.nodes.get('Image Texture')
+    image = image.image if image else None
     decimate(obj, LOD0)
     l1 = copy_lod(obj, f'NOCOL_{name}_LOD1', lod1)
-    l2 = copy_lod(obj, f'NOCOL_{name}_LOD2', lod2)
+    if name.startswith('tree_') or name == 'bush':
+        l2 = tree_proxy(obj, f'NOCOL_{name}_LOD2', image, lod2)
+    else:
+        l2 = copy_lod(obj, f'NOCOL_{name}_LOD2', lod2)
     c = collision(name, col, size)
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, f'{name}.glb')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True,
-                              export_apply=True, export_normals=True, export_texcoords=True,
+                              export_apply=True, export_normals=True, export_vertex_color='ACTIVE', export_texcoords=True,
                               export_cameras=False, export_lights=False, export_extras=False,
                               export_image_format='AUTO', export_materials='EXPORT')
     info = {

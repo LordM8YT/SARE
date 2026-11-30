@@ -1,0 +1,14 @@
+{
+ "tree_birch": {
+  "bytes": 654312,
+  "collision": "trunk",
+  "depth": 5.48,
+  "height": 11.0,
+  "lod0": 3749,
+  "lod1": 3749,
+  "lod2": 144,
+  "raw_tris": 3749,
+  "texture": 512,
+  "width": 6.04
+ }
+}
