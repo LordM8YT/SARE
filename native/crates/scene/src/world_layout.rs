@@ -948,6 +948,27 @@ pub struct Layout {
     pub nodes: Vec<Node>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+    /// Team Create: the ids this editor may hand out, so people building
+    /// together never pick the same id. Not saved; see [`IdBlock`].
+    #[serde(skip)]
+    pub id_block: IdBlock,
+}
+
+/// A range of object ids a Team Create session granted this editor.
+/// [`Layout::allocate_id`] takes ids from it first. It is per editor and
+/// never saved, so it does not count when layouts are compared.
+#[derive(Clone, Debug, Default)]
+pub struct IdBlock(pub Option<std::ops::Range<NodeId>>);
+impl PartialEq for IdBlock {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl IdBlock {
+    /// Ids left in the block.
+    pub fn remaining(&self) -> u64 {
+        self.0.as_ref().map_or(0, |r| r.end.saturating_sub(r.start))
+    }
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -958,6 +979,7 @@ impl Default for Layout {
             settings: WorldSettings::default(),
             nodes: Vec::new(),
             extra: Map::new(),
+            id_block: IdBlock::default(),
         }
     }
 }
@@ -1202,6 +1224,10 @@ impl Layout {
     }
     /// Hand out a fresh id.
     pub fn allocate_id(&mut self) -> NodeId {
+        if let Some(id) = self.id_block.0.as_mut().and_then(Iterator::next) {
+            self.next_id = self.next_id.max(id + 1);
+            return id;
+        }
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         id
