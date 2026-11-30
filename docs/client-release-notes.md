@@ -1,6 +1,8 @@
 SARE free-roam test client, built and tested from the linked commit.
 
-Version 0.61.0 (in progress: the big SARE Studio update):
+Version 0.61.0 — SARE Studio update:
+- World scripts in JavaScript: choose JavaScript examples under *+ Add script* and write world behaviour in JavaScript as well as Lua. JavaScript uses QuickJS, shares the same world API and native functions as Lua (`world.find`, `door.moveTo`, `world.on`), supports `await wait(seconds)`, and stores the language choice per script. The script editor includes JavaScript highlighting, syntax checks and examples. Both languages can run in the same world.
+- Build Mode: a new 3D viewport toolbar for tools, World/Local space, Pivot, Snap, grid, Focus and Home, plus an axis gizmo you can click to look along an axis. Pivot mode (P) lets you move or rotate a model's pivot without moving its contents. Press F1 to open the full controls list, including the new shortcuts.
 - Models: JPEG textures now work in `.glb`/`.gltf` models (worlds, content packs, Studio imports and mods), and so do `.gltf` files with their data embedded (`data:` URIs) or image names with spaces. Before, only PNG was read and JPEG-textured models showed up white. Decoded with zune-jpeg (MIT OR Apache-2.0 OR Zlib).
 - SARE Studio: test on a bad connection. Test › Server has a new *Connection* menu (📶): Perfect, Good home internet, Wi-Fi far from the router, Mobile 4G, Bad connection, or your own ping, jitter, packet loss and bandwidth. The player windows get that connection to the test server, and it changes at once while the test runs. The idea comes from lightyear's link conditioner (MIT OR Apache-2.0), written anew for SARE.
 - SARE Studio: Test › Server › Network (📈) shows live graphs while a test runs: ping through the test connection, data down and up, lost packets, and each player connection's totals.
