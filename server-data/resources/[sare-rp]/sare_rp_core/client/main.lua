@@ -49,9 +49,18 @@ RegisterNetEvent('sare_rp:client:places', function(list)
         colour = tonumber(place.colour), radius = tonumber(place.radius),
       }
       RPLocations[entry.key] = #spots == 1 and spots[1] or spots
-      added[entry.key] = true
+      added[entry.key] = RPLocations[entry.key]
     end
   end
+  refreshBlips()
+end)
+
+-- The server says which map it plays on before it sends the added places.
+RegisterNetEvent('sare_rp:client:map', function(name)
+  if type(name) ~= 'string' or name == RPMapName or not RPUseMap(name) then return end
+  builtin.locations = {}
+  for key, value in pairs(RPLocations) do builtin.locations[key] = value end
+  for key, spots in pairs(added) do RPLocations[key] = spots end
   refreshBlips()
 end)
 

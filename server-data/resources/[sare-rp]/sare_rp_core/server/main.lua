@@ -241,7 +241,10 @@ AddEventHandler('onResourceStop', function(resource)
     end
   end
 end)
-RegisterNetEvent('sare_rp:server:places', function() shareAdded(source) end)
+RegisterNetEvent('sare_rp:server:places', function()
+  TriggerClientEvent('sare_rp:client:map', source, RPMapName)
+  shareAdded(source)
+end)
 
 -- The game presses the interaction key: find what the player stands at and
 -- let the resource that owns that kind of place answer.

@@ -9,6 +9,8 @@ dependency 'sarebox'
 
 shared_scripts {
   'shared/locations.lua',
+  'shared/locations-oslo.lua',
+  'shared/maps.lua',
   'shared/config.lua',
   'shared/places.lua',
 }

@@ -10,6 +10,9 @@ Options after `--` (or plain arguments with `python3`):
     --blend PATH     also save the editable .blend file
     --map PATH       write a top-down map PNG of what was built (no Blender render needed)
     --no-export      only build the scene
+    --rp DIR         the [sare-rp] resources to write the RP places into
+                     (default server-data/resources/[sare-rp]); --no-rp skips it
+    --rp-only        only write the RP places (fast; the pack keeps old buildings)
 
 What it builds, from `map-data.png` (made by extract_reference.py) and
 `layout.py`:
@@ -20,6 +23,8 @@ What it builds, from `map-data.png` (made by extract_reference.py) and
     nearest street
   - greybox landmarks (Operaen, Oslo S, Rådhuset, Slottet, ...)
   - an invisible wall round the edge
+  - the places of the SARE RP server (layout.py SPAWN_SQUARES, CORE_SITES,
+    JOB_SITES), kept free of buildings and written to its Lua files
 
 Coordinates are Blender's: X = east, Y = north, Z = up, in metres; the
 world origin is the centre of the reference map. Everything is made from
@@ -28,6 +33,7 @@ code, so the pack is CC0 like the script.
 import math
 import os
 import random
+import shutil
 import sys
 
 import bpy
@@ -53,10 +59,18 @@ rng = random.Random(11)
 def args():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     opts = {'out': os.path.join(ROOT, 'content/sare-rp-oslo'), 'blend': None, 'map': None,
-            'export': True}
+            'export': True, 'rp': RP_DIR, 'rp_only': False}
     i = 0
     while i < len(argv):
         key = argv[i]
+        if key == '--rp-only':
+            opts['rp_only'] = True
+            i += 1
+            continue
+        if key == '--no-rp':
+            opts['rp'] = None
+            i += 1
+            continue
         if key == '--no-export':
             opts['export'] = False
             i += 1
@@ -496,8 +510,136 @@ def landmark_mask():
     return np.asarray(img) > 0
 
 
+# --- RP server places ---------------------------------------------------------
+
+ANCHOR = (2500.0, -1670.0)   # game world position of the pack's origin
+RP_DIR = os.path.join(ROOT, 'server-data', 'resources', '[sare-rp]')
+
+
+def open_ground():
+    """Pixels a place may stand on: dry, off the main roads and landmarks, not steep."""
+    gy, gx = np.gradient(HF, PX)
+    flat = np.hypot(gx, gy) < 0.08
+    return (CLS != 0) & ~ROAD & ~landmark_mask() & flat
+
+
+def rp_places():
+    """Every RP place in metres: {'spawns': [...], 'core': {...}, 'jobs': {...}}.
+
+    A point is (x, y, z, heading) in pack metres, snapped to open ground.
+    Also returns the sites (lists of points) that stay free of buildings.
+    """
+    _, (iy, ix) = nd.distance_transform_edt(~open_ground(), return_indices=True)
+
+    def snapped(px):
+        qx, qy = min(max(int(round(px[0])), 0), W - 1), min(max(int(round(px[1])), 0), H - 1)
+        return to_m(ix[qy, qx], iy[qy, qx])
+
+    def at(x, y, heading):
+        return (x, y, height_at(x, y) + 0.2, float(heading) % 360)
+
+    def site(centre, places):
+        cx, cy = snapped(centre)
+        return {k: at(cx + dx, cy + dy, h) for k, ((dx, dy), h) in places.items()}
+
+    sites = []
+    spawns = []
+    for _, centre in L.SPAWN_SQUARES:
+        cx, cy = snapped(centre)
+        # Face away from the middle of the square (0 = north).
+        ring = [at(cx + 7 * math.sin(a), cy + 7 * math.cos(a), math.degrees(a))
+                for a in (i * math.pi / 4 for i in range(8))]
+        spawns += ring
+        sites.append(ring)
+    core = {}
+    for centre, places in L.CORE_SITES:
+        points = site(centre, places)
+        core.update(points)
+        sites.append(list(points.values()))
+    core['atms'] = [at(*snapped(px), h) for px, h in L.ATMS]
+    sites += [[p] for p in core['atms']]
+    jobs = {}
+    for job, (centre, places) in L.JOB_SITES.items():
+        jobs[job] = site(centre, places)
+        sites.append(list(jobs[job].values()))
+    jobs['courier']['dropoffs'] = [at(*snapped(px), h) for px, h in L.COURIER_DROPOFFS]
+    sites += [[p] for p in jobs['courier']['dropoffs']]
+    return {'spawns': spawns, 'core': core, 'jobs': jobs}, sites
+
+
+RP, RP_SITES = rp_places()
+
+
+def places_mask():
+    """Pixels kept free of buildings round the RP places."""
+    yy, xx = np.mgrid[0:H, 0:W]
+    mask = np.zeros((H, W), bool)
+    for site in RP_SITES:
+        pts = np.array([to_px(p[0], p[1]) for p in site])
+        cx, cy = pts.mean(axis=0)
+        reach = (np.max(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy)) * PX + L.CLEAR_M + 10) / PX
+        mask |= (xx - cx) ** 2 + (yy - cy) ** 2 <= reach * reach
+    return mask
+
+
+def lua_point(p, vector):
+    x, y, z, h = ANCHOR[0] + p[0], ANCHOR[1] + p[1], p[2], p[3]
+    if vector:
+        return 'vector4(%.2f, %.2f, %.2f, %.1f)' % (x, y, z, h)
+    return '{ x = %.2f, y = %.2f, z = %.2f, heading = %.1f }' % (x, y, z, h)
+
+
+def lua_table(entries, indent, vector):
+    lines = []
+    pad = '  ' * indent
+    for key, value in entries.items():
+        if isinstance(value, list):
+            lines.append(f'{pad}{key} = {{')
+            lines += [f'{pad}  {lua_point(p, vector)},' for p in value]
+            lines.append(f'{pad}}},')
+        else:
+            lines.append(f'{pad}{key} = {lua_point(value, vector)},')
+    return lines
+
+
+JOB_BEGIN = '-- BEGIN sare-rp-oslo: GENERATED by tools/blender/oslo/make_oslo.py (layout.py JOB_SITES)'
+JOB_END = '-- END sare-rp-oslo'
+
+
+def write_rp(rp_dir):
+    """Write the Oslo places into the SARE RP resources."""
+    def save(path, lines):
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write('\n'.join(lines) + '\n')
+        print('wrote', path)
+
+    head = ['-- GENERATED by tools/blender/oslo/make_oslo.py from layout.py (SPAWN_SQUARES,',
+            '-- CORE_SITES, ATMS). San Andreas world coordinates of the SARE RP Oslo content',
+            '-- pack (pack metres x, y become 2500 + x, -1670 + y). Edit layout.py and',
+            '-- run the script again.']
+    save(os.path.join(rp_dir, 'sare_rp_core', 'shared', 'locations-oslo.lua'),
+         head + ['RPMaps = RPMaps or {}', "RPMaps['sare-rp-oslo'] = {"]
+         + lua_table({'spawns': RP['spawns'], **RP['core']}, 1, False) + ['}'])
+    spawns = head[:1] + ['-- New characters start at Oslo S, Majorstuen and Grünerløkka.',
+                         "if GetConvar('content_pack', 'sare-rp-town') ~= 'sare-rp-oslo' then return end"]
+    spawns += ["spawnpoint 'oslo_spawn%d' %s" % (i + 1, lua_point(p, False)) for i, p in enumerate(RP['spawns'])]
+    save(os.path.join(rp_dir, 'sare-rp-map', 'oslo.lua'), spawns)
+    for job, places in RP['jobs'].items():
+        path = os.path.join(rp_dir, f'sare_job_{job}', 'config.lua')
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        block = [JOB_BEGIN, "Config.MapLocations['sare-rp-oslo'] = {"] + lua_table(places, 1, True) + ['}', JOB_END]
+        start, end = text.find('-- BEGIN sare-rp-oslo'), text.find(JOB_END)
+        if start < 0 or end < 0:
+            raise SystemExit(f'{path}: add the {JOB_END} markers first')
+        text = text[:start] + '\n'.join(block) + text[end + len(JOB_END):]
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+        print('wrote', path)
+
+
 def build_buildings():
-    blocked = (CLS != 2) | STREET | ROAD | landmark_mask()
+    blocked = (CLS != 2) | STREET | ROAD | landmark_mask() | places_mask()
     kind_px = district_kinds()
     count = build_blocks(kind_px, blocked)
     blocked = blocked | np.isin(kind_px, [KIND_NAMES.index(k) for k in BLOCK_KINDS])
@@ -754,7 +896,6 @@ def export(out_dir):
     Normals are left out (SARE uses the face normal, which is the same for
     these flat-shaded boxes), which saves a quarter of the size."""
     import json
-    import shutil
     import tempfile
     os.makedirs(out_dir, exist_ok=True)
     for name in os.listdir(out_dir):
@@ -815,6 +956,18 @@ def write_manifest(path, scene):
                        'Ekeberg and the ring roads, about 9 x 7 km. Greybox stage.',
         'world': {'scene': scene, 'spawn': list(SPAWN)},
     }
+    # Characters and cars come from SARE RP Town (CC0, same scripts), so the
+    # RP jobs, the dealer and the garage find the same models here.
+    town = os.path.join(ROOT, 'content', 'sare-rp-town')
+    with open(os.path.join(town, 'content.json'), encoding='utf-8') as f:
+        town_manifest = json.load(f)
+    out_dir = os.path.dirname(path)
+    shutil.copy(os.path.join(town, town_manifest['characters']), out_dir)
+    manifest['characters'] = os.path.basename(town_manifest['characters'])
+    os.makedirs(os.path.join(out_dir, 'vehicles'), exist_ok=True)
+    for car in town_manifest['vehicles']:
+        shutil.copy(os.path.join(town, car['scene']), os.path.join(out_dir, car['scene']))
+    manifest['vehicles'] = town_manifest['vehicles']
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
         f.write('\n')
@@ -823,6 +976,10 @@ def write_manifest(path, scene):
 
 def main():
     opts = args()
+    if opts['rp']:
+        write_rp(opts['rp'])
+    if opts['rp_only']:
+        return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ground = {}
     build_ground(ground)
