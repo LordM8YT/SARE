@@ -916,7 +916,8 @@ impl Script {
             language: Self::LUA.into(),
             extra: Map::new(),
         }
-    }    pub fn is_javascript(&self) -> bool {
+    }
+    pub fn is_javascript(&self) -> bool {
         self.language == Self::JAVASCRIPT
     }
     /// A language this SARE runs (a newer one's are kept, not run).
