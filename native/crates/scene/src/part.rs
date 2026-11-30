@@ -81,6 +81,7 @@ pub fn model(part: &Part) -> Model {
     let count = vertices.len() / 3;
     Model {
         collision: vec![batch(vertices.clone(), false)],
+        reach: Vec::new(),
         drawn: if alpha > 0.0 {
             vec![batch(vertices, alpha < 1.0)]
         } else {

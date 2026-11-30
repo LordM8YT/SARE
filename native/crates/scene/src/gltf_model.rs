@@ -48,11 +48,47 @@ impl Role {
     }
 }
 
+/// How far from the player a mesh is drawn in a big, streamed pack world,
+/// from its name in the 3D tool (after any `COL_`/`NOCOL_`). Small worlds
+/// are loaded whole and ignore this, except that `FAR_` stand-ins are left
+/// out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Reach {
+    /// Drawn and solid near the player only (the default).
+    #[default]
+    Near,
+    /// `GROUND_…` or `TERRAIN_…`: drawn to the horizon (ground, water,
+    /// mountains), solid near the player.
+    Always,
+    /// `FAR_…`: a cheap stand-in drawn only where the `Near` detail is not
+    /// loaded. Never solid.
+    Far,
+}
+impl Reach {
+    pub fn from_name(name: &str) -> Option<Self> {
+        let upper = name.to_ascii_uppercase();
+        let rest = ["NOCOL_", "NOCOL.", "COL_", "COL."]
+            .iter()
+            .find_map(|p| upper.strip_prefix(p))
+            .unwrap_or(&upper);
+        if rest.starts_with("GROUND_") || rest.starts_with("TERRAIN_") {
+            Some(Self::Always)
+        } else if rest.starts_with("FAR_") {
+            Some(Self::Far)
+        } else {
+            None
+        }
+    }
+}
+
 /// A loaded model in glTF space (Y up, -Z north), already lit.
 #[derive(Default)]
 pub struct Model {
-    /// Drawn geometry, one batch per texture and alpha mode.
+    /// Drawn geometry, one batch per texture, alpha mode and reach.
     pub drawn: Vec<Batch>,
+    /// The reach of each `drawn` batch, in the same order. Batches added
+    /// later (Build Mode objects) have none and count as `Near`.
+    pub reach: Vec<Reach>,
     /// Geometry that should collide: solid drawn meshes plus `COL_` meshes.
     pub collision: Vec<Batch>,
     pub textures: HashMap<String, Texture>,
@@ -315,7 +351,7 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
         },
     );
     // (texture key, alpha) -> batch index, separately for drawn/collision.
-    let mut drawn_slots: HashMap<(String, bool), usize> = HashMap::new();
+    let mut drawn_slots: HashMap<(String, bool, Reach), usize> = HashMap::new();
     let mut collision_vertices: Vec<Vertex> = Vec::new();
 
     let scene = gltf
@@ -324,26 +360,34 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
         .or_else(|| gltf.document.scenes().next())
         .context("the file has no scene")?;
     // (node, parent's matrix, role, the part it moves with)
-    let mut stack: Vec<(gltf::Node, Mat4, Role, Option<usize>)> = scene
+    let mut stack: Vec<(gltf::Node, Mat4, Role, Reach, Option<usize>)> = scene
         .nodes()
-        .map(|n| (n, Mat4::IDENTITY, Role::Solid, None))
+        .map(|n| (n, Mat4::IDENTITY, Role::Solid, Reach::Near, None))
         .collect();
     let light = Vec3::new(0.35, 1.0, 0.25).normalize();
     let mut read_triangles = 0;
-    while let Some((node, parent, parent_role, parent_part)) = stack.pop() {
+    while let Some((node, parent, parent_role, parent_reach, parent_part)) = stack.pop() {
         ensure!(stack.len() < 100_000, "the node tree is too large");
         let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         let mut role = Role::from_name(node.name().unwrap_or(""));
         if role == Role::Solid {
             role = parent_role;
         }
+        let mut reach = Reach::from_name(node.name().unwrap_or("")).unwrap_or(parent_reach);
         let part = part_of.get(&node.index()).copied().or(parent_part);
         for child in node.children() {
-            stack.push((child, transform, role, part));
+            stack.push((child, transform, role, reach, part));
         }
         let Some(mesh) = node.mesh() else { continue };
         if role == Role::Solid {
             role = Role::from_name(mesh.name().unwrap_or(""));
+        }
+        if reach == Reach::Near {
+            reach = Reach::from_name(mesh.name().unwrap_or("")).unwrap_or(reach);
+        }
+        // Far stand-ins are never solid.
+        if reach == Reach::Far && role != Role::CollisionOnly {
+            role = Role::DrawOnly;
         }
         let normal_matrix = transform.inverse().transpose();
         for primitive in mesh.primitives() {
@@ -432,18 +476,21 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
             let colors: Option<Vec<[f32; 4]>> =
                 reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
 
-            let slot = *drawn_slots.entry((key.clone(), alpha)).or_insert_with(|| {
-                model.drawn.push(Batch {
-                    key: key.clone(),
-                    vertices: Vec::new(),
-                    alpha,
-                    animated: false,
-                    uv_animation: None,
-                    map_door: None,
-                    mlo_entity: None,
+            let slot = *drawn_slots
+                .entry((key.clone(), alpha, reach))
+                .or_insert_with(|| {
+                    model.reach.push(reach);
+                    model.drawn.push(Batch {
+                        key: key.clone(),
+                        vertices: Vec::new(),
+                        alpha,
+                        animated: false,
+                        uv_animation: None,
+                        map_door: None,
+                        mlo_entity: None,
+                    });
+                    model.drawn.len() - 1
                 });
-                model.drawn.len() - 1
-            });
             let mut out = Vec::with_capacity(indices.len());
             for tri in indices.as_chunks::<3>().0 {
                 let [a, b, c] = tri.map(|i| i as usize);
@@ -502,7 +549,13 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
         }
     }
     model.animation = moving;
-    model.drawn.retain(|b| !b.vertices.is_empty());
+    let (drawn, reach): (Vec<_>, Vec<_>) = std::mem::take(&mut model.drawn)
+        .into_iter()
+        .zip(std::mem::take(&mut model.reach))
+        .filter(|(b, _)| !b.vertices.is_empty())
+        .unzip();
+    model.drawn = drawn;
+    model.reach = reach;
     if !collision_vertices.is_empty() {
         model.collision.push(Batch {
             key: white,

@@ -270,6 +270,7 @@ pub fn model(road: &Road) -> Model {
     Model {
         collision: vec![collision],
         drawn: vec![batch(drawn)],
+        reach: Vec::new(),
         textures: HashMap::from([(KEY.into(), crate::builtin_assets::white())]),
         triangles,
         animation: None,

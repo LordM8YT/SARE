@@ -485,6 +485,7 @@ pub fn model(name: &str) -> Option<Model> {
     Some(Model {
         collision,
         drawn: vec![batch(s.vertices)],
+        reach: Vec::new(),
         textures: HashMap::from([(KEY.into(), white())]),
         triangles,
         animation: None,

@@ -2,6 +2,7 @@
 //! make a playable SARE world in Blender without any San Andreas files.
 //! The format is documented in docs/content-packs.md.
 use crate::character::CharacterModel;
+use crate::gltf_model::Reach;
 use crate::{
     collision::CollisionWorld, content::WorldSource, gltf_model, pack_vehicle, vehicle,
     world_layout, Scene,
@@ -295,6 +296,8 @@ pub fn load_vehicles_reporting(
 pub struct PackWorld {
     pub manifest: Manifest,
     model: gltf_model::Model,
+    /// Big worlds: the model cut into map cells, loaded around the player.
+    streamed: Option<Streamed>,
 }
 impl PackWorld {
     /// The whole world: the pack's scene plus every Build Mode object.
@@ -331,7 +334,19 @@ impl PackWorld {
                 manifest.id
             );
         }
-        Ok(Self { manifest, model })
+        let streamed = Streamed::build(&mut model);
+        if let Some(streamed) = &streamed {
+            eprintln!(
+                "Content pack {}: big world, streamed in {} cells of {CELL_SIZE} m",
+                manifest.id,
+                streamed.cells()
+            );
+        }
+        Ok(Self {
+            manifest,
+            model,
+            streamed,
+        })
     }
 }
 
@@ -569,14 +584,7 @@ pub fn split_into_cells(batches: Vec<crate::Batch>, cell: f32) -> Vec<crate::Bat
             out.push(batch);
             continue;
         }
-        let mut cells: std::collections::BTreeMap<(i32, i32), Vec<crate::Vertex>> =
-            std::collections::BTreeMap::new();
-        for tri in batch.vertices.as_chunks::<3>().0 {
-            let x = (tri[0].position[0] + tri[1].position[0] + tri[2].position[0]) / 3.0;
-            let z = (tri[0].position[2] + tri[1].position[2] + tri[2].position[2]) / 3.0;
-            let key = ((x / cell).floor() as i32, (z / cell).floor() as i32);
-            cells.entry(key).or_default().extend_from_slice(tri);
-        }
+        let cells = cells_of(&batch.vertices, cell);
         if cells.len() == 1 {
             out.push(batch);
             continue;
@@ -596,23 +604,167 @@ pub fn split_into_cells(batches: Vec<crate::Batch>, cell: f32) -> Vec<crate::Bat
     out
 }
 
+/// Triangles grouped by the `cell`-sized map square their centre is in
+/// (glTF x and z).
+fn cells_of(
+    vertices: &[crate::Vertex],
+    cell: f32,
+) -> std::collections::BTreeMap<(i32, i32), Vec<crate::Vertex>> {
+    let mut cells: std::collections::BTreeMap<(i32, i32), Vec<crate::Vertex>> =
+        std::collections::BTreeMap::new();
+    for tri in vertices.as_chunks::<3>().0 {
+        let x = (tri[0].position[0] + tri[1].position[0] + tri[2].position[0]) / 3.0;
+        let z = (tri[0].position[2] + tri[1].position[2] + tri[2].position[2]) / 3.0;
+        let key = ((x / cell).floor() as i32, (z / cell).floor() as i32);
+        cells.entry(key).or_default().extend_from_slice(tri);
+    }
+    cells
+}
+
+/// Worlds wider than this (metres, either way) are streamed around the
+/// player instead of loaded whole.
+pub const STREAM_EXTENT: f32 = 2000.0;
+/// Full detail (`Near` meshes) and collision are loaded this far round the
+/// player; beyond it only `GROUND_` meshes and `FAR_` stand-ins are drawn.
+pub const DETAIL_RADIUS: f32 = 700.0;
+
+/// The triangles of one drawn batch inside one map cell, in glTF space.
+struct CellBatch {
+    cell: (i32, i32),
+    reach: Reach,
+    key: String,
+    alpha: bool,
+    vertices: Vec<crate::Vertex>,
+}
+
+/// A big pack world cut into map cells.
+struct Streamed {
+    drawn: Vec<CellBatch>,
+    collision: Vec<((i32, i32), Vec<crate::Vertex>)>,
+}
+impl Streamed {
+    /// Cut `model` into cells when it is big enough to need it. The cut
+    /// geometry moves out of the model so it is kept only once.
+    fn build(model: &mut gltf_model::Model) -> Option<Self> {
+        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for v in model.drawn.iter().flat_map(|b| &b.vertices) {
+            lo = [lo[0].min(v.position[0]), lo[1].min(v.position[2])];
+            hi = [hi[0].max(v.position[0]), hi[1].max(v.position[2])];
+        }
+        let big = (hi[0] - lo[0]).max(hi[1] - lo[1]) > STREAM_EXTENT;
+        let still = model
+            .drawn
+            .iter()
+            .all(|b| !b.animated && b.uv_animation.is_none() && b.map_door.is_none());
+        if !big || !still || model.animation.is_some() {
+            return None;
+        }
+        let mut drawn = Vec::new();
+        for (i, batch) in std::mem::take(&mut model.drawn).into_iter().enumerate() {
+            let reach = model.reach.get(i).copied().unwrap_or_default();
+            for (cell, vertices) in cells_of(&batch.vertices, CELL_SIZE) {
+                drawn.push(CellBatch {
+                    cell,
+                    reach,
+                    key: batch.key.clone(),
+                    alpha: batch.alpha,
+                    vertices,
+                });
+            }
+        }
+        model.reach.clear();
+        let mut collision = Vec::new();
+        for batch in std::mem::take(&mut model.collision) {
+            collision.extend(cells_of(&batch.vertices, CELL_SIZE));
+        }
+        Some(Self { drawn, collision })
+    }
+    fn cells(&self) -> usize {
+        let mut cells: Vec<_> = self.drawn.iter().map(|d| d.cell).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        cells.len()
+    }
+    /// What to load with the player at `player` (glTF x, z): drawn batches
+    /// and collision, moved by `offset`.
+    fn around(&self, player: [f32; 2], offset: Vec3) -> (Vec<crate::Batch>, Vec<crate::Batch>) {
+        let distance = |(x, z): (i32, i32)| {
+            let cx = (x as f32 + 0.5) * CELL_SIZE - player[0];
+            let cz = (z as f32 + 0.5) * CELL_SIZE - player[1];
+            (cx * cx + cz * cz).sqrt()
+        };
+        let moved = |vertices: &[crate::Vertex]| {
+            vertices
+                .iter()
+                .map(|v| crate::Vertex {
+                    position: (Vec3::from_array(v.position) + offset).to_array(),
+                    ..*v
+                })
+                .collect::<Vec<_>>()
+        };
+        let batch = |key: &str, alpha: bool, vertices: Vec<crate::Vertex>| crate::Batch {
+            key: key.to_string(),
+            vertices,
+            alpha,
+            animated: false,
+            uv_animation: None,
+            map_door: None,
+            mlo_entity: None,
+        };
+        let drawn = self
+            .drawn
+            .iter()
+            .filter(|d| {
+                let near = distance(d.cell) <= DETAIL_RADIUS;
+                match d.reach {
+                    Reach::Always => true,
+                    Reach::Near => near,
+                    Reach::Far => !near,
+                }
+            })
+            .map(|d| batch(&d.key, d.alpha, moved(&d.vertices)))
+            .collect();
+        let solid: Vec<crate::Vertex> = self
+            .collision
+            .iter()
+            .filter(|(cell, _)| distance(*cell) <= DETAIL_RADIUS + CELL_SIZE)
+            .flat_map(|(_, vertices)| moved(vertices))
+            .collect();
+        (drawn, vec![batch("collision", false, solid)])
+    }
+}
+
 impl WorldSource for PackWorld {
     fn name(&self) -> &str {
         &self.manifest.name
     }
-    fn load(&mut self, _center: [f32; 2], origin: [f32; 2], _radius: f32) -> Result<Scene> {
-        // Packs load whole for now; streaming cells come later.
+    fn load(&mut self, center: [f32; 2], origin: [f32; 2], _radius: f32) -> Result<Scene> {
         let offset = Vec3::new(ANCHOR[0] - origin[0], 0.0, origin[1] - ANCHOR[1]);
-        let (batches, collision) = self.model.translated(offset);
+        let (batches, collision) = match &self.streamed {
+            // Big worlds: full detail and collision near the player only.
+            Some(streamed) => {
+                streamed.around([center[0] - ANCHOR[0], ANCHOR[1] - center[1]], offset)
+            }
+            None => {
+                let (batches, collision) = self.model.translated(offset);
+                // Leave out FAR_ stand-ins and cut big batches into map cells
+                // so the renderer can skip the cells the camera does not see.
+                let batches = batches
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| self.model.reach.get(*i) != Some(&Reach::Far))
+                    .map(|(_, b)| b)
+                    .collect();
+                (split_into_cells(batches, CELL_SIZE), collision)
+            }
+        };
         let collision = CollisionWorld::from_batches(&collision);
-        // Big worlds: cut every batch into map cells so the renderer can skip
-        // the cells the camera does not see.
-        let batches = split_into_cells(batches, CELL_SIZE);
         let textures: HashMap<_, _> = self.model.textures.clone();
+        let triangles = batches.iter().map(|b| b.vertices.len() / 3).sum();
         Ok(Scene {
             vehicle_handling: vehicle::Handling::default(),
             water: None,
-            triangles: self.model.triangles,
+            triangles,
             batches,
             textures,
             placements: 1,
@@ -629,6 +781,52 @@ impl WorldSource for PackWorld {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn big_worlds_stream_detail_near_the_player_and_stand_ins_far_away() {
+        use crate::gltf_model::{Model, Reach};
+        let tri = |x: f32, z: f32| {
+            [[x, 0.0, z], [x + 1.0, 0.0, z], [x, 0.0, z + 1.0]].map(|position| crate::Vertex {
+                position,
+                uv: [0.0; 2],
+                color: [1.0; 4],
+            })
+        };
+        // A 3 km world: something at the start and something 2.5 km away,
+        // each as detail, a far stand-in and ground.
+        let batch = |key: &str| crate::Batch {
+            key: key.into(),
+            vertices: [tri(10.0, 10.0), tri(2510.0, 10.0)].concat(),
+            alpha: false,
+            animated: false,
+            uv_animation: None,
+            map_door: None,
+            mlo_entity: None,
+        };
+        let mut model = Model {
+            drawn: vec![batch("detail"), batch("far"), batch("ground")],
+            reach: vec![Reach::Near, Reach::Far, Reach::Always],
+            collision: vec![batch("solid")],
+            ..Default::default()
+        };
+        let streamed = super::Streamed::build(&mut model).expect("a 2.5 km world streams");
+        assert!(model.drawn.is_empty(), "geometry is kept only once");
+        let (drawn, collision) = streamed.around([0.0, 0.0], glam::Vec3::ZERO);
+        let at = |key: &str| -> Vec<f32> {
+            drawn
+                .iter()
+                .filter(|b| b.key == key)
+                .map(|b| b.vertices[0].position[0])
+                .collect()
+        };
+        assert_eq!(at("detail"), vec![10.0]);
+        assert_eq!(at("far"), vec![2510.0]);
+        assert_eq!(at("ground").len(), 2);
+        assert_eq!(collision[0].vertices.len(), 3, "only nearby collision");
+        assert_eq!(Reach::from_name("NOCOL_GROUND_Roads"), Some(Reach::Always));
+        assert_eq!(Reach::from_name("FAR_Blocks"), Some(Reach::Far));
+        assert_eq!(Reach::from_name("Buildings"), None);
+    }
+
     #[test]
     fn big_batches_are_cut_into_map_cells() {
         let vertex = |x: f32, z: f32| crate::Vertex {

@@ -6,7 +6,7 @@ Run from the repository root with Blender 4.2+ (or the `bpy` Python module):
     python3 tools/blender/oslo/make_oslo.py            # with `pip install bpy`
 
 Options after `--` (or plain arguments with `python3`):
-    --out PATH       the .glb to write (default content/sare-rp-oslo/world.glb)
+    --out DIR        the pack folder to write (default content/sare-rp-oslo)
     --blend PATH     also save the editable .blend file
     --map PATH       write a top-down map PNG of what was built (no Blender render needed)
     --no-export      only build the scene
@@ -52,7 +52,7 @@ rng = random.Random(11)
 
 def args():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
-    opts = {'out': os.path.join(ROOT, 'content/sare-rp-oslo/world.glb'), 'blend': None, 'map': None,
+    opts = {'out': os.path.join(ROOT, 'content/sare-rp-oslo'), 'blend': None, 'map': None,
             'export': True}
     i = 0
     while i < len(argv):
@@ -312,7 +312,7 @@ def build_ground(images):
         for tx in range(0, W, TILE_PX):
             name = f'Ground_{tx // TILE_PX:02d}_{ty // TILE_PX:02d}'
             images[name] = ground_texture(tx, ty)
-            p = part(name, name)
+            p = part('GROUND_' + name, name)
             hx = min(tx + TILE_PX, W)
             hy = min(ty + TILE_PX, H)
             patch = HF[ty:hy + 1, tx:hx + 1]
@@ -336,9 +336,10 @@ def build_ground(images):
 # --- Roads ------------------------------------------------------------------
 
 def build_roads():
-    road = part('Roads', 'asphalt')
-    lines = part('RoadLines', 'paint', 'NOCOL_')
-    deck = part('Bridges', 'concrete')
+    # Roads are seen from far away: GROUND_ keeps them drawn to the horizon.
+    road = part('GROUND_Roads', 'asphalt')
+    lines = part('GROUND_RoadLines', 'paint', 'NOCOL_')
+    deck = part('GROUND_Bridges', 'concrete')
     for kind, line in ROAD_LINES.values():
         half = ROAD_WIDTH[kind] / 2
         left, right, zs = [], [], []
@@ -408,6 +409,9 @@ def build_blocks(kind_px, blocked):
     from skimage.measure import find_contours, label
     walls = part('Buildings', 'facade')
     flat_roofs = part('FlatRoofs', 'concrete')
+    # Far away the lots of a block merge into one plain box (FAR_: drawn only
+    # where the detailed buildings are not loaded).
+    far = part('FAR_Blocks', 'plain')
     city = np.isin(kind_px, [KIND_NAMES.index(k) for k in BLOCK_KINDS]) & ~blocked
     labels = label(city, connectivity=1)
     count = 0
@@ -440,6 +444,7 @@ def build_blocks(kind_px, blocked):
             bx0, by0, bx1, by1 = local.bounds
             nx = max(1, round((bx1 - bx0) / spacing))
             ny = max(1, round((by1 - by0) / spacing))
+            heights = []
             for i in range(nx):
                 for j in range(ny):
                     cell = box(bx0 + (bx1 - bx0) * i / nx, by0 + (by1 - by0) * j / ny,
@@ -460,7 +465,22 @@ def build_blocks(kind_px, blocked):
                             h = round(h / 3.2) * 3.2 + 1.0
                         colour = hexcol(rng.choice(PALETTES[k]))
                         walls.prism(ring, z0, z0 + 0.5 + h, colour, roof=flat_roofs)
+                        heights.append((g.area, h, z0, colour))
                         count += 1
+            if heights:
+                area = sum(e[0] for e in heights)
+                h = sum(e[0] * e[1] for e in heights) / area
+                z0 = min(e[2] for e in heights)
+                colour = tuple(sum(e[0] * e[3][c] for e in heights) / area * 0.9 for c in range(3)) + (1.0,)
+                # smooth the outline: no thin spikes where the block narrows
+                shape = poly.buffer(-4).buffer(4).simplify(3.0)
+                for g in getattr(shape, 'geoms', [shape]):
+                    if g.geom_type != 'Polygon' or g.area < 150:
+                        continue
+                    ring = list(g.exterior.coords)[:-1]
+                    if not g.exterior.is_ccw:
+                        ring.reverse()
+                    far.prism(ring, z0, z0 + 0.5 + h, colour, roof=far)
     return count
 
 
@@ -543,8 +563,9 @@ def gable(p, ring, z, rise, colour):
 # --- Landmarks --------------------------------------------------------------
 
 def build_landmarks():
-    p = part('Landmarks', 'plain')
-    glass = part('Glass', 'glass', 'NOCOL_')
+    # Landmarks are few triangles and seen from far away.
+    p = part('GROUND_Landmarks', 'plain')
+    glass = part('GROUND_Glass', 'glass', 'NOCOL_')
     for name, kind, (lx, ly), (w, d), angle in L.LANDMARKS:
         x, y = to_m(lx, ly)
         z = max(height_at(x, y), 0.0)
@@ -686,7 +707,7 @@ def write_map(path, ground):
     t = TILE_PX * TEX_SCALE
     canvas = np.zeros((tiles_y * t, tiles_x * t, 3))
     for name, rgb in ground.items():
-        _, tx, ty = name.split('_')
+        _, tx, ty = name.split('_')[-3:]
         canvas[int(ty) * t:(int(ty) + 1) * t, int(tx) * t:(int(tx) + 1) * t] = rgb
     img = Image.fromarray((canvas[:H * TEX_SCALE, :W * TEX_SCALE] * 255).astype(np.uint8))
     from PIL import ImageDraw
@@ -696,7 +717,7 @@ def write_map(path, ground):
     def P(x, y):
         px, py = to_px(x, y)
         return (px * s, py * s)
-    for key in ('FlatRoofs', 'Houses', 'Landmarks'):
+    for key in ('FlatRoofs', 'Houses', 'GROUND_Landmarks'):
         p = PARTS.get((key, ''))
         if not p:
             continue
@@ -721,6 +742,61 @@ def write_map(path, ground):
         d.line([P(*p) for p in line], fill=(250, 200, 60) if kind == 'motorway' else (235, 235, 235),
                width=int(ROAD_WIDTH[kind] / PX * s))
     img.save(path)
+
+
+BIN_CHUNK = 24 * 1024 * 1024    # each .bin stays small enough to share and download
+
+
+def export(out_dir):
+    """Write the pack: world.gltf, its geometry in world-N.bin files of at
+    most BIN_CHUNK bytes, one PNG per texture, and content.json.
+
+    Normals are left out (SARE uses the face normal, which is the same for
+    these flat-shaded boxes), which saves a quarter of the size."""
+    import json
+    import shutil
+    import tempfile
+    os.makedirs(out_dir, exist_ok=True)
+    for name in os.listdir(out_dir):
+        if name.endswith(('.bin', '.gltf', '.glb', '.png')):
+            os.remove(os.path.join(out_dir, name))
+    tmp = tempfile.mkdtemp()
+    bpy.ops.export_scene.gltf(filepath=os.path.join(tmp, 'world.gltf'), export_format='GLTF_SEPARATE',
+                              export_yup=True, export_apply=True, export_vertex_color='ACTIVE',
+                              export_all_vertex_colors=False, export_normals=False,
+                              export_texcoords=True, export_cameras=False, export_lights=False,
+                              export_extras=False, export_image_format='AUTO')
+    with open(os.path.join(tmp, 'world.gltf'), encoding='utf-8') as f:
+        doc = json.load(f)
+    with open(os.path.join(tmp, doc['buffers'][0]['uri']), 'rb') as f:
+        blob = f.read()
+    # Split the one buffer into chunks along buffer-view boundaries.
+    chunks, current = [], bytearray()
+    for view in doc['bufferViews']:
+        data = blob[view.get('byteOffset', 0):view.get('byteOffset', 0) + view['byteLength']]
+        if current and len(current) + len(data) > BIN_CHUNK:
+            chunks.append(current)
+            current = bytearray()
+        current += b'\0' * (-len(current) % 4)
+        view['buffer'] = len(chunks)
+        view['byteOffset'] = len(current)
+        current += data
+    chunks.append(current)
+    doc['buffers'] = []
+    for i, chunk in enumerate(chunks):
+        name = f'world-{i}.bin'
+        with open(os.path.join(out_dir, name), 'wb') as f:
+            f.write(chunk)
+        doc['buffers'].append({'uri': name, 'byteLength': len(chunk)})
+    for image in doc.get('images', []):
+        shutil.copy(os.path.join(tmp, image['uri']), os.path.join(out_dir, image['uri']))
+    with open(os.path.join(out_dir, 'world.gltf'), 'w', encoding='utf-8') as f:
+        json.dump(doc, f, separators=(',', ':'))
+    shutil.rmtree(tmp)
+    total = sum(os.path.getsize(os.path.join(out_dir, n)) for n in os.listdir(out_dir))
+    print(f'wrote {out_dir}: world.gltf, {len(chunks)} .bin files, '
+          f'{len(doc.get("images", []))} textures, {total / 1e6:.0f} MB')
+    write_manifest(os.path.join(out_dir, 'content.json'), 'world.gltf')
 
 
 # Where new players start: on Karl Johan, by Oslo S (px 760, 525).
@@ -760,18 +836,10 @@ def main():
     print(f'SARE RP Oslo: {len(objects)} objects, {n} buildings, {tris} triangles, '
           f'{W * PX / 1000:.1f} x {H * PX / 1000:.1f} km')
     for p in PARTS.values():
-        if p.faces and not p.name.startswith('Ground_'):
+        if p.faces and not p.name.startswith('GROUND_Ground_'):
             print(f'  {p.name}: {sum(len(f) - 2 for f in p.faces)} triangles')
     if opts['export']:
-        os.makedirs(os.path.dirname(opts['out']), exist_ok=True)
-        bpy.ops.export_scene.gltf(filepath=opts['out'], export_format='GLB', export_yup=True,
-                                  export_apply=True, export_vertex_color='ACTIVE',
-                                  export_all_vertex_colors=False, export_normals=True,
-                                  export_texcoords=True, export_cameras=False, export_lights=False,
-                                  export_extras=False, export_image_format='AUTO')
-        print('wrote', opts['out'], os.path.getsize(opts['out']), 'bytes')
-        write_manifest(os.path.join(os.path.dirname(opts['out']), 'content.json'),
-                       os.path.basename(opts['out']))
+        export(opts['out'])
     if opts['blend']:
         bpy.ops.wm.save_as_mainfile(filepath=opts['blend'])
     if opts['map']:

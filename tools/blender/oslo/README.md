@@ -22,17 +22,21 @@ python3 tools/blender/oslo/make_oslo.py --map oslo-map.png --blend oslo.blend
 sa-runtime --content content/sare-rp-oslo
 ```
 
-It writes `content/sare-rp-oslo/world.glb` and `content.json` (about 110 MB,
-so the folder is in `.gitignore`), a top-down map PNG and an editable
-`.blend`. Everything is made from code and is CC0.
+It writes the pack to `content/sare-rp-oslo/`: `world.gltf`, its geometry
+in `world-N.bin` files of at most 24 MB, one PNG per texture and
+`content.json`. That is about 90 MB, so the folder is in `.gitignore`.
+Optionally it also writes a top-down map PNG and an editable `.blend`.
+Everything is made from code and is CC0.
 
-The ground comes in 515 m tiles with their own small textures, and the
-engine cuts pack worlds into 250 m cells so it only draws what the camera
-sees (`sa_scene::content_pack::split_into_cells`).
+The world is streamed (see *Big worlds* in `docs/content-packs.md`):
+- **Within 700 m:** the detailed buildings and collision.
+- **To the horizon:** the `GROUND_` tiles, roads and landmarks.
+- **Beyond 700 m:** one plain `FAR_` box per city block.
+
+About 30 % of the triangles are loaded at a time.
 
 ## Next steps
 
-- Load the world in tiles around the player instead of all at once.
 - Replace boxes and landmarks with Meshy models, each cleaned up in Blender
   (fewer polygons, small textures, LODs, `COL_` collision) before import.
 - RP locations, jobs and 24+ spawn points for the Oslo server template.

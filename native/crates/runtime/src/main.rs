@@ -3346,6 +3346,8 @@ struct App {
     world_name: String,
     /// Where a content pack asks the player to start, in runtime space.
     spawn_eye: Option<Vec3>,
+    /// Where the first world region was loaded (world x, y).
+    first_region: [f32; 2],
     /// The pack's Build Mode layout, for its gameplay (not in Build Mode).
     pack_layout: Option<(PathBuf, sa_scene::world_layout::Layout)>,
     /// `--build`: the world folder Build Mode edits.
@@ -3633,6 +3635,7 @@ impl ApplicationHandler for App {
                 state.standalone = self.standalone;
                 state.pack_id = self.pack_id.clone();
                 state.world_name = self.world_name.clone();
+                state.region = self.first_region;
                 if let Some((folder, layout)) = &self.pack_layout {
                     let play = play_logic::PlayLogic::pack(layout, folder);
                     if let Some(pose) = play.logic.spawn() {
@@ -6286,6 +6289,8 @@ fn run() -> Result<()> {
             .map(|[x, y, z]| Vec3::new(x - ORIGIN[0], z + 2.0, ORIGIN[1] - y)),
         _ => None,
     };
+    // Big pack worlds stream around the player: load where they start.
+    let first_region = spawn_eye.map_or(ORIGIN, |eye| [ORIGIN[0] + eye.x, ORIGIN[1] - eye.z]);
     let mut testbed_world = standalone_world.take();
     if let Some(loader) = &mut loader {
         if !args.iter().any(|a| a == "--no-mods") {
@@ -6304,7 +6309,7 @@ fn run() -> Result<()> {
     } else if first_model {
         sa_scene::load_first_model(&game)?
     } else if let Some(world) = testbed_world.as_mut() {
-        world.load(ORIGIN, ORIGIN, RADIUS)?
+        world.load(first_region, ORIGIN, RADIUS)?
     } else {
         loader.as_mut().unwrap().load(
             if args.iter().any(|a| a == "--smoke-neon") {
@@ -6596,6 +6601,7 @@ fn run() -> Result<()> {
         pack_id,
         world_name,
         spawn_eye: spawn_eye.filter(|_| build_folder.is_none()),
+        first_region,
         pack_layout: match (&standalone_source, &build_folder) {
             (Some(sa_scene::content::ContentSource::Pack(folder)), None) => {
                 play_logic::load_pack(folder).map(|layout| (folder.clone(), layout))

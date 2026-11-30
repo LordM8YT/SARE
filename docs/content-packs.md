@@ -205,11 +205,34 @@ Tips for good collision:
 
 ## Size and performance
 
-A pack loads whole when the game starts (no streaming yet), so keep it
-modest: tens of thousands of triangles run well on weak PCs; the hard limit
-is 4 million. Big ground planes are fine. Join objects that share a material
-(Ctrl+J in Blender): SARE draws one batch per texture, so fewer textures is
-faster.
+Small packs load whole. Tens of thousands of triangles run well on weak PCs,
+and the hard limit is 4 million. Big ground planes are fine. Join objects
+that share a material (Ctrl+J in Blender): SARE draws one batch per texture,
+so fewer textures is faster. SARE also cuts big batches into 250 m map cells,
+so it skips whatever the camera does not see.
+
+### Big worlds (wider than 2 km)
+
+Worlds wider than 2 km are **streamed**. Full detail and collision are
+loaded only within 700 m of the player, and the world reloads in the
+background as the player moves. Name your objects (or their meshes) to say
+how far each one reaches:
+
+| Name starts with | Drawn | Solid |
+| --- | --- | --- |
+| *(anything else)* | within 700 m | within 700 m |
+| `GROUND_` or `TERRAIN_` | to the horizon | within 700 m |
+| `FAR_` | only beyond 700 m, where the detail is not loaded | never |
+
+Use `GROUND_` for terrain, water, main roads and landmarks people should
+see from far away. Use `FAR_` for cheap stand-ins, for example one plain box
+per city block. `COL_` and `NOCOL_` still go first (`NOCOL_GROUND_Lines`).
+Small worlds leave out `FAR_` objects.
+
+A big world can be a `.gltf` with several `.bin` files and PNG textures
+beside it instead of one `.glb`. Each file then stays small enough for
+servers to send to joining players (at most 64 MB per file, 256 MB per
+pack). See `tools/blender/oslo/` for a 9 × 7 km example.
 
 ## Licences and what you may include
 
