@@ -551,6 +551,51 @@ impl AssetResolver {
     }
 }
 
+/// Side of the square map cells pack worlds are cut into for culling, in metres.
+pub const CELL_SIZE: f32 = 250.0;
+
+/// Cut still batches into `cell`-sized squares (by triangle centre) so each
+/// piece gets its own bounds. Small worlds that fit in one cell stay as they
+/// are; animated batches, doors and room batches are never cut.
+pub fn split_into_cells(batches: Vec<crate::Batch>, cell: f32) -> Vec<crate::Batch> {
+    let mut out = Vec::with_capacity(batches.len());
+    for batch in batches {
+        if batch.animated
+            || batch.uv_animation.is_some()
+            || batch.map_door.is_some()
+            || batch.mlo_entity.is_some()
+            || batch.vertices.len() < 3 * 2048
+        {
+            out.push(batch);
+            continue;
+        }
+        let mut cells: std::collections::BTreeMap<(i32, i32), Vec<crate::Vertex>> =
+            std::collections::BTreeMap::new();
+        for tri in batch.vertices.as_chunks::<3>().0 {
+            let x = (tri[0].position[0] + tri[1].position[0] + tri[2].position[0]) / 3.0;
+            let z = (tri[0].position[2] + tri[1].position[2] + tri[2].position[2]) / 3.0;
+            let key = ((x / cell).floor() as i32, (z / cell).floor() as i32);
+            cells.entry(key).or_default().extend_from_slice(tri);
+        }
+        if cells.len() == 1 {
+            out.push(batch);
+            continue;
+        }
+        for vertices in cells.into_values() {
+            out.push(crate::Batch {
+                key: batch.key.clone(),
+                vertices,
+                alpha: batch.alpha,
+                animated: false,
+                uv_animation: None,
+                map_door: None,
+                mlo_entity: None,
+            });
+        }
+    }
+    out
+}
+
 impl WorldSource for PackWorld {
     fn name(&self) -> &str {
         &self.manifest.name
@@ -560,6 +605,9 @@ impl WorldSource for PackWorld {
         let offset = Vec3::new(ANCHOR[0] - origin[0], 0.0, origin[1] - ANCHOR[1]);
         let (batches, collision) = self.model.translated(offset);
         let collision = CollisionWorld::from_batches(&collision);
+        // Big worlds: cut every batch into map cells so the renderer can skip
+        // the cells the camera does not see.
+        let batches = split_into_cells(batches, CELL_SIZE);
         let textures: HashMap<_, _> = self.model.textures.clone();
         Ok(Scene {
             vehicle_handling: vehicle::Handling::default(),
@@ -581,6 +629,35 @@ impl WorldSource for PackWorld {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn big_batches_are_cut_into_map_cells() {
+        let vertex = |x: f32, z: f32| crate::Vertex {
+            position: [x, 0.0, z],
+            uv: [0.0, 0.0],
+            color: [1.0; 4],
+        };
+        let mut vertices = Vec::new();
+        for i in 0..4096 {
+            // half the triangles near the origin, half 1 km away
+            let x = if i % 2 == 0 { 10.0 } else { 1010.0 };
+            vertices.extend([vertex(x, 0.0), vertex(x + 1.0, 0.0), vertex(x, 1.0)]);
+        }
+        let batch = crate::Batch {
+            key: "ground".into(),
+            vertices,
+            alpha: false,
+            animated: false,
+            uv_animation: None,
+            map_door: None,
+            mlo_entity: None,
+        };
+        let cut = super::split_into_cells(vec![batch], super::CELL_SIZE);
+        assert_eq!(cut.len(), 2);
+        assert!(cut
+            .iter()
+            .all(|b| b.key == "ground" && b.vertices.len() == 3 * 2048));
+    }
+
     use super::*;
     use crate::gltf_model::tests::quad_glb;
 
