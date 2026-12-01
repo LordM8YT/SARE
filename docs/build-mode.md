@@ -342,6 +342,14 @@ Select one and its **Properties** show:
   instead of stretched ones. Transparency 1 makes a part invisible but
   still solid, for invisible walls; turn Collision off for a part players
   walk through.
+- **Building materials** turn a Block part into a whole building:
+  Apartment, Apartment + shops, Brick apartment, Brick + shops, Office
+  glass, Flats, Warehouse and Wooden house. The walls get windows in whole
+  bays and floors whatever size you drag the block to (a wall never ends
+  in half a window), "+ shops" materials put shop fronts in the ground
+  floor, and the top is a flat roof. Paint plaster and wood with the
+  colour; brick and glass look best near white. On other shapes these
+  materials draw as plain plaster.
 
 Select several parts to give them all the same shape, colour or material
 in one step. Parts are solid when played, also on servers, and scripts can

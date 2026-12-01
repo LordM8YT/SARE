@@ -397,6 +397,7 @@ impl PackWorld {
                 for problem in &report.problems {
                     eprintln!("Content pack {}: {problem}", manifest.id);
                 }
+                merge_still(&mut model);
             }
         }
         let scene_name = manifest.world.scene.as_deref().unwrap_or("the layout");
@@ -447,6 +448,47 @@ impl PackWorld {
             props,
         })
     }
+}
+
+/// Join still batches that share a texture, transparency and reach, so a
+/// world of thousands of parts draws in a few batches per texture (they are
+/// cut into map cells afterwards). Animated, door and room batches stay.
+pub fn merge_still(model: &mut gltf_model::Model) {
+    let mut order: Vec<(String, bool, gltf_model::Reach)> = Vec::new();
+    let mut joined: HashMap<(String, bool, gltf_model::Reach), crate::Batch> = HashMap::new();
+    let mut kept = Vec::new();
+    let mut kept_reach = Vec::new();
+    for (i, batch) in std::mem::take(&mut model.drawn).into_iter().enumerate() {
+        let reach = model.reach.get(i).copied().unwrap_or_default();
+        if batch.animated
+            || batch.uv_animation.is_some()
+            || batch.map_door.is_some()
+            || batch.mlo_entity.is_some()
+        {
+            kept.push(batch);
+            kept_reach.push(reach);
+            continue;
+        }
+        let key = (batch.key.clone(), batch.alpha, reach);
+        match joined.get_mut(&key) {
+            Some(into) => into.vertices.extend(batch.vertices),
+            None => {
+                order.push(key.clone());
+                joined.insert(key, batch);
+            }
+        }
+    }
+    for key in order {
+        let reach = key.2;
+        kept.push(joined.remove(&key).expect("every key was joined"));
+        kept_reach.push(reach);
+    }
+    model.drawn = kept;
+    model.reach = if kept_reach.iter().all(|r| *r == gltf_model::Reach::Near) {
+        Vec::new()
+    } else {
+        kept_reach
+    };
 }
 
 /// The pack's own scene (and separate collision file), or an empty model
@@ -984,6 +1026,51 @@ mod tests {
     }
     const GOOD: &str = r#"{"id":"tiny","name":"Tiny","version":"1.0.0","license":"CC0-1.0",
         "world":{"scene":"world.glb","spawn":[0,0,0]}}"#;
+
+    #[test]
+    fn many_parts_draw_in_one_batch_per_texture() {
+        use crate::world_layout::{Node, Part, PartMaterial, PartShape};
+        let dir = std::env::temp_dir().join(format!("sare-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(MANIFEST),
+            r#"{"id":"parts","name":"Parts","version":"1.0.0","license":"CC0-1.0",
+                "world":{"layout":"layout.json","spawn":[0,0,0]}}"#,
+        )
+        .unwrap();
+        let mut layout = world_layout::Layout::default();
+        for i in 0..50 {
+            let id = layout.allocate_id();
+            let mut part = Part::new(PartShape::Block, [10.0, 10.0, 12.0]);
+            part.material = if i % 2 == 0 {
+                PartMaterial::ApartmentShops
+            } else {
+                PartMaterial::Concrete
+            };
+            let mut node = Node::object(
+                id,
+                format!("Block {i}"),
+                world_layout::AssetRef::Builtin("part".into()),
+                world_layout::Transform::at([i as f32 * 12.0, 0.0, 0.0]),
+            );
+            node.part = Some(part);
+            layout.nodes.push(node);
+        }
+        layout.write(&dir.join("layout.json")).unwrap();
+        let world = PackWorld::open(&dir).unwrap();
+        let mut keys: Vec<_> = world.model.drawn.iter().map(|b| b.key.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "builtin:facade/apartment",
+                "builtin:facade/shopfront",
+                "builtin:material/concrete"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn map_images_are_cut_into_pieces_placed_in_the_world() {

@@ -50,6 +50,11 @@ pub fn opacity(part: &Part) -> f32 {
 
 /// The part as a model in glTF space (Y up), drawn and solid.
 pub fn model(part: &Part) -> Model {
+    if let (PartShape::Block, Some(facade)) =
+        (&part.shape, crate::facade::Facade::of(&part.material))
+    {
+        return building(part, &facade);
+    }
     let triangles = shape_triangles(&part.shape, part.size.map(|s| s.max(Part::MIN_SIZE)));
     let alpha = opacity(part);
     let key = texture_key(&part.material);
@@ -89,6 +94,59 @@ pub fn model(part: &Part) -> Model {
             Vec::new()
         },
         textures: HashMap::from([(key.clone(), texture(&part.material))]),
+        triangles: if alpha > 0.0 { count } else { 0 },
+        animation: None,
+    }
+}
+
+/// A Block part with a building material: walls in whole bays and floors,
+/// shop fronts and a flat roof, each its own batch.
+fn building(part: &Part, facade: &crate::facade::Facade) -> Model {
+    use crate::facade;
+    let alpha = opacity(part);
+    let to_gltf = |p: Vec3| Vec3::new(p.x, p.z, -p.y);
+    let size = part.size.map(|s| s.max(Part::MIN_SIZE));
+    let mut textures = HashMap::new();
+    let mut drawn = Vec::new();
+    let mut solid = Vec::new();
+    for piece in facade::block(facade, size) {
+        let vertices = facade::vertices(&piece, part.color, alpha, shade, to_gltf);
+        let texture = if piece.key == facade::ROOF_KEY {
+            texture(&PartMaterial::Concrete)
+        } else {
+            let style = facade::Style::ALL
+                .into_iter()
+                .find(|s| s.key() == piece.key)
+                .expect("facade pieces use facade styles");
+            facade::texture(style)
+        };
+        textures.insert(piece.key.clone(), texture);
+        solid.extend_from_slice(&vertices);
+        drawn.push(Batch {
+            key: piece.key,
+            vertices,
+            alpha: alpha < 1.0,
+            animated: false,
+            uv_animation: None,
+            map_door: None,
+            mlo_entity: None,
+        });
+    }
+    let count = solid.len() / 3;
+    Model {
+        collision: vec![Batch {
+            key: texture_key(&part.material),
+            vertices: solid,
+            alpha: false,
+            animated: false,
+            uv_animation: None,
+            map_door: None,
+            mlo_entity: None,
+        }],
+        reach: Vec::new(),
+        water: Vec::new(),
+        drawn: if alpha > 0.0 { drawn } else { Vec::new() },
+        textures,
         triangles: if alpha > 0.0 { count } else { 0 },
         animation: None,
     }
@@ -308,6 +366,15 @@ pub fn texture(material: &PartMaterial) -> Texture {
             let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
             let value = match known(material) {
                 PartMaterial::Smooth | PartMaterial::Glass | PartMaterial::Other(_) => 1.0,
+                // Building materials on other shapes than a block: plaster.
+                PartMaterial::Apartment
+                | PartMaterial::ApartmentShops
+                | PartMaterial::BrickApartment
+                | PartMaterial::BrickShops
+                | PartMaterial::Office
+                | PartMaterial::Flats
+                | PartMaterial::Warehouse
+                | PartMaterial::House => 0.93 + 0.04 * noise(x / 3, y / 3, 12),
                 PartMaterial::Plastic => 0.96 + 0.04 * noise(x / 4, y / 4, 1),
                 PartMaterial::Concrete => {
                     0.78 + 0.12 * noise(x / 3, y / 3, 2) + 0.08 * noise(x, y, 3)

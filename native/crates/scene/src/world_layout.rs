@@ -607,11 +607,22 @@ pub enum PartMaterial {
     Metal,
     /// See-through even with Transparency 0.
     Glass,
+    /// Building fronts: windows in whole bays and floors, whatever the
+    /// part's size, and a flat roof on top (see `part::Facade`).
+    Apartment,
+    /// An apartment block with shop fronts in the ground floor.
+    ApartmentShops,
+    BrickApartment,
+    BrickShops,
+    Office,
+    Flats,
+    Warehouse,
+    House,
     #[serde(untagged)]
     Other(String),
 }
 impl PartMaterial {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 16] = [
         Self::Plastic,
         Self::Smooth,
         Self::Concrete,
@@ -620,6 +631,14 @@ impl PartMaterial {
         Self::Tiles,
         Self::Metal,
         Self::Glass,
+        Self::Apartment,
+        Self::ApartmentShops,
+        Self::BrickApartment,
+        Self::BrickShops,
+        Self::Office,
+        Self::Flats,
+        Self::Warehouse,
+        Self::House,
     ];
     pub fn label(&self) -> &str {
         match self {
@@ -631,6 +650,14 @@ impl PartMaterial {
             Self::Tiles => "Tiles",
             Self::Metal => "Metal",
             Self::Glass => "Glass",
+            Self::Apartment => "Apartment",
+            Self::ApartmentShops => "Apartment + shops",
+            Self::BrickApartment => "Brick apartment",
+            Self::BrickShops => "Brick + shops",
+            Self::Office => "Office glass",
+            Self::Flats => "Flats",
+            Self::Warehouse => "Warehouse",
+            Self::House => "Wooden house",
             Self::Other(name) => name,
         }
     }
