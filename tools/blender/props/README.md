@@ -43,6 +43,9 @@ the player only (see *Props placed many times* in `docs/content-packs.md`).
 
 ## Licence
 
-Made with [Meshy](https://www.meshy.ai) on the project owner's paid plan, so
-the models belong to the project and need no credit line. They ship under
-CC0 like the rest of the map generator.
+Made with Meshy (https://www.meshy.ai) on the project owner's paid Meshy plan
+(confirmed 2026-12-01). Under Meshy's terms the account owner owns output made
+on a paid plan, so the models need no CC BY credit and ship under the SARE
+project's terms. A thank-you line is still welcome in pack descriptions:
+"Props made with Meshy (meshy.ai), cleaned in Blender by SARE contributors."
+The clean-up scripts are CC0 like the rest of the generator.
