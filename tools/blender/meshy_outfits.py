@@ -250,6 +250,44 @@ def _face_forward(action, root):
     _set_keys(curves, {f: [q.w, q.x, q.y, q.z] for f, q in fixed.items()})
 
 
+def _small_atlas(pixels, width, height):
+    """The atlas as a packed PNG image. With Pillow installed it is cut to
+    256 colours (a palette PNG, about a third of the size), which the
+    photo-like Meshy textures barely show at 512 px."""
+    atlas = bpy.data.images.new('outfits', width, height, alpha=False)
+    atlas.pixels = pixels
+    atlas.file_format = 'PNG'
+    try:
+        from PIL import Image
+    except ImportError:
+        atlas.pack()
+        return atlas
+    import tempfile
+    folder = tempfile.mkdtemp()
+    path = os.path.join(folder, 'outfits.png')
+    atlas.filepath_raw = path
+    atlas.save()
+    bpy.data.images.remove(atlas)
+    image = Image.open(path).convert('RGB')
+    image.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(path, optimize=True)
+    atlas = bpy.data.images.load(path)
+    atlas.name = 'outfits'
+    atlas.pack()
+    return atlas
+
+
+def _drop_scale(action):
+    """Bone scale keys: the Meshy clips key them on every bone, unused."""
+    if hasattr(action, 'fcurves'):
+        bags = [action.fcurves]
+    else:
+        bags = [bag.fcurves for layer in action.layers for strip in layer.strips
+                for bag in strip.channelbags]
+    for curves in bags:
+        for curve in [c for c in curves if c.data_path.endswith('.scale')]:
+            curves.remove(curve)
+
+
 def _specs(folder):
     listed = os.path.join(folder, 'outfits.json')
     if os.path.exists(listed):
@@ -332,6 +370,7 @@ def add_outfits(folder, clip_names):
             if abs(factor - 1.0) > 1e-3:
                 _scale_action(action, factor)
             _in_place(action, rig)
+            _drop_scale(action)
             if clip == 'idle':
                 _face_forward(action, next(b for b in rig.data.bones if b.parent is None))
             track = rig.animation_data.nla_tracks.new()
@@ -341,10 +380,7 @@ def add_outfits(folder, clip_names):
         print(f'outfits: {body.name} ({label}) '
               f'{sum(len(p.vertices) - 2 for p in body.data.polygons)} triangles')
 
-    atlas = bpy.data.images.new('outfits', width, rows * TILE, alpha=False)
-    atlas.pixels = atlas_pixels
-    atlas.file_format = 'PNG'
-    atlas.pack()
+    atlas = _small_atlas(atlas_pixels, width, rows * TILE)
     nodes = material.node_tree.nodes
     tex = nodes.new('ShaderNodeTexImage')
     tex.image = atlas

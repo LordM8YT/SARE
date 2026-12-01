@@ -38,7 +38,7 @@ The pack also has (version 1.1.0):
   [Meshy](https://www.meshy.ai) (men: casual, police, mechanic; women:
   casual, paramedic, business), cleaned up by
   `tools/blender/meshy_outfits.py` (`--outfits DIR` with the raw Meshy
-  files) to 3 000 triangles each and one shared 2048 x 1024 texture.
+  files) to 3 000 triangles each and one shared 2048 x 1024 texture (256 colours).
   Credit: character models created with Meshy (meshy.ai).
 - `vehicles/*.glb`: nine cars (compact, sedan, pickup, SUV, sports, police,
   ambulance, taxi, tow truck) with separate wheels and a paintable body,

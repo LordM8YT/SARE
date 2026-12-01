@@ -99,7 +99,9 @@ class RpTownPackTests(unittest.TestCase):
     def test_characters_have_both_bodies_every_style_and_the_clips(self):
         manifest = json.loads((PACK / 'content.json').read_text(encoding='utf-8'))
         document, size = glb_document(PACK / manifest['characters'])
-        self.assertLess(size, 2_000_000)
+        # Mix-and-match bodies plus six rigged, textured outfits (Meshy),
+        # with a 256-colour atlas and 15 fps clips.
+        self.assertLess(size, 5_000_000)
         names = [n.get('name', '') for n in document['nodes'] if 'mesh' in n]
         config = (RP / 'sare_rp_core/shared/config.lua').read_text(encoding='utf-8')
         for slot, constant in (('hair', 'HAIR'), ('top', 'TOPS'), ('pants', 'PANTS'), ('shoes', 'SHOES')):
