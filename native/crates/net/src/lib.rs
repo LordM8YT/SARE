@@ -1788,13 +1788,15 @@ mod tests {
     fn address() -> SocketAddr {
         "127.0.0.1:0".parse().unwrap()
     }
-    fn wait(mut condition: impl FnMut() -> bool) {
+    fn wait(condition: impl FnMut() -> bool) {
+        wait_up_to(Duration::from_secs(5), condition);
+    }
+    /// For tests with many sessions: on a busy CI runner, with the other
+    /// tests running alongside, 30 players take longer than 5 s to connect.
+    fn wait_up_to(limit: Duration, mut condition: impl FnMut() -> bool) {
         let start = Instant::now();
         while !condition() {
-            assert!(
-                start.elapsed() < Duration::from_secs(5),
-                "network test timed out"
-            );
+            assert!(start.elapsed() < limit, "network test timed out");
             thread::sleep(Duration::from_millis(10));
         }
     }
@@ -2144,7 +2146,8 @@ mod tests {
             position: [i as f32 * 100.0, 3.0, 0.0],
             ..Pose::default()
         };
-        wait(|| {
+        let slow = Duration::from_secs(30);
+        wait_up_to(slow, || {
             for (i, client) in clients.iter().enumerate() {
                 client.update(pose(i));
             }
@@ -2164,13 +2167,13 @@ mod tests {
         };
         let mut first: Vec<_> = (0..SNAPSHOT_PEERS).map(|i| format!("Player{i}")).collect();
         first.sort();
-        wait(|| names(&clients[0]) == first);
+        wait_up_to(slow, || names(&clients[0]) == first);
         let last = &clients[players - 1];
         let mut far: Vec<_> = (players - SNAPSHOT_PEERS..players)
             .map(|i| format!("Player{i}"))
             .collect();
         far.sort();
-        wait(|| names(last) == far);
+        wait_up_to(slow, || names(last) == far);
         let ids: Vec<u32> = report(last).peers.iter().map(|p| p.id).collect();
         assert!(
             ids.windows(2).all(|w| w[0] < w[1]),
