@@ -7,10 +7,27 @@ impl Menu {
             .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-28.0, 26.0))
             .interactable(false)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(ui_theme::SURFACE)
-                    .corner_radius(3)
-                    .inner_margin(12)
+                let card = egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(
+                        ui_theme::SURFACE.r(),
+                        ui_theme::SURFACE.g(),
+                        ui_theme::SURFACE.b(),
+                        236,
+                    ))
+                    .stroke(egui::Stroke::new(1.0, ui_theme::SURFACE_HIGH))
+                    .corner_radius(8)
+                    .shadow(egui::Shadow {
+                        offset: [0, 4],
+                        blur: 14,
+                        spread: 0,
+                        color: Color32::from_black_alpha(110),
+                    })
+                    .inner_margin(egui::Margin {
+                        left: 16,
+                        right: 12,
+                        top: 10,
+                        bottom: 10,
+                    })
                     .show(ui, |ui| {
                         ui.set_width(210.0 * scale);
                         ui.spacing_mut().item_spacing.y = 5.0;
@@ -63,19 +80,22 @@ impl Menu {
                         if let Some((name, loaded, spare, _, reloading)) = &self.weapon_hud {
                             ui.separator();
                             ui.label(RichText::new(name).size(15.0 * scale).color(WHITE));
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(format!("{loaded:02}"))
-                                        .size(27.0 * scale)
-                                        .color(GOLD)
-                                        .strong(),
-                                );
-                                ui.label(
-                                    RichText::new(format!("/ {spare}"))
-                                        .size(15.0 * scale)
-                                        .color(MUTED),
-                                );
-                            });
+                            // Fists and melee weapons have no ammunition to count.
+                            if *loaded > 0 || *spare > 0 || *reloading {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("{loaded:02}"))
+                                            .size(27.0 * scale)
+                                            .color(GOLD)
+                                            .strong(),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!("/ {spare}"))
+                                            .size(15.0 * scale)
+                                            .color(MUTED),
+                                    );
+                                });
+                            }
                             if *reloading {
                                 ui.label(
                                     RichText::new("Reloading…").size(12.0 * scale).color(GOLD),
@@ -85,10 +105,10 @@ impl Menu {
                         if self.network_active {
                             ui.separator();
                             ui.label(
-                                RichText::new(format!(
-                                    "{} / 20 players",
-                                    self.network_players.len()
-                                ))
+                                RichText::new(match self.network_players.len() {
+                                    1 => "1 player online".to_string(),
+                                    n => format!("{n} players online"),
+                                })
                                 .size(13.0 * scale)
                                 .color(ui_theme::SUCCESS),
                             );
@@ -106,6 +126,16 @@ impl Menu {
                             }
                         }
                     });
+                // A gold strip down the left edge, like the script UI cards.
+                let rect = card.response.rect;
+                ui.painter().rect_filled(
+                    Rect::from_min_max(
+                        rect.left_top() + Vec2::new(0.0, 6.0),
+                        Pos2::new(rect.left() + 3.5, rect.bottom() - 6.0),
+                    ),
+                    2.0,
+                    GOLD,
+                );
             });
     }
 
