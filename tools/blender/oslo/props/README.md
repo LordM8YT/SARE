@@ -43,10 +43,9 @@ the player only (see *Props placed many times* in `docs/content-packs.md`).
 
 ## Licence
 
-Made with Meshy (https://www.meshy.ai). Who owns Meshy output depends on the
-plan of the account that made it (Meshy pricing page and terms, read
-2026-12-01): on a paid plan the account owner owns the models; on the free
-plan they are CC BY 4.0 and must credit Meshy. Until the plan is confirmed,
-keep this credit line with the models and in the pack description:
+Made with Meshy (https://www.meshy.ai) on the project owner's paid Meshy plan
+(confirmed 2026-12-01). Under Meshy's terms the account owner owns output made
+on a paid plan, so the models need no CC BY credit and ship under the SARE
+project's terms. A thank-you line is still welcome in pack descriptions:
 "Props made with Meshy (meshy.ai), cleaned in Blender by SARE contributors."
 The clean-up scripts are CC0 like the rest of the generator.
