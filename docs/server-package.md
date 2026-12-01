@@ -25,7 +25,7 @@ start-relay.*      optional relay for a server browser and join codes
      Town* on the launcher's Servers page). Scripts are in
      `server-data/resources/[sare-rp]`.
    Without a console (hosting panels, systemd) pass
-   `+set sv_template sare-rp`, `sare-rp-oslo`, `sarebox` or `freeroam`; with none of them,
+   `+set sv_template sare-rp`, `sare-rp-fjordvik`, `sarebox` or `freeroam`; with none of them,
    Freeroam is created.
 3. Edit `server-data/server.cfg` (name, slots, rcon password, admins) and
    restart. To pick another template later, rename `server.cfg` and start again.

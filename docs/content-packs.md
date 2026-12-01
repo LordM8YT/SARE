@@ -290,13 +290,13 @@ of times go in a **props file** instead of the world model. Set
 
 Each prop is loaded once. In a streamed world SARE builds the copies within
 700 m of the player only, each at the level for its distance, so a map can
-hold tens of thousands of trees. Small worlds draw every copy at full
-detail. Limits: 256 props, 4 levels each, a million copies.
+hold tens of thousands of trees. Small worlds draw every copy,
+each at the level for its distance too. Limits: 256 props, 4 levels each, a million copies.
 
 A big world can be a `.gltf` with several `.bin` files and PNG textures
 beside it instead of one `.glb`. Each file then stays small enough for
 servers to send to joining players (at most 64 MB per file, 256 MB per
-pack). See `tools/blender/oslo/` for a 9 × 7 km example.
+pack).
 
 ## Licences and what you may include
 

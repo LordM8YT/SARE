@@ -15,7 +15,7 @@ Oslo map:
    detailed mesh ``NOCOL_`` so players collide with the cheap shape only.
    Small decoration (bushes) gets no collision at all.
 
-Output per prop, in ``tools/blender/oslo/props/models/``:
+Output per prop, in ``tools/blender/props/models/``:
 ``<name>.glb`` with the nodes ``<name>_LOD0``, ``<name>_LOD1``,
 ``<name>_LOD2`` (all ``NOCOL_``) and ``COL_<name>`` (if solid), sharing one
 512 px texture. ``props.json`` lists sizes and triangle counts.
@@ -23,7 +23,7 @@ Output per prop, in ``tools/blender/oslo/props/models/``:
 Run::
 
     pip install bpy==5.1.2
-    python3 tools/blender/oslo/props/clean_props.py RAW_DIR [--only NAME ...]
+    python3 tools/blender/props/clean_props.py RAW_DIR [--only NAME ...]
 
 ``RAW_DIR`` holds one folder per prop with the Meshy GLB inside, as written by
 ``meshy download --output-dir RAW_DIR/<name>``.
@@ -70,12 +70,33 @@ PROPS = {
     'villa_wood':    (8.5,  'box', 1500, 300),
     'boathouse_red': (5.0,  'box', 1000, 200),
     'ev_charger':    (1.6,  'box', 500, 100),
+    # Fjordvik buildings and building details.
+    'house_red_farm':       (8.5,  'box', 1500, 300),
+    'house_sveitser_white': (9.0,  'box', 1500, 300),
+    'house_yellow':         (7.5,  'box', 1500, 300),
+    'house_bluegrey':       (8.5,  'box', 1500, 300),
+    'house_funkis_white':   (7.0,  'box', 1500, 300),
+    'house_terrace_row':    (8.5,  'box', 1600, 300),
+    'church_wood_white':    (24.0, 'box', 1600, 300),
+    'lighthouse_harbour':   (14.0, 'box', 1000, 200),
+    'hotel_brick_corner':   (18.0, 'box', 1600, 300),
+    'balcony_railing':      (1.2,  'box', 500, 100),
+    'entrance_canopy':      (3.0,  'box', 500, 100),
+    'awning_striped':       (1.2,  'none', 500, 100),
+    'chimney_roof':         (1.5,  'box', 300, 60),
+    'ac_unit_roof':         (1.0,  'box', 300, 60),
+    'fence_garden_wood':    (1.0,  'box', 400, 80),
+    'playground_set':       (3.0,  'box', 1500, 300),
 }
 
 
 # Trees made of many small loose leaf cards: their LOD1 keeps a share of the
 # cards instead of decimating them.
 THIN_LEAVES = {'tree_birch'}
+
+# Buildings are seen from far away, where a convex hull looks wrong (roofs and
+# corners melt away); their LODs stay decimated copies even when that stalls.
+BUILDINGS = ('house_', 'church_', 'hotel_', 'lighthouse_')
 
 
 def reset():
@@ -409,8 +430,9 @@ def clean(name, src):
             l1 = copy_lod(obj, f'NOCOL_{name}_LOD1', lod1, hull=False)
         l2 = tree_proxy(obj, f'NOCOL_{name}_LOD2', image, lod2)
     else:
-        l1 = copy_lod(obj, f'NOCOL_{name}_LOD1', lod1)
-        l2 = copy_lod(obj, f'NOCOL_{name}_LOD2', lod2)
+        hull = not name.startswith(BUILDINGS)
+        l1 = copy_lod(obj, f'NOCOL_{name}_LOD1', lod1, hull)
+        l2 = copy_lod(obj, f'NOCOL_{name}_LOD2', lod2, hull)
     c = collision(name, col, size)
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, f'{name}.glb')
