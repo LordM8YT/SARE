@@ -10,6 +10,8 @@ Options after `--`:
     --out PATH       the .glb to write (default content/sare-rp-town/characters.glb)
     --blend PATH     also save the editable .blend file
     --render PATH    render a line-up of characters with different looks (Cycles, CPU)
+    --outfits DIR    add rigged, textured whole-body outfits (Meshy characters),
+                     see tools/blender/meshy_outfits.py
     --no-export      only build the scene
 
 How SARE reads the file (see docs/content-packs.md, "Characters"):
@@ -63,7 +65,7 @@ SLOTS = ['skin', 'hair', 'top', 'pants', 'shoes']
 def args():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     opts = {'out': os.path.join(ROOT, 'content/sare-rp-town/characters.glb'),
-            'blend': None, 'render': None, 'export': True}
+            'blend': None, 'render': None, 'outfits': None, 'export': True}
     i = 0
     while i < len(argv):
         key = argv[i]
@@ -482,6 +484,19 @@ def pose_frame(t, clip):
 CLIPS = {'idle': 2.5, 'walk': 1.0, 'run': 0.6, 'sit': 1.0, 'fall': 1.0}
 
 
+def action_fcurves(action):
+    """F-curves of an action: Blender 4 (`action.fcurves`) and the layered
+    actions of Blender 4.4+/5 (layers -> strips -> channel bags)."""
+    if hasattr(action, 'fcurves'):
+        return list(action.fcurves)
+    curves = []
+    for layer in action.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                curves.extend(bag.fcurves)
+    return curves
+
+
 def animate(rigs):
     scene = bpy.context.scene
     scene.render.fps = FPS
@@ -511,7 +526,7 @@ def animate(rigs):
                         pb.keyframe_insert('location', frame=frame)
                     else:
                         pb.location = (0.0, 0.0, 0.0)
-        for fcurve in action.fcurves:
+        for fcurve in action_fcurves(action):
             for key in fcurve.keyframe_points:
                 key.interpolation = 'LINEAR'
     # One NLA track per clip on every rig: the exporter merges tracks with
@@ -654,12 +669,16 @@ def main():
         rig, _ = build_character(kind, mats)
         rigs.append(rig)
     animate(rigs)
+    if opts['outfits']:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import meshy_outfits
+        meshy_outfits.add_outfits(opts['outfits'], list(CLIPS))
     if opts['export']:
         os.makedirs(os.path.dirname(opts['out']), exist_ok=True)
         bpy.ops.export_scene.gltf(filepath=opts['out'], export_format='GLB', export_yup=True,
-                                  export_apply=True, export_normals=True, export_texcoords=False,
+                                  export_apply=True, export_normals=True, export_texcoords=True,
                                   export_vertex_color='NONE', export_cameras=False, export_lights=False,
-                                  export_extras=False, export_skins=False, export_animations=True,
+                                  export_extras=False, export_skins=True, export_animations=True,
                                   export_animation_mode='NLA_TRACKS', export_force_sampling=True,
                                   export_frame_step=1, export_materials='EXPORT')
         print('wrote', opts['out'], os.path.getsize(opts['out']), 'bytes')

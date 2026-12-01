@@ -559,7 +559,11 @@ fn check_ranges(document: &gltf::Document, buffers: &[Vec<u8>]) -> Result<()> {
     Ok(())
 }
 
-fn decode_image(image: &gltf::Image, buffers: &[Vec<u8>], folder: &Path) -> Result<Texture> {
+pub(crate) fn decode_image(
+    image: &gltf::Image,
+    buffers: &[Vec<u8>],
+    folder: &Path,
+) -> Result<Texture> {
     let (data, mime): (Vec<u8>, Option<&str>) = match image.source() {
         gltf::image::Source::View { view, mime_type } => {
             let buffer = buffers

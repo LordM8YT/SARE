@@ -11,6 +11,13 @@
 //! take the appearance colours; any other material keeps its own colour.
 //! Animations `idle`, `walk`, `run`, `sit` and `fall` move the bone nodes.
 //! The character faces glTF +Z with its feet at height 0.
+//!
+//! Outfits (slot `outfit`, styles from 1) are whole ready-made characters,
+//! such as rigged and textured scans or AI models: a look with `outfit` N
+//! shows only `<body>.outfit.N.*` and hides the modular slots. Outfit meshes
+//! may be skinned (glTF skins with up to four weights per vertex, posed on
+//! the CPU) and textured; every textured material in the file shares one
+//! base colour image (an atlas, PNG, at most 2048 px).
 use crate::{gltf_model, Batch, Scene, Vertex};
 use anyhow::{ensure, Context, Result};
 use glam::{Mat4, Quat, Vec3};
@@ -37,6 +44,7 @@ pub enum Slot {
     Top,
     Pants,
     Shoes,
+    Outfit,
 }
 impl Slot {
     fn parse(text: &str) -> Option<Self> {
@@ -46,6 +54,7 @@ impl Slot {
             "top" => Self::Top,
             "pants" => Self::Pants,
             "shoes" => Self::Shoes,
+            "outfit" => Self::Outfit,
             _ => return None,
         })
     }
@@ -56,6 +65,7 @@ impl Slot {
             Self::Top => look.top,
             Self::Pants => look.pants,
             Self::Shoes => look.shoes,
+            Self::Outfit => look.outfit,
         }
     }
 }
@@ -105,11 +115,26 @@ struct Piece {
     body: u8,
     slot: Slot,
     style: u8,
-    /// Node-space positions and normals, three per triangle.
+    /// Node-space positions and normals, three per triangle (bind space
+    /// for skinned pieces).
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
     paints: Vec<Paint>,
+    /// Texture coordinates in the final texture, one per vertex.
+    uvs: Vec<[f32; 2]>,
+    skin: Option<Skin>,
 }
+
+/// Linear blend skinning of one piece: joint nodes with their inverse bind
+/// matrices, and up to four (joint slot, weight) pairs per vertex.
+struct Skin {
+    joints: Vec<usize>,
+    inverse_bind: Vec<Mat4>,
+    influences: Vec<[(u16, f32); 4]>,
+}
+
+/// Where untextured vertices sample: a white strip under the atlas.
+const NO_UV: [f32; 2] = [f32::NAN, f32::NAN];
 
 enum Track {
     Rotation(Vec<Quat>),
@@ -143,6 +168,9 @@ pub struct CharacterModel {
     vertex_count: usize,
     /// Styles available per body and slot, to fall back to style 0.
     styles: HashMap<(u8, Slot), Vec<u8>>,
+    /// The shared base colour image with a white strip added below it, or
+    /// a white pixel when nothing is textured.
+    texture: Texture,
 }
 
 fn lerp_index(times: &[f32], t: f32) -> (usize, usize, f32) {
@@ -157,6 +185,45 @@ fn lerp_index(times: &[f32], t: f32) -> (usize, usize, f32) {
     let prev = next.saturating_sub(1);
     let span = (times[next] - times[prev]).max(1e-6);
     (prev, next, ((t - times[prev]) / span).clamp(0.0, 1.0))
+}
+
+/// Add a white strip below the atlas for untextured vertices and move every
+/// vertex's texture coordinates into the final image.
+fn finish_texture(atlas: Option<Texture>, pieces: &mut [Piece]) -> Texture {
+    let Some(mut texture) = atlas else {
+        for piece in pieces.iter_mut() {
+            piece.uvs.iter_mut().for_each(|uv| *uv = [0.0, 0.0]);
+        }
+        return Texture {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+            has_alpha: false,
+        };
+    };
+    let height = texture.height;
+    // Tall enough that mipmaps keep some pure white.
+    let strip = (height / 16).max(4);
+    texture
+        .rgba
+        .resize(texture.width as usize * (height + strip) as usize * 4, 255);
+    texture.height = height + strip;
+    texture.has_alpha = false;
+    let scale = height as f32 / texture.height as f32;
+    let white = [
+        0.5,
+        (height as f32 + strip as f32 * 0.5) / texture.height as f32,
+    ];
+    for piece in pieces.iter_mut() {
+        for uv in &mut piece.uvs {
+            *uv = if uv[0].is_finite() && uv[1].is_finite() {
+                [uv[0].clamp(0.0, 1.0), uv[1].clamp(0.0, 1.0) * scale]
+            } else {
+                white
+            };
+        }
+    }
+    texture
 }
 
 impl CharacterModel {
@@ -204,6 +271,8 @@ impl CharacterModel {
         let mut pieces = Vec::new();
         let mut styles: HashMap<(u8, Slot), Vec<u8>> = HashMap::new();
         let mut vertex_count = 0;
+        // The one base colour image textured materials may use.
+        let mut atlas: Option<(usize, Texture)> = None;
         for node in document.nodes() {
             let Some(mesh) = node.mesh() else { continue };
             let name = node.name().unwrap_or("");
@@ -227,7 +296,24 @@ impl CharacterModel {
                 positions: Vec::new(),
                 normals: Vec::new(),
                 paints: Vec::new(),
+                uvs: Vec::new(),
+                skin: None,
             };
+            let skin = node.skin().map(|skin| {
+                let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
+                let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+                let mut inverse_bind: Vec<Mat4> = reader
+                    .read_inverse_bind_matrices()
+                    .map(|m| m.map(|c| Mat4::from_cols_array_2d(&c)).collect())
+                    .unwrap_or_default();
+                inverse_bind.resize(joints.len(), Mat4::IDENTITY);
+                Skin {
+                    joints,
+                    inverse_bind,
+                    influences: Vec::new(),
+                }
+            });
+            let mut skinned = skin.is_some();
             for primitive in mesh.primitives() {
                 if primitive.mode() != gltf::mesh::Mode::Triangles {
                     continue;
@@ -250,6 +336,47 @@ impl CharacterModel {
                 );
                 let material = primitive.material();
                 let factor = material.pbr_metallic_roughness().base_color_factor();
+                let mut uvs: Option<Vec<[f32; 2]>> = None;
+                if let Some(info) = material.pbr_metallic_roughness().base_color_texture() {
+                    let image = info.texture().source();
+                    match &atlas {
+                        Some((index, _)) => ensure!(
+                            *index == image.index(),
+                            "characters must share one base colour image (an atlas)"
+                        ),
+                        None => {
+                            let texture = gltf_model::decode_image(&image, &buffers, folder)?;
+                            ensure!(
+                                texture.width <= 2048 && texture.height <= 2048,
+                                "the character texture is larger than 2048 px"
+                            );
+                            atlas = Some((image.index(), texture));
+                        }
+                    }
+                    uvs = reader
+                        .read_tex_coords(info.tex_coord())
+                        .map(|t| t.into_f32().collect());
+                }
+                // Joints and weights per vertex, when this piece is skinned.
+                let influences: Option<Vec<[(u16, f32); 4]>> =
+                    match (skinned, reader.read_joints(0), reader.read_weights(0)) {
+                        (true, Some(joints), Some(weights)) => Some(
+                            joints
+                                .into_u16()
+                                .zip(weights.into_f32())
+                                .map(|(j, w)| std::array::from_fn(|i| (j[i], w[i])))
+                                .collect(),
+                        ),
+                        _ => None,
+                    };
+                if skinned
+                    && influences
+                        .as_ref()
+                        .is_none_or(|i| i.len() != positions.len())
+                {
+                    // A skin without usable weights: pose it rigidly.
+                    skinned = false;
+                }
                 let paint = match material.name().unwrap_or("") {
                     "skin" => Paint::Skin,
                     "hair" => Paint::Hair,
@@ -274,8 +401,38 @@ impl CharacterModel {
                                 .unwrap_or(face),
                         );
                         piece.paints.push(paint);
+                        piece.uvs.push(
+                            uvs.as_ref()
+                                .and_then(|t| t.get(i).copied())
+                                .unwrap_or(NO_UV),
+                        );
+                        if let (Some(skin), Some(influences)) = (&skin, &influences) {
+                            let mut v = influences[i];
+                            for (joint, weight) in &mut v {
+                                if usize::from(*joint) >= skin.joints.len() || !weight.is_finite() {
+                                    *weight = 0.0;
+                                    *joint = 0;
+                                }
+                            }
+                            piece.skin.get_or_insert_with(|| Skin {
+                                joints: skin.joints.clone(),
+                                inverse_bind: skin.inverse_bind.clone(),
+                                influences: Vec::new(),
+                            });
+                            if let Some(s) = &mut piece.skin {
+                                s.influences.push(v);
+                            }
+                        }
                     }
                 }
+            }
+            if !skinned
+                || piece
+                    .skin
+                    .as_ref()
+                    .is_some_and(|s| s.influences.len() != piece.positions.len())
+            {
+                piece.skin = None;
             }
             vertex_count += piece.positions.len();
             ensure!(
@@ -295,6 +452,7 @@ impl CharacterModel {
         for list in styles.values_mut() {
             list.sort_unstable();
         }
+        let texture = finish_texture(atlas.map(|(_, t)| t), &mut pieces);
 
         let mut clips = Vec::new();
         for animation in document.animations() {
@@ -360,6 +518,7 @@ impl CharacterModel {
             clips,
             vertex_count,
             styles,
+            texture,
         })
     }
 
@@ -461,9 +620,35 @@ impl CharacterModel {
             .collect()
     }
 
+    /// Does the file have outfit `style` for `body`?
+    fn has_outfit(&self, body: u8, style: u8) -> bool {
+        style > 0
+            && self
+                .styles
+                .get(&(body, Slot::Outfit))
+                .is_some_and(|s| s.contains(&style))
+    }
+    /// Outfits available for a body, in order (style numbers from 1).
+    pub fn outfits(&self, body: u8) -> Vec<u8> {
+        self.styles
+            .get(&(body, Slot::Outfit))
+            .map(|s| s.iter().copied().filter(|&n| n > 0).collect())
+            .unwrap_or_default()
+    }
+    /// The shared texture of the character batch.
+    pub fn texture(&self) -> &Texture {
+        &self.texture
+    }
+
     fn shown(&self, piece: &Piece, look: &Appearance) -> bool {
         if piece.body != look.body.min(1) {
             return false;
+        }
+        // A whole outfit replaces the modular slots; a missing one shows
+        // the modular look instead.
+        let outfit = self.has_outfit(piece.body, look.outfit);
+        if piece.slot == Slot::Outfit || outfit {
+            return outfit && piece.slot == Slot::Outfit && piece.style == look.outfit;
         }
         let wanted = piece.slot.style(look);
         let available = self
@@ -475,37 +660,80 @@ impl CharacterModel {
 
     /// Posed vertices in model space (feet at 0, facing +Z), lit and
     /// coloured, as `[position, uv, rgba]` floats like uploaded batches.
-    /// Hidden pieces collapse to a point so the length stays fixed.
+    /// The shown pieces come first; the rest is zeros (invisible) so the
+    /// length is always [`Self::vertex_count`].
     pub fn pose_into(&self, plays: &[Play], look: &Appearance, out: &mut Vec<f32>) {
+        self.pose_shown_into(plays, look, out);
+        out.resize(self.vertex_count * 9, 0.0);
+    }
+
+    /// Only the shown pieces of [`Self::pose_into`]: a short buffer to upload
+    /// and draw (`out.len() / 9` vertices), so the pieces a look does not
+    /// wear cost nothing per frame.
+    pub fn pose_shown_into(&self, plays: &[Play], look: &Appearance, out: &mut Vec<f32>) {
         out.clear();
         out.reserve(self.vertex_count * 9);
         let world = self.world_matrices(plays);
         let light = Vec3::new(0.35, 1.0, 0.25).normalize();
+        let mut joints: Vec<Mat4> = Vec::new();
         for piece in &self.pieces {
-            let matrix = world[piece.node];
             if !self.shown(piece, look) {
-                let p = matrix.transform_point3(Vec3::ZERO);
-                for _ in 0..piece.positions.len() {
-                    out.extend_from_slice(&[p.x, p.y, p.z, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-                }
                 continue;
             }
-            for ((position, normal), paint) in piece
+            let matrix = match &piece.skin {
+                Some(skin) => skin.joints.first().map_or(Mat4::IDENTITY, |&j| world[j]),
+                None => world[piece.node],
+            };
+            if let Some(skin) = &piece.skin {
+                joints.clear();
+                joints.extend(
+                    skin.joints
+                        .iter()
+                        .zip(&skin.inverse_bind)
+                        .map(|(&j, inverse)| {
+                            world.get(j).copied().unwrap_or(Mat4::IDENTITY) * *inverse
+                        }),
+                );
+            }
+            for (i, ((position, normal), paint)) in piece
                 .positions
                 .iter()
                 .zip(&piece.normals)
                 .zip(&piece.paints)
+                .enumerate()
             {
-                let p = matrix.transform_point3(*position);
-                let n = matrix.transform_vector3(*normal).normalize_or_zero();
+                let (p, n) = match &piece.skin {
+                    Some(skin) => {
+                        let mut m = Mat4::ZERO;
+                        let mut total = 0.0;
+                        for &(joint, weight) in &skin.influences[i] {
+                            if weight > 0.0 {
+                                m += joints[usize::from(joint)] * weight;
+                                total += weight;
+                            }
+                        }
+                        let m = if total > 1e-4 {
+                            m * (1.0 / total)
+                        } else {
+                            matrix
+                        };
+                        (m.transform_point3(*position), m.transform_vector3(*normal))
+                    }
+                    None => (
+                        matrix.transform_point3(*position),
+                        matrix.transform_vector3(*normal),
+                    ),
+                };
+                let n = n.normalize_or_zero();
                 let shade = 0.62 + 0.38 * n.dot(light).max(0.0);
                 let c = paint.color(look);
+                let uv = piece.uvs[i];
                 out.extend_from_slice(&[
                     p.x,
                     p.y,
                     p.z,
-                    0.0,
-                    0.0,
+                    uv[0],
+                    uv[1],
                     c[0] * shade,
                     c[1] * shade,
                     c[2] * shade,
@@ -551,15 +779,7 @@ impl CharacterModel {
                 map_door: None,
                 mlo_entity: None,
             }],
-            textures: HashMap::from([(
-                KEY.to_string(),
-                Texture {
-                    width: 1,
-                    height: 1,
-                    rgba: vec![255; 4],
-                    has_alpha: false,
-                },
-            )]),
+            textures: HashMap::from([(KEY.to_string(), self.texture.clone())]),
             placements: 1,
             animation: None,
             collision: None,
@@ -718,6 +938,140 @@ mod tests {
         model.pose_into(&play("walk", 0.25), &base, &mut a);
         model.pose_into(&play("walk", 0.75), &base, &mut b);
         assert_ne!(a, b);
+    }
+    /// A tiny file with a modular `M.base.0.body` and a skinned, textured
+    /// `M.outfit.1.body`: a 1 x 2 m quad on a hip and a knee joint, and a
+    /// `walk` clip that bends the knee 90 degrees.
+    fn outfit_glb() -> Vec<u8> {
+        let positions: [[f32; 3]; 4] = [
+            [-0.5, 0.0, 0.0],
+            [0.5, 0.0, 0.0],
+            [-0.5, 2.0, 0.0],
+            [0.5, 2.0, 0.0],
+        ];
+        let uvs: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [0.0, 0.0], [1.0, 0.0]];
+        let joints: [[u8; 4]; 4] = [[0, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0]];
+        let weights: [[f32; 4]; 4] = [
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+        ];
+        let indices: [u16; 6] = [0, 1, 2, 1, 3, 2];
+        let inverse_bind: [[f32; 16]; 2] = [
+            Mat4::IDENTITY.to_cols_array(),
+            Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0)).to_cols_array(),
+        ];
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let times: [f32; 2] = [0.0, 1.0];
+        let rotations: [[f32; 4]; 2] = [[0.0, 0.0, s, s], [0.0, 0.0, s, s]];
+        let mut png = Vec::new();
+        {
+            let mut encoder = ::png::Encoder::new(&mut png, 2, 2);
+            encoder.set_color(::png::ColorType::Rgba);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&[200, 0, 0, 255].repeat(4))
+                .unwrap();
+        }
+        let mut bin: Vec<u8> = bytemuck::cast_slice(&positions).to_vec();
+        bin.extend_from_slice(bytemuck::cast_slice(&uvs));
+        bin.extend_from_slice(bytemuck::cast_slice(&joints));
+        bin.extend_from_slice(bytemuck::cast_slice(&weights));
+        bin.extend_from_slice(bytemuck::cast_slice(&indices));
+        bin.extend_from_slice(&[0; 4]);
+        bin.extend_from_slice(bytemuck::cast_slice(&inverse_bind));
+        bin.extend_from_slice(bytemuck::cast_slice(&times));
+        bin.extend_from_slice(bytemuck::cast_slice(&rotations));
+        assert_eq!(bin.len(), 344);
+        bin.extend_from_slice(&png);
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],
+            "nodes":[{{"name":"Armature","children":[1,3,4]}},{{"name":"hip","children":[2]}},
+              {{"name":"knee","translation":[0,1,0]}},
+              {{"name":"M.outfit.1.body","mesh":0,"skin":0}},{{"name":"M.base.0.body","mesh":1}}],
+            "skins":[{{"joints":[1,2],"inverseBindMatrices":5}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"TEXCOORD_0":1,"JOINTS_0":2,"WEIGHTS_0":3}},"indices":4,"material":0}}]}},
+              {{"primitives":[{{"attributes":{{"POSITION":0}},"indices":4,"material":1}}]}}],
+            "materials":[{{"name":"outfit","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}},
+              {{"name":"skin","pbrMetallicRoughness":{{"baseColorFactor":[1,1,1,1]}}}}],
+            "textures":[{{"source":0}}],
+            "images":[{{"bufferView":9,"mimeType":"image/png"}}],
+            "animations":[{{"name":"walk","channels":[{{"sampler":0,"target":{{"node":2,"path":"rotation"}}}}],
+              "samplers":[{{"input":6,"output":7,"interpolation":"LINEAR"}}]}}],
+            "buffers":[{{"byteLength":{}}}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":48}},{{"buffer":0,"byteOffset":48,"byteLength":32}},
+              {{"buffer":0,"byteOffset":80,"byteLength":16}},{{"buffer":0,"byteOffset":96,"byteLength":64}},
+              {{"buffer":0,"byteOffset":160,"byteLength":12}},{{"buffer":0,"byteOffset":176,"byteLength":128}},
+              {{"buffer":0,"byteOffset":304,"byteLength":8}},{{"buffer":0,"byteOffset":312,"byteLength":32}},
+              {{"buffer":0,"byteOffset":0,"byteLength":4}},{{"buffer":0,"byteOffset":344,"byteLength":{}}}],
+            "accessors":[
+              {{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.5,0,0],"max":[0.5,2,0]}},
+              {{"bufferView":1,"componentType":5126,"count":4,"type":"VEC2"}},
+              {{"bufferView":2,"componentType":5121,"count":4,"type":"VEC4"}},
+              {{"bufferView":3,"componentType":5126,"count":4,"type":"VEC4"}},
+              {{"bufferView":4,"componentType":5123,"count":6,"type":"SCALAR"}},
+              {{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}},
+              {{"bufferView":6,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]}},
+              {{"bufferView":7,"componentType":5126,"count":2,"type":"VEC4"}}]}}"#,
+            bin.len(),
+            png.len()
+        );
+        crate::gltf_model::tests::glb(json.as_bytes(), &bin)
+    }
+    #[test]
+    fn outfits_are_skinned_textured_and_replace_the_modular_look() {
+        let model = CharacterModel::parse(&outfit_glb(), Path::new(".")).unwrap();
+        assert_eq!(model.outfits(0), [1]);
+        assert!(model.outfits(1).is_empty());
+        // A white strip of 4 rows goes under the 2 x 2 image.
+        let texture = model.texture();
+        assert_eq!((texture.width, texture.height), (2, 6));
+        assert_eq!(&texture.rgba[..4], &[200, 0, 0, 255]);
+        assert_eq!(&texture.rgba[texture.rgba.len() - 4..], &[255; 4]);
+        let visible = |raw: &[f32]| -> Vec<[f32; 9]> {
+            raw.as_chunks::<9>()
+                .0
+                .iter()
+                .filter(|v| v[8] > 0.0)
+                .copied()
+                .collect()
+        };
+        let modular = Appearance::default();
+        let dressed = Appearance {
+            outfit: 1,
+            ..modular
+        };
+        let mut raw = Vec::new();
+        // Outfit 0 (and an outfit the file lacks) shows the modular body,
+        // sampling the white strip.
+        model.pose_into(&play("idle", 0.0), &modular, &mut raw);
+        let shown = visible(&raw);
+        assert_eq!(shown.len(), 6);
+        assert!(shown.iter().all(|v| v[4] > 2.0 / 6.0));
+        let mut missing = Vec::new();
+        let absent = Appearance {
+            outfit: 7,
+            ..modular
+        };
+        model.pose_into(&play("idle", 0.0), &absent, &mut missing);
+        assert_eq!(raw, missing);
+        // Outfit 1 hides the modular body; its UVs land in the image part.
+        model.pose_into(&play("idle", 0.0), &dressed, &mut raw);
+        let shown = visible(&raw);
+        assert_eq!(shown.len(), 6);
+        assert!(shown.iter().all(|v| v[4] <= 2.0 / 6.0 + 1e-6));
+        assert!((bounds(&raw).1.y - 2.0).abs() < 1e-4);
+        // Uploads only carry what a look wears.
+        let mut shown = Vec::new();
+        model.pose_shown_into(&play("idle", 0.0), &dressed, &mut shown);
+        assert_eq!(shown.len(), 6 * 9);
+        // Bending the knee 90 degrees lays the upper half flat: its corners
+        // land at 0.5 and 1.5 m, a metre out to the side.
+        model.pose_into(&play("walk", 0.5), &dressed, &mut raw);
+        let top = visible(&raw).iter().map(|v| v[1]).fold(f32::MIN, f32::max);
+        assert!((top - 1.5).abs() < 1e-3, "{top}");
+        assert!((bounds(&raw).0.x + 1.0).abs() < 1e-3);
     }
     #[test]
     fn the_animator_follows_speed_seat_and_air() {

@@ -158,7 +158,13 @@ pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuB
                 contents: bytemuck::cast_slice(&b.base),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }),
-            count: b.count,
+            // The whole buffer: a pack character's own count is how much of
+            // it the local look wears.
+            count: if b.base.is_empty() {
+                b.count
+            } else {
+                (b.base.len() / 9) as u32
+            },
             texture: b.texture.clone(),
             alpha: b.alpha,
             animated: b.animated,
@@ -860,14 +866,16 @@ impl State {
                 } else {
                     None
                 };
-                if let (Some((rotation, offset)), Some(batch)) = (placed, actor.ped.first()) {
+                if let (Some((rotation, offset)), Some(batch)) = (placed, actor.ped.first_mut()) {
                     let mut raw = Vec::new();
                     crate::pack_actors::pose_character(
                         model, animator, &look, rotation, offset, &mut raw,
                     );
-                    if raw.len() == batch.base.len() {
+                    // Only the worn pieces are uploaded and drawn.
+                    if raw.len() <= batch.base.len() {
                         self.queue
                             .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
+                        batch.count = (raw.len() / 9) as u32;
                     }
                 }
                 continue;

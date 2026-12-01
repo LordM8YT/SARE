@@ -5778,10 +5778,16 @@ fn probe_pack_actors(
     );
     if let Some(model) = &assets.characters {
         let mut raw = Vec::new();
-        for body in 0..2 {
+        let looks = (0..2u8).flat_map(|body| {
+            std::iter::once(0)
+                .chain(model.outfits(body))
+                .map(move |outfit| (body, outfit))
+        });
+        for (body, outfit) in looks {
             for clip in sa_scene::character::CLIPS {
                 let look = sa_net::appearance::Appearance {
                     body,
+                    outfit,
                     ..Default::default()
                 };
                 let plays = [sa_scene::character::Play {
@@ -5792,7 +5798,7 @@ fn probe_pack_actors(
                 model.pose_into(&plays, &look, &mut raw);
                 anyhow::ensure!(
                     raw.len() == model.vertex_count() * 9 && raw.iter().all(|v| v.is_finite()),
-                    "character pose {clip} is broken"
+                    "character pose {clip} (body {body}, outfit {outfit}) is broken"
                 );
             }
         }
