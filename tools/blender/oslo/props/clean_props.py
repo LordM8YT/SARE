@@ -47,11 +47,11 @@ LOD0 = 5000
 # collision: 'box' = bounding box, 'trunk' = thin cylinder at the base,
 #            'none' = walk through it.
 PROPS = {
-    # Trees: decimating leaf cards tears them apart, so LOD1 stays close to
-    # LOD0 and LOD2 is a simple crown-and-trunk shape (see tree_proxy).
-    'tree_birch':    (11.0, 'trunk', 4000, 150),
-    'tree_spruce':   (14.0, 'trunk', 4000, 150),
-    'tree_linden':   (12.0, 'trunk', 4000, 150),
+    # Trees: LOD1 keeps a share of the leaf clusters (thin_leaves), LOD2 is
+    # a simple crown-and-trunk shape (tree_proxy).
+    'tree_birch':    (11.0, 'trunk', 1200, 150),
+    'tree_spruce':   (14.0, 'trunk', 1600, 150),
+    'tree_linden':   (12.0, 'trunk', 2000, 150),
     'lamp_classic':  (4.5,  'trunk', 800, 150),
     'lamp_modern':   (8.0,  'trunk', 800, 150),
     'bench_park':    (0.9,  'box', 800, 150),
@@ -63,13 +63,18 @@ PROPS = {
     'kiosk':         (3.0,  'box', 1000, 200),
     'bike_rack':     (1.1,  'box', 1200, 250),
     'planter':       (1.0,  'box', 600, 120),
-    'bush':          (1.4,  'none', 600, 80),
+    'bush':          (1.4,  'none', 900, 80),
     'boulder':       (1.8,  'box', 600, 120),
     'facade_bygard': (17.0, 'box', 1600, 300),
     'villa_wood':    (8.5,  'box', 1500, 300),
     'boathouse_red': (5.0,  'box', 1000, 200),
     'ev_charger':    (1.6,  'box', 500, 100),
 }
+
+
+# Trees made of many small loose leaf cards: their LOD1 keeps a share of the
+# cards instead of decimating them.
+THIN_LEAVES = {'tree_birch'}
 
 
 def reset():
@@ -221,12 +226,109 @@ def tree_proxy(obj, name, image, target):
     return crown
 
 
-def copy_lod(obj, name, target):
+def islands(bm):
+    """Loose parts of a bmesh, as lists of faces."""
+    seen, out = set(), []
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        stack, part = [f], []
+        seen.add(f.index)
+        while stack:
+            g = stack.pop()
+            part.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen:
+                        seen.add(h.index)
+                        stack.append(h)
+        out.append(part)
+    return out
+
+
+def thin_leaves(obj, name, image, target):
+    """Near-middle LOD for trees and bushes: keep the trunk and branches and
+    a random share of the leaf clusters, each grown a little to fill the gaps.
+    (Decimating leaf cards tears them into floating triangles.)"""
+    import random as _r
+    rnd = _r.Random(name)
+    cols = face_colours(obj, image)
+    green = (cols[:, 1] > cols[:, 0] * 1.05) & (cols[:, 1] > cols[:, 2] * 1.05)
+    new = obj.copy()
+    new.data = obj.data.copy()
+    new.name = new.data.name = name
+    bpy.context.scene.collection.objects.link(new)
+    bm = bmesh.new()
+    bm.from_mesh(new.data)
+    bm.faces.ensure_lookup_table()
+    parts = islands(bm)
+    leafy = [p for p in parts if sum(green[f.index] for f in p) * 2 > len(p)]
+    leaf_tris = sum(len(p) for p in leafy)
+    other = len(bm.faces) - leaf_tris
+    keep = min(1.0, max(0.15, (target - other) / max(leaf_tris, 1)))
+    grow = min(1.0 / math.sqrt(keep), 1.4)
+    doomed = []
+    for p in leafy:
+        if rnd.random() > keep:
+            doomed += p
+            continue
+        verts = {v for f in p for v in f.verts}
+        c = sum((v.co for v in verts), Vector()) / len(verts)
+        for v in verts:
+            v.co = c + (v.co - c) * grow
+    bmesh.ops.delete(bm, geom=doomed, context='FACES')
+    bm.to_mesh(new.data)
+    bm.free()
+    if tris(new) > target:
+        decimate(new, target)
+    return new
+
+
+def hull_proxy(obj, name, target):
+    """Fallback LOD when decimating stalls (many loose pieces): the convex
+    hull, simplified, each face coloured like the nearest face of the model."""
+    from mathutils.kdtree import KDTree
+    image = obj.data.materials[0].node_tree.nodes.get('Image Texture')
+    cols = face_colours(obj, image.image if image else None)
+    tree = KDTree(len(obj.data.polygons))
+    for f in obj.data.polygons:
+        tree.insert(f.center, f.index)
+    tree.balance()
+    bm = bmesh.new()
+    for v in obj.data.vertices:
+        bm.verts.new(v.co)
+    hull = bmesh.ops.convex_hull(bm, input=bm.verts)
+    for g in hull['geom_interior'] + hull['geom_unused']:
+        if isinstance(g, bmesh.types.BMVert) and g.is_valid:
+            bm.verts.remove(g)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    new = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(new)
+    decimate(new, target)
+    merge_and_triangulate(new)
+    attr = new.data.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
+    for poly in new.data.polygons:
+        _, idx, _ = tree.find(poly.center)
+        col = linear(cols[idx:idx + 1])
+        for li in poly.loop_indices:
+            attr.data[li].color = col
+    new.data.color_attributes.active_color = attr
+    new.data.materials.append(bpy.data.materials.new(f'{name}_plain'))
+    return new
+
+
+def copy_lod(obj, name, target, hull=True):
     new = obj.copy()
     new.data = obj.data.copy()
     new.name = new.data.name = name
     bpy.context.scene.collection.objects.link(new)
     decimate(new, target)
+    if hull and tris(new) > target * 1.5:
+        # decimating stalled: use the hull instead
+        bpy.data.objects.remove(new, do_unlink=True)
+        new = hull_proxy(obj, name, target)
     return new
 
 
@@ -293,10 +395,15 @@ def clean(name, src):
     image = obj.data.materials[0].node_tree.nodes.get('Image Texture')
     image = image.image if image else None
     decimate(obj, LOD0)
-    l1 = copy_lod(obj, f'NOCOL_{name}_LOD1', lod1)
     if name.startswith('tree_') or name == 'bush':
+        if name in THIN_LEAVES:
+            l1 = thin_leaves(obj, f'NOCOL_{name}_LOD1', image, lod1)
+        else:
+            # big connected leaf pieces (spruce, linden, bush) decimate well
+            l1 = copy_lod(obj, f'NOCOL_{name}_LOD1', lod1, hull=False)
         l2 = tree_proxy(obj, f'NOCOL_{name}_LOD2', image, lod2)
     else:
+        l1 = copy_lod(obj, f'NOCOL_{name}_LOD1', lod1)
         l2 = copy_lod(obj, f'NOCOL_{name}_LOD2', lod2)
     c = collision(name, col, size)
     os.makedirs(OUT, exist_ok=True)

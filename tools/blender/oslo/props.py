@@ -7,10 +7,8 @@ map still builds without them.
 
 Every copy of a prop shares one mesh (a glTF instance), so the pack file
 stays small. SARE still loads every copy as its own triangles, so the props
-have a triangle budget per group (`BUDGET`, under a million in all) and
-use their low levels of detail: ``LOD2`` for small things that come in
-hundreds or thousands, ``LOD1`` for bigger ones (bus shelters, kiosks, fuel
-pumps, boathouses). Collision is the prop's simple ``COL_`` shape only.
+have a triangle budget per group (`BUDGET`, about 1.7 million in all), and
+each prop is placed at one fixed level of detail (`LOD`). Collision is the prop's simple ``COL_`` shape only.
 
 What goes where:
   - street lamps along every main road (classic in the city, modern on the
@@ -32,7 +30,18 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, 'props', 'models')
 # Triangles per group of props, so one group cannot crowd out the others.
-BUDGET = {'street': 160_000, 'lamps': 180_000, 'fuel': 30_000, 'shore': 30_000, 'parks': 500_000}
+BUDGET = {'street': 400_000, 'lamps': 500_000, 'fuel': 60_000, 'shore': 120_000, 'parks': 600_000}
+
+# The level of detail placed for each prop. SARE does not switch LODs by
+# distance yet, so this is what players see up close: the lowest level that
+# still looks right in the renders (see props/README.md).
+LOD = {
+    'tree_birch': 1, 'tree_spruce': 1, 'tree_linden': 0, 'bush': 2, 'boulder': 2,
+    'lamp_classic': 1, 'lamp_modern': 1, 'traffic_light': 1,
+    'bench_park': 1, 'bus_shelter': 1, 'trash_bin': 2, 'post_box': 1, 'kiosk': 1,
+    'bike_rack': 0, 'planter': 0, 'ev_charger': 2, 'fuel_pump': 1,
+    'boathouse_red': 0, 'facade_bygard': 1, 'villa_wood': 1,
+}
 rng = random.Random(23)
 
 
@@ -65,7 +74,8 @@ class Library:
         self.meshes[name] = found
         return found
 
-    def place(self, group, name, lod, x, y, z, heading, scale=1.0):
+    def place(self, group, name, x, y, z, heading, scale=1.0):
+        lod = LOD[name]
         meshes = self.load(name)
         if not meshes:
             return False
@@ -168,17 +178,17 @@ def place(m):
         for s in (1, -1):
             q = p + (n * (m.ROAD_WIDTH[kind] / 2 + 2) + d * 10) * s
             if on_land(m, *q):
-                lib.place('street', 'traffic_light', 2, q[0], q[1], m.height_at(*q),
+                lib.place('street', 'traffic_light', q[0], q[1], m.height_at(*q),
                           math.atan2(d[1], d[0]) * s + math.pi / 2)
 
     # Pavement furniture along main roads in the city.
-    furniture = [('bus_shelter', 420, 1), ('bench_park', 160, 2), ('trash_bin', 110, 2),
-                 ('post_box', 600, 2), ('kiosk', 900, 1), ('bike_rack', 500, 2),
-                 ('planter', 140, 2), ('ev_charger', 1100, 2)]
-    for name, step, lod in furniture:
+    furniture = [('bus_shelter', 420), ('bench_park', 160), ('trash_bin', 110),
+                 ('post_box', 600), ('kiosk', 900), ('bike_rack', 500),
+                 ('planter', 300), ('ev_charger', 1100)]
+    for name, step in furniture:
         for x, y, h, road, kind in along_roads(m, ('main',), step, 2.2, phase=rng.uniform(5, step)):
             if kind_at(m, x, y) in city and on_land(m, x, y):
-                lib.place('street', name, lod, x, y, m.height_at(x, y), h)
+                lib.place('street', name, x, y, m.height_at(x, y), h)
 
     # Small fuel stations: two pumps and a charger, set back from the road.
     for x, y, h, road, kind in along_roads(m, ('main',), 1700, 9.0, phase=600):
@@ -186,14 +196,15 @@ def place(m):
             fwd = np.array([math.cos(h), math.sin(h)])
             for k, name in ((-4, 'fuel_pump'), (4, 'fuel_pump'), (10, 'ev_charger')):
                 q = np.array([x, y]) + fwd * k
-                lib.place('fuel', name, 1, q[0], q[1], m.height_at(*q), h)
+                lib.place('fuel', name, q[0], q[1], m.height_at(*q), h)
 
     # Street lamps: classic in the city, modern elsewhere and on motorways.
-    for x, y, h, road, kind in along_roads(m, ('main', 'motorway'), 45, 1.2, phase=20):
-        if not on_land(m, x, y):
-            continue
-        name = 'lamp_classic' if kind == 'main' and kind_at(m, x, y) in city else 'lamp_modern'
-        lib.place('lamps', name, 2, x, y, m.height_at(x, y), h)
+    for kinds, step in ((('main',), 55), (('motorway',), 90)):
+        for x, y, h, road, kind in along_roads(m, kinds, step, 1.2, phase=20):
+            if not on_land(m, x, y):
+                continue
+            name = 'lamp_classic' if kind == 'main' and kind_at(m, x, y) in city else 'lamp_modern'
+            lib.place('lamps', name, x, y, m.height_at(x, y), h)
 
     # Boathouses on the villa shores.
     shore = m.WATER & nd.binary_dilation(~m.WATER, iterations=2)
@@ -215,7 +226,7 @@ def place(m):
             continue
         v = np.array([vx, vy]) / math.hypot(vx, vy)
         q = np.array([x, y]) - v * 6
-        if on_land(m, *q) and lib.place('shore', 'boathouse_red', 1, q[0], q[1], max(m.height_at(*q), 0.3),
+        if on_land(m, *q) and lib.place('shore', 'boathouse_red', q[0], q[1], max(m.height_at(*q), 0.3),
                                         math.atan2(v[1], v[0]) - math.pi / 2):
             taken.append((x, y))
             count += 1
@@ -239,18 +250,18 @@ def place(m):
         kind = kind_at(m, x, y)
         r = rng.random()
         if r < 0.08:
-            lib.place('parks', 'boulder', 2, x, y, z - 0.2, rng.uniform(0, 6.28), rng.uniform(0.7, 1.5))
+            lib.place('parks', 'boulder', x, y, z - 0.2, rng.uniform(0, 6.28), rng.uniform(0.7, 1.5))
             continue
         if r < 0.22:
-            lib.place('parks', 'bush', 2, x, y, z, rng.uniform(0, 6.28), rng.uniform(0.8, 1.3))
+            lib.place('parks', 'bush', x, y, z, rng.uniform(0, 6.28), rng.uniform(0.8, 1.3))
             continue
         if z > 15:
             name = 'tree_spruce'
         elif kind == 'villa':
             name = rng.choice(['tree_birch', 'tree_birch', 'tree_spruce'])
         else:
-            name = rng.choice(['tree_linden', 'tree_linden', 'tree_birch'])
-        if not lib.place('parks', name, 2, x, y, z - 0.1, rng.uniform(0, 6.28), rng.uniform(0.8, 1.2)):
+            name = rng.choice(['tree_linden', 'tree_birch', 'tree_birch'])
+        if not lib.place('parks', name, x, y, z - 0.1, rng.uniform(0, 6.28), rng.uniform(0.8, 1.2)):
             break
 
     total = sum(lib.counts.values())
