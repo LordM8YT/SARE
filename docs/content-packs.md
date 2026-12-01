@@ -180,6 +180,24 @@ In SARE Studio, Workspace › Vehicles writes these entries for you.
 Servers can add more cars to any world without changing it: see
 [addon vehicles](native-mods.md#addon-vehicles-gltf-cars-for-sare-servers).
 
+## Map and minimap
+
+Put `radar.png` (up to 4096 × 4096) and `radar.json` in the pack folder to
+give the world a map. The radar in the corner and the map in the pause menu
+then show it. `radar.json` says which part of the world the image covers,
+in the same metres as `world.spawn` (`[east, north]` of the image's
+south-west and north-east corners):
+
+```json
+{ "min": [-500, -400], "max": [500, 400] }
+```
+
+Draw the image from straight above with north up, for example a Blender
+render with an orthographic camera looking down. In single player the map
+also offers **T: travel to waypoint**: right-click a spot, press T, and the
+world around it loads before you land there. On servers only the server
+moves players.
+
 ## Collision: what is solid
 
 By default **every visible opaque mesh is solid**. Control this with object

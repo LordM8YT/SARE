@@ -24,7 +24,9 @@ sa-runtime --content content/sare-rp-oslo
 
 It writes the pack to `content/sare-rp-oslo/`: `world.gltf`, its geometry
 in `world-N.bin` files of at most 24 MB, one PNG per texture and
-`content.json`. That is about 90 MB, so the folder is in `.gitignore`.
+`content.json`, plus the in-game map `radar.png` and `radar.json` (2048 px
+wide, about 4.4 m per pixel). That is about 90 MB, so the folder is in
+`.gitignore`.
 Optionally it also writes a top-down map PNG and an editable `.blend`.
 Everything is made from code and is CC0.
 

@@ -14,13 +14,12 @@ mod hud;
 mod map;
 #[path = "menu/pause_tabs.rs"]
 mod pause_tabs;
-const RADAR_WORLD_MIN: f32 = -3000.0;
-const RADAR_WORLD_MAX: f32 = 3000.0;
-const RADAR_TILE_SIZE: f32 = (RADAR_WORLD_MAX - RADAR_WORLD_MIN) / 12.0;
 
+/// A piece of the map image and the world rectangle it covers (SA x, y).
 #[derive(Clone, Copy)]
 pub struct RadarTile {
-    pub index: usize,
+    pub min: [f32; 2],
+    pub max: [f32; 2],
     pub texture: egui::TextureId,
 }
 
@@ -232,16 +231,8 @@ fn add_radar_tile(
     scale: f32,
     circle: &[Pos2],
 ) {
-    let row = tile.index / 12;
-    let column = tile.index % 12;
-    let world_x = RADAR_WORLD_MIN + column as f32 * RADAR_TILE_SIZE;
-    let world_y = RADAR_WORLD_MAX - row as f32 * RADAR_TILE_SIZE;
-    let world_corners = [
-        (world_x, world_y),
-        (world_x + RADAR_TILE_SIZE, world_y),
-        (world_x + RADAR_TILE_SIZE, world_y - RADAR_TILE_SIZE),
-        (world_x, world_y - RADAR_TILE_SIZE),
-    ];
+    let ([west, south], [east, north]) = (tile.min, tile.max);
+    let world_corners = [(west, north), (east, north), (east, south), (west, south)];
     let uvs = [
         Pos2::new(0.0, 0.0),
         Pos2::new(1.0, 0.0),
@@ -293,6 +284,8 @@ pub enum Page {
 pub enum Action {
     Play,
     Teleport(usize),
+    /// Travel to a map point (SA x, y) in a content pack's world.
+    TravelTo([f32; 2]),
     Interior(usize),
     Quit,
     Main,
@@ -402,6 +395,10 @@ pub struct Menu {
     pub waypoint: Option<[f32; 2]>,
     /// Pause map centre and pixels per metre; None re-centres on the player.
     map_view: Option<([f32; 2], f32)>,
+    /// A content pack's world: the map offers travel to the waypoint
+    /// instead of the original state's destinations. `Some(false)` on a
+    /// server, where only the server moves players.
+    pub pack_travel: Option<bool>,
 }
 
 impl Menu {
@@ -460,7 +457,7 @@ impl Menu {
             ],
             SettingsTab::Interface => vec![
                 ("HUD", on(s.show_hud), "Shows gameplay information over the world."),
-                ("Radar / minimap", on(s.show_minimap), "Shows the original San Andreas radar tiles. Requires HUD to be enabled."),
+                ("Radar / minimap", on(s.show_minimap), "Shows the map around you: the original radar tiles, or a content pack's own map image. Requires HUD to be enabled."),
                 ("Speedometer", on(s.show_speedometer), "Shows vehicle speed in km/h while driving. Requires HUD to be enabled."),
                 ("Radar zoom", format!("{:.1}x", s.minimap_zoom), "Adjusts the area visible around the player."),
                 ("FPS counter", on(s.show_fps), "Shows the current smoothed frame rate in the gameplay HUD."),
@@ -795,6 +792,7 @@ impl Menu {
             radar_range: 0.0,
             waypoint: None,
             map_view: None,
+            pack_travel: None,
         }
     }
     pub fn submit_command(&mut self) {
@@ -856,7 +854,7 @@ impl Menu {
                 Some(Page::Peds) if right && self.selected < self.peds.len() => {
                     return Some(Action::SpawnPed(self.selected))
                 }
-                Some(Page::Map) => {
+                Some(Page::Map) if self.pack_travel.is_none() => {
                     if left {
                         self.selected =
                             (self.selected + DESTINATIONS.len() - 1) % DESTINATIONS.len();
@@ -899,6 +897,12 @@ impl Menu {
                         9 => return Some(Action::Main),
                         _ => self.open(Page::Network),
                     }
+                }
+                Some(Page::Map) if self.pack_travel.is_some() => {
+                    return self
+                        .waypoint
+                        .filter(|_| self.pack_travel == Some(true))
+                        .map(Action::TravelTo);
                 }
                 Some(Page::Map) if self.selected < DESTINATIONS.len() => {
                     return Some(Action::Teleport(self.selected));
@@ -1552,13 +1556,18 @@ mod tests {
 
     #[test]
     fn radar_tile_indices_cover_the_expected_world_grid() {
-        assert_eq!(RADAR_WORLD_MIN, -3000.0);
-        assert_eq!(RADAR_WORLD_MAX, 3000.0);
-        assert_eq!(RADAR_TILE_SIZE, 500.0);
-        for index in [0, 11, 12, 143] {
-            assert!(index / 12 < 12);
-            assert!(index % 12 < 12);
-        }
+        assert_eq!(
+            sa_scene::radar_grid_rect(0),
+            ([-3000.0, 2500.0], [-2500.0, 3000.0])
+        );
+        assert_eq!(
+            sa_scene::radar_grid_rect(143),
+            ([2500.0, -3000.0], [3000.0, -2500.0])
+        );
+        assert_eq!(
+            sa_scene::radar_grid_rect(13),
+            ([-2500.0, 2000.0], [-2000.0, 2500.0])
+        );
     }
 
     #[test]
@@ -1686,6 +1695,22 @@ mod tests {
         menu.back();
         assert_eq!(menu.page, Some(Page::Pause));
     }
+    #[test]
+    fn pack_maps_travel_to_the_waypoint_only_off_servers() {
+        let ctx = egui::Context::default();
+        let mut menu = Menu::new(&ctx, Vec::new());
+        let accept =
+            |menu: &mut Menu| menu.controller_input(false, false, false, false, true, false);
+        menu.has_played = true;
+        menu.pack_travel = Some(true);
+        menu.open(Page::Map);
+        assert_eq!(accept(&mut menu), None, "no waypoint yet");
+        menu.waypoint = Some([3100.0, -1200.0]);
+        assert_eq!(accept(&mut menu), Some(Action::TravelTo([3100.0, -1200.0])));
+        menu.pack_travel = Some(false);
+        assert_eq!(accept(&mut menu), None, "servers move players themselves");
+    }
+
     #[test]
     fn controller_navigation_wraps_and_selects_menu_actions() {
         let ctx = egui::Context::default();
