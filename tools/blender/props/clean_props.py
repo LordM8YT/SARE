@@ -15,7 +15,7 @@ Oslo map:
    detailed mesh ``NOCOL_`` so players collide with the cheap shape only.
    Small decoration (bushes) gets no collision at all.
 
-Output per prop, in ``tools/blender/oslo/props/models/``:
+Output per prop, in ``tools/blender/props/models/``:
 ``<name>.glb`` with the nodes ``<name>_LOD0``, ``<name>_LOD1``,
 ``<name>_LOD2`` (all ``NOCOL_``) and ``COL_<name>`` (if solid), sharing one
 512 px texture. ``props.json`` lists sizes and triangle counts.
@@ -23,7 +23,7 @@ Output per prop, in ``tools/blender/oslo/props/models/``:
 Run::
 
     pip install bpy==5.1.2
-    python3 tools/blender/oslo/props/clean_props.py RAW_DIR [--only NAME ...]
+    python3 tools/blender/props/clean_props.py RAW_DIR [--only NAME ...]
 
 ``RAW_DIR`` holds one folder per prop with the Meshy GLB inside, as written by
 ``meshy download --output-dir RAW_DIR/<name>``.

@@ -32,10 +32,10 @@ pub const TEMPLATES: [(&str, &str, &str, &str); 4] = [
         include_str!("../../../../server-data/templates/sare-rp.cfg"),
     ),
     (
-        "sare-rp-oslo",
-        "SARE RP Oslo",
-        "the SARE RP scripts on SARE RP Oslo, a big map for up to 48 players",
-        include_str!("../../../../server-data/templates/sare-rp-oslo.cfg"),
+        "sare-rp-fjordvik",
+        "SARE RP Fjordvik",
+        "the SARE RP scripts in SARE RP Fjordvik, a Studio-made harbour town for about 20 players",
+        include_str!("../../../../server-data/templates/sare-rp-fjordvik.cfg"),
     ),
 ];
 
@@ -83,7 +83,7 @@ pub const FILES: [(&str, &str); 86] = [
     data!("resources/[sarebox]/sarebox_taxi/client.lua"),
     data!("resources/[sare-rp]/sare-rp-map/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare-rp-map/map.lua"),
-    data!("resources/[sare-rp]/sare-rp-map/oslo.lua"),
+    data!("resources/[sare-rp]/sare-rp-map/fjordvik.lua"),
     data!("resources/[sare-rp]/sare_rp_admin/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare_rp_admin/server.lua"),
     data!("resources/[sare-rp]/sare_rp_bank/fxmanifest.lua"),
@@ -95,7 +95,7 @@ pub const FILES: [(&str, &str); 86] = [
     data!("resources/[sare-rp]/sare_rp_core/server/main.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/config.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/locations.lua"),
-    data!("resources/[sare-rp]/sare_rp_core/shared/locations-oslo.lua"),
+    data!("resources/[sare-rp]/sare_rp_core/shared/locations-fjordvik.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/maps.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/places.lua"),
     data!("resources/[sare-rp]/sare_job_courier/fxmanifest.lua"),

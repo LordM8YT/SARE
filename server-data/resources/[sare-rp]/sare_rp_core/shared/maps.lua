@@ -1,5 +1,5 @@
 -- Which map's places this server uses. locations.lua holds SARE RP Town and
--- locations-oslo.lua SARE RP Oslo; the server's `content_pack` convar picks
+-- locations-fjordvik.lua SARE RP Fjordvik; the server's `content_pack` convar picks
 -- one, and the server tells each client which (clients can't read convars).
 -- Another map adds RPMaps['<pack id>'] = { ... } in a file loaded before this.
 RPMaps = RPMaps or {}

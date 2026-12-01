@@ -916,7 +916,9 @@ impl WorldSource for PackWorld {
                     CELL_SIZE,
                 )
             } else {
-                props.around(None, f32::MAX, f32::MAX, CELL_SIZE)
+                // Small worlds draw every copy, each at the level for its
+                // distance (the world reloads as the player moves on).
+                props.around(Some(player), f32::MAX, f32::MAX, CELL_SIZE)
             };
             let moved = gltf_model::Model {
                 drawn,

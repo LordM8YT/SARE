@@ -951,16 +951,16 @@ fn rp_town_job_resources_plug_into_the_job_tools() {
     });
 }
 
-/// A place of SARE RP Oslo, read from the generated Lua so the test follows
-/// layout.py: `key = { x = .., y = .., z = .. }` or `key = vector4(..)`.
-fn oslo_place(file: &str, key: &str) -> [f32; 3] {
+/// A place of SARE RP Fjordvik, read from the generated Lua so the test follows
+/// make_fjordvik.py: `key = { x = .., y = .., z = .. }` or `key = vector4(..)`.
+fn fjordvik_place(file: &str, key: &str) -> [f32; 3] {
     let text = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../server-data/resources/[sare-rp]")
             .join(file),
     )
     .unwrap();
-    let section = text.split("['sare-rp-oslo'] = {").nth(1).unwrap();
+    let section = text.split("['sare-rp-fjordvik'] = {").nth(1).unwrap();
     let line = section
         .lines()
         .find(|l| l.trim_start().starts_with(&format!("{key} =")))
@@ -978,11 +978,11 @@ fn oslo_place(file: &str, key: &str) -> [f32; 3] {
 }
 
 #[test]
-fn rp_oslo_uses_its_own_spawns_places_and_job_sites() {
+fn rp_fjordvik_uses_its_own_spawns_places_and_job_sites() {
     let mut server = Sarebox::boot_with(
-        "sare-rp-oslo",
+        "sare-rp-fjordvik",
         &[
-            "sets content_pack sare-rp-oslo",
+            "sets content_pack sare-rp-fjordvik",
             "ensure mapmanager",
             "ensure chat",
             "ensure spawnmanager",
@@ -1010,18 +1010,18 @@ fn rp_oslo_uses_its_own_spawns_places_and_job_sites() {
             .unwrap();
         },
     );
-    // The map resource holds Oslo's 24 spawn points and none of Town's.
+    // The map resource holds Fjordvik's 24 spawn points and none of Town's.
     server.run("spawnpoints");
     let output = server.output();
-    assert!(output.contains("24 spawn points, first x=3"), "{output}");
+    assert!(output.contains("24 spawn points, first x=2500"), "{output}");
     let mut anna = server.join();
     make_character(&mut server, &mut anna);
 
-    // The client learns the map from the server: the Oslo bank shows its hint.
-    let bank = oslo_place("sare_rp_core/shared/locations-oslo.lua", "bank");
+    // The client learns the map from the server: the Fjordvik bank shows its hint.
+    let bank = fjordvik_place("sare_rp_core/shared/locations-fjordvik.lua", "bank");
     assert!(
         (bank[0] - BANK[0]).hypot(bank[1] - BANK[1]) > 50.0,
-        "Oslo's bank is not Town's"
+        "Fjordvik's bank is not Town's"
     );
     go(&mut server, &mut anna, bank);
     server.until(&mut [&mut anna], "the bank hint", |_, p| {
@@ -1029,13 +1029,13 @@ fn rp_oslo_uses_its_own_spawns_places_and_job_sites() {
     });
     interact(&mut server, &mut anna, "Bank");
 
-    // Jobs use their Oslo block: police duty at the Grønland desk.
+    // Jobs use their Fjordvik block: police duty at the station desk.
     let id = server.id(&anna);
     server.run(&format!("setjob {id} police 1"));
     server.until(&mut [&mut anna], "the job", |_, p| {
         hud(p[0]).contains("LSPD - Officer (off duty)")
     });
-    let desk = oslo_place("sare_job_police/config.lua", "duty");
+    let desk = fjordvik_place("sare_job_police/config.lua", "duty");
     go(&mut server, &mut anna, desk);
     interact(&mut server, &mut anna, "LSPD");
     pick(&mut server, &mut anna, "Go on duty");

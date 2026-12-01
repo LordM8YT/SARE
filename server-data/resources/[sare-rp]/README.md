@@ -66,30 +66,32 @@ function for the **H** key) and `AddOpenJob` lists it at City Hall. Copy
 get positions with `/coords` in game or **Copy position** in Build Mode. Guide:
 [MODDING.md, Your own RP job](../../../docs/MODDING.md#6b-your-own-rp-job).
 
-## SARE RP Oslo
+## SARE RP Fjordvik
 
-The same scripts also run on **SARE RP Oslo**, a 9 × 7 km Oslo for up to
-48 players (template `sare-rp-oslo`, `sets content_pack "sare-rp-oslo"`).
+The same scripts also run on **SARE RP Fjordvik**, a made-up Norwegian
+harbour town of about 1.3 × 1.1 km for about 20 players (template
+`sare-rp-fjordvik`, `sets content_pack "sare-rp-fjordvik"`). It is a Studio
+world, so you can open it in SARE Studio and change it. Only the RP buildings
+have interiors.
 The server's `content_pack` picks each place set: Town's are in
 `locations.lua`, `sare-rp-map/map.lua` and each job's `Config.Locations`;
-Oslo's in `locations-oslo.lua`, `sare-rp-map/oslo.lua` and each job's
-`Config.MapLocations['sare-rp-oslo']`, all written by
-[`tools/blender/oslo/make_oslo.py`](../../../tools/blender/oslo/README.md).
+Fjordvik's in `locations-fjordvik.lua`, `sare-rp-map/fjordvik.lua` and each
+job's `Config.MapLocations['sare-rp-fjordvik']`, all written by
+[`tools/studio/fjordvik/make_fjordvik.py`](../../../tools/studio/fjordvik/make_fjordvik.py).
 Clients learn the map from the server when they join. Another map adds
 `RPMaps['<pack id>']` and `Config.MapLocations['<pack id>']` the same way.
 
-| Where in Oslo | What |
+| Where in Fjordvik | What |
 | --- | --- |
-| Oslo S, Majorstuen, Grünerløkka | New characters start here (8 spawn points each) |
-| Grønland | Police station |
-| Ullevål, north of St. Hanshaugen | Hospital (EMS) |
-| Sentrum, Karl Johan | Bank, clothes shop |
-| Rådhuset | City Hall job centre |
-| Skøyen | Car dealer |
-| Bjørvika | Public garage |
-| Alna Industri | Mechanics and the courier depot |
-| Outside Oslo S | Taxi rank |
-| Grünerløkka, Smestad | 24/7 shop, gas station |
+| Town square, harbour quay, by the hospital | New characters start here (8 spawn points each) |
+| Downtown, beside City Hall | Police station, with cells and a yard |
+| East side | Hospital (EMS) |
+| Downtown | Bank, clothes shop, 24/7 shop, City Hall job centre |
+| East, on the ring road | Car dealer |
+| Downtown car park | Public garage |
+| Industrial area, north-east | Mechanics and the courier depot |
+| Downtown, north | Taxi rank |
+| West, on the ring road | Gas station |
 
 ## Run it on your PC
 

@@ -1,7 +1,7 @@
-# Oslo props (Meshy + Blender)
+# Map props (Meshy + Blender)
 
-Small models for the SARE RP Oslo map: trees, street lamps, benches, bus
-shelters, fuel pumps and more. Each was generated with [Meshy](https://www.meshy.ai)
+Small models placed many times in SARE maps such as SARE RP Fjordvik: trees,
+street lamps, benches, bus shelters, fuel pumps and more. Each was generated with [Meshy](https://www.meshy.ai)
 from a text prompt (original designs, no brands or text), then cleaned in
 Blender by `clean_props.py` before it goes into the map.
 
@@ -10,7 +10,7 @@ Blender by `clean_props.py` before it goes into the map.
 | `clean_props.py` | Raw Meshy GLB → game-ready prop. Edit `PROPS` for sizes and polygon targets. |
 | `models/<name>.glb` | The cleaned props: `NOCOL_<name>_LOD0/1/2` and `COL_<name>`, one 512 px texture. |
 | `models/props.json` | Size and triangle count of every level. |
-| `../props.py` | Places the props in the map and writes them into the pack. |
+| `library.py` | `Library`: a map script places copies with `place()` and writes them into its pack with `export()`. |
 
 ## The clean-up pass
 
@@ -32,21 +32,17 @@ Blender by `clean_props.py` before it goes into the map.
 ```text
 pip install bpy==5.1.2
 meshy download ... --output-dir RAW/<name>      # one folder per prop
-python3 tools/blender/oslo/props/clean_props.py RAW [--only NAME ...]
-python3 tools/blender/oslo/make_oslo.py         # places them and writes the pack
+python3 tools/blender/props/clean_props.py RAW [--only NAME ...]
+python3 tools/studio/fjordvik/make_fjordvik.py  # places them and writes the pack
 ```
 
-The map does not copy props into `world.gltf`. `props.py` writes
+The map does not copy props into `world.gltf`. `library.py` writes
 `props.json` (every copy: model, position, heading, scale) and one small
 `.glb` per prop and level into the pack, and SARE builds the copies near
 the player only (see *Props placed many times* in `docs/content-packs.md`).
 
 ## Licence
 
-Made with Meshy (https://www.meshy.ai). Who owns Meshy output depends on the
-plan of the account that made it (Meshy pricing page and terms, read
-2026-12-01): on a paid plan the account owner owns the models; on the free
-plan they are CC BY 4.0 and must credit Meshy. Until the plan is confirmed,
-keep this credit line with the models and in the pack description:
-"Props made with Meshy (meshy.ai), cleaned in Blender by SARE contributors."
-The clean-up scripts are CC0 like the rest of the generator.
+Made with [Meshy](https://www.meshy.ai) on the project owner's paid plan, so
+the models belong to the project and need no credit line. They ship under
+CC0 like the rest of the map generator.
