@@ -174,9 +174,21 @@ pub struct Scene {
     pub vehicle_pieces: HashMap<String, vehicle::RigPiece>,
 }
 
+/// One piece of the map image and the world rectangle it covers
+/// (SA x, y: `min` is the south-west corner, `max` the north-east).
 pub struct RadarTile {
-    pub index: usize,
+    pub min: [f32; 2],
+    pub max: [f32; 2],
     pub texture: Texture,
+}
+
+/// Where tile `index` of the original 12x12 radar grid lies.
+pub fn radar_grid_rect(index: usize) -> ([f32; 2], [f32; 2]) {
+    const SIZE: f32 = 500.0;
+    let (row, column) = ((index / 12) as f32, (index % 12) as f32);
+    let west = -3000.0 + column * SIZE;
+    let north = 3000.0 - row * SIZE;
+    ([west, north - SIZE], [west + SIZE, north])
 }
 
 /// Decode the original 12x12 radar texture grid from the game installation.
@@ -186,8 +198,10 @@ pub fn load_radar_tiles(game: &Path) -> Result<Vec<RadarTile>> {
         .map(|index| {
             let name = format!("radar{index:02}");
             let dictionary = archive.read(&format!("{name}.txd"))?;
+            let (min, max) = radar_grid_rect(index);
             Ok(RadarTile {
-                index,
+                min,
+                max,
                 texture: decode_txd(&dictionary, &name)
                     .with_context(|| format!("decoding original radar tile {name}"))?,
             })

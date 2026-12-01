@@ -411,6 +411,8 @@ struct State {
     /// puts the player back: eye position and camera yaw. R, falling out
     /// of the world and respawning all go here.
     world_spawn: Option<(Vec3, f32)>,
+    /// A content-pack map point the player chose to travel to.
+    travel_target: Option<[f32; 2]>,
 }
 impl State {
     fn play_menu_sound(&mut self, kind: sa_audio::MenuSound) {
@@ -1044,7 +1046,7 @@ impl State {
             .into_iter()
             .map(|tile| {
                 let texture = gui_context.load_texture(
-                    format!("original-radar-{:02}", tile.index),
+                    format!("radar-{}", radar_texture_handles.len()),
                     egui::ColorImage::from_rgba_unmultiplied(
                         [tile.texture.width as usize, tile.texture.height as usize],
                         &tile.texture.rgba,
@@ -1052,7 +1054,8 @@ impl State {
                     egui::TextureOptions::LINEAR,
                 );
                 let radar_tile = menu::RadarTile {
-                    index: tile.index,
+                    min: tile.min,
+                    max: tile.max,
                     texture: texture.id(),
                 };
                 radar_texture_handles.push(texture);
@@ -1307,6 +1310,7 @@ impl State {
             build: None,
             play_logic: None,
             world_spawn: None,
+            travel_target: None,
         };
         if !first_model && state.animation.is_none() {
             if let Some(world) = &state.collision {
@@ -1563,7 +1567,10 @@ impl State {
                             self.destination = None;
                             self.interior_destination = None;
                             self.pending_interior_id = None;
-                            self.respawn();
+                            match self.travel_target.take() {
+                                Some(target) => self.land_at(target),
+                                None => self.respawn(),
+                            }
                         }
                         self.menu.world_error = None;
                         let text = format!(
@@ -1594,7 +1601,11 @@ impl State {
                 }
             }
         }
-        if self.standalone && self.destination.is_some_and(|target| target != ORIGIN) {
+        if self.standalone
+            && self
+                .destination
+                .is_some_and(|target| target != ORIGIN && Some(target) != self.travel_target)
+        {
             // A standalone world is loaded whole: map teleports and
             // interiors bring the player back to its centre instead.
             self.destination = Some(ORIGIN);
@@ -2531,6 +2542,20 @@ impl State {
         self.pitch = 0.0;
         true
     }
+    /// Put the player on foot on the highest ground at a map point (SA x,
+    /// y) of the loaded world: the end of travel on a content pack's map.
+    fn land_at(&mut self, target: [f32; 2]) {
+        self.leave_passenger();
+        self.driving = false;
+        let Some(world) = &self.collision else {
+            return;
+        };
+        let eye = Vec3::new(target[0] - ORIGIN[0], 500.0, ORIGIN[1] - target[1]);
+        let player = Player::spawn(world, eye);
+        self.position = player.eye();
+        self.player = Some(player);
+        self.walking = true;
+    }
     fn respawn(&mut self) {
         self.leave_passenger();
         self.arsenal.refill();
@@ -2716,6 +2741,22 @@ impl State {
                 self.menu.page = None;
                 self.keys.clear();
                 self.last = Instant::now();
+                self.capture(true);
+            }
+            Some(menu::Action::TravelTo(target)) => {
+                // A content pack's map: go to the waypoint. The world
+                // around it loads first, then the player lands on the
+                // ground there.
+                self.leave_passenger();
+                self.interior_destination = None;
+                self.pending_interior_id = Some(0);
+                self.room_entry = None;
+                self.portal_exit_guard = None;
+                self.travel_target = Some(target);
+                self.destination = Some(target);
+                self.menu.has_played = true;
+                self.menu.page = None;
+                self.keys.clear();
                 self.capture(true);
             }
             Some(menu::Action::Teleport(index)) => {
@@ -3013,6 +3054,7 @@ impl State {
                 Some(hour) => (u32::from(hour), 0),
                 None => self.daycycle.clock(),
             };
+            self.menu.pack_travel = self.standalone.then_some(self.network_session.is_none());
             action = self.menu.draw(
                 ui.ctx(),
                 coordinates,
@@ -3350,6 +3392,8 @@ struct App {
     first_region: [f32; 2],
     /// The pack's Build Mode layout, for its gameplay (not in Build Mode).
     pack_layout: Option<(PathBuf, sa_scene::world_layout::Layout)>,
+    /// The pack's own map image (`radar.png`), cut into pieces.
+    pack_radar: Vec<sa_scene::RadarTile>,
     /// `--build`: the world folder Build Mode edits.
     build_folder: Option<PathBuf>,
     smoke: bool,
@@ -3607,7 +3651,7 @@ impl ApplicationHandler for App {
             })
         };
         let radar_tiles = match sa_scene::load_radar_tiles(&self.game_dir) {
-            _ if self.standalone => None,
+            _ if self.standalone => Some(std::mem::take(&mut self.pack_radar)),
             Ok(tiles) => Some(tiles),
             Err(error) => {
                 eprintln!("Original radar unavailable: {error:#}");
@@ -6602,6 +6646,18 @@ fn run() -> Result<()> {
         world_name,
         spawn_eye: spawn_eye.filter(|_| build_folder.is_none()),
         first_region,
+        pack_radar: match &standalone_source {
+            Some(sa_scene::content::ContentSource::Pack(folder)) => {
+                match sa_scene::content_pack::load_radar(folder) {
+                    Ok(tiles) => tiles.unwrap_or_default(),
+                    Err(error) => {
+                        runtime_log::line(format!("Map image unavailable: {error:#}"));
+                        Vec::new()
+                    }
+                }
+            }
+            _ => Vec::new(),
+        },
         pack_layout: match (&standalone_source, &build_folder) {
             (Some(sa_scene::content::ContentSource::Pack(folder)), None) => {
                 play_logic::load_pack(folder).map(|layout| (folder.clone(), layout))

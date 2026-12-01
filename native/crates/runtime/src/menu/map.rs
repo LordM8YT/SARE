@@ -6,6 +6,7 @@ use super::{
 };
 use egui::{Color32, FontId, Pos2, Rect, Sense, Vec2};
 
+/// The original state's extent, for worlds without a map image.
 const WORLD: f32 = 3000.0;
 /// Most zoomed in, in pixels per metre.
 const MAX_ZOOM: f32 = 1.6;
@@ -43,11 +44,27 @@ impl View {
             fixed[1] + offset.y / self.zoom,
         ];
     }
-    fn clamp(&mut self) {
-        for value in &mut self.center {
-            *value = value.clamp(-WORLD, WORLD);
+    fn clamp(&mut self, (min, max): ([f32; 2], [f32; 2])) {
+        for axis in 0..2 {
+            self.center[axis] = self.center[axis].clamp(min[axis], max[axis]);
         }
     }
+}
+
+/// The world the map shows: the union of its map pieces (a content
+/// pack's own map), or the whole original state.
+fn map_bounds(tiles: &[RadarTile]) -> ([f32; 2], [f32; 2]) {
+    if tiles.is_empty() {
+        return ([-WORLD; 2], [WORLD; 2]);
+    }
+    tiles
+        .iter()
+        .fold(([f32::MAX; 2], [f32::MIN; 2]), |(min, max), tile| {
+            (
+                [min[0].min(tile.min[0]), min[1].min(tile.min[1])],
+                [max[0].max(tile.max[0]), max[1].max(tile.max[1])],
+            )
+        })
 }
 
 fn hint(painter: &egui::Painter, at: Pos2, text: &str, scale: f32) -> Pos2 {
@@ -70,7 +87,9 @@ impl Menu {
         let ctx = ui.ctx().clone();
         let mut action = None;
         let player = [coordinates[0], coordinates[1]];
-        let fit = content.width().min(content.height()) / (2.0 * WORLD);
+        let bounds = map_bounds(radar_tiles);
+        let fit = (content.width() / (bounds.1[0] - bounds.0[0]))
+            .min(content.height() / (bounds.1[1] - bounds.0[1]));
         let (center, zoom) = self
             .map_view
             .unwrap_or((player, (content.height() / 1600.0).max(fit)));
@@ -127,7 +146,7 @@ impl Menu {
         if recenter {
             view.center = player;
         }
-        view.clamp();
+        view.clamp(bounds);
         if clear {
             self.waypoint = None;
         }
@@ -155,7 +174,11 @@ impl Menu {
             painter.text(
                 content.center(),
                 egui::Align2::CENTER_CENTER,
-                "Original map unavailable",
+                if self.pack_travel.is_some() {
+                    "This world has no map image yet"
+                } else {
+                    "Original map unavailable"
+                },
                 FontId::proportional(16.0 * scale),
                 MUTED,
             );
@@ -258,67 +281,79 @@ impl Menu {
             );
         }
 
-        // Travel list on the left (1-9, or the D-pad and A on a controller).
-        let width = 220.0 * scale;
-        let travel = Rect::from_min_size(
-            content.left_top() + Vec2::splat(12.0 * scale),
-            Vec2::new(width, row * (DESTINATIONS.len() as f32 + 1.0) + 8.0 * scale),
-        );
-        painter.rect_filled(travel, 0.0, PANEL);
-        painter.text(
-            travel.left_top() + Vec2::new(12.0, 8.0) * scale,
-            egui::Align2::LEFT_TOP,
-            "TRAVEL",
-            FontId::proportional(14.0 * scale),
-            MUTED,
-        );
-        for (index, (name, _)) in DESTINATIONS.iter().enumerate() {
-            let line = Rect::from_min_size(
-                travel.left_top() + Vec2::new(0.0, row * (index as f32 + 1.0) + 4.0 * scale),
-                Vec2::new(width, row),
-            );
-            let response = ui.interact(
-                line,
-                egui::Id::new(("gta-map-travel", index)),
-                Sense::click(),
-            );
-            let selected = self.selected == index;
-            if selected {
-                painter.rect_filled(line, 0.0, WHITE);
-            } else if response.hovered() {
-                painter.rect_filled(line, 0.0, Color32::from_black_alpha(215));
+        match self.pack_travel {
+            None => {
+                // Travel list on the left (1-9, or the D-pad and A on a controller).
+                let width = 220.0 * scale;
+                let travel = Rect::from_min_size(
+                    content.left_top() + Vec2::splat(12.0 * scale),
+                    Vec2::new(width, row * (DESTINATIONS.len() as f32 + 1.0) + 8.0 * scale),
+                );
+                painter.rect_filled(travel, 0.0, PANEL);
+                painter.text(
+                    travel.left_top() + Vec2::new(12.0, 8.0) * scale,
+                    egui::Align2::LEFT_TOP,
+                    "TRAVEL",
+                    FontId::proportional(14.0 * scale),
+                    MUTED,
+                );
+                for (index, (name, _)) in DESTINATIONS.iter().enumerate() {
+                    let line = Rect::from_min_size(
+                        travel.left_top()
+                            + Vec2::new(0.0, row * (index as f32 + 1.0) + 4.0 * scale),
+                        Vec2::new(width, row),
+                    );
+                    let response = ui.interact(
+                        line,
+                        egui::Id::new(("gta-map-travel", index)),
+                        Sense::click(),
+                    );
+                    let selected = self.selected == index;
+                    if selected {
+                        painter.rect_filled(line, 0.0, WHITE);
+                    } else if response.hovered() {
+                        painter.rect_filled(line, 0.0, Color32::from_black_alpha(215));
+                    }
+                    painter.text(
+                        line.left_center() + Vec2::new(12.0 * scale, 0.0),
+                        egui::Align2::LEFT_CENTER,
+                        format!("{}  {name}", index + 1),
+                        FontId::proportional(15.0 * scale),
+                        if selected {
+                            Color32::from_rgb(20, 20, 20)
+                        } else {
+                            WHITE
+                        },
+                    );
+                    if response.clicked() {
+                        action = Some(Action::Teleport(index));
+                    }
+                }
+                for (index, key) in [
+                    egui::Key::Num1,
+                    egui::Key::Num2,
+                    egui::Key::Num3,
+                    egui::Key::Num4,
+                    egui::Key::Num5,
+                    egui::Key::Num6,
+                    egui::Key::Num7,
+                    egui::Key::Num8,
+                    egui::Key::Num9,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if !typing && ctx.input(|i| i.key_pressed(key)) {
+                        action = Some(Action::Teleport(index));
+                    }
+                }
             }
-            painter.text(
-                line.left_center() + Vec2::new(12.0 * scale, 0.0),
-                egui::Align2::LEFT_CENTER,
-                format!("{}  {name}", index + 1),
-                FontId::proportional(15.0 * scale),
-                if selected {
-                    Color32::from_rgb(20, 20, 20)
-                } else {
-                    WHITE
-                },
-            );
-            if response.clicked() {
-                action = Some(Action::Teleport(index));
-            }
-        }
-        for (index, key) in [
-            egui::Key::Num1,
-            egui::Key::Num2,
-            egui::Key::Num3,
-            egui::Key::Num4,
-            egui::Key::Num5,
-            egui::Key::Num6,
-            egui::Key::Num7,
-            egui::Key::Num8,
-            egui::Key::Num9,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if !typing && ctx.input(|i| i.key_pressed(key)) {
-                action = Some(Action::Teleport(index));
+            Some(allowed) => {
+                if let Some(chosen) =
+                    self.pack_travel_panel(ui, content, scale, row, allowed, typing)
+                {
+                    action = Some(chosen);
+                }
             }
         }
 
@@ -328,16 +363,81 @@ impl Menu {
         );
         painter.rect_filled(hints, 0.0, PANEL);
         let mut at = hints.left_top() + Vec2::new(12.0, 7.0) * scale;
+        let travel_hint = (self.pack_travel == Some(true) && self.waypoint.is_some())
+            .then_some("T  Travel to waypoint");
         for text in [
             "Right-click  Waypoint",
             "Drag / WASD  Move",
             "Scroll / PgUp PgDn  Zoom",
             "C  Find me",
             "Backspace  Remove waypoint",
-        ] {
+        ]
+        .into_iter()
+        .chain(travel_hint)
+        {
             at = hint(&painter, at, text, scale);
         }
         self.map_view = Some((view.center, view.zoom));
         action
+    }
+}
+
+impl Menu {
+    /// The travel panel of a content pack's map: one button that takes
+    /// the player to the waypoint (T), or a note on servers.
+    fn pack_travel_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        content: Rect,
+        scale: f32,
+        row: f32,
+        allowed: bool,
+        typing: bool,
+    ) -> Option<Action> {
+        let painter = ui.painter_at(content);
+        let width = 240.0 * scale;
+        let panel = Rect::from_min_size(
+            content.left_top() + Vec2::splat(12.0 * scale),
+            Vec2::new(width, row * 2.0 + 8.0 * scale),
+        );
+        painter.rect_filled(panel, 0.0, PANEL);
+        painter.text(
+            panel.left_top() + Vec2::new(12.0, 8.0) * scale,
+            egui::Align2::LEFT_TOP,
+            "TRAVEL",
+            FontId::proportional(14.0 * scale),
+            MUTED,
+        );
+        let line = Rect::from_min_size(
+            panel.left_top() + Vec2::new(0.0, row + 4.0 * scale),
+            Vec2::new(width, row),
+        );
+        let (text, ready) = match (allowed, self.waypoint) {
+            (false, _) => ("The server decides where you go", false),
+            (true, None) => ("Right-click to set a waypoint", false),
+            (true, Some(_)) => ("T  Travel to waypoint", true),
+        };
+        let response = ui.interact(line, egui::Id::new("gta-map-pack-travel"), Sense::click());
+        if ready && response.hovered() {
+            painter.rect_filled(line, 0.0, WHITE);
+        }
+        painter.text(
+            line.left_center() + Vec2::new(12.0 * scale, 0.0),
+            egui::Align2::LEFT_CENTER,
+            text,
+            FontId::proportional(15.0 * scale),
+            if !ready {
+                MUTED
+            } else if response.hovered() {
+                Color32::from_rgb(20, 20, 20)
+            } else {
+                WHITE
+            },
+        );
+        let pressed = !typing && ui.ctx().input(|i| i.key_pressed(egui::Key::T));
+        if ready && (response.clicked() || pressed) {
+            return self.waypoint.map(Action::TravelTo);
+        }
+        None
     }
 }

@@ -246,6 +246,74 @@ pub fn inside(folder: &Path, relative: &str) -> Result<PathBuf> {
     Ok(folder.join(path))
 }
 
+/// Where `radar.png` lies in the world, from `radar.json`: pack metres
+/// `[east, north]` of the image's south-west (`min`) and north-east
+/// (`max`) corners.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RadarBounds {
+    min: [f32; 2],
+    max: [f32; 2],
+}
+
+/// Largest map piece sent to the GPU, in pixels.
+const RADAR_PIECE: u32 = 1024;
+
+/// The pack's map image (`radar.png` with `radar.json` beside it), cut into
+/// pieces for the radar and the pause-menu map. `None` when the pack has no
+/// map image.
+pub fn load_radar(folder: &Path) -> Result<Option<Vec<crate::RadarTile>>> {
+    let image = folder.join("radar.png");
+    if !image.is_file() {
+        return Ok(None);
+    }
+    let bounds: RadarBounds = serde_json::from_slice(
+        &std::fs::read(folder.join("radar.json")).context("radar.png needs radar.json")?,
+    )
+    .context("radar.json")?;
+    ensure!(
+        bounds.min.iter().chain(&bounds.max).all(|v| v.is_finite())
+            && bounds.max[0] > bounds.min[0]
+            && bounds.max[1] > bounds.min[1],
+        "radar.json: max must be east and north of min"
+    );
+    let texture = crate::mods::png_texture(&std::fs::read(&image)?).context("radar.png")?;
+    Ok(Some(radar_pieces(&texture, &bounds)))
+}
+
+fn radar_pieces(texture: &crate::Texture, bounds: &RadarBounds) -> Vec<crate::RadarTile> {
+    let (width, height) = (texture.width, texture.height);
+    let west = ANCHOR[0] + bounds.min[0];
+    let north = ANCHOR[1] + bounds.max[1];
+    let per_x = (bounds.max[0] - bounds.min[0]) / width as f32;
+    let per_y = (bounds.max[1] - bounds.min[1]) / height as f32;
+    let mut tiles = Vec::new();
+    for y0 in (0..height).step_by(RADAR_PIECE as usize) {
+        for x0 in (0..width).step_by(RADAR_PIECE as usize) {
+            let (x1, y1) = (
+                (x0 + RADAR_PIECE).min(width),
+                (y0 + RADAR_PIECE).min(height),
+            );
+            let mut rgba = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 4) as usize);
+            for row in y0..y1 {
+                let start = ((row * width + x0) * 4) as usize;
+                rgba.extend_from_slice(&texture.rgba[start..start + ((x1 - x0) * 4) as usize]);
+            }
+            tiles.push(crate::RadarTile {
+                min: [west + x0 as f32 * per_x, north - y1 as f32 * per_y],
+                max: [west + x1 as f32 * per_x, north - y0 as f32 * per_y],
+                texture: crate::Texture {
+                    width: x1 - x0,
+                    height: y1 - y0,
+                    rgba,
+                    has_alpha: texture.has_alpha,
+                },
+            });
+        }
+    }
+    tiles
+}
+
 /// The pack's characters, if it has any.
 pub fn load_characters(folder: &Path, manifest: &Manifest) -> Result<Option<CharacterModel>> {
     manifest
@@ -876,6 +944,34 @@ mod tests {
     }
     const GOOD: &str = r#"{"id":"tiny","name":"Tiny","version":"1.0.0","license":"CC0-1.0",
         "world":{"scene":"world.glb","spawn":[0,0,0]}}"#;
+
+    #[test]
+    fn map_images_are_cut_into_pieces_placed_in_the_world() {
+        let texture = crate::Texture {
+            width: 1500,
+            height: 600,
+            rgba: vec![255; 1500 * 600 * 4],
+            has_alpha: false,
+        };
+        let bounds = RadarBounds {
+            min: [-750.0, -300.0],
+            max: [750.0, 300.0],
+        };
+        let tiles = radar_pieces(&texture, &bounds);
+        assert_eq!(tiles.len(), 2);
+        assert_eq!(
+            (tiles[0].texture.width, tiles[1].texture.width),
+            (1024, 476)
+        );
+        assert_eq!(tiles[0].min, [ANCHOR[0] - 750.0, ANCHOR[1] - 300.0]);
+        assert_eq!(tiles[0].max, [ANCHOR[0] + 274.0, ANCHOR[1] + 300.0]);
+        assert_eq!(tiles[1].max, [ANCHOR[0] + 750.0, ANCHOR[1] + 300.0]);
+        assert_eq!(tiles[1].texture.rgba.len(), 476 * 600 * 4);
+        let folder = std::env::temp_dir().join(format!("sare-radar-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(load_radar(&folder).unwrap().is_none());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn water_meshes_become_the_scene_water() {

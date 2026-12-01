@@ -925,6 +925,48 @@ def write_map(path, ground):
     img.save(path)
 
 
+RADAR_MAX = 2048                 # widest in-game map image, in pixels
+
+
+def write_radar(out_dir):
+    import json
+    """The in-game map: radar.png in calm radar colours, and radar.json with
+    the corners it covers in pack metres (see docs/content-packs.md)."""
+    from PIL import ImageDraw
+    s = TEX_SCALE
+    cls = np.kron(CLS, np.ones((s, s), CLS.dtype))
+    street = np.kron(STREET, np.ones((s, s), bool))
+    rgb = np.zeros(cls.shape + (3,), np.uint8)
+    rgb[cls == 2] = (84, 90, 96)                 # built-up land
+    rgb[cls == 1] = (64, 98, 66)                 # parks and forest
+    rgb[cls == 0] = (38, 72, 104)                # sea, lakes and rivers
+    rgb[(cls != 0) & street] = (128, 132, 138)   # streets
+    img = Image.fromarray(rgb)
+    d = ImageDraw.Draw(img)
+
+    def P(x, y):
+        px, py = to_px(x, y)
+        return (px * s, py * s)
+    for key in ('FlatRoofs', 'Houses', 'Roofs', 'GROUND_Landmarks'):
+        p = PARTS.get((key, ''))
+        for face in (p.faces if p else ()):
+            pts = [p.verts[i] for i in face]
+            if len(pts) >= 4 and all(abs(v[2] - pts[0][2]) < 1e-3 for v in pts):
+                d.polygon([P(v[0], v[1]) for v in pts], fill=(62, 66, 72))
+    for kind, line in ROAD_LINES.values():
+        d.line([P(*p) for p in line], fill=(222, 186, 92) if kind == 'motorway' else (196, 198, 202),
+               width=max(2, int(ROAD_WIDTH[kind] / PX * s)))
+    if img.width > RADAR_MAX:
+        img = img.resize((RADAR_MAX, round(img.height * RADAR_MAX / img.width)), Image.LANCZOS)
+    img.save(os.path.join(out_dir, 'radar.png'), optimize=True)
+    west, north = to_m(0, 0)
+    east, south = to_m(W, H)
+    with open(os.path.join(out_dir, 'radar.json'), 'w') as f:
+        json.dump({'min': [round(west, 2), round(south, 2)], 'max': [round(east, 2), round(north, 2)]}, f)
+        f.write('\n')
+    print('wrote radar.png', img.size)
+
+
 BIN_CHUNK = 24 * 1024 * 1024    # each .bin stays small enough to share and download
 
 
@@ -1037,6 +1079,7 @@ def main():
             print(f'  {p.name}: {sum(len(f) - 2 for f in p.faces)} triangles')
     if opts['export']:
         export(opts['out'])
+        write_radar(opts['out'])
     if opts['blend']:
         bpy.ops.wm.save_as_mainfile(filepath=opts['blend'])
     if opts['map']:
