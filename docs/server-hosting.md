@@ -4,7 +4,18 @@
 `server-data` folder with `server.cfg` and `resources/`, resources described by
 `fxmanifest.lua`, server-side Lua scripts with FiveM's API, and the same console
 commands. It needs no window, GPU, Steam installation or San Andreas files.
-Up to 20 players. Movement is still simulated by clients.
+20 players by default, up to 64 with `sv_maxclients`. Each player receives only the 19 players nearest to them. Movement is still simulated by clients.
+
+Load test with fake players: `sa-bots <address:port> --count 48 --seconds 60` (built with `cargo build --release -p sa-net --bin sa-bots`). Measured on a 4-core cloud machine with the SARE RP Oslo template and 64 bots spread over 3 km, half of them driving:
+
+| | 64 players |
+| --- | --- |
+| Server CPU | about 10 % of one core |
+| Server memory | about 106 MB |
+| Traffic to each player | about 110 KB/s (0.9 Mbit/s) |
+| Server upload | about 7 MB/s (55 Mbit/s) |
+
+Upload is the limit for hosting at home; plan about 1 Mbit/s of upload per player.
 
 ## Start
 
@@ -49,7 +60,7 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | --- | --- |
 | `endpoint_add_tcp "0.0.0.0:7777"` | Game endpoint. rcon answers over UDP on the same port. |
 | `sv_hostname "Name"` | Server name (1–24 characters) in the browser. |
-| `sv_maxclients 20` | Player slots, 1–20. Can be changed live. |
+| `sv_maxclients 20` | Player slots, 1–64 (default 20). Can be changed live. Relayed games stay at 20. |
 | `ensure name` / `ensure [category]` | Start a resource, or every resource in a bracket folder. |
 | `set` / `sets` / `setr` | Convars; `sets` marks server information (`sv_projectName`, `tags`, `locale`). |
 | `exec file.cfg` | Run another cfg file. |

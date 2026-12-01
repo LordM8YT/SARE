@@ -220,9 +220,10 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         state
             .convars
             .insert("sv_hostname".into(), "SARE Server".into());
-        state
-            .convars
-            .insert("sv_maxclients".into(), sa_net::MAX_PLAYERS.to_string());
+        state.convars.insert(
+            "sv_maxclients".into(),
+            sa_net::DEFAULT_MAX_CLIENTS.to_string(),
+        );
         state.convars.insert(
             "version".into(),
             format!(
@@ -335,7 +336,8 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         .borrow()
         .convar("sv_maxclients")
         .and_then(|v| v.parse().ok())
-        .unwrap_or(sa_net::MAX_PLAYERS);
+        .filter(|n| (1..=sa_net::MAX_PLAYERS).contains(n))
+        .unwrap_or(sa_net::DEFAULT_MAX_CLIENTS);
     session.set_max_clients(max);
     let key = server_key(&resources_dir)?;
     out(
