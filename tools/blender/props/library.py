@@ -28,6 +28,17 @@ LEVELS = {
     'boathouse_red': [0, 0, 2],
     'bike_rack': [0, 0, 2],
     'planter': [0, 0, 2],
+    # Meshy buildings are big and seen from far away: their decimated levels
+    # melt up close, so they keep full detail to 180 m.
+    'house_red_farm': [0, 0, 1],
+    'house_sveitser_white': [0, 0, 1],
+    'house_yellow': [0, 0, 1],
+    'house_bluegrey': [0, 0, 1],
+    'house_funkis_white': [0, 0, 1],
+    'house_terrace_row': [0, 0, 1],
+    'church_wood_white': [0, 0, 1],
+    'lighthouse_harbour': [0, 0, 1],
+    'hotel_brick_corner': [0, 0, 1],
 }
 
 

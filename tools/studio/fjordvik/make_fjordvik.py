@@ -290,6 +290,11 @@ def building(name, x, y, w, d, floors, material, colour, turn=0.0, parent=None, 
     z = min(height(*p) for p in corners(x, y, w, d, turn)) - 0.5
     L.part(name, (x, y, z), (w, d, h + 0.5), colour, material, turn, parent=parent)
     BUILDINGS.append((x, y, w, d, turn, colour))
+    if material in ('office', 'warehouse', 'flats') and w > 8 and d > 8:
+        # air conditioning boxes on flat roofs
+        for _ in range(rng.randint(1, 3)):
+            ax, ay = rot(rng.uniform(-w / 2 + 2, w / 2 - 2), rng.uniform(-d / 2 + 2, d / 2 - 2), turn)
+            PROPS.append(('ac_unit_roof', x + ax, y + ay, z + h + 0.5, math.radians(turn), 1.0))
     return z + h + 0.5
 
 
@@ -478,7 +483,8 @@ def build_houses():
         for y in range(-400, 20, 30):
             if y < shore_y(x) + 45 or any(near_road(x, y, 12)):
                 continue
-            house(x + rng.uniform(-4, 4), y + rng.uniform(-4, 4), rng.choice([0, 90, 180, 270]), g)
+            turn = rng.choice([0, 90, 180, 270])
+            house(x + rng.uniform(-3, 3), y + rng.uniform(-3, 3), turn, g, terrace=turn in (0, 180) and rng.random() < 0.35)
 
 
 def near_road(x, y, margin):
@@ -494,22 +500,83 @@ def near_road(x, y, margin):
 
 
 HOUSES = []         # (x, y, d, turn) of every house, for courier drop-offs
+# Meshy houses (tools/blender/props/models): name -> (width, depth). Their
+# front door faces the model's -y, like the house lots here.
+HOUSE_MODELS = {
+    'house_red_farm': (11.4, 11.0),
+    'house_sveitser_white': (11.0, 12.0),
+    'house_yellow': (9.0, 8.0),
+    'house_bluegrey': (11.0, 11.0),
+    'house_funkis_white': (11.0, 9.0),
+}
+TERRACE = ('house_terrace_row', 21.0, 8.5)
+FREE = []           # (x, y, r): ground kept for landmarks, no houses
 
 
-def house(x, y, turn, parent):
-    w, d = rng.uniform(9, 13), rng.uniform(7, 9)
+def model(name, x, y, w, d, turn, parent, scale=1.0):
+    """A Meshy building on a plinth: the plinth fills the slope under it, so
+    the model stands level at the highest corner of its lot."""
+    tops = [height(*p) for p in corners(x, y, w * scale, d * scale, turn)]
+    low, high = min(tops), max(tops)
+    if high - low > 0.15:
+        L.part('Plinth', (x, y, low - 0.5), (w * scale + 0.6, d * scale + 0.6, high - low + 0.6),
+               hexcol('9a958c'), 'concrete', turn, parent=parent)
+    PROPS.append((name, x, y, high + 0.1, math.radians(turn), scale))
+    BUILDINGS.append((x, y, w * scale, d * scale, turn, hexcol('c8b8a0')))
+
+
+def house(x, y, turn, parent, terrace=False):
+    if any(math.hypot(x - fx, y - fy) < r for fx, fy, r in FREE):
+        return
+    if terrace:
+        name, w, d = TERRACE
+    else:
+        name = rng.choice(sorted(HOUSE_MODELS))
+        w, d = HOUSE_MODELS[name]
     HOUSES.append((x, y, d, turn))
-    floors = rng.choice([1, 2, 2])
-    top = building('House', x, y, w, d, floors, 'house', hexcol(rng.choice(WOOD)), turn, parent, floor=2.8)
-    roof_gable('Roof', x, y, top, w, d, turn, hexcol(rng.choice(ROOF)), parent)
+    model(name, x, y, w, d, turn, parent, rng.uniform(0.95, 1.05))
     if rng.random() < 0.7:
-        tree(rng.choice(['tree_birch', 'tree_spruce']), x + rng.uniform(-10, 10), y + rng.uniform(8, 12))
+        tree(rng.choice(['tree_birch', 'tree_spruce']), *offset(x, y, rng.uniform(-10, 10), d / 2 + rng.uniform(3, 6), turn))
+    if rng.random() < 0.5:
+        # a garden fence along the front, either side of the path
+        for u in (-w / 2 + 0.9, -w / 2 + 2.7, w / 2 - 2.7, w / 2 - 0.9):
+            prop('fence_garden_wood', *offset(x, y, u, -d / 2 - 3.0, turn), turn)
+
+
+def offset(x, y, u, v, turn):
+    dx, dy = rot(u, v, turn)
+    return x + dx, y + dy
+
+
+HOTEL_X = -210.0
+
+
+def build_landmarks():
+    """The Meshy church, lighthouse and playground, before the houses so
+    they keep their ground."""
+    g = L.group('Landmarks')
+    church = (-470.0, -130.0)
+    FREE.append((*church, 30.0))
+    model('church_wood_white', *church, 16.1, 26.0, 180, g)
+    play = (-470.0, -80.0)
+    FREE.append((*play, 12.0))
+    L.part('Playground sand', (play[0], play[1], height(*play) - 0.4), (14, 10, 0.5), hexcol('d8c79a'), 'sand', 0, parent=g)
+    prop('playground_set', *play, 0)
+    for u in (-5, 5):
+        prop('bench_park', play[0] + u, play[1] - 6, 0)
+    lx = 330.0
+    model('lighthouse_harbour', lx, shore_y(lx) + 1.0, 5.8, 5.8, 0, g)
+    for (x, y), r in ((church, 30.0), (play, 12.0)):
+        if any(near_road(x, y, r * 0.4)):
+            print(f'  warning: landmark at {x:.0f},{y:.0f} is close to a road')
 
 
 def build_harbour():
     g = L.group('Harbour')
+    # the hotel faces the fjord from the quay
+    model('hotel_brick_corner', HOTEL_X, QUAY_Y + 30, 33.1, 13.9, 0, g, 1.15)
     for i, x in enumerate(range(-280, 290, 70)):
-        if abs(x) < 40:
+        if abs(x) < 40 or x == HOTEL_X:
             continue
         building('Harbour warehouse', x, QUAY_Y + 30, 44, 22, 1, 'brick_apartment' if i % 2 else 'warehouse',
                  hexcol(rng.choice(BRICK + ['c8ccd0'])), 0, g, floor=8.0)
@@ -941,6 +1008,7 @@ def main():
     build_downtown()
     build_east()
     build_industry()
+    build_landmarks()
     build_houses()
     build_harbour()
     ring_lamps()
