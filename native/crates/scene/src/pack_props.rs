@@ -115,8 +115,9 @@ impl Props {
             for (level, lod) in model.lods.iter().enumerate() {
                 // One key per prop: its levels share the same texture.
                 let key = format!("pack:{pack_id}:prop:{}", model.name);
-                let loaded: Model = gltf_model::load(&crate::content_pack::inside(folder, lod)?, &key)
-                    .with_context(|| format!("prop {:?}", model.name))?;
+                let loaded: Model =
+                    gltf_model::load(&crate::content_pack::inside(folder, lod)?, &key)
+                        .with_context(|| format!("prop {:?}", model.name))?;
                 textures.extend(loaded.textures);
                 if level == 0 {
                     collision = loaded.collision;
@@ -126,9 +127,12 @@ impl Props {
             props.push(Prop { lods, collision });
         }
         let mut instances = Vec::with_capacity(spec.instances.len());
-        for (i, [model, east, north, up, heading, scale]) in spec.instances.into_iter().enumerate() {
+        for (i, [model, east, north, up, heading, scale]) in spec.instances.into_iter().enumerate()
+        {
             ensure!(
-                [model, east, north, up, heading, scale].iter().all(|v| v.is_finite())
+                [model, east, north, up, heading, scale]
+                    .iter()
+                    .all(|v| v.is_finite())
                     && model >= 0.0
                     && (model as usize) < props.len()
                     && model.fract() == 0.0
@@ -161,7 +165,11 @@ impl Props {
 
     /// The level of detail for a copy `distance` metres away.
     fn level(&self, prop: &Prop, distance: f32) -> usize {
-        let wanted = self.lod_distances.iter().filter(|d| distance >= **d).count();
+        let wanted = self
+            .lod_distances
+            .iter()
+            .filter(|d| distance >= **d)
+            .count();
         wanted.min(prop.lods.len() - 1)
     }
 
@@ -196,12 +204,14 @@ impl Props {
             let flip = instance.matrix.determinant() < 0.0;
             let place = |vertices: &[Vertex], out: &mut Vec<Vertex>| {
                 let start = out.len();
-                out.extend(vertices.iter().map(|v| Vertex {
-                    position: instance
-                        .matrix
-                        .transform_point3(Vec3::from_array(v.position))
-                        .to_array(),
-                    ..*v
+                out.extend(vertices.iter().map(|v| {
+                    Vertex {
+                        position: instance
+                            .matrix
+                            .transform_point3(Vec3::from_array(v.position))
+                            .to_array(),
+                        ..*v
+                    }
                 }));
                 if flip {
                     for triangle in out[start..].as_chunks_mut::<3>().0 {
@@ -243,9 +253,9 @@ impl Props {
             .collect();
         // Same order every load.
         drawn.sort_by(|a, b| {
-            a.key.cmp(&b.key).then_with(|| {
-                a.vertices[0].position[0].total_cmp(&b.vertices[0].position[0])
-            })
+            a.key
+                .cmp(&b.key)
+                .then_with(|| a.vertices[0].position[0].total_cmp(&b.vertices[0].position[0]))
         });
         let solid = if solid.is_empty() {
             Vec::new()
@@ -267,7 +277,11 @@ mod tests {
         std::fs::create_dir_all(dir.join("props")).unwrap();
         // Level 0: a solid quad. Level 1: a drawn-only quad raised by 5 m, so
         // the tests can tell the levels apart.
-        std::fs::write(dir.join("props/lamp-0.glb"), quad_glb("Lamp", [0.0, 0.0, 0.0])).unwrap();
+        std::fs::write(
+            dir.join("props/lamp-0.glb"),
+            quad_glb("Lamp", [0.0, 0.0, 0.0]),
+        )
+        .unwrap();
         std::fs::write(
             dir.join("props/lamp-1.glb"),
             quad_glb("NOCOL_Lamp", [0.0, 5.0, 0.0]),
@@ -290,7 +304,12 @@ mod tests {
         let (drawn, solid) = props.around(Some([0.0, 0.0]), 700.0, 100.0, 250.0);
         let heights: Vec<f32> = drawn
             .iter()
-            .map(|b| b.vertices.iter().map(|v| v.position[1]).fold(f32::MIN, f32::max))
+            .map(|b| {
+                b.vertices
+                    .iter()
+                    .map(|v| v.position[1])
+                    .fold(f32::MIN, f32::max)
+            })
             .collect();
         // the near copy at level 0, the one 500 m away at level 1, the one
         // 3 km away not at all
@@ -301,11 +320,21 @@ mod tests {
         assert!(solid[0].vertices.iter().all(|v| v.position[0] < 50.0));
         // the far copy is scaled by 2 and turned 45 degrees: the 2 m square
         // spans 4 m on a side, 5.66 m corner to corner along x
-        let far = drawn.iter().find(|b| b.vertices[0].position[0] > 400.0).unwrap();
-        let (lo, hi) = far.vertices.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| {
-            (lo.min(v.position[0]), hi.max(v.position[0]))
-        });
-        assert!((hi - lo - 4.0 * 2f32.sqrt()).abs() < 0.01, "copy spans {}", hi - lo);
+        let far = drawn
+            .iter()
+            .find(|b| b.vertices[0].position[0] > 400.0)
+            .unwrap();
+        let (lo, hi) = far
+            .vertices
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), v| {
+                (lo.min(v.position[0]), hi.max(v.position[0]))
+            });
+        assert!(
+            (hi - lo - 4.0 * 2f32.sqrt()).abs() < 0.01,
+            "copy spans {}",
+            hi - lo
+        );
         // a small world loads every copy at full detail
         let (all, _) = props.around(None, f32::MAX, f32::MAX, 250.0);
         assert_eq!(all.iter().map(|b| b.vertices.len()).sum::<usize>(), 3 * 6);
@@ -321,8 +350,12 @@ mod tests {
             result.is_err()
         };
         assert!(!bad(PROPS));
-        assert!(bad(&PROPS.replace("[0, 10, 0, 0, 0, 1]", "[1, 10, 0, 0, 0, 1]")));
-        assert!(bad(&PROPS.replace("[0, 10, 0, 0, 0, 1]", "[0, 10, 0, 0, 0, 0]")));
+        assert!(bad(
+            &PROPS.replace("[0, 10, 0, 0, 0, 1]", "[1, 10, 0, 0, 0, 1]")
+        ));
+        assert!(bad(
+            &PROPS.replace("[0, 10, 0, 0, 0, 1]", "[0, 10, 0, 0, 0, 0]")
+        ));
         assert!(bad(&PROPS.replace("[100]", "[100, 50]")));
         assert!(bad(&PROPS.replace("props/lamp-1.glb", "../lamp-1.glb")));
         assert!(bad(&PROPS.replace("\"lods\"", "\"lod\"")));

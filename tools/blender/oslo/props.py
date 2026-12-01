@@ -33,7 +33,7 @@ MODELS = os.path.join(HERE, 'props', 'models')
 
 # Where the engine switches to the next level of detail (metres from the
 # player). Beyond DETAIL_RADIUS (700 m) props are not loaded at all.
-LOD_DISTANCES = [80, 250]
+LOD_DISTANCES = [60, 180]
 # Which cleaned level (LOD0/1/2 in the model file) each prop shows at each
 # distance band. Most use 0, 1, 2; where a level looked broken in the renders
 # the band reuses the level before it.

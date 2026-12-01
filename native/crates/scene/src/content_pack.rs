@@ -360,8 +360,12 @@ impl PackWorld {
         }
         let props = match &manifest.world.props {
             Some(file) => {
-                let props =
-                    crate::pack_props::Props::load(folder, file, &manifest.id, &mut model.textures)?;
+                let props = crate::pack_props::Props::load(
+                    folder,
+                    file,
+                    &manifest.id,
+                    &mut model.textures,
+                )?;
                 eprintln!("Content pack {}: {} props placed", manifest.id, props.len());
                 Some(props)
             }
@@ -786,7 +790,12 @@ impl WorldSource for PackWorld {
         };
         if let Some(props) = &self.props {
             let (drawn, solid) = if self.streamed.is_some() {
-                props.around(Some(player), DETAIL_RADIUS, DETAIL_RADIUS + CELL_SIZE, CELL_SIZE)
+                props.around(
+                    Some(player),
+                    DETAIL_RADIUS,
+                    DETAIL_RADIUS + CELL_SIZE,
+                    CELL_SIZE,
+                )
             } else {
                 props.around(None, f32::MAX, f32::MAX, CELL_SIZE)
             };
