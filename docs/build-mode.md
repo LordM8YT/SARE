@@ -350,6 +350,10 @@ Select one and its **Properties** show:
   floor, and the top is a flat roof. Paint plaster and wood with the
   colour; brick and glass look best near white. On other shapes these
   materials draw as plain plaster.
+- **Water** makes a part a lake, harbour or pool: only its top is drawn,
+  see-through in the part's colour, and players swim anywhere inside the
+  block (it is not solid). Sink the block into the ground so its top is
+  the water line.
 
 Select several parts to give them all the same shape, colour or material
 in one step. Parts are solid when played, also on servers, and scripts can

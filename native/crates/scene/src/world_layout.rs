@@ -618,11 +618,13 @@ pub enum PartMaterial {
     Flats,
     Warehouse,
     House,
+    /// Swimmable water: only the top is drawn, players swim in the block.
+    Water,
     #[serde(untagged)]
     Other(String),
 }
 impl PartMaterial {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Plastic,
         Self::Smooth,
         Self::Concrete,
@@ -639,6 +641,7 @@ impl PartMaterial {
         Self::Flats,
         Self::Warehouse,
         Self::House,
+        Self::Water,
     ];
     pub fn label(&self) -> &str {
         match self {
@@ -658,6 +661,7 @@ impl PartMaterial {
             Self::Flats => "Flats",
             Self::Warehouse => "Warehouse",
             Self::House => "Wooden house",
+            Self::Water => "Water",
             Self::Other(name) => name,
         }
     }

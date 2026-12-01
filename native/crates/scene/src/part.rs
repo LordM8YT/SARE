@@ -21,6 +21,8 @@ const PIXELS: u32 = 128;
 const ROUND: usize = 24;
 /// Most a Glass part lets through stays visible.
 const GLASS_ALPHA: f32 = 0.45;
+/// Water is always a little see-through.
+const WATER_ALPHA: f32 = 0.75;
 
 /// Texture key of a material's pattern.
 pub fn texture_key(material: &PartMaterial) -> String {
@@ -50,6 +52,9 @@ pub fn opacity(part: &Part) -> f32 {
 
 /// The part as a model in glTF space (Y up), drawn and solid.
 pub fn model(part: &Part) -> Model {
+    if part.material == PartMaterial::Water {
+        return water(part);
+    }
     if let (PartShape::Block, Some(facade)) =
         (&part.shape, crate::facade::Facade::of(&part.material))
     {
@@ -95,6 +100,51 @@ pub fn model(part: &Part) -> Model {
         },
         textures: HashMap::from([(key.clone(), texture(&part.material))]),
         triangles: if alpha > 0.0 { count } else { 0 },
+        animation: None,
+    }
+}
+
+/// A Water part: its top is a see-through water surface players swim
+/// under (any shape is treated as its box). Nothing is solid.
+fn water(part: &Part) -> Model {
+    let [x, y, z] = part.size.map(|s| s.max(Part::MIN_SIZE));
+    let (hx, hy) = (x / 2.0, y / 2.0);
+    // glTF: x east, y up, -z north.
+    let corner = |e: f32, n: f32| Vec3::new(e, z, -n);
+    let top = [
+        corner(-hx, -hy),
+        corner(hx, -hy),
+        corner(hx, hy),
+        corner(-hx, hy),
+    ];
+    let alpha = opacity(part).min(WATER_ALPHA);
+    let color = part.color;
+    let vertex = |p: Vec3| Vertex {
+        position: p.to_array(),
+        uv: [p.x / TILE, p.z / TILE],
+        color: [color[0], color[1], color[2], alpha],
+    };
+    let triangles = [[top[0], top[1], top[2]], [top[0], top[2], top[3]]];
+    let key = texture_key(&part.material);
+    Model {
+        collision: Vec::new(),
+        reach: Vec::new(),
+        water: triangles.iter().map(|t| t.map(|p| p.to_array())).collect(),
+        drawn: if alpha > 0.0 {
+            vec![Batch {
+                key: key.clone(),
+                vertices: triangles.iter().flatten().map(|&p| vertex(p)).collect(),
+                alpha: true,
+                animated: false,
+                uv_animation: None,
+                map_door: None,
+                mlo_entity: None,
+            }]
+        } else {
+            Vec::new()
+        },
+        textures: HashMap::from([(key, texture(&part.material))]),
+        triangles: if alpha > 0.0 { 2 } else { 0 },
         animation: None,
     }
 }
@@ -366,6 +416,7 @@ pub fn texture(material: &PartMaterial) -> Texture {
             let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
             let value = match known(material) {
                 PartMaterial::Smooth | PartMaterial::Glass | PartMaterial::Other(_) => 1.0,
+                PartMaterial::Water => 0.9 + 0.1 * noise(x / 6, y / 2, 13),
                 // Building materials on other shapes than a block: plaster.
                 PartMaterial::Apartment
                 | PartMaterial::ApartmentShops
@@ -560,6 +611,25 @@ mod tests {
                 texture.rgba.chunks(4).map(|p| p[0] as f32).sum::<f32>() / (PIXELS * PIXELS) as f32;
             assert!(mean > 170.0, "{material:?} {mean}");
         }
+    }
+
+    #[test]
+    fn water_is_a_swimmable_top_and_not_solid() {
+        let mut part = Part::new(PartShape::Block, [20.0, 10.0, 3.0]);
+        part.material = PartMaterial::Water;
+        let m = model(&part);
+        assert!(m.collision.is_empty());
+        assert_eq!(m.water.len(), 2);
+        assert!(m.water.iter().flatten().all(|p| (p[1] - 3.0).abs() < 1e-6));
+        assert!(m.drawn[0].alpha);
+        // The drawn top faces up.
+        let v = &m.drawn[0].vertices;
+        let (a, b, c) = (
+            Vec3::from_array(v[0].position),
+            Vec3::from_array(v[1].position),
+            Vec3::from_array(v[2].position),
+        );
+        assert!((b - a).cross(c - a).y > 0.0);
     }
 
     #[test]

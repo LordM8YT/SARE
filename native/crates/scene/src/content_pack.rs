@@ -552,6 +552,15 @@ pub fn place_layout(
             }
         };
         let (drawn, collision) = source.transformed(node.transform.matrix());
+        if visible {
+            let matrix = node.transform.matrix();
+            model.water.extend(
+                source
+                    .water
+                    .iter()
+                    .map(|t| t.map(|p| matrix.transform_point3(Vec3::from_array(p)).to_array())),
+            );
+        }
         if let Some(light) = node.light.as_ref().filter(|_| visible) {
             let glow = crate::lights::point_light_model(light);
             model
