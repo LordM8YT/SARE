@@ -10,7 +10,7 @@ pub const HELP: &str = "\
 exec <file>                 run a cfg file
 set|sets|setr <name> <val>  set a convar (sets = shown as server info)
 sv_hostname <name>          server name (1-24 characters)
-sv_maxclients <1-20>        player slots
+sv_maxclients <1-64>        player slots
 endpoint_add_tcp <ip:port>  game endpoint (also rcon over UDP)
 ensure|start|stop|restart <resource>
 refresh                     rescan resources/
@@ -236,11 +236,14 @@ impl Console {
                     }
                 }
                 _ => {
+                    if let Some(session) = &state.session {
+                        session.set_max_clients(sa_net::DEFAULT_MAX_CLIENTS);
+                    }
                     drop(state);
                     self.say(format!(
                         "sv_maxclients must be 1-{}; using {}",
                         sa_net::MAX_PLAYERS,
-                        sa_net::MAX_PLAYERS
+                        sa_net::DEFAULT_MAX_CLIENTS
                     ));
                 }
             }
@@ -324,7 +327,7 @@ impl Console {
         let max = state
             .session
             .as_ref()
-            .map_or(sa_net::MAX_PLAYERS, |s| s.max_clients());
+            .map_or(sa_net::DEFAULT_MAX_CLIENTS, |s| s.max_clients());
         let mut lines = vec![
             format!("hostname: {hostname}"),
             format!("players:  {}/{max}", state.peers.len()),

@@ -13,7 +13,7 @@ SARE currently has two ways to host multiplayer:
 
 The dedicated server does not need a GPU, a Steam installation or the original San Andreas game files. The players still need their own supported PC game installation and SARE client.
 
-The current server limit is **20 players total**. This is a configured prototype limit, not a promise that every server setup can sustain 20 fully active players under all conditions.
+A server has **20 player slots** by default and can raise `sv_maxclients` to **64**. Each player is sent only themselves and the 19 players nearest to them (in their routing bucket), so traffic per player stays the same on a big server. This is not a promise that every server setup can sustain 64 fully active players under all conditions. Clients older than this change can't join servers set above 20.
 
 ## 2. Install and start
 

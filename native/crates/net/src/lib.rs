@@ -23,7 +23,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const MAX_PLAYERS: usize = 20;
+/// Most players one server admits (`sv_maxclients` upper bound).
+pub const MAX_PLAYERS: usize = 64;
+/// Player slots when a server does not set `sv_maxclients`.
+pub const DEFAULT_MAX_CLIENTS: usize = 20;
+/// Most players in one snapshot: the player plus the nearest others in the
+/// same routing bucket, like FiveM's OneSync scope. Keeps every frame small
+/// and stays readable by clients built when the player cap was 20.
+pub const SNAPSHOT_PEERS: usize = 20;
 pub const DEFAULT_PORT: u16 = 7777;
 pub const VERSION: u32 = 8;
 /// Script events: FiveM-style `TriggerServerEvent` / `TriggerClientEvent`.
@@ -537,7 +544,7 @@ pub struct Session {
 struct Mailbox {
     outbox: Mutex<Vec<Outbound>>,
     inbox: Mutex<VecDeque<NetEvent>>,
-    /// Hosts only: admitted players, including a player host. 0 = MAX_PLAYERS.
+    /// Hosts only: admitted players, including a player host. 0 = DEFAULT_MAX_CLIENTS.
     max_clients: std::sync::atomic::AtomicUsize,
     /// Hosts: published client script bundles by SHA-256.
     scripts: Mutex<HashMap<String, Arc<[u8]>>>,
@@ -572,7 +579,7 @@ impl Mailbox {
     }
     fn capacity(&self) -> usize {
         match self.max_clients.load(Ordering::Relaxed) {
-            0 => MAX_PLAYERS,
+            0 => DEFAULT_MAX_CLIENTS,
             n => n.min(MAX_PLAYERS),
         }
     }
@@ -901,7 +908,7 @@ fn host_worker(
                 continue;
             };
             if guests.len() >= MAX_PLAYERS * 2 {
-                let _ = wire.queue(&Message::Reject("Session full (20 players)".into()));
+                let _ = wire.queue(&Message::Reject("Session full".into()));
                 let _ = wire.flush();
                 continue;
             }
@@ -1168,22 +1175,28 @@ fn host_worker(
                 .filter_map(|g| g.identity.clone().map(|i| (g.peer.id, i)))
                 .collect();
             publish(&report, &status, true, 0, peers.clone());
-            // One snapshot per routing bucket: players see their own bucket.
-            let mut snapshots: HashMap<u32, Message> = HashMap::new();
+            // Players see their own routing bucket. A small bucket shares one
+            // snapshot; a big one sends each player only the nearest others.
+            let mut members: HashMap<u32, Vec<&Peer>> = HashMap::new();
+            for peer in &peers {
+                members.entry(bucket(peer.id)).or_default().push(peer);
+            }
+            let mut shared: HashMap<u32, Message> = HashMap::new();
             guests.retain_mut(|guest| {
                 if !guest.ready {
                     return true;
                 }
                 let own = bucket(guest.peer.id);
-                let snapshot = snapshots.entry(own).or_insert_with(|| {
-                    Message::Snapshot(
-                        peers
-                            .iter()
-                            .filter(|p| bucket(p.id) == own)
-                            .cloned()
-                            .collect(),
-                    )
-                });
+                let everyone = members.get(&own).map_or(&[][..], Vec::as_slice);
+                let nearby;
+                let snapshot = if everyone.len() <= SNAPSHOT_PEERS {
+                    shared.entry(own).or_insert_with(|| {
+                        Message::Snapshot(everyone.iter().map(|p| (*p).clone()).collect())
+                    })
+                } else {
+                    nearby = Message::Snapshot(nearest(guest.peer.id, everyone));
+                    &nearby
+                };
                 guest.wire.queue(snapshot).is_ok() && guest.wire.flush().is_ok()
             });
             traffic_tick = !traffic_tick;
@@ -1194,6 +1207,28 @@ fn host_worker(
         thread::sleep(Duration::from_millis(5));
     }
     publish(&report, "Disconnected", false, 0, Vec::new());
+}
+/// The player `id` plus the `SNAPSHOT_PEERS - 1` others closest to them,
+/// in id order like a full snapshot.
+fn nearest(id: u32, everyone: &[&Peer]) -> Vec<Peer> {
+    let Some(me) = everyone.iter().find(|p| p.id == id) else {
+        return Vec::new();
+    };
+    let at = me.pose.position;
+    let distance = |p: &Peer| {
+        let (dx, dy, dz) = (
+            p.pose.position[0] - at[0],
+            p.pose.position[1] - at[1],
+            p.pose.position[2] - at[2],
+        );
+        dx * dx + dy * dy + dz * dz
+    };
+    let mut others: Vec<&Peer> = everyone.iter().copied().filter(|p| p.id != id).collect();
+    others.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+    others.truncate(SNAPSHOT_PEERS - 1);
+    others.push(me);
+    others.sort_by_key(|p| p.id);
+    others.into_iter().cloned().collect()
 }
 /// Pass every player's traffic to the nearby players, at half the pose rate.
 /// Traffic stays inside its owner's routing bucket and is not shared at all
@@ -2016,7 +2051,7 @@ mod tests {
             }),
             ..Pose::default()
         };
-        let peers: Vec<_> = (0..MAX_PLAYERS)
+        let peers: Vec<_> = (0..SNAPSHOT_PEERS)
             .map(|id| Peer {
                 id: id as u32,
                 name: "p".repeat(24),
@@ -2028,7 +2063,7 @@ mod tests {
     #[test]
     fn twenty_players_relay_poses_reject_overflow_and_reuse_a_departed_slot() {
         let host = Session::host(address(), "Host").unwrap();
-        let mut clients: Vec<_> = (1..MAX_PLAYERS)
+        let mut clients: Vec<_> = (1..DEFAULT_MAX_CLIENTS)
             .map(|i| Session::join(host.address, &format!("Player{i}")).unwrap())
             .collect();
         let pose = Pose {
@@ -2050,15 +2085,16 @@ mod tests {
                 client.update(pose);
             }
             let r = report(&host);
-            r.peers.len() == MAX_PLAYERS
+            r.peers.len() == DEFAULT_MAX_CLIENTS
                 && r.peers.iter().skip(1).all(|p| p.pose == pose)
-                && clients
-                    .iter()
-                    .all(|c| c.update(pose).is_some_and(|r| r.peers.len() == MAX_PLAYERS))
+                && clients.iter().all(|c| {
+                    c.update(pose)
+                        .is_some_and(|r| r.peers.len() == DEFAULT_MAX_CLIENTS)
+                })
         });
         let overflow = Session::join(host.address, "Overflow").unwrap();
         wait(|| report(&overflow).status.contains("Session full"));
-        assert_eq!(report(&host).peers.len(), MAX_PLAYERS);
+        assert_eq!(report(&host).peers.len(), DEFAULT_MAX_CLIENTS);
         let parked = Pose {
             driving: false,
             position: [400.0, 3.0, -4.0],
@@ -2076,9 +2112,9 @@ mod tests {
             report(&host).peers.iter().skip(1).all(|p| p.pose == parked)
         });
         drop(clients.pop());
-        wait(|| report(&host).peers.len() == MAX_PLAYERS - 1);
+        wait(|| report(&host).peers.len() == DEFAULT_MAX_CLIENTS - 1);
         let replacement = Session::join(host.address, "Replacement").unwrap();
-        wait(|| report(&replacement).connected && report(&host).peers.len() == MAX_PLAYERS);
+        wait(|| report(&replacement).connected && report(&host).peers.len() == DEFAULT_MAX_CLIENTS);
         wait(|| {
             let r = report(&replacement);
             let parked_owners: Vec<_> = r
@@ -2086,10 +2122,60 @@ mod tests {
                 .iter()
                 .filter(|p| p.name.starts_with("Player"))
                 .collect();
-            parked_owners.len() == MAX_PLAYERS - 2 && parked_owners.iter().all(|p| p.pose == parked)
+            parked_owners.len() == DEFAULT_MAX_CLIENTS - 2
+                && parked_owners.iter().all(|p| p.pose == parked)
         });
         drop(host);
         wait(|| !report(&replacement).connected);
+    }
+    #[test]
+    fn big_servers_send_each_player_only_the_nearest_others() {
+        let players = SNAPSHOT_PEERS + 10;
+        let server =
+            Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
+        server.set_max_clients(players);
+        wait(|| report(&server).connected);
+        // Player i stands i * 100 m east, so the nearest others are the
+        // players with the closest numbers.
+        let clients: Vec<_> = (0..players)
+            .map(|i| Session::join(server.address, &format!("Player{i}")).unwrap())
+            .collect();
+        let pose = |i: usize| Pose {
+            position: [i as f32 * 100.0, 3.0, 0.0],
+            ..Pose::default()
+        };
+        wait(|| {
+            for (i, client) in clients.iter().enumerate() {
+                client.update(pose(i));
+            }
+            report(&server).peers.len() == players
+                && report(&server)
+                    .peers
+                    .iter()
+                    .all(|p| p.pose.position[0] > 0.0 || p.name == "Player0")
+                && clients
+                    .iter()
+                    .all(|c| report(c).peers.len() == SNAPSHOT_PEERS)
+        });
+        let names = |c: &Session| -> Vec<String> {
+            let mut n: Vec<_> = report(c).peers.into_iter().map(|p| p.name).collect();
+            n.sort();
+            n
+        };
+        let mut first: Vec<_> = (0..SNAPSHOT_PEERS).map(|i| format!("Player{i}")).collect();
+        first.sort();
+        wait(|| names(&clients[0]) == first);
+        let last = &clients[players - 1];
+        let mut far: Vec<_> = (players - SNAPSHOT_PEERS..players)
+            .map(|i| format!("Player{i}"))
+            .collect();
+        far.sort();
+        wait(|| names(last) == far);
+        let ids: Vec<u32> = report(last).peers.iter().map(|p| p.id).collect();
+        assert!(
+            ids.windows(2).all(|w| w[0] < w[1]),
+            "snapshot stays in id order"
+        );
     }
     #[test]
     fn bad_version_and_impersonated_snapshots_are_rejected_without_losing_host() {
@@ -2167,12 +2253,14 @@ mod tests {
             Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
         wait(|| report(&server).connected);
         assert!(report(&server).peers.is_empty());
-        let mut clients: Vec<_> = (0..MAX_PLAYERS)
+        let mut clients: Vec<_> = (0..DEFAULT_MAX_CLIENTS)
             .map(|i| Session::join(server.address, &format!("Client{i}")).unwrap())
             .collect();
         wait(|| {
-            report(&server).peers.len() == MAX_PLAYERS
-                && clients.iter().all(|c| report(c).peers.len() == MAX_PLAYERS)
+            report(&server).peers.len() == DEFAULT_MAX_CLIENTS
+                && clients
+                    .iter()
+                    .all(|c| report(c).peers.len() == DEFAULT_MAX_CLIENTS)
         });
         assert!(report(&server)
             .peers
@@ -2181,9 +2269,11 @@ mod tests {
         let overflow = Session::join(server.address, "Overflow").unwrap();
         wait(|| report(&overflow).status.contains("Session full"));
         drop(clients.pop());
-        wait(|| report(&server).peers.len() == MAX_PLAYERS - 1);
+        wait(|| report(&server).peers.len() == DEFAULT_MAX_CLIENTS - 1);
         let replacement = Session::join(server.address, "Replacement").unwrap();
-        wait(|| report(&replacement).connected && report(&server).peers.len() == MAX_PLAYERS);
+        wait(|| {
+            report(&replacement).connected && report(&server).peers.len() == DEFAULT_MAX_CLIENTS
+        });
         drop(server);
         wait(|| !report(&replacement).connected);
     }
