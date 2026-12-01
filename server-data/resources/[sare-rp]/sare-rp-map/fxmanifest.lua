@@ -1,9 +1,10 @@
 fx_version 'cerulean'
 game 'common'
 
-description 'SARE RP Town spawn points (the world itself is the sare-rp-town content pack).'
+description 'SARE RP spawn points for the sare-rp-town and sare-rp-oslo content packs (content_pack picks one).'
 version '1.0.0'
 
 resource_type 'map' { gameTypes = { ['basic-gamemode'] = true } }
 
 map 'map.lua'
+map 'oslo.lua'

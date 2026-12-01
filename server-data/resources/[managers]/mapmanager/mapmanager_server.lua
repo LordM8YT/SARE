@@ -11,7 +11,9 @@ end
 
 local function loadMap(resource)
   local points = {}
-  local env = setmetatable({}, {
+  -- Map files may read convars, so one map resource can hold the spawn
+  -- points of several content packs.
+  local env = setmetatable({ GetConvar = GetConvar }, {
     __index = function(_, directive)
       return function(model)
         return function(data)

@@ -25,7 +25,7 @@ Extract it and run `start-server.cmd` (Linux: `./start-server.sh`). The first
 start asks for a template, **Freeroam**, **[SARE Box](sarebox.md)** or
 **[SARE RP Town](../server-data/resources/[sare-rp]/README.md)** (roleplay on
 its own map), and creates `server-data/server.cfg` (without a console:
-`+set sv_template sarebox` or `sare-rp`). The package keeps binaries in `server/` and your data in
+`+set sv_template sarebox`, `sare-rp` or `sare-rp-oslo`). The package keeps binaries in `server/` and your data in
 `server-data/`. Started from those scripts, the server installs new releases by
 itself while no players are online; see [server package](server-package.md).
 

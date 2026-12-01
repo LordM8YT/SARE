@@ -109,3 +109,67 @@ GRID_ANGLES = {'Oslo S': 9}
 # How far a district reaches compared with its neighbours (1 = normal).
 # Bjørvika's towers stay close to the water.
 DISTRICT_REACH = {'Bjørvika': 0.45, 'Aker Brygge': 0.7, 'Oslo S': 0.7}
+
+# --- RP server places -------------------------------------------------------
+# Where the SARE RP scripts put their places on this map, in reference px with
+# a heading in degrees (0 = north, like the game). `make_oslo.py` moves each
+# point to the nearest open dry ground, keeps buildings 12 m away (CLEAR_M for
+# whole sites) and writes the Lua files with the ground height:
+#   [sare-rp]/sare-rp-map/oslo.lua                  spawn points
+#   [sare-rp]/sare_rp_core/shared/locations-oslo.lua bank, shops, garage...
+#   [sare-rp]/sare_job_*/config.lua                 each job's block
+# Spawns: 8 players round each of these squares.
+SPAWN_SQUARES = [
+    ('Oslo S', (790, 556)),
+    ('Majorstuen', (545, 345)),
+    ('Grünerløkka', (935, 402)),
+]
+
+# Places of sare_rp_core (keys as in locations.lua). Each site is a centre in
+# px and its points as (east, north) metres from the centre plus a heading.
+# A list is several points of one key (ATMs round town).
+CORE_SITES = [
+    ((722, 560), {'bank': ((0, 0), 180)}),                          # Sentrum
+    ((742, 524), {'clothes': ((0, 0), 180)}),                       # Karl Johan
+    ((915, 420), {'shop_247': ((0, 0), 90)}),                       # Grünerløkka
+    ((232, 302), {'shop_gas': ((0, 0), 0)}),                        # Smestad, Ring 3
+    ((690, 646), {'city_hall': ((0, 0), 0)}),                       # Rådhuset
+    ((300, 540), {'dealer': ((0, 0), 90), 'dealer_delivery': ((-12, -8), 90)}),  # Skøyen
+    ((902, 642), {'garage': ((0, 0), 90), 'garage_spawn': ((12, -8), 90)}),      # Bjørvika
+]
+ATMS = [((760, 543), 0), ((548, 330), 90), ((946, 386), 270), ((995, 628), 0), ((330, 528), 90),
+        ((1300, 500), 270)]
+
+# Each job's Config.Locations on this map, as one site.
+JOB_SITES = {
+    'police': ((978, 598), {  # Grønland police station
+        'duty': ((0, 0), 180),
+        'armory': ((8, 8), 0),
+        'garage': ((-14, -12), 90),
+        'cell': ((16, 6), 180),
+        'release': ((0, -8), 180),
+    }),
+    'ems': ((735, 268), {  # Ullevål hospital, north of St. Hanshaugen
+        'reception': ((0, 0), 180),
+        'duty': ((-10, 8), 0),
+        'garage': ((14, -12), 90),
+    }),
+    'mechanic': ((1290, 470), {  # Alna Industri
+        'workshop': ((0, 0), 90),
+        'duty': ((10, 8), 270),
+        'vehicle': ((-10, -14), 0),
+    }),
+    'taxi': ((880, 562), {  # rank outside Oslo S
+        'depot': ((0, 0), 180),
+    }),
+    'courier': ((1290, 560), {  # depot at Alna
+        'duty': ((0, 0), 0),
+        'pickup': ((12, -8), 0),
+    }),
+}
+# Courier parcels go to houses in Frogner, Smestad, Grefsen, Ekeberg and Vestre Aker.
+COURIER_DROPOFFS = [((300, 420), 90), ((210, 260), 0), ((1010, 190), 180), ((1150, 840), 270),
+                    ((430, 140), 90)]
+
+# Metres kept free of buildings round each site (its points plus this much).
+CLEAR_M = 22
