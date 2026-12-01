@@ -7,6 +7,9 @@ use std::sync::atomic::AtomicUsize;
 const CONTROL_LIMIT: usize = 8192;
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_ROOMS: usize = 32;
+/// Players per relayed room. Relayed games are player-hosted, so they keep
+/// the default slot count; big servers take players directly.
+const RELAY_PLAYERS: usize = DEFAULT_MAX_CLIENTS;
 const MAX_CONNECTIONS: usize = 256;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -122,8 +125,8 @@ pub fn browse(address: SocketAddr) -> io::Result<Vec<Listing>> {
                 && rooms.iter().all(|r| {
                     code(&r.code).is_ok()
                         && r.name.len() <= 96
-                        && r.players <= MAX_PLAYERS
-                        && r.capacity == MAX_PLAYERS
+                        && r.players <= RELAY_PLAYERS
+                        && r.capacity == RELAY_PLAYERS
                         && r.version > 0
                 }) =>
         {
@@ -310,14 +313,14 @@ fn publish_room(
         let Control::Tickets(tickets) = receive(&mut control)? else {
             return Err(invalid());
         };
-        if tickets.len() > MAX_PLAYERS {
+        if tickets.len() > RELAY_PLAYERS {
             return Err(invalid());
         }
         for ticket in tickets {
             if ticket.len() != 64 {
                 return Err(invalid());
             }
-            if tunnels.load(Ordering::Relaxed) >= MAX_PLAYERS {
+            if tunnels.load(Ordering::Relaxed) >= RELAY_PLAYERS {
                 continue;
             }
             tunnels.fetch_add(1, Ordering::Relaxed);
@@ -448,7 +451,7 @@ fn serve(mut stream: TcpStream, rooms: &Rooms, service_stop: &AtomicBool) -> io:
                             code: room_code.clone(),
                             name: safe_name(&name),
                             players: 0,
-                            capacity: MAX_PLAYERS,
+                            capacity: RELAY_PLAYERS,
                             version,
                         },
                         key: key.clone(),
@@ -471,7 +474,7 @@ fn serve(mut stream: TcpStream, rooms: &Rooms, service_stop: &AtomicBool) -> io:
                     let Control::Heartbeat { players } = receive(&mut stream)? else {
                         return Err(invalid());
                     };
-                    if players > MAX_PLAYERS {
+                    if players > RELAY_PLAYERS {
                         return Err(invalid());
                     }
                     let tickets = {
@@ -523,7 +526,7 @@ fn serve(mut stream: TcpStream, rooms: &Rooms, service_stop: &AtomicBool) -> io:
             let Some(room) = rooms.get_mut(&value) else {
                 return reject(&mut stream, "Session not found");
             };
-            if room.active + room.pending.len() >= MAX_PLAYERS {
+            if room.active + room.pending.len() >= RELAY_PLAYERS {
                 return reject(&mut stream, "Session full (20 players)");
             }
             room.pending
@@ -650,7 +653,7 @@ mod tests {
                     code: "ABCDEF123456".into(),
                     name: "Different build".into(),
                     players: 1,
-                    capacity: MAX_PLAYERS,
+                    capacity: RELAY_PLAYERS,
                     version: VERSION + 1,
                 }]),
             )
@@ -723,21 +726,21 @@ mod tests {
         let relay = relay();
         let (host, _publication, code) = host(&relay, true);
         let mut guests = Vec::new();
-        for i in 0..MAX_PLAYERS - 1 {
+        for i in 0..RELAY_PLAYERS - 1 {
             let guest = Session::join_relay(relay.address, &code, &format!("Guest{i}")).unwrap();
             wait(|| report(&guest).connected);
             guests.push(guest);
         }
-        wait(|| report(&host).peers.len() == MAX_PLAYERS);
-        wait(|| browse(relay.address).unwrap()[0].players == MAX_PLAYERS);
+        wait(|| report(&host).peers.len() == RELAY_PLAYERS);
+        wait(|| browse(relay.address).unwrap()[0].players == RELAY_PLAYERS);
         let extra = Session::join_relay(relay.address, &code, "Extra").unwrap();
         wait(|| report(&extra).status.contains("Session full"));
         assert!(!report(&extra).connected);
         guests.pop();
-        wait(|| report(&host).peers.len() == MAX_PLAYERS - 1);
+        wait(|| report(&host).peers.len() == RELAY_PLAYERS - 1);
         let replacement = Session::join_relay(relay.address, &code, "Replacement").unwrap();
         wait(|| report(&replacement).connected);
-        assert!(report(&replacement).local_id > MAX_PLAYERS as u32 - 1);
+        assert!(report(&replacement).local_id > RELAY_PLAYERS as u32 - 1);
     }
 
     #[test]
@@ -793,20 +796,20 @@ mod tests {
         let code = publication.report().code;
         wait(|| browse(relay.address).is_ok_and(|r| r.len() == 1 && r[0].players == 0));
         let mut clients = Vec::new();
-        for i in 0..MAX_PLAYERS {
+        for i in 0..RELAY_PLAYERS {
             let client = Session::join_relay(relay.address, &code, &format!("Client{i}")).unwrap();
             wait(|| report(&client).connected);
             clients.push(client);
         }
         wait(|| {
-            report(&server).peers.len() == MAX_PLAYERS
-                && browse(relay.address).unwrap()[0].players == MAX_PLAYERS
+            report(&server).peers.len() == RELAY_PLAYERS
+                && browse(relay.address).unwrap()[0].players == RELAY_PLAYERS
         });
         assert!(report(&server).peers.iter().all(|p| p.id > 0));
         let overflow = Session::join_relay(relay.address, &code, "Overflow").unwrap();
         wait(|| report(&overflow).status.contains("Session full"));
         clients.pop();
-        wait(|| report(&server).peers.len() == MAX_PLAYERS - 1);
+        wait(|| report(&server).peers.len() == RELAY_PLAYERS - 1);
         let replacement = Session::join_relay(relay.address, &code, "Replacement").unwrap();
         wait(|| report(&replacement).connected);
         drop(publication);

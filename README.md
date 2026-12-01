@@ -1,29 +1,54 @@
-<img src="native/assets/icon.png" alt="SARE icon" width="96" align="right">
+<p align="center">
+  <img src="native/assets/icon.png" alt="SARE logo" width="128">
+</p>
 
-# SARE - San Andreas Rust Edition
+<h1 align="center">SARE - San Andreas Rust Edition</h1>
 
-Current development version: **0.36.0**. The base version 0.33.0 was set from the
-33 published GitHub releases visible on 17 October 2026, including the first
-release. Small bugfix releases increment the last number: `0.33.1`, `0.33.2`,
-`0.33.3`, and so on. Larger feature updates increment the middle number and reset
-the patch number: `0.34.0`, `0.35.0`, and so on. Version numbers are assigned per
-release, not per commit. This is not a percentage complete.
-The shared version lives in
-`native/Cargo.toml` under `[workspace.package]`; the launcher also shows the Git
-build ID to distinguish builds. Existing commit-based release tags stay valid.
+<p align="center"><b>Roblox meets FiveM, written from scratch in Rust.</b></p>
 
-[![Join the SARE Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/F8KwXJqw6D)
-[![Build status](https://img.shields.io/github/actions/workflow/status/LordM8YT/SARE/native.yml?branch=main&style=for-the-badge&label=build)](https://github.com/LordM8YT/SARE/actions/workflows/native.yml)
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20installer-2ea44f?style=for-the-badge)](https://github.com/LordM8YT/SARE/releases/latest/download/SARE-Setup.exe)
-[![Latest client](https://img.shields.io/badge/Download-all%20platforms-2ea44f?style=for-the-badge)](https://github.com/LordM8YT/SARE/releases/latest)
+<p align="center">
+  <a href="https://github.com/LordM8YT/SARE/releases/latest/download/SARE-Setup.exe"><img src="https://img.shields.io/badge/Download-Windows%20installer-2ea44f?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/LordM8YT/SARE/releases/latest"><img src="https://img.shields.io/badge/Download-all%20platforms-2ea44f?style=for-the-badge" alt="Latest client"></a>
+  <a href="https://discord.gg/F8KwXJqw6D"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the SARE Discord"></a>
+  <a href="https://github.com/LordM8YT/SARE/actions/workflows/native.yml"><img src="https://img.shields.io/github/actions/workflow/status/LordM8YT/SARE/native.yml?branch=main&style=for-the-badge&label=build" alt="Build status"></a>
+</p>
+
+SARE is a free, open-source game platform. Browse and play community worlds,
+join multiplayer servers in one click, and build your own worlds in **SARE Studio**,
+then script them with FiveM-style Lua servers. Everything runs on SARE's own engine,
+and you do not need any original game files to get started.
+
+![SARE Gameplay Demo](docs/media/demo.gif)
+
+## Quick Start (30 seconds)
+
+> 1. **Download** [`SARE-Setup.exe`](https://github.com/LordM8YT/SARE/releases/latest/download/SARE-Setup.exe)
+>    and run it. It installs per user (no admin) and adds desktop and Start menu shortcuts.
+> 2. **Open SARE** from the shortcut.
+> 3. On **Home**, under **Built in**, pick **SARE Testbed** and press **Play**.
+>
+> That's it: a small built-in world where you can walk, jump and drive.
+> **No original game files needed.** Windows may show a SmartScreen warning because
+> the installer is not code-signed yet; choose *More info → Run anyway*.
+> Linux and macOS builds are on the [latest release](https://github.com/LordM8YT/SARE/releases/latest).
+
+## Core features
+
+| | Feature | What it means |
+|---|---|---|
+| 🧱 | **Built-in Build Mode** | Place objects, save and playtest your world inside SARE. No external editor needed. [Build Mode](docs/build-mode.md) |
+| 📜 | **FiveM-style Lua server** | `server.cfg`, `resources/[category]/` with `fxmanifest.lua`, events, commands, exports, ACL and rcon. [Server guide](docs/server-guide.md) |
+| 🌍 | **Standalone `.glb` worlds** | Export from Blender and drop into `content/` as a [content pack](docs/content-packs.md). Optional compatibility mode reads [San Andreas](#legal) from your own PC install. |
+| 🎨 | **Vulkan + FSR 1** | Vulkan and DirectX 12 renderers, FSR 1 upscaling (EASU/RCAS), FXAA and quality presets. [Graphics](docs/graphics.md) |
+| 🌐 | **20-player multiplayer + relay** | Up to 20 players including the host. A self-hosted relay adds a server browser and join codes without port forwarding. [Multiplayer](docs/multiplayer.md) |
 
 > **💬 Join the community on Discord: <https://discord.gg/F8KwXJqw6D>**
 > Get help, report bugs, find people to play with and follow development.
 
 > **Legal:** SARE is an unofficial fan project. It is not affiliated with,
-> endorsed or sponsored by Rockstar Games or Take-Two Interactive. You need
-> your own legally purchased copy of the PC game; SARE ships no game files.
-> See [Legal](#legal).
+> endorsed or sponsored by Rockstar Games or Take-Two Interactive. SARE ships
+> no game files; the optional San Andreas compatibility mode needs your own
+> legally purchased copy of the PC game. See [Legal](#legal).
 
 ## Guides for server owners and creators
 
@@ -31,7 +56,7 @@ SARE is growing into a free creator platform: see the [platform roadmap](docs/PL
 for the plan and what each step delivers, and the [standalone plan](docs/STANDALONE.md)
 for running SARE without San Andreas game files.
 
-**Try it without the game:** start the launcher and choose **Play SARE Testbed**, or run
+**Try it without the game:** open SARE and play **SARE Testbed** from Home → Built in, or run
 `sa-runtime --content testbed`. It opens a small built-in test world where you can walk,
 jump and drive a placeholder car. No San Andreas installation is needed.
 
@@ -183,6 +208,18 @@ DLSS and temporal FSR are not integrated yet.
 An offline [texture-upscaling tool](docs/texture-upscaling.md) produces optional
 native PNG overrides. Generated textures stay local; original game files are
 not modified or included in this repository.
+
+## Versioning
+
+Current development version: **0.61.0**. The base version 0.33.0 was set from the
+33 published GitHub releases visible on 17 October 2026, including the first
+release. Small bugfix releases increment the last number: `0.33.1`, `0.33.2`,
+`0.33.3`, and so on. Larger feature updates increment the middle number and reset
+the patch number: `0.34.0`, `0.35.0`, and so on. Version numbers are assigned per
+release, not per commit. This is not a percentage complete.
+The shared version lives in
+`native/Cargo.toml` under `[workspace.package]`; the launcher also shows the Git
+build ID to distinguish builds. Existing commit-based release tags stay valid.
 
 ## Legal
 
