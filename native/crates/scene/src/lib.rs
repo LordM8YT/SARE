@@ -11,6 +11,7 @@ pub mod lights;
 pub mod mlo;
 mod mods;
 mod mta_map;
+pub mod pack_props;
 pub mod pack_vehicle;
 pub mod part;
 pub mod physics;

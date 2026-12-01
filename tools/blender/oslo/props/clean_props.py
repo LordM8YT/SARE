@@ -35,6 +35,7 @@ import sys
 
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -352,9 +353,14 @@ def simplify_material(obj, name):
     bsdf = mat.node_tree.nodes['Principled BSDF']
     bsdf.inputs['Roughness'].default_value = 0.9
     if image is not None:
+        # A fresh image, so glTF export writes PNG (SARE reads only PNG;
+        # Meshy textures are JPEG).
         image.scale(TEXTURE, TEXTURE)
-        image.name = name
-        image.file_format = 'PNG'
+        png = bpy.data.images.new(name, TEXTURE, TEXTURE, alpha=False)
+        png.pixels.foreach_set(np.array(image.pixels[:], np.float32))
+        png.file_format = 'PNG'
+        png.pack()
+        image = png
         tex = mat.node_tree.nodes.new('ShaderNodeTexImage')
         tex.image = image
         mat.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])

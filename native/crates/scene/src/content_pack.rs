@@ -134,6 +134,11 @@ pub struct WorldSpec {
     /// `world_layout`), drawn on top of `scene`.
     #[serde(default)]
     pub layout: Option<String>,
+    /// Props placed many times (trees, lamps, ...), a JSON file inside the
+    /// pack (see `pack_props`). Big worlds load them near the player only,
+    /// at the level of detail for their distance.
+    #[serde(default)]
+    pub props: Option<String>,
 }
 
 impl Manifest {
@@ -300,6 +305,8 @@ pub struct PackWorld {
     streamed: Option<Streamed>,
     /// The `WATER_` surfaces players swim in, in game coordinates.
     water: Option<std::sync::Arc<crate::water::WaterMap>>,
+    /// Props placed many times, turned into triangles per load.
+    props: Option<crate::pack_props::Props>,
 }
 impl PackWorld {
     /// The whole world: the pack's scene plus every Build Mode object.
@@ -351,11 +358,21 @@ impl PackWorld {
                 streamed.cells()
             );
         }
+        let props = match &manifest.world.props {
+            Some(file) => {
+                let props =
+                    crate::pack_props::Props::load(folder, file, &manifest.id, &mut model.textures)?;
+                eprintln!("Content pack {}: {} props placed", manifest.id, props.len());
+                Some(props)
+            }
+            None => None,
+        };
         Ok(Self {
             manifest,
             model,
             streamed,
             water,
+            props,
         })
     }
 }
@@ -750,11 +767,10 @@ impl WorldSource for PackWorld {
     }
     fn load(&mut self, center: [f32; 2], origin: [f32; 2], _radius: f32) -> Result<Scene> {
         let offset = Vec3::new(ANCHOR[0] - origin[0], 0.0, origin[1] - ANCHOR[1]);
-        let (batches, collision) = match &self.streamed {
+        let player = [center[0] - ANCHOR[0], ANCHOR[1] - center[1]];
+        let (mut batches, mut collision) = match &self.streamed {
             // Big worlds: full detail and collision near the player only.
-            Some(streamed) => {
-                streamed.around([center[0] - ANCHOR[0], ANCHOR[1] - center[1]], offset)
-            }
+            Some(streamed) => streamed.around(player, offset),
             None => {
                 let (batches, collision) = self.model.translated(offset);
                 // Leave out FAR_ stand-ins and cut big batches into map cells
@@ -768,6 +784,21 @@ impl WorldSource for PackWorld {
                 (split_into_cells(batches, CELL_SIZE), collision)
             }
         };
+        if let Some(props) = &self.props {
+            let (drawn, solid) = if self.streamed.is_some() {
+                props.around(Some(player), DETAIL_RADIUS, DETAIL_RADIUS + CELL_SIZE, CELL_SIZE)
+            } else {
+                props.around(None, f32::MAX, f32::MAX, CELL_SIZE)
+            };
+            let moved = gltf_model::Model {
+                drawn,
+                collision: solid,
+                ..Default::default()
+            }
+            .translated(offset);
+            batches.extend(moved.0);
+            collision.extend(moved.1);
+        }
         let collision = CollisionWorld::from_batches(&collision);
         let textures: HashMap<_, _> = self.model.textures.clone();
         let triangles = batches.iter().map(|b| b.vertices.len() / 3).sum();

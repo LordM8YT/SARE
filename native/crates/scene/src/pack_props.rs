@@ -113,7 +113,8 @@ impl Props {
             let mut lods = Vec::with_capacity(model.lods.len());
             let mut collision = Vec::new();
             for (level, lod) in model.lods.iter().enumerate() {
-                let key = format!("pack:{pack_id}:prop:{}:{level}", model.name);
+                // One key per prop: its levels share the same texture.
+                let key = format!("pack:{pack_id}:prop:{}", model.name);
                 let loaded: Model = gltf_model::load(&crate::content_pack::inside(folder, lod)?, &key)
                     .with_context(|| format!("prop {:?}", model.name))?;
                 textures.extend(loaded.textures);
@@ -186,9 +187,11 @@ impl Props {
                 continue;
             }
             let prop = &self.props[instance.model as usize];
+            // Props are grouped in squares twice the map cell size: fewer,
+            // bigger batches (one per prop texture per square).
             let cell_key = (
-                (instance.at[0] / cell).floor() as i32,
-                (instance.at[1] / cell).floor() as i32,
+                (instance.at[0] / (2.0 * cell)).floor() as i32,
+                (instance.at[1] / (2.0 * cell)).floor() as i32,
             );
             let flip = instance.matrix.determinant() < 0.0;
             let place = |vertices: &[Vertex], out: &mut Vec<Vertex>| {
@@ -276,7 +279,7 @@ mod tests {
 
     const PROPS: &str = r#"{"lod_distances":[100],
         "models":[{"name":"lamp","lods":["props/lamp-0.glb","props/lamp-1.glb"]}],
-        "instances":[[0, 10, 0, 0, 0, 1], [0, 500, 0, 0, 1.5708, 2], [0, 3000, 0, 0, 0, 1]]}"#;
+        "instances":[[0, 10, 0, 0, 0, 1], [0, 500, 0, 0, 0.7854, 2], [0, 3000, 0, 0, 0, 1]]}"#;
 
     #[test]
     fn copies_load_near_the_player_with_the_level_for_their_distance() {
@@ -296,12 +299,13 @@ mod tests {
         // only the near copy is solid
         assert_eq!(solid.len(), 1);
         assert!(solid[0].vertices.iter().all(|v| v.position[0] < 50.0));
-        // the far copy is turned and scaled: it spans 2 m along z, not x
+        // the far copy is scaled by 2 and turned 45 degrees: the 2 m square
+        // spans 4 m on a side, 5.66 m corner to corner along x
         let far = drawn.iter().find(|b| b.vertices[0].position[0] > 400.0).unwrap();
         let (lo, hi) = far.vertices.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| {
             (lo.min(v.position[0]), hi.max(v.position[0]))
         });
-        assert!(hi - lo < 0.01, "turned a quarter: no width along x");
+        assert!((hi - lo - 4.0 * 2f32.sqrt()).abs() < 0.01, "copy spans {}", hi - lo);
         // a small world loads every copy at full detail
         let (all, _) = props.around(None, f32::MAX, f32::MAX, 250.0);
         assert_eq!(all.iter().map(|b| b.vertices.len()).sum::<usize>(), 3 * 6);

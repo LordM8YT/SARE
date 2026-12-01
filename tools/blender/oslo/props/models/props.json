@@ -1,6 +1,6 @@
 {
  "bench_park": {
-  "bytes": 346792,
+  "bytes": 714840,
   "collision": "box",
   "depth": 0.82,
   "height": 0.9,
@@ -12,7 +12,7 @@
   "width": 1.59
  },
  "bike_rack": {
-  "bytes": 427576,
+  "bytes": 869408,
   "collision": "box",
   "depth": 1.22,
   "height": 1.1,
@@ -24,7 +24,7 @@
   "width": 1.92
  },
  "boathouse_red": {
-  "bytes": 415128,
+  "bytes": 848112,
   "collision": "box",
   "depth": 5.85,
   "height": 5.0,
@@ -36,7 +36,7 @@
   "width": 5.64
  },
  "boulder": {
-  "bytes": 271032,
+  "bytes": 647236,
   "collision": "box",
   "depth": 2.68,
   "height": 1.8,
@@ -48,7 +48,7 @@
   "width": 2.63
  },
  "bus_shelter": {
-  "bytes": 425612,
+  "bytes": 795400,
   "collision": "box",
   "depth": 2.76,
   "height": 2.7,
@@ -60,7 +60,7 @@
   "width": 5.42
  },
  "bush": {
-  "bytes": 441980,
+  "bytes": 722328,
   "collision": "none",
   "depth": 1.64,
   "height": 1.4,
@@ -72,7 +72,7 @@
   "width": 1.58
  },
  "ev_charger": {
-  "bytes": 250924,
+  "bytes": 526292,
   "collision": "box",
   "depth": 0.59,
   "height": 1.6,
@@ -84,7 +84,7 @@
   "width": 0.81
  },
  "facade_bygard": {
-  "bytes": 412736,
+  "bytes": 853124,
   "collision": "box",
   "depth": 15.69,
   "height": 17.0,
@@ -96,7 +96,7 @@
   "width": 20.06
  },
  "fuel_pump": {
-  "bytes": 374292,
+  "bytes": 699648,
   "collision": "box",
   "depth": 0.85,
   "height": 2.0,
@@ -108,7 +108,7 @@
   "width": 2.53
  },
  "kiosk": {
-  "bytes": 335464,
+  "bytes": 729076,
   "collision": "box",
   "depth": 3.23,
   "height": 3.0,
@@ -120,7 +120,7 @@
   "width": 3.23
  },
  "lamp_classic": {
-  "bytes": 352880,
+  "bytes": 742584,
   "collision": "trunk",
   "depth": 0.81,
   "height": 4.5,
@@ -132,7 +132,7 @@
   "width": 0.88
  },
  "lamp_modern": {
-  "bytes": 282192,
+  "bytes": 609412,
   "collision": "trunk",
   "depth": 0.69,
   "height": 8.0,
@@ -144,7 +144,7 @@
   "width": 1.3
  },
  "planter": {
-  "bytes": 371428,
+  "bytes": 804016,
   "collision": "box",
   "depth": 1.14,
   "height": 1.0,
@@ -156,7 +156,7 @@
   "width": 1.15
  },
  "post_box": {
-  "bytes": 260492,
+  "bytes": 551956,
   "collision": "box",
   "depth": 0.62,
   "height": 1.3,
@@ -168,7 +168,7 @@
   "width": 0.39
  },
  "traffic_light": {
-  "bytes": 336952,
+  "bytes": 719628,
   "collision": "trunk",
   "depth": 1.16,
   "height": 4.0,
@@ -180,7 +180,7 @@
   "width": 1.38
  },
  "trash_bin": {
-  "bytes": 265156,
+  "bytes": 521556,
   "collision": "box",
   "depth": 0.7,
   "height": 1.0,
@@ -192,7 +192,7 @@
   "width": 0.7
  },
  "tree_birch": {
-  "bytes": 473064,
+  "bytes": 939724,
   "collision": "trunk",
   "depth": 5.48,
   "height": 11.0,
@@ -204,7 +204,7 @@
   "width": 6.04
  },
  "tree_linden": {
-  "bytes": 573340,
+  "bytes": 585632,
   "collision": "trunk",
   "depth": 6.01,
   "height": 12.0,
@@ -216,7 +216,7 @@
   "width": 7.53
  },
  "tree_spruce": {
-  "bytes": 613116,
+  "bytes": 998356,
   "collision": "trunk",
   "depth": 6.55,
   "height": 14.0,
@@ -228,7 +228,7 @@
   "width": 6.97
  },
  "villa_wood": {
-  "bytes": 399840,
+  "bytes": 801540,
   "collision": "box",
   "depth": 11.75,
   "height": 8.5,
