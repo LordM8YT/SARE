@@ -680,7 +680,7 @@ def main():
                                   export_vertex_color='NONE', export_cameras=False, export_lights=False,
                                   export_extras=False, export_skins=True, export_animations=True,
                                   export_animation_mode='NLA_TRACKS', export_force_sampling=True,
-                                  export_frame_step=1, export_materials='EXPORT')
+                                  export_frame_step=2, export_materials='EXPORT')
         print('wrote', opts['out'], os.path.getsize(opts['out']), 'bytes')
     if opts['blend']:
         bpy.ops.wm.save_as_mainfile(filepath=opts['blend'])

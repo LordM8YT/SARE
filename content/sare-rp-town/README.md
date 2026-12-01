@@ -34,6 +34,12 @@ The pack also has (version 1.1.0):
   animations. Players pick a style and colour for each part; see
   [content packs](../../docs/content-packs.md#characters). Rebuild with
   `tools/blender/make_rp_characters.py`.
+  It also has six whole outfits: original rigged characters made with
+  [Meshy](https://www.meshy.ai) (men: casual, police, mechanic; women:
+  casual, paramedic, business), cleaned up by
+  `tools/blender/meshy_outfits.py` (`--outfits DIR` with the raw Meshy
+  files) to 3 000 triangles each and one shared 2048 x 1024 texture (256 colours).
+  Credit: character models created with Meshy (meshy.ai).
 - `vehicles/*.glb`: nine cars (compact, sedan, pickup, SUV, sports, police,
   ambulance, taxi, tow truck) with separate wheels and a paintable body,
   listed under `vehicles` in `content.json` with name, default colour,

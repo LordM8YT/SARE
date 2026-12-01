@@ -911,6 +911,26 @@ mod tests {
         model.pose_into(&play("idle", 0.0), &female, &mut other);
         assert_eq!(other.len(), raw.len());
         assert!(bounds(&other).1.y < hi.y);
+        // Three ready-made outfits per body (the Meshy characters), standing
+        // on the ground at a person's height in every clip.
+        for body in 0..2 {
+            assert_eq!(model.outfits(body), [1, 2, 3]);
+            for outfit in 1..=3 {
+                let look = Appearance {
+                    body,
+                    outfit,
+                    ..Default::default()
+                };
+                for clip in ["idle", "walk", "run", "fall"] {
+                    model.pose_into(&play(clip, 0.3), &look, &mut raw);
+                    let (lo, hi) = bounds(&raw);
+                    assert!(lo.y.abs() < 0.1, "{body} {outfit} {clip} {lo}");
+                    assert!((1.55..1.9).contains(&hi.y), "{body} {outfit} {clip} {hi}");
+                    assert!(lo.x > -0.6 && hi.x < 0.6, "{body} {outfit} {clip}");
+                }
+            }
+        }
+        assert_eq!(model.texture().width, 2048);
     }
     #[test]
     fn colours_styles_and_clips_change_the_pose() {
