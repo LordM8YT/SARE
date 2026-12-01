@@ -44,6 +44,8 @@ pub struct Notification {
     pub title: String,
     pub description: String,
     pub kind: Kind,
+    /// When it appeared, for the slide-in and the time-left line.
+    pub shown_ms: i64,
     pub expires_ms: i64,
 }
 
@@ -170,6 +172,7 @@ impl Ui {
             title: text(&data["title"]),
             description: text(&data["description"]),
             kind: Kind::parse(&data["type"]),
+            shown_ms: now_ms,
             expires_ms: now_ms + duration,
         });
         let excess = self.notifications.len().saturating_sub(MAX_NOTIFICATIONS);
