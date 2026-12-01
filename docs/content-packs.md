@@ -131,6 +131,18 @@ each. Servers store and share the look (`SetPlayerAppearance`, see
   shows the rest pose.
 - **Facing:** the character looks along glTF +Z (Blender -Y) with its feet
   at height 0.
+- **Outfits:** whole ready-made characters, for example rigged and
+  textured models from Meshy. Name the mesh `<body>.outfit.<n>.<part>`
+  with `n` from 1; a look with `outfit = n` (see `SetPlayerAppearance`)
+  wears only that outfit and hides hair and clothes, and a pack without
+  outfit `n` shows the mix-and-match look instead. Outfit meshes may be
+  skinned (a glTF skin, up to 4 weights per vertex; their armature plays
+  the same `idle`/`walk`/... clips) and textured, but every textured
+  material in the file must use the same base colour image (one PNG atlas,
+  at most 2048 px). Keep each outfit to a few thousand triangles: only the
+  pieces a look wears are posed and uploaded each frame.
+  [`tools/blender/meshy_outfits.py`](../tools/blender/meshy_outfits.py)
+  turns Meshy characters into outfits (decimate, atlas, clips).
 
 [`tools/blender/make_rp_characters.py`](../tools/blender/make_rp_characters.py)
 builds the RP Town set from code and is a good starting point.

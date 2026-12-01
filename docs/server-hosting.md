@@ -200,7 +200,8 @@ In content packs with [characters](content-packs.md#characters),
 `GetPlayerAppearance(source)` reads it. `look` is a table: `body` (0 male,
 1 female); the styles `hair`, `top`, `pants`, `shoes` (numbers from 0); and
 the colours `skin`, `hairColor`, `topColor`, `pantsColor`, `shoesColor`
-(`{r, g, b}`, 0–255). The server keeps it until the player leaves; save it
+(`{r, g, b}`, 0–255); and `outfit`, a whole ready-made character from 1
+(0, the default, is the mix-and-match look). The server keeps it until the player leaves; save it
 yourself (`sare_rp_identity` keeps it in character metadata).
 
 ### Build Mode worlds

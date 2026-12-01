@@ -26,6 +26,9 @@ pub struct Appearance {
     pub pants_color: [u8; 3],
     pub shoes: u8,
     pub shoes_color: [u8; 3],
+    /// A whole ready-made outfit from 1, replacing hair and clothes; 0 is
+    /// the modular look. Packs without that outfit show the modular look.
+    pub outfit: u8,
 }
 impl Default for Appearance {
     fn default() -> Self {
@@ -40,6 +43,7 @@ impl Default for Appearance {
             pants_color: [52, 62, 84],
             shoes: 0,
             shoes_color: [235, 235, 235],
+            outfit: 0,
         }
     }
 }
@@ -86,6 +90,7 @@ impl Appearance {
             pants_color: color(field("pantsColor", "pants_color"), d.pants_color),
             shoes: style(field("shoes", "shoes"), d.shoes, MAX_STYLE),
             shoes_color: color(field("shoesColor", "shoes_color"), d.shoes_color),
+            outfit: style(field("outfit", "outfit"), d.outfit, MAX_STYLE),
         })
     }
     pub fn to_json(&self) -> Json {
@@ -130,6 +135,9 @@ mod tests {
         assert_eq!(look.top_color, Appearance::default().top_color);
         assert_eq!(look.pants_color, [9, 8, 7]);
         assert_eq!(look.shoes, 0);
+        assert_eq!(look.outfit, 0);
+        let dressed = Appearance::from_json(&json!({ "outfit": 3 })).unwrap();
+        assert_eq!(dressed.outfit, 3);
         assert!(Appearance::from_json(&json!("nope")).is_none());
     }
     #[test]

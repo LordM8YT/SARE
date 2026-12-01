@@ -63,18 +63,34 @@ end
 
 -- Menu rows: a style list or a colour palette per appearance field.
 -- `create` rows only change in the creator, not in the shop.
+-- `outfit` lists depend on the body; an outfit hides the rows marked `own`.
+local function outfitList(look) return (L.outfits or {})[look.body or 0] or { 'Own style' } end
 local Rows = {
   { field = 'body', label = 'Body', list = L.bodies, create = true },
-  { field = 'skin', label = 'Skin tone', palette = L.skin, create = true },
-  { field = 'hair', label = 'Hair', list = L.hair },
-  { field = 'hairColor', label = 'Hair colour', palette = L.hairColours },
-  { field = 'top', label = 'Top', list = L.top },
-  { field = 'topColor', label = 'Top colour', palette = L.colours },
-  { field = 'pants', label = 'Pants', list = L.pants },
-  { field = 'pantsColor', label = 'Pants colour', palette = L.colours },
-  { field = 'shoes', label = 'Shoes', list = L.shoes },
-  { field = 'shoesColor', label = 'Shoes colour', palette = L.colours },
+  { field = 'outfit', label = 'Outfit', list = outfitList },
+  { field = 'skin', label = 'Skin tone', palette = L.skin, create = true, own = true },
+  { field = 'hair', label = 'Hair', list = L.hair, own = true },
+  { field = 'hairColor', label = 'Hair colour', palette = L.hairColours, own = true },
+  { field = 'top', label = 'Top', list = L.top, own = true },
+  { field = 'topColor', label = 'Top colour', palette = L.colours, own = true },
+  { field = 'pants', label = 'Pants', list = L.pants, own = true },
+  { field = 'pantsColor', label = 'Pants colour', palette = L.colours, own = true },
+  { field = 'shoes', label = 'Shoes', list = L.shoes, own = true },
+  { field = 'shoesColor', label = 'Shoes colour', palette = L.colours, own = true },
 }
+
+local function listOf(row, look)
+  if type(row.list) == 'function' then return row.list(look) end
+  return row.list
+end
+
+-- Is a row shown now? Outfits hide hair and clothes rows.
+local function visible(row, edit)
+  if row.create and edit.mode ~= 'create' then return false end
+  if row.own and (edit.look.outfit or 0) > 0 then return false end
+  if row.field == 'outfit' and #outfitList(edit.look) < 2 then return false end
+  return true
+end
 
 local function openMenu(src)
   local edit = Editing[src]
@@ -82,8 +98,9 @@ local function openMenu(src)
   local look = edit.look
   local options = {}
   for _, row in ipairs(Rows) do
-    if edit.mode == 'create' or not row.create then
-      local value = row.list and label(row.list, look[row.field]) or colourName(row.palette, look[row.field])
+    if visible(row, edit) then
+      local list = listOf(row, look)
+      local value = list and label(list, look[row.field]) or colourName(row.palette, look[row.field])
       options[#options + 1] = { title = ('%s: %s'):format(row.label, value),
         description = 'Pick to change', serverEvent = 'sare_rp_identity:server:look', args = row.field }
     end
@@ -131,9 +148,12 @@ RegisterNetEvent('sare_rp_identity:server:look', function(field)
     return RP.Notify(src, 'You left the clothes shop.', 'inform', 'Clothes')
   end
   for _, row in ipairs(Rows) do
-    if row.field == field and (edit.mode == 'create' or not row.create) then
-      if row.list then
-        edit.look[field] = ((edit.look[field] or 0) + 1) % #row.list
+    if row.field == field and visible(row, edit) then
+      local list = listOf(row, edit.look)
+      if list then
+        edit.look[field] = ((edit.look[field] or 0) + 1) % #list
+        -- Outfits belong to one body.
+        if field == 'body' then edit.look.outfit = 0 end
       else
         local i = paletteIndex(row.palette, edit.look[field]) % #row.palette + 1
         local c = row.palette[i].rgb

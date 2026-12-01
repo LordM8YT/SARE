@@ -131,7 +131,8 @@ pub struct PackActors {
     pub asked: Option<Instant>,
 }
 
-/// Write a posed character into `out`, turned by `rotation` and moved to
+/// Write a posed character into `out` (only the pieces its look wears, see
+/// `CharacterModel::pose_shown_into`), turned by `rotation` and moved to
 /// `offset`.
 pub fn pose_character(
     model: &CharacterModel,
@@ -141,7 +142,7 @@ pub fn pose_character(
     offset: Vec3,
     out: &mut Vec<f32>,
 ) {
-    model.pose_into(&animator.plays(model), look, out);
+    model.pose_shown_into(&animator.plays(model), look, out);
     for v in out.as_chunks_mut::<9>().0.iter_mut() {
         let p = rotation * Vec3::new(v[0], v[1], v[2]) + offset;
         v[..3].copy_from_slice(&p.to_array());
@@ -219,8 +220,16 @@ impl State {
             feet,
             &mut raw,
         );
-        self.queue
-            .write_buffer(&self.pack.batches[0].buffer, 0, bytemuck::cast_slice(&raw));
+        self.upload_local_character(raw);
+    }
+    /// Upload a posed local character and draw just its worn vertices.
+    fn upload_local_character(&mut self, raw: Vec<f32>) {
+        let batch = &mut self.pack.batches[0];
+        if raw.len() <= batch.base.len() {
+            self.queue
+                .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
+            batch.count = (raw.len() / 9) as u32;
+        }
         self.pack.scratch = raw;
     }
     /// Pose the local character in the driver seat of the player's car.
@@ -253,9 +262,7 @@ impl State {
             offset,
             &mut raw,
         );
-        self.queue
-            .write_buffer(&self.pack.batches[0].buffer, 0, bytemuck::cast_slice(&raw));
-        self.pack.scratch = raw;
+        self.upload_local_character(raw);
     }
     /// Is the local character drawn this frame?
     pub(super) fn character_drawn(&self) -> bool {
