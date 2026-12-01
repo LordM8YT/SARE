@@ -59,6 +59,15 @@ pack still has the old buildings in place until it is built again. The pack
 also gets SARE RP Town's characters and cars, so the jobs, the dealer and the
 garage find the same models. The `sare-rp-oslo` server template plays it.
 
+## RP buildings
+
+`RP_BUILDINGS` in `make_oslo.py` puts a plain building beside each RP site
+(police, hospital, mechanic, courier depot, bank, clothes shop, 24/7, petrol
+station canopy, car dealer, parking garage). Each stands on the side of its
+site with the most open ground and faces it, with a door and a coloured
+band round the top in the same colour as on the map. They are stand-ins
+until real models replace them.
+
 ## Next steps
 
 - Replace boxes and landmarks with Meshy models, each cleaned up in Blender

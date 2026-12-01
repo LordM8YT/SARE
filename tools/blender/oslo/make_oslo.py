@@ -608,6 +608,65 @@ def rp_places():
 RP, RP_SITES = rp_places()
 
 
+# A plain building beside each RP site, so players can find it: footprint
+# (width along the site, depth, height) in metres, wall colour and the
+# colour of the band round the top (also its colour on the map).
+RP_BUILDINGS = {
+    'police': ((30, 18, 13), '33507e', 'f2f2f2'),
+    'ems': ((36, 22, 16), 'eef0f2', 'c8202a'),
+    'mechanic': ((28, 18, 8), '8d9399', 'e07b1a'),
+    'courier': ((30, 20, 9), 'b0b4b8', '2b7a3d'),
+    'bank': ((22, 16, 12), 'd8c9a8', '1f6b45'),
+    'clothes': ((18, 12, 7), 'f0ebe3', '7a3d8c'),
+    'shop_247': ((16, 12, 5), 'f4f4f4', 'd9261c'),
+    'shop_gas': ((10, 8, 4), 'f4f4f4', 'e8b21c'),
+    'dealer': ((26, 16, 7), 'cfd8e0', '2a2c30'),
+    'garage': ((24, 18, 10), '9fa4a8', 'f2c230'),
+}
+
+
+def rp_buildings():
+    """[(name, ring, z0, z1, wall, band, front)] for RP_BUILDINGS: each stands
+    on the side of its site with the most open ground, facing the site."""
+    sites = {job: list(points.values()) for job, points in RP['jobs'].items()}
+    for key in RP_BUILDINGS:
+        if key in RP['core']:
+            sites[key] = [RP['core'][key]]
+    sites['dealer'] = [RP['core']['dealer'], RP['core']['dealer_delivery']]
+    sites['garage'] = [RP['core']['garage'], RP['core']['garage_spawn']]
+    sites['courier'] = [p for k, p in RP['jobs']['courier'].items() if k != 'dropoffs']
+    free = open_ground()
+    out = []
+    for name, ((w, d, h), wall, band) in RP_BUILDINGS.items():
+        pts = np.array([p[:2] for p in sites[name]])
+        cx, cy = pts.mean(axis=0)
+        spread = float(np.max(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy)))
+        best = None
+        for i in range(8):
+            a = i * math.pi / 4
+            reach = spread + 6 + d / 2
+            x, y = cx + reach * math.sin(a), cy + reach * math.cos(a)
+            ring = rect(x, y, w, d, -a)
+            samples = [(x + (u * w / 2) * math.cos(-a) - (v * d / 2) * math.sin(-a),
+                        y + (u * w / 2) * math.sin(-a) + (v * d / 2) * math.cos(-a))
+                       for u in (-1, -0.5, 0, 0.5, 1) for v in (-1, 0, 1)]
+            ok = 0
+            for sx, sy in samples:
+                px, py = to_px(sx, sy)
+                ok += 0 <= px < W and 0 <= py < H and bool(free[int(py), int(px)])
+            heights = [height_at(*c) for c in ring]
+            score = ok - (max(heights) - min(heights)) * 0.5
+            if best is None or score > best[0]:
+                best = (score, ring, heights, a)
+        _, ring, heights, a = best
+        z0 = min(heights) - 0.5
+        out.append((name, ring, z0, max(heights) + h, hexcol(wall), hexcol(band), a))
+    return out
+
+
+RP_HOUSES = rp_buildings()
+
+
 def places_mask():
     """Pixels kept free of buildings round the RP places."""
     yy, xx = np.mgrid[0:H, 0:W]
@@ -616,6 +675,11 @@ def places_mask():
         pts = np.array([to_px(p[0], p[1]) for p in site])
         cx, cy = pts.mean(axis=0)
         reach = (np.max(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy)) * PX + L.CLEAR_M + 10) / PX
+        mask |= (xx - cx) ** 2 + (yy - cy) ** 2 <= reach * reach
+    for _, ring, *_ in RP_HOUSES:
+        pts = np.array([to_px(x, y) for x, y in ring])
+        cx, cy = pts.mean(axis=0)
+        reach = np.max(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy)) + 8 / PX
         mask |= (xx - cx) ** 2 + (yy - cy) ** 2 <= reach * reach
     return mask
 
@@ -674,6 +738,41 @@ def write_rp(rp_dir):
         with open(path, 'w', encoding='utf-8', newline='\n') as f:
             f.write(text)
         print('wrote', path)
+
+
+def build_rp_houses():
+    """The RP buildings: walls with windows, a flat roof, a coloured band
+    round the top and a dark door facing the site."""
+    walls = part('RPBuildings', 'facade')
+    roof = part('RPRoofs', 'concrete')
+    trim = part('RPTrim', 'plain', 'NOCOL_')
+    for name, ring, z0, z1, wall, band, a in RP_HOUSES:
+        if name == 'shop_gas':
+            # a fuel canopy over the pumps, and a small kiosk behind it
+            x, y = np.mean(ring, axis=0)
+            cx, cy = x - (8 + 4) * math.sin(a), y - (8 + 4) * math.cos(a)
+            for u in (-1, 1):
+                for v in (-1, 1):
+                    px = cx + u * 7 * math.cos(-a) - v * 4 * math.sin(-a)
+                    py = cy + u * 7 * math.sin(-a) + v * 4 * math.cos(-a)
+                    walls.prism(rect(px, py, 0.5, 0.5, -a), z0, z0 + 5.5, hexcol('d0d0d0'), top=False)
+            canopy = rect(cx, cy, 18, 12, -a)
+            trim.prism(canopy, z0 + 5.5, z0 + 6.3, band)
+        walls.prism(ring, z0, z1, wall, roof=roof)
+        big = rect(*np.mean(ring, axis=0), *(np.hypot(*np.subtract(ring[1], ring[0])) + 0.3,
+                                             np.hypot(*np.subtract(ring[2], ring[1])) + 0.3), -a)
+        trim.prism(big, z1 - 1.8, z1 - 0.4, band, top=False)
+        # the door, on the wall facing the site (ring[0] -> ring[1])
+        (ax, ay), (bx, by) = ring[0], ring[1]
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        ox, oy = -0.08 * math.sin(a), -0.08 * math.cos(a)
+        ux, uy = (bx - ax), (by - ay)
+        n = math.hypot(ux, uy) or 1.0
+        ux, uy = ux / n * 1.6, uy / n * 1.6
+        zg = height_at(mx, my)
+        trim.face([(mx - ux + ox, my - uy + oy, zg - 0.3), (mx + ux + ox, my + uy + oy, zg - 0.3),
+                   (mx + ux + ox, my + uy + oy, zg + 3.0), (mx - ux + ox, my - uy + oy, zg + 3.0)],
+                  hexcol('22262a'))
 
 
 def build_buildings():
@@ -956,6 +1055,10 @@ def write_radar(out_dir):
     for kind, line in ROAD_LINES.values():
         d.line([P(*p) for p in line], fill=(222, 186, 92) if kind == 'motorway' else (196, 198, 202),
                width=max(2, int(ROAD_WIDTH[kind] / PX * s)))
+    for name, ring, _, _, wall, band, _ in RP_HOUSES:
+        colour = wall if name == 'police' else band  # the police band is white
+        d.polygon([P(x, y) for x, y in ring], fill=tuple(int(c * 255) for c in colour[:3]),
+                  outline=(20, 22, 24))
     if img.width > RADAR_MAX:
         img = img.resize((RADAR_MAX, round(img.height * RADAR_MAX / img.width)), Image.LANCZOS)
     img.save(os.path.join(out_dir, 'radar.png'), optimize=True)
@@ -1071,6 +1174,7 @@ def main():
     build_roads()
     build_water()
     n = build_buildings()
+    build_rp_houses()
     build_landmarks()
     build_edges()
     textures = make_textures(ground)
