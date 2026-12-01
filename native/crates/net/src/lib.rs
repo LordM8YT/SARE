@@ -2160,6 +2160,9 @@ mod tests {
             ..Pose::default()
         };
         let slow = Duration::from_secs(30);
+        // `report` sends a default pose, which would move a client back to
+        // x = 0 and change who is nearest; read the clients without it.
+        let peek = |s: &Session| s.report.lock().unwrap().clone();
         let explain = || {
             let host = report(&server);
             let placed = host
@@ -2170,7 +2173,7 @@ mod tests {
             let behind: Vec<String> = clients
                 .iter()
                 .enumerate()
-                .map(|(i, c)| (i, report(c)))
+                .map(|(i, c)| (i, peek(c)))
                 .filter(|(_, r)| r.peers.len() != SNAPSHOT_PEERS)
                 .map(|(i, r)| {
                     format!(
@@ -2200,12 +2203,12 @@ mod tests {
                         .all(|p| p.pose.position[0] > 0.0 || p.name == "Player0")
                     && clients
                         .iter()
-                        .all(|c| report(c).peers.len() == SNAPSHOT_PEERS)
+                        .all(|c| peek(c).peers.len() == SNAPSHOT_PEERS)
             },
             explain,
         );
         let names = |c: &Session| -> Vec<String> {
-            let mut n: Vec<_> = report(c).peers.into_iter().map(|p| p.name).collect();
+            let mut n: Vec<_> = peek(c).peers.into_iter().map(|p| p.name).collect();
             n.sort();
             n
         };
@@ -2226,7 +2229,7 @@ mod tests {
             || names(last) == far,
             || format!("the last player sees {:?}", names(last)),
         );
-        let ids: Vec<u32> = report(last).peers.iter().map(|p| p.id).collect();
+        let ids: Vec<u32> = peek(last).peers.iter().map(|p| p.id).collect();
         assert!(
             ids.windows(2).all(|w| w[0] < w[1]),
             "snapshot stays in id order"
