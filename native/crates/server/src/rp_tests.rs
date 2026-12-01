@@ -537,6 +537,25 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
             .as_ref()
             .is_some_and(|c| c.options.iter().any(|o| o.title == "Hair: Ponytail"))
     });
+    // A whole outfit hides hair and clothes; cycling on returns to them.
+    pick(&mut server, &mut anna, "Outfit:");
+    server.until(&mut [&mut anna], "the outfit", |s, p| {
+        look_of(s, anna_id).is_some_and(|l| l.outfit == 1)
+            && p[0].host.ui().context.as_ref().is_some_and(|c| {
+                c.options.iter().any(|o| o.title == "Outfit: Casual")
+                    && !c.options.iter().any(|o| o.title.starts_with("Hair:"))
+            })
+    });
+    for outfit in [2, 3, 0] {
+        pick(&mut server, &mut anna, "Outfit:");
+        server.until(&mut [&mut anna], "the next outfit", |s, p| {
+            look_of(s, anna_id).is_some_and(|l| l.outfit == outfit)
+                && p[0].host.ui().context.as_ref().is_some_and(|c| {
+                    c.options.iter().any(|o| o.title.starts_with("Outfit:"))
+                        && c.options.iter().any(|o| o.title.starts_with("Hair:")) == (outfit == 0)
+                })
+        });
+    }
     pick(&mut server, &mut anna, "Top colour:");
     wait_menu(&mut server, &mut anna, "Create your look");
     pick(&mut server, &mut anna, "Done");

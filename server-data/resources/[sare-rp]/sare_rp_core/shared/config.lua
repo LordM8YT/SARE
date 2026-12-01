@@ -86,6 +86,13 @@ RPConfig.Looks = {
   top = { 'T-shirt', 'Long sleeve', 'Hoodie', 'Tank top', 'Jacket', 'Suit' },
   pants = { 'Jeans', 'Shorts', 'Cargo', 'Skirt' },
   shoes = { 'Sneakers', 'Boots', 'Dress shoes' },
+  -- Whole ready-made outfits per body (0 = male, 1 = female). The first
+  -- entry is the mix-and-match look above; entry N wears the pack's
+  -- `<body>.outfit.N` model (SARE RP Town: rigged Meshy characters).
+  outfits = {
+    [0] = { 'Own style', 'Casual', 'Police', 'Mechanic' },
+    [1] = { 'Own style', 'Casual', 'Paramedic', 'Business' },
+  },
   skin = {
     { label = 'Porcelain', rgb = { 245, 215, 190 } }, { label = 'Light', rgb = { 232, 190, 155 } },
     { label = 'Tan', rgb = { 214, 160, 120 } }, { label = 'Olive', rgb = { 190, 140, 95 } },

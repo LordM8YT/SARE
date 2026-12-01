@@ -6,4 +6,5 @@ SARE RP Town set, generated from code by
 [`tools/blender/make_rp_characters.py`](../../../tools/blender/make_rp_characters.py):
 CC0, no third-party art. Regenerate it with that script
 (`--out native/assets/characters/sare-default.glb`) and keep it in step with
-`content/sare-rp-town/characters.glb`.
+`content/sare-rp-town/characters.glb`, including the six Meshy outfits
+(`--outfits DIR`, see `tools/blender/meshy_outfits.py`).

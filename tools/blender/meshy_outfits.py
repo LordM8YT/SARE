@@ -31,7 +31,7 @@ import math
 import os
 
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 TRIANGLES = 3000
 TILE = 512
@@ -183,27 +183,71 @@ def _scale_action(action, scale):
 
 
 def _in_place(action, rig):
-    """Remove forward drift of the root bone so loops stay in place."""
-    root = next((b.name for b in rig.data.bones if b.parent is None), None)
-    if not root:
+    """Pin the root bone over the origin: clips keep their up-and-down bob
+    but lose any sideways or forward travel or offset (walk cycles that
+    move, sit clips that slide onto a chair), since SARE moves the
+    character itself."""
+    root = next((b for b in rig.data.bones if b.parent is None), None)
+    if root is None:
         return
-    path = f'pose.bones["{root}"].location'
-    for fcurve in action_fcurves(action):
-        # Bone-local X/Z of a Y-up root bone are the ground plane in most
-        # rigs; flatten any steady drift and keep the bob.
-        if fcurve.data_path != path or fcurve.array_index == 1:
-            continue
-        keys = fcurve.keyframe_points
-        if len(keys) < 2:
-            continue
-        first, last = keys[0].co, keys[-1].co
-        span = max(last.x - first.x, 1e-6)
-        slope = (last.y - first.y) / span
-        for key in keys:
-            drift = first.y + slope * (key.co.x - first.x)
-            key.co.y -= drift
-            key.handle_left.y -= drift
-            key.handle_right.y -= drift
+    path = f'pose.bones["{root.name}"].location'
+    curves = {c.array_index: c for c in action_fcurves(action) if c.data_path == path}
+    if not curves:
+        return
+    # Bone-local location -> armature space (Blender Z up): R @ local.
+    r = root.matrix_local.to_3x3()
+    frames = sorted({round(k.co.x, 3) for c in curves.values() for k in c.keyframe_points})
+    values = {}
+    for frame in frames:
+        local = Vector([curves[i].evaluate(frame) if i in curves else 0.0 for i in range(3)])
+        moved = r @ local
+        moved.x = 0.0
+        moved.y = 0.0
+        values[frame] = r.inverted() @ moved
+    _set_keys(curves, values)
+
+
+def _set_keys(curves, values):
+    """Write per-frame vectors into F-curves keyed on those frames."""
+    for i, curve in curves.items():
+        for key in curve.keyframe_points:
+            value = values[round(key.co.x, 3)][i]
+            shift = value - key.co.y
+            key.co.y = value
+            key.handle_left.y += shift
+            key.handle_right.y += shift
+
+
+def _mean_yaw(rotations, r):
+    """Average turn about Blender Z of a root bone's pose rotations."""
+    sx = sy = 0.0
+    for q in rotations:
+        # The hips' side axis stays level when a clip leans forward or back.
+        side = (r @ q @ r.inverted()) @ Vector((1.0, 0.0, 0.0))
+        yaw = math.atan2(side.y, side.x)
+        sx += math.cos(yaw)
+        sy += math.sin(yaw)
+    return math.atan2(sy, sx)
+
+
+def _face_forward(action, root):
+    """Turn the Meshy idle to face the front. It stands turned to one side
+    with the hips twisted against the legs and chest; checked by rendering,
+    turning the hips by their own average twist (this direction) brings
+    the whole body round to face Blender -Y."""
+    path = f'pose.bones["{root.name}"].rotation_quaternion'
+    curves = {c.array_index: c for c in action_fcurves(action) if c.data_path == path}
+    if len(curves) != 4:
+        return
+    r = root.matrix_local.to_3x3().to_quaternion()
+    frames = sorted({round(k.co.x, 3) for c in curves.values() for k in c.keyframe_points})
+    local = {f: Quaternion([curves[i].evaluate(f) for i in range(4)]).normalized() for f in frames}
+    yaw = _mean_yaw(local.values(), r)
+    if abs(yaw) < math.radians(5):
+        return
+    turn = Quaternion((0.0, 0.0, 1.0), yaw)
+    fixed = {f: r.inverted() @ turn @ r @ q for f, q in local.items()}
+    _set_keys(curves, {f: [q.w, q.x, q.y, q.z] for f, q in fixed.items()})
 
 
 def _specs(folder):
@@ -267,8 +311,9 @@ def add_outfits(folder, clip_names):
         rig.data.name = rig.name
 
         # Clips: take each file's action onto this rig as an NLA track.
+        # Drop whatever animation came with the rigged file itself.
+        rig.animation_data_clear()
         rig.animation_data_create()
-        rig.animation_data.action = None
         for clip in clip_names:
             source = next((f for f in CLIP_FILES.get(clip, [])
                            if os.path.exists(os.path.join(path, f))), None)
@@ -286,8 +331,9 @@ def add_outfits(folder, clip_names):
             action.use_fake_user = True
             if abs(factor - 1.0) > 1e-3:
                 _scale_action(action, factor)
-            if clip in ('idle', 'walk', 'run'):
-                _in_place(action, rig)
+            _in_place(action, rig)
+            if clip == 'idle':
+                _face_forward(action, next(b for b in rig.data.bones if b.parent is None))
             track = rig.animation_data.nla_tracks.new()
             track.name = clip
             track.strips.new(clip, int(action.frame_range[0]), action)
