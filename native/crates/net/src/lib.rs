@@ -1793,10 +1793,23 @@ mod tests {
     }
     /// For tests with many sessions: on a busy CI runner, with the other
     /// tests running alongside, 30 players take longer than 5 s to connect.
-    fn wait_up_to(limit: Duration, mut condition: impl FnMut() -> bool) {
+    fn wait_up_to(limit: Duration, condition: impl FnMut() -> bool) {
+        wait_or_explain(limit, condition, String::new);
+    }
+    /// Like `wait_up_to`, and on a timeout the panic says what `explain`
+    /// sees then, so a CI failure shows where the test got stuck.
+    fn wait_or_explain(
+        limit: Duration,
+        mut condition: impl FnMut() -> bool,
+        explain: impl Fn() -> String,
+    ) {
         let start = Instant::now();
         while !condition() {
-            assert!(start.elapsed() < limit, "network test timed out");
+            assert!(
+                start.elapsed() < limit,
+                "network test timed out after {limit:?}. {}",
+                explain()
+            );
             thread::sleep(Duration::from_millis(10));
         }
     }
@@ -2147,19 +2160,50 @@ mod tests {
             ..Pose::default()
         };
         let slow = Duration::from_secs(30);
-        wait_up_to(slow, || {
-            for (i, client) in clients.iter().enumerate() {
-                client.update(pose(i));
-            }
-            report(&server).peers.len() == players
-                && report(&server)
-                    .peers
-                    .iter()
-                    .all(|p| p.pose.position[0] > 0.0 || p.name == "Player0")
-                && clients
-                    .iter()
-                    .all(|c| report(c).peers.len() == SNAPSHOT_PEERS)
-        });
+        let explain = || {
+            let host = report(&server);
+            let placed = host
+                .peers
+                .iter()
+                .filter(|p| p.pose.position[0] > 0.0 || p.name == "Player0")
+                .count();
+            let behind: Vec<String> = clients
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i, report(c)))
+                .filter(|(_, r)| r.peers.len() != SNAPSHOT_PEERS)
+                .map(|(i, r)| {
+                    format!(
+                        "Player{i}: connected {}, sees {}, status {:?}",
+                        r.connected,
+                        r.peers.len(),
+                        r.status
+                    )
+                })
+                .collect();
+            format!(
+                "Server sees {} of {players} players ({placed} placed), {:?}; clients not at {SNAPSHOT_PEERS} peers: {behind:?}",
+                host.peers.len(),
+                host.status
+            )
+        };
+        wait_or_explain(
+            slow,
+            || {
+                for (i, client) in clients.iter().enumerate() {
+                    client.update(pose(i));
+                }
+                report(&server).peers.len() == players
+                    && report(&server)
+                        .peers
+                        .iter()
+                        .all(|p| p.pose.position[0] > 0.0 || p.name == "Player0")
+                    && clients
+                        .iter()
+                        .all(|c| report(c).peers.len() == SNAPSHOT_PEERS)
+            },
+            explain,
+        );
         let names = |c: &Session| -> Vec<String> {
             let mut n: Vec<_> = report(c).peers.into_iter().map(|p| p.name).collect();
             n.sort();
@@ -2167,13 +2211,21 @@ mod tests {
         };
         let mut first: Vec<_> = (0..SNAPSHOT_PEERS).map(|i| format!("Player{i}")).collect();
         first.sort();
-        wait_up_to(slow, || names(&clients[0]) == first);
+        wait_or_explain(
+            slow,
+            || names(&clients[0]) == first,
+            || format!("Player0 sees {:?}", names(&clients[0])),
+        );
         let last = &clients[players - 1];
         let mut far: Vec<_> = (players - SNAPSHOT_PEERS..players)
             .map(|i| format!("Player{i}"))
             .collect();
         far.sort();
-        wait_up_to(slow, || names(last) == far);
+        wait_or_explain(
+            slow,
+            || names(last) == far,
+            || format!("the last player sees {:?}", names(last)),
+        );
         let ids: Vec<u32> = report(last).peers.iter().map(|p| p.id).collect();
         assert!(
             ids.windows(2).all(|w| w[0] < w[1]),
