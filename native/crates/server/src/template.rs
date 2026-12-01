@@ -12,7 +12,7 @@ macro_rules! data {
     };
 }
 /// Server templates for the first start: name, title, description, server.cfg.
-pub const TEMPLATES: [(&str, &str, &str, &str); 3] = [
+pub const TEMPLATES: [(&str, &str, &str, &str); 4] = [
     (
         "freeroam",
         "Freeroam",
@@ -31,10 +31,16 @@ pub const TEMPLATES: [(&str, &str, &str, &str); 3] = [
         "roleplay on its own map without GTA files: IDs, bank, shops, inventory, police, EMS, mechanic, taxi, cars",
         include_str!("../../../../server-data/templates/sare-rp.cfg"),
     ),
+    (
+        "sare-rp-oslo",
+        "SARE RP Oslo",
+        "the SARE RP scripts on SARE RP Oslo, a big map for up to 48 players",
+        include_str!("../../../../server-data/templates/sare-rp-oslo.cfg"),
+    ),
 ];
 
 /// Resources every template gets; server.cfg decides which ones start.
-pub const FILES: [(&str, &str); 83] = [
+pub const FILES: [(&str, &str); 86] = [
     data!("resources/[system]/chat/fxmanifest.lua"),
     data!("resources/[system]/chat/sv_chat.lua"),
     data!("resources/[system]/oxmysql/fxmanifest.lua"),
@@ -77,6 +83,7 @@ pub const FILES: [(&str, &str); 83] = [
     data!("resources/[sarebox]/sarebox_taxi/client.lua"),
     data!("resources/[sare-rp]/sare-rp-map/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare-rp-map/map.lua"),
+    data!("resources/[sare-rp]/sare-rp-map/oslo.lua"),
     data!("resources/[sare-rp]/sare_rp_admin/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare_rp_admin/server.lua"),
     data!("resources/[sare-rp]/sare_rp_bank/fxmanifest.lua"),
@@ -88,6 +95,8 @@ pub const FILES: [(&str, &str); 83] = [
     data!("resources/[sare-rp]/sare_rp_core/server/main.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/config.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/locations.lua"),
+    data!("resources/[sare-rp]/sare_rp_core/shared/locations-oslo.lua"),
+    data!("resources/[sare-rp]/sare_rp_core/shared/maps.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/places.lua"),
     data!("resources/[sare-rp]/sare_job_courier/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare_job_courier/config.lua"),

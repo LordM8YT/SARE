@@ -66,6 +66,31 @@ function for the **H** key) and `AddOpenJob` lists it at City Hall. Copy
 get positions with `/coords` in game or **Copy position** in Build Mode. Guide:
 [MODDING.md, Your own RP job](../../../docs/MODDING.md#6b-your-own-rp-job).
 
+## SARE RP Oslo
+
+The same scripts also run on **SARE RP Oslo**, a 9 × 7 km Oslo for up to
+48 players (template `sare-rp-oslo`, `sets content_pack "sare-rp-oslo"`).
+The server's `content_pack` picks each place set: Town's are in
+`locations.lua`, `sare-rp-map/map.lua` and each job's `Config.Locations`;
+Oslo's in `locations-oslo.lua`, `sare-rp-map/oslo.lua` and each job's
+`Config.MapLocations['sare-rp-oslo']`, all written by
+[`tools/blender/oslo/make_oslo.py`](../../../tools/blender/oslo/README.md).
+Clients learn the map from the server when they join. Another map adds
+`RPMaps['<pack id>']` and `Config.MapLocations['<pack id>']` the same way.
+
+| Where in Oslo | What |
+| --- | --- |
+| Oslo S, Majorstuen, Grünerløkka | New characters start here (8 spawn points each) |
+| Grønland | Police station |
+| Ullevål, north of St. Hanshaugen | Hospital (EMS) |
+| Sentrum, Karl Johan | Bank, clothes shop |
+| Rådhuset | City Hall job centre |
+| Skøyen | Car dealer |
+| Bjørvika | Public garage |
+| Alna Industri | Mechanics and the courier depot |
+| Outside Oslo S | Taxi rank |
+| Grünerløkka, Smestad | 24/7 shop, gas station |
+
 ## Run it on your PC
 
 For the staged local-first rollout and acceptance checklist, see the

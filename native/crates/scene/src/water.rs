@@ -46,6 +46,13 @@ impl WaterMap {
         }
         Ok(map)
     }
+    /// Water from surface triangles in game coordinates (content packs'
+    /// `WATER_` meshes). They are drawn by the pack, so not by `batch`.
+    pub fn from_triangles(triangles: impl IntoIterator<Item = [[f32; 3]; 3]>) -> Self {
+        Self {
+            triangles: triangles.into_iter().map(|t| (t, false)).collect(),
+        }
+    }
     pub fn level_at(&self, xy: [f32; 2]) -> Option<f32> {
         let mut level = None;
         for (p, _) in &self.triangles {

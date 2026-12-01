@@ -19,6 +19,7 @@ What it builds, from `map-data.png` (made by extract_reference.py) and
   - the ground in 515 m tiles, each with its own small texture (water,
     parks, pavement, the streets of the reference painted in), and hills
   - the main roads as real road ribbons, bridges over water
+  - a see-through water surface at sea level (`WATER`: swimmable, not solid)
   - one box building per lot, sized and coloured by district, facing the
     nearest street
   - greybox landmarks (Operaen, Oslo S, Rådhuset, Slottet, ...)
@@ -510,6 +511,43 @@ def landmark_mask():
     return np.asarray(img) > 0
 
 
+# --- Water ---------------------------------------------------------------------
+
+WATER_LEVEL = 0.0
+WATER_CELL = 4               # px per water quad side (26 m)
+
+
+def build_water():
+    """A see-through water surface at sea level over the fjord and lakes.
+
+    `WATER` meshes are never solid; the game lets players swim below them.
+    Cells touching water are merged into long strips per row, so the whole
+    fjord is a few thousand triangles.
+    """
+    wet = nd.binary_dilation(WATER, iterations=WATER_CELL)
+    p = part('GROUND_Water', 'water', 'NOCOL_')
+    color = hexcol('#3f7f9a')
+    quads = 0
+    for py in range(0, H, WATER_CELL):
+        row = wet[py:py + WATER_CELL].any(axis=0)
+        cells = [row[px:px + WATER_CELL].any() for px in range(0, W, WATER_CELL)]
+        i = 0
+        while i < len(cells):
+            if not cells[i]:
+                i += 1
+                continue
+            j = i
+            while j < len(cells) and cells[j]:
+                j += 1
+            x0, x1 = i * WATER_CELL, min(j * WATER_CELL, W)
+            y0, y1 = py, min(py + WATER_CELL, H)
+            pts = [to_m(x0, y1), to_m(x1, y1), to_m(x1, y0), to_m(x0, y0)]
+            p.face([(x, y, WATER_LEVEL) for x, y in pts], color, uv_scale=40.0)
+            quads += 1
+            i = j
+    print(f'water: {quads} strips')
+
+
 # --- RP server places ---------------------------------------------------------
 
 ANCHOR = (2500.0, -1670.0)   # game world position of the pack's origin
@@ -822,6 +860,7 @@ def build_objects(textures):
     mats['plain'] = make_material('Plain')
     mats['paint'] = make_material('Paint')
     mats['glass'] = make_material('Glass', alpha=0.35, base=(0.55, 0.75, 0.85, 1))
+    mats['water'] = make_material('Water', alpha=0.7, base=(0.8, 0.9, 1.0, 1))
     coll = bpy.context.scene.collection
     objects = []
     for p in PARTS.values():
@@ -984,6 +1023,7 @@ def main():
     ground = {}
     build_ground(ground)
     build_roads()
+    build_water()
     n = build_buildings()
     build_landmarks()
     build_edges()

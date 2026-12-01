@@ -81,6 +81,21 @@ impl Reach {
     }
 }
 
+/// `WATER` or `WATER_…` (also after `NOCOL_`/`COL_` and `GROUND_`/`TERRAIN_`): a water
+/// surface. It is drawn, never solid, and players swim below it.
+pub fn is_water(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    let rest = ["NOCOL_", "NOCOL.", "COL_", "COL."]
+        .iter()
+        .find_map(|p| upper.strip_prefix(p))
+        .unwrap_or(&upper);
+    let rest = ["GROUND_", "TERRAIN_"]
+        .iter()
+        .find_map(|p| rest.strip_prefix(p))
+        .unwrap_or(rest);
+    rest == "WATER" || rest.starts_with("WATER_") || rest.starts_with("WATER.")
+}
+
 /// A loaded model in glTF space (Y up, -Z north), already lit.
 #[derive(Default)]
 pub struct Model {
@@ -97,6 +112,8 @@ pub struct Model {
     /// Moving parts, when the file has node animations. `drawn` still has
     /// every part where it rests.
     pub animation: Option<Moving>,
+    /// Triangles of the `WATER_` surfaces, in glTF space.
+    pub water: Vec<[[f32; 3]; 3]>,
 }
 
 /// A model's moving parts, split from its still geometry.
@@ -359,14 +376,16 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
         .default_scene()
         .or_else(|| gltf.document.scenes().next())
         .context("the file has no scene")?;
-    // (node, parent's matrix, role, the part it moves with)
-    let mut stack: Vec<(gltf::Node, Mat4, Role, Reach, Option<usize>)> = scene
+    // (node, parent's matrix, role, reach, water, the part it moves with)
+    let mut stack: Vec<(gltf::Node, Mat4, Role, Reach, bool, Option<usize>)> = scene
         .nodes()
-        .map(|n| (n, Mat4::IDENTITY, Role::Solid, Reach::Near, None))
+        .map(|n| (n, Mat4::IDENTITY, Role::Solid, Reach::Near, false, None))
         .collect();
     let light = Vec3::new(0.35, 1.0, 0.25).normalize();
     let mut read_triangles = 0;
-    while let Some((node, parent, parent_role, parent_reach, parent_part)) = stack.pop() {
+    while let Some((node, parent, parent_role, parent_reach, parent_water, parent_part)) =
+        stack.pop()
+    {
         ensure!(stack.len() < 100_000, "the node tree is too large");
         let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         let mut role = Role::from_name(node.name().unwrap_or(""));
@@ -374,9 +393,10 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
             role = parent_role;
         }
         let mut reach = Reach::from_name(node.name().unwrap_or("")).unwrap_or(parent_reach);
+        let water = parent_water || is_water(node.name().unwrap_or(""));
         let part = part_of.get(&node.index()).copied().or(parent_part);
         for child in node.children() {
-            stack.push((child, transform, role, reach, part));
+            stack.push((child, transform, role, reach, water, part));
         }
         let Some(mesh) = node.mesh() else { continue };
         if role == Role::Solid {
@@ -385,8 +405,9 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
         if reach == Reach::Near {
             reach = Reach::from_name(mesh.name().unwrap_or("")).unwrap_or(reach);
         }
-        // Far stand-ins are never solid.
-        if reach == Reach::Far && role != Role::CollisionOnly {
+        let water = water || is_water(mesh.name().unwrap_or(""));
+        // Far stand-ins and water are never solid.
+        if (reach == Reach::Far || water) && role != Role::CollisionOnly {
             role = Role::DrawOnly;
         }
         let normal_matrix = transform.inverse().transpose();
@@ -414,6 +435,15 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
                 "a mesh index is out of range"
             );
             let triangles = indices.len() / 3;
+            if water {
+                model.water.extend(
+                    indices
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|t| t.map(|i| positions[i as usize].to_array())),
+                );
+            }
             read_triangles += triangles;
             ensure!(
                 read_triangles <= MAX_TRIANGLES,
@@ -841,6 +871,33 @@ pub(crate) mod tests {
         let deco = parse(&quad_glb("nocol_flowers", [0.0; 3]), Path::new("."), "t").unwrap();
         assert!(deco.drawn.len() == 1 && deco.collision.is_empty());
         assert_eq!(Role::from_name("Collider"), Role::Solid);
+    }
+
+    #[test]
+    fn water_surfaces_are_drawn_never_solid_and_kept_for_swimming() {
+        for name in [
+            "WATER_sea",
+            "NOCOL_GROUND_Water",
+            "GROUND_water_lake",
+            "water.001",
+        ] {
+            assert!(is_water(name), "{name}");
+        }
+        for name in ["Waterfront", "GROUND_Roads", "NOCOL_shore"] {
+            assert!(!is_water(name), "{name}");
+        }
+        let model = parse(
+            &quad_glb("NOCOL_GROUND_Water", [0.0, -0.5, 0.0]),
+            Path::new("."),
+            "w",
+        )
+        .unwrap();
+        assert_eq!(model.drawn.len(), 1);
+        assert!(model.collision.is_empty());
+        assert_eq!(model.water.len(), 2);
+        assert!(model.water.iter().flatten().all(|p| p[1] == -0.5));
+        let solid = parse(&quad_glb("Floor", [0.0; 3]), Path::new("."), "f").unwrap();
+        assert!(solid.water.is_empty());
     }
 
     #[test]

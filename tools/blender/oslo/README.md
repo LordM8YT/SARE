@@ -12,7 +12,7 @@ Rådhuset, Slottet, Vigelandsparken, Barcode, Akershus festning).
 | `layout.py` | Hand-placed layout in reference-map pixels: main roads, districts, hills, landmarks. Edit this. |
 | `map-data.png` | Water, park/forest, built-up and streets, one pixel per 6.44 m. |
 | `extract_reference.py` | Makes `map-data.png` from the reference overview map. |
-| `make_oslo.py` | Builds the world in Blender and writes the pack. |
+| `make_oslo.py` | Builds the world in Blender, writes the pack and the RP server places. |
 
 ## Build
 
@@ -35,8 +35,30 @@ The world is streamed (see *Big worlds* in `docs/content-packs.md`):
 
 About 30 % of the triangles are loaded at a time.
 
+## RP server places
+
+The end of `layout.py` holds where the SARE RP scripts put things on this
+map: `SPAWN_SQUARES` (8 spawn points round each), `CORE_SITES` and `ATMS`
+(bank, shops, City Hall, dealer, garage, clothes shop), `JOB_SITES` (police
+at Grønland, EMS at Ullevål, mechanics at Alna, taxi at Oslo S, courier
+depot at Alna) and `COURIER_DROPOFFS`. A site is a centre in pixels and its
+points in metres from the centre. The script moves each centre to the nearest
+dry, flat ground off the main roads, keeps buildings away from every site and
+writes, with the ground height:
+
+| File in `server-data/resources/[sare-rp]/` | What |
+| --- | --- |
+| `sare-rp-map/oslo.lua` | the spawn points |
+| `sare_rp_core/shared/locations-oslo.lua` | the core places |
+| `sare_job_*/config.lua` | each job's block between `-- BEGIN sare-rp-oslo` and `-- END sare-rp-oslo` |
+
+`--rp-only` writes just these files (seconds instead of minutes), but the
+pack still has the old buildings in place until it is built again. The pack
+also gets SARE RP Town's characters and cars, so the jobs, the dealer and the
+garage find the same models. The `sare-rp-oslo` server template plays it.
+
 ## Next steps
 
 - Replace boxes and landmarks with Meshy models, each cleaned up in Blender
   (fewer polygons, small textures, LODs, `COL_` collision) before import.
-- RP locations, jobs and 24+ spawn points for the Oslo server template.
+- Buildings for the RP places (police station, hospital, bank, ...).
