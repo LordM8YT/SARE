@@ -1018,14 +1018,16 @@ def export(out_dir):
     total = sum(os.path.getsize(os.path.join(out_dir, n)) for n in os.listdir(out_dir))
     print(f'wrote {out_dir}: world.gltf, {len(chunks)} .bin files, '
           f'{len(doc.get("images", []))} textures, {total / 1e6:.0f} MB')
-    write_manifest(os.path.join(out_dir, 'content.json'), 'world.gltf')
+    import props
+    props_file = props.LIBRARY.export(out_dir) if props.LIBRARY else None
+    write_manifest(os.path.join(out_dir, 'content.json'), 'world.gltf', props_file)
 
 
 # Where new players start: on Karl Johan, by Oslo S (px 760, 525).
 SPAWN = (380.0, 232.0, 2.0)
 
 
-def write_manifest(path, scene):
+def write_manifest(path, scene, props_file=None):
     import json
     manifest = {
         'id': 'sare-rp-oslo',
@@ -1037,6 +1039,8 @@ def write_manifest(path, scene):
                        'Ekeberg and the ring roads, about 9 x 7 km. Greybox stage.',
         'world': {'scene': scene, 'spawn': list(SPAWN)},
     }
+    if props_file:
+        manifest['world']['props'] = props_file
     # Characters and cars come from SARE RP Town (CC0, same scripts), so the
     # RP jobs, the dealer and the garage find the same models here.
     town = os.path.join(ROOT, 'content', 'sare-rp-town')
@@ -1071,6 +1075,8 @@ def main():
     build_edges()
     textures = make_textures(ground)
     objects = build_objects(textures)
+    import props
+    props.place(sys.modules[__name__])
     tris = sum(sum(len(f) - 2 for f in p.faces) for p in PARTS.values())
     print(f'SARE RP Oslo: {len(objects)} objects, {n} buildings, {tris} triangles, '
           f'{W * PX / 1000:.1f} x {H * PX / 1000:.1f} km')

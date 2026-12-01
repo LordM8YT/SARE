@@ -260,6 +260,39 @@ see from far away. Use `FAR_` for cheap stand-ins, for example one plain box
 per city block. `COL_` and `NOCOL_` still go first (`NOCOL_GROUND_Lines`).
 Small worlds leave out `FAR_` objects.
 
+### Props placed many times
+
+Trees, street lamps, benches and other small models that appear thousands
+of times go in a **props file** instead of the world model. Set
+`world.props` in `content.json`:
+
+```json
+"world": { "scene": "world.gltf", "props": "props.json", "spawn": [0, 0, 2] }
+```
+
+```json
+{
+  "lod_distances": [80, 250],
+  "models": [
+    { "name": "tree_birch",
+      "lods": ["props/tree_birch-0.glb", "props/tree_birch-1.glb", "props/tree_birch-2.glb"] }
+  ],
+  "instances": [[0, 120.5, -40.0, 1.2, 0.7, 1.0]]
+}
+```
+
+- `models`: each prop's levels of detail, one `.glb` per level, most
+  detailed first. Collision comes from the first level: name its detailed
+  mesh `NOCOL_…` and add a simple `COL_…` box or cylinder.
+- `instances`: `[model, east, north, up, heading, scale]` in Blender
+  coordinates (metres; heading in radians, counter-clockwise from above).
+- `lod_distances`: where each next level starts, in metres from the player.
+
+Each prop is loaded once. In a streamed world SARE builds the copies within
+700 m of the player only, each at the level for its distance, so a map can
+hold tens of thousands of trees. Small worlds draw every copy at full
+detail. Limits: 256 props, 4 levels each, a million copies.
+
 A big world can be a `.gltf` with several `.bin` files and PNG textures
 beside it instead of one `.glb`. Each file then stays small enough for
 servers to send to joining players (at most 64 MB per file, 256 MB per
