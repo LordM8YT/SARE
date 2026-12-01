@@ -254,6 +254,7 @@ pub fn model(terrain: &Terrain) -> Model {
     Model {
         collision: vec![batch(vertices.clone())],
         drawn: vec![batch(vertices)],
+        reach: Vec::new(),
         textures: HashMap::from([(KEY.into(), crate::builtin_assets::white())]),
         triangles,
         animation: None,

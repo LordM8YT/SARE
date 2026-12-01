@@ -106,6 +106,7 @@ pub fn point_light_model(light: &crate::world_layout::PointLight) -> crate::gltf
             .map(|b| (b.key.clone(), crate::builtin_assets::white()))
             .collect(),
         drawn,
+        reach: Vec::new(),
         collision: Vec::new(),
         triangles: 0,
         animation: None,
