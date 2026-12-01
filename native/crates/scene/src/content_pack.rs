@@ -298,6 +298,8 @@ pub struct PackWorld {
     model: gltf_model::Model,
     /// Big worlds: the model cut into map cells, loaded around the player.
     streamed: Option<Streamed>,
+    /// The `WATER_` surfaces players swim in, in game coordinates.
+    water: Option<std::sync::Arc<crate::water::WaterMap>>,
 }
 impl PackWorld {
     /// The whole world: the pack's scene plus every Build Mode object.
@@ -334,6 +336,13 @@ impl PackWorld {
                 manifest.id
             );
         }
+        let water = (!model.water.is_empty()).then(|| {
+            // glTF space (x east, y up, -z north) to game coordinates.
+            let triangles = std::mem::take(&mut model.water)
+                .into_iter()
+                .map(|t| t.map(|[x, y, z]| [ANCHOR[0] + x, ANCHOR[1] - z, y]));
+            std::sync::Arc::new(crate::water::WaterMap::from_triangles(triangles))
+        });
         let streamed = Streamed::build(&mut model);
         if let Some(streamed) = &streamed {
             eprintln!(
@@ -346,6 +355,7 @@ impl PackWorld {
             manifest,
             model,
             streamed,
+            water,
         })
     }
 }
@@ -763,7 +773,7 @@ impl WorldSource for PackWorld {
         let triangles = batches.iter().map(|b| b.vertices.len() / 3).sum();
         Ok(Scene {
             vehicle_handling: vehicle::Handling::default(),
-            water: None,
+            water: self.water.clone(),
             triangles,
             batches,
             textures,
@@ -866,6 +876,28 @@ mod tests {
     }
     const GOOD: &str = r#"{"id":"tiny","name":"Tiny","version":"1.0.0","license":"CC0-1.0",
         "world":{"scene":"world.glb","spawn":[0,0,0]}}"#;
+
+    #[test]
+    fn water_meshes_become_the_scene_water() {
+        let root = std::env::temp_dir().join(format!("sare-pack-water-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(MANIFEST), GOOD).unwrap();
+        std::fs::write(
+            root.join("world.glb"),
+            quad_glb("GROUND_Water", [0.0, -0.5, 0.0]),
+        )
+        .unwrap();
+        let mut world = PackWorld::open(&root).unwrap();
+        let scene = world.load(ANCHOR, ANCHOR, 300.0).unwrap();
+        let water = scene.water.expect("pack water");
+        assert_eq!(
+            water.level_at([ANCHOR[0] + 0.5, ANCHOR[1] - 0.5]),
+            Some(-0.5)
+        );
+        assert_eq!(water.level_at([ANCHOR[0] + 5.0, ANCHOR[1]]), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_pack_loads_resolves_and_spawns_on_solid_ground() {

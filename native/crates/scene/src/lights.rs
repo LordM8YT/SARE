@@ -107,6 +107,7 @@ pub fn point_light_model(light: &crate::world_layout::PointLight) -> crate::gltf
             .collect(),
         drawn,
         reach: Vec::new(),
+        water: Vec::new(),
         collision: Vec::new(),
         triangles: 0,
         animation: None,

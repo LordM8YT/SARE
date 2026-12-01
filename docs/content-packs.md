@@ -190,6 +190,7 @@ names in Blender:
 | *(anything else)* | yes | yes | Ground, buildings, ramps |
 | `COL_` | no | yes | Invisible walls, simple boxes around detailed models |
 | `NOCOL_` | yes | no | Grass, flowers, wires, small decoration |
+| `WATER` or `WATER_…` (also `GROUND_Water…`) | yes | no | Sea, lakes and pools: players swim below the surface. Give it a see-through material. |
 
 A prefix on a parent object also applies to its children. For big worlds,
 use a separate low-detail collision file instead and set
