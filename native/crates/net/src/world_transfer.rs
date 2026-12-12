@@ -150,6 +150,71 @@ pub fn worlds_dir(cache: &Path) -> PathBuf {
     cache.with_file_name("server-worlds")
 }
 
+/// A world downloaded from a server, as the client's cache view lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedWorld {
+    /// The folder name, `<world id>-<hash>`.
+    pub folder: String,
+    pub bytes: u64,
+}
+fn tree_bytes(path: &Path) -> u64 {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if metadata.is_file() {
+        return metadata.len();
+    }
+    if !metadata.is_dir() {
+        return 0;
+    }
+    fs::read_dir(path)
+        .map(|entries| entries.flatten().map(|e| tree_bytes(&e.path())).sum())
+        .unwrap_or(0)
+}
+/// The worlds downloaded from servers (see [`worlds_dir`]), newest first.
+pub fn cached_worlds(cache: &Path) -> Vec<CachedWorld> {
+    let Ok(entries) = fs::read_dir(worlds_dir(cache)) else {
+        return Vec::new();
+    };
+    let mut worlds: Vec<(std::time::SystemTime, CachedWorld)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let metadata = fs::symlink_metadata(e.path()).ok()?;
+            metadata.is_dir().then(|| {
+                (
+                    metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
+                    CachedWorld {
+                        folder: e.file_name().to_string_lossy().into_owned(),
+                        bytes: tree_bytes(&e.path()),
+                    },
+                )
+            })
+        })
+        .collect();
+    worlds.sort_by_key(|w| std::cmp::Reverse(w.0));
+    worlds.into_iter().map(|(_, w)| w).collect()
+}
+/// Delete every world downloaded from servers; they download again on the
+/// next join. Returns the bytes freed. Links are removed, never followed.
+pub fn clear_worlds(cache: &Path) -> io::Result<u64> {
+    let root = worlds_dir(cache);
+    let Ok(entries) = fs::read_dir(&root) else {
+        return Ok(0);
+    };
+    let mut freed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.is_dir() {
+            freed += tree_bytes(&path);
+            fs::remove_dir_all(&path)?;
+        } else {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(freed)
+}
+
 fn complete(folder: &Path, inventory: &WorldInventory) -> io::Result<bool> {
     if !folder.join(COMPLETE).is_file() {
         return Ok(false);
@@ -408,5 +473,33 @@ mod tests {
         }
         inventory.files = vec![file("world.glb")];
         assert!(inventory.validate().is_err(), "content.json is required");
+    }
+
+    #[test]
+    fn cached_worlds_are_listed_and_cleared() {
+        let root = std::env::temp_dir().join(format!("sare-cached-worlds-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let cache = root.join("server-cache");
+        let worlds = worlds_dir(&cache);
+        fs::create_dir_all(worlds.join("hill-abc/scripts")).unwrap();
+        fs::write(worlds.join("hill-abc/content.json"), b"12345").unwrap();
+        fs::write(worlds.join("hill-abc/scripts/a.lua"), b"123").unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("keep.bin"), b"mods").unwrap();
+        let listed = cached_worlds(&cache);
+        assert_eq!(
+            listed,
+            [CachedWorld {
+                folder: "hill-abc".into(),
+                bytes: 8
+            }]
+        );
+        assert_eq!(clear_worlds(&cache).unwrap(), 8);
+        assert!(cached_worlds(&cache).is_empty());
+        assert!(
+            cache.join("keep.bin").is_file(),
+            "the mod cache is left alone"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }
