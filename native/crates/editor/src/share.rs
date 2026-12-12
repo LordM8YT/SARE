@@ -271,8 +271,11 @@ mod tests {
             license: "CC-BY-4.0".into(),
             ..doc.info.clone()
         };
+        doc.layout.settings.scripts =
+            vec![sa_scene::world_layout::Script::new("Start", "print(1)")];
         project.save(&doc).unwrap();
         let (_, reopened) = Project::open(&folder).unwrap();
+        assert_eq!(reopened.layout.settings.scripts[0].source, "print(1)");
         assert_eq!(
             reopened.info, doc.info,
             "author, version and licence survive a save"
@@ -291,6 +294,7 @@ mod tests {
         let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
         assert!(names.contains(&"hill/content.json".to_owned()));
         assert!(names.contains(&"hill/layout.json".to_owned()));
+        assert!(names.contains(&"hill/scripts/Start.lua".to_owned()));
         assert!(names.contains(&"hill/assets/custom/rock.glb".to_owned()));
         assert!(!names.iter().any(|n| n.contains("autosave")));
         let mut text = String::new();

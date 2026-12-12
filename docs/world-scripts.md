@@ -82,9 +82,27 @@ The examples are Door that opens on E, Welcome message, Blinking object,
 Zone messages, Lift, Sliding door, Spinner, Traffic light, Race results, Day and night
 switch and Score counter.
 
-Scripts are saved in the world's `layout.json`, as `scripts` on an object
-or in `settings.scripts`, each with a `name`, its `source` and `enabled`.
-A world holds at most 64 scripts of up to 64 KiB each.
+Each script is its own file in the world folder, so you can open the folder
+in VS Code (or any editor) and work on them there:
+
+```
+my-world/
+  content.json
+  layout.json
+  scripts/
+    Welcome-message.lua          a world script
+    Front-Door/Opener.js         a script on the object "Front Door"
+```
+
+`layout.json` lists them as `scripts` on an object or in
+`settings.scripts`, each with a `name`, its `file` and `enabled`. SARE reads
+the files whenever it opens the world (Studio, playing, servers), so a save
+in your editor is what plays next. A new script gets its file when the world
+is saved, named after its object and itself; renaming a script later keeps
+its file. Worlds saved by older versions keep the text inside `layout.json`
+(`source`) and still play; the next save in Studio moves it into files.
+Files must stay in `scripts/` and end in `.lua` or `.js`. A world holds at
+most 64 scripts of up to 64 KiB each.
 
 ## The API
 
