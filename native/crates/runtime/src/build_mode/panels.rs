@@ -49,8 +49,6 @@ pub enum BottomTab {
 pub struct UiState {
     pub ribbon: RibbonTab,
     pub world_page: WorldPage,
-    /// The script open in the script editor.
-    pub script: Option<super::script_ui::Editor>,
     /// Docks closed with their close button (the View tab opens them again).
     hide_toolbox: bool,
     hide_explorer: bool,
@@ -1089,7 +1087,7 @@ fn insert_group(build: &mut BuildMode, ui: &mut Ui) {
         )
         .clicked()
         {
-            super::script_files::open_in_vscode(build);
+            super::script_files::open_in_vscode(build, None);
         }
         if big_button(
             ui,
@@ -4436,7 +4434,6 @@ fn world_dialogs(build: &mut BuildMode, ctx: &egui::Context) {
 }
 
 fn dialogs(build: &mut BuildMode, root: &mut Ui) {
-    super::script_ui::window(build, &root.ctx().clone());
     let ctx = root.ctx().clone();
     world_dialogs(build, &ctx);
     export_dialog(build, &ctx);
@@ -4658,7 +4655,7 @@ pub fn playtest_overlay(build: &mut BuildMode, root: &mut Ui) {
                             .on_hover_text("Open the world's scripts in VS Code: save one there and it runs again at once")
                             .clicked()
                         {
-                            super::script_files::open_in_vscode(build);
+                            super::script_files::open_in_vscode(build, None);
                         }
                         if ui
                             .button("⟳ Restart scripts")

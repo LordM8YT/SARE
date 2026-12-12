@@ -469,7 +469,6 @@ impl BuildMode {
             .retain(|id| self.doc.layout.node(*id).is_some());
     }
     pub fn undo(&mut self) {
-        script_ui::flush(self);
         self.commit_preview();
         match self.history.undo(&mut self.doc) {
             Ok(Some(label)) => self.info(format!("Undo: {label}")),
@@ -480,7 +479,6 @@ impl BuildMode {
             .retain(|id| self.doc.layout.node(*id).is_some());
     }
     pub fn redo(&mut self) {
-        script_ui::flush(self);
         self.commit_preview();
         match self.history.redo(&mut self.doc) {
             Ok(Some(label)) => self.info(format!("Redo: {label}")),
@@ -529,7 +527,6 @@ impl BuildMode {
     }
 
     pub fn save(&mut self) {
-        script_ui::flush(self);
         // Edits saved in VS Code a moment ago win over the copy in memory,
         // and new scripts get their files now so the watch sees them.
         script_files::poll(self, true);
@@ -1236,7 +1233,6 @@ impl State {
         }
         self.refresh_world_vehicles();
         let Some(build) = &mut self.build else { return };
-        script_ui::flush(build);
         build.commit_preview();
         build.placing = None;
         build.placing_spawn = false;
@@ -1698,23 +1694,23 @@ impl State {
                 );
                 capture(self, "build-terrain-paint.png");
             }
-            // The script editor: the bell's script, checked as it is typed.
+            // Scripts: the bell's Scripts section in Properties (they are
+            // written in VS Code; Studio lists, adds and switches them).
             108 => {
                 let bell = smoke_node(self, "Bell").0;
                 let build = self.build.as_mut().unwrap();
                 build.selection = vec![bell];
                 build.focus_selection();
-                script_ui::open(build, script_ui::ScriptAt::Object(bell, 0));
             }
             114 => {
                 let build = self.build.as_ref().unwrap();
-                assert!(build.ui.script.is_some(), "the script editor did not open");
+                let bell = smoke_node(self, "Bell").0;
+                assert!(!build.doc.layout.node(bell).unwrap().scripts.is_empty());
                 capture(self, "build-script-editor.png");
             }
             // A world look: the same scene graded as Noir.
             118 => {
                 let build = self.build.as_mut().unwrap();
-                build.ui.script = None;
                 build.selection.clear();
                 build.reset_camera();
                 build.doc.layout.settings.look = sa_scene::world_layout::WorldLook::presets()
@@ -2257,6 +2253,26 @@ mod tests {
             "print(2)",
             "VS Code's edit stays"
         );
+        // Autocomplete files, written once and left alone when unchanged.
+        super::script_files::write_editor_files(&folder).unwrap();
+        let lua = std::fs::read_to_string(folder.join(".vscode/sare/sare.d.lua")).unwrap();
+        assert!(lua.starts_with("---@meta") && lua.contains("function world.find(name)"));
+        let luarc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(folder.join(".luarc.json")).unwrap())
+                .unwrap();
+        assert_eq!(luarc["workspace.library"][0], ".vscode/sare");
+        let jsconfig: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(folder.join("scripts/jsconfig.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(jsconfig["include"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "../.vscode/sare/sare.d.ts"));
+        // The layout still lists only the real scripts, and it still opens.
+        let layout = sa_scene::world_layout::Layout::read(&build.project.layout_path()).unwrap();
+        assert_eq!(layout.all_scripts().len(), 2);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

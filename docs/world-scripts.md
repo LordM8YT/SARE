@@ -60,15 +60,22 @@ are Lua.
 
 ## In VS Code
 
-Write scripts in VS Code (or any editor you like):
+Scripts are written in VS Code (or any editor you like); SARE Studio has no
+text editor of its own.
 
-1. In SARE Studio, click **💻 VS Code** on the Home ribbon. Studio saves
+1. In SARE Studio, click **💻 VS Code** on the Home ribbon, or click a
+   script (📜) in the Explorer or Properties to open that file. Studio saves
    the world if a script has no file yet, then opens the world folder in VS
-   Code. Without VS Code installed (the `code` command), the folder opens in
-   your file manager instead.
-2. Edit a file under `scripts/` and save it (Ctrl+S). Studio picks the
+   Code. Without VS Code installed (the `code` command), the folder or
+   script opens in your file manager or default editor instead.
+2. **Autocomplete:** Studio also writes the API's type definitions into the
+   world (`.vscode/sare/`, `.luarc.json`, `scripts/jsconfig.json`). Install
+   the recommended *Lua* extension (by sumneko) for Lua; JavaScript works
+   without one. You then get every `world.`, `object:` and `player:`
+   function with its parameters as you type.
+3. Edit a file under `scripts/` and save it (Ctrl+S). Studio picks the
    change up within a second and says *Updated from file* in Output.
-3. **Hot reload:** during a playtest (F6) a saved change restarts the
+4. **Hot reload:** during a playtest (F6) a saved change restarts the
    world's scripts with the new text at once. You stay where you are, and
    what the scripts already did (open doors, colours, copies) stays.
    **⟳ Restart scripts** in the playtest banner runs them again from the top
@@ -77,22 +84,19 @@ Write scripts in VS Code (or any editor you like):
 Saving in Studio never overwrites a newer file from VS Code: Studio reads
 changed files first.
 
-## In Build Mode
+## In SARE Studio
 
-- **Script** on the Home ribbon (Insert) adds a script to the selected
-  object, or to the world when nothing is selected, and opens it.
+- **Script** on the Home ribbon (Insert) adds a script from an example to
+  the selected object, or to the world when nothing is selected, and opens
+  it in VS Code.
 - An object's **Properties** have a **Scripts** section. Use **+ Add
   script** to start from an example, the box to switch a script on or off,
-  and 🗑 to delete it. The same section has **Scripts can change it** (see
+  and 🗑 to delete it. A script with a syntax error is shown in red; hover
+  it for the error. The same section has **Scripts can change it** (see
   below).
 - The **Explorer** lists an object's scripts under it (📜). Its
   **Scripts** row lists the world's own scripts and every object that has
   some.
-- The **script editor** colours Lua and checks it as you type: a syntax
-  error is shown above the text, and its line is underlined. It also has
-  **+ Example** to add an example to the end of the script, and **? Help**
-  for a short list of the API. What you type becomes one undo step after a
-  pause, when the window closes, and before saving or playing.
 - While you play, `print` and errors show in **Output** with the script's
   name and line, for example `Script error in Door/Opener: Door/Opener:4:
   attempt to index a nil value`.
