@@ -79,6 +79,13 @@ on their own:
    `content/.<id>-installing` (no paths outside the folder, 256 MiB, 1024
    files), checks `content.json` and moves it to `content/<id>` with a
    `.sare-catalog` marker. Only marked folders are ever replaced (Update).
+   **Featured:** the community list's top-level `featured` ids (people pick
+   them in a pull request, at most 12, see
+   [community/README.md](../community/README.md#featured)) fill a Featured
+   shelf at the top of Discover. Only that list picks: the published catalog
+   is written by the directory, so its own `featured` is ignored. This is a
+   lesson from other UGC platforms whose front page drowned in generated
+   filler.
    Next: cover images for worlds that are not installed yet.
 4. **SARE ID and friends (done).** `sa_net::directory`: a SARE ID derived
    from `identity.key` with its own domain (servers never see it), a friend

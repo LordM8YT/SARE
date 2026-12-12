@@ -17,6 +17,7 @@
 - Never commit Rockstar files or converted, extracted or upscaled copies of them. Read everything from the player's own installation at runtime.
 - Never translate, port or copy code from the game executable or from decompiled or disassembled sources (re3, reVC, gta-reversed, Ghidra/IDA output). Do not use them as references or link to them.
 - Use only observed game behaviour, the player's own data files and community file-format documentation.
-- Keep the project free: no paid features, donations, sponsorships or paid servers.
+- Keep SARE itself free and open source: the client, SARE Studio, the server and the platform cost nothing to use.
+- Paid items are allowed later (for example from creators), but always with a clear price in real money (for example 49 kr). Never add a virtual currency ("SARE bucks", coin packs or bundles that hide what something costs).
 - Do not use Rockstar or GTA logos, or artwork that imitates them.
 

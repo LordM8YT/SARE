@@ -48,12 +48,22 @@ pub struct Entry {
     pub cover: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Place on Discover's Featured shelf (0 first) when its id is in the
+    /// community list's `featured`. Never read from an entry itself.
+    #[serde(skip)]
+    pub featured: Option<usize>,
 }
 #[derive(Deserialize)]
 struct List {
     version: u32,
     worlds: Vec<Entry>,
+    /// Ids of hand-picked worlds, in shelf order. Clients from before this
+    /// field ignore it (`List` accepts unknown fields).
+    #[serde(default)]
+    featured: Vec<String>,
 }
+/// The most worlds on the Featured shelf.
+pub const MAX_FEATURED: usize = 12;
 
 fn valid(e: &Entry) -> bool {
     let short =
@@ -80,20 +90,54 @@ fn valid(e: &Entry) -> bool {
         && e.tags.iter().all(|t| short(t, 20))
 }
 
-pub fn parse(data: &[u8]) -> Result<Vec<Entry>, String> {
+/// The worlds in a list, with its own `featured` picks marked.
+#[cfg(test)]
+fn parse(data: &[u8]) -> Result<Vec<Entry>, String> {
+    let (worlds, featured) = parse_list(data)?;
+    Ok(mark_featured(worlds, &featured))
+}
+fn parse_list(data: &[u8]) -> Result<(Vec<Entry>, Vec<String>), String> {
     let list: List =
         serde_json::from_slice(data).map_err(|e| format!("The world list is not valid: {e}"))?;
     if list.version != 1 {
         return Err("The world list needs a newer SARE Client.".into());
     }
     let mut seen = std::collections::HashSet::new();
-    Ok(list
+    let worlds = list
         .worlds
         .into_iter()
         .filter(valid)
         .filter(|e| seen.insert(e.id.clone()))
         .take(MAX_WORLDS)
-        .collect())
+        .collect();
+    Ok((worlds, list.featured))
+}
+/// Rank the worlds whose ids are in `featured`, in that order, up to
+/// [`MAX_FEATURED`]. Ids with no world in the list are skipped.
+fn mark_featured(mut worlds: Vec<Entry>, featured: &[String]) -> Vec<Entry> {
+    for world in &mut worlds {
+        world.featured = None;
+    }
+    let mut rank = 0;
+    for id in featured {
+        if rank == MAX_FEATURED {
+            break;
+        }
+        if let Some(world) = worlds
+            .iter_mut()
+            .find(|w| &w.id == id && w.featured.is_none())
+        {
+            world.featured = Some(rank);
+            rank += 1;
+        }
+    }
+    worlds
+}
+/// The Featured shelf: the ranked worlds, first pick first.
+pub fn featured(worlds: &[Entry]) -> Vec<&Entry> {
+    let mut shelf: Vec<&Entry> = worlds.iter().filter(|w| w.featured.is_some()).collect();
+    shelf.sort_by_key(|w| w.featured);
+    shelf
 }
 
 fn agent(timeout: u64) -> ureq::Agent {
@@ -128,14 +172,19 @@ pub fn source() -> String {
 /// The list at `source`; for the default list, the published catalog too,
 /// after it. A published world never hides a community one with its id,
 /// and a published catalog that does not load yet is left out.
+/// Only the list at `source` picks Featured worlds; its picks may be
+/// published worlds too. The published catalog's own picks are ignored, so
+/// the shelf is always chosen by people in the community list.
 pub fn load(source: &str) -> Result<Vec<Entry>, String> {
-    let mut worlds = parse(&download(source, MAX_LIST_BYTES, 15)?)?;
+    let (mut worlds, featured) = parse_list(&download(source, MAX_LIST_BYTES, 15)?)?;
     if source == LIST_URL {
-        if let Ok(published) = download(PUBLISHED_URL, MAX_LIST_BYTES, 15).and_then(|d| parse(&d)) {
+        if let Ok((published, _)) =
+            download(PUBLISHED_URL, MAX_LIST_BYTES, 15).and_then(|d| parse_list(&d))
+        {
             worlds = merge(worlds, published);
         }
     }
-    Ok(worlds)
+    Ok(mark_featured(worlds, &featured))
 }
 fn merge(mut worlds: Vec<Entry>, published: Vec<Entry>) -> Vec<Entry> {
     for entry in published {
@@ -322,7 +371,45 @@ mod tests {
             bytes: data.len() as u64,
             cover: None,
             tags: Vec::new(),
+            featured: None,
         }
+    }
+
+    #[test]
+    fn the_community_list_picks_featured_worlds_in_its_order() {
+        let temp = Temp::new("featured");
+        let world = |id: &str| {
+            format!(
+                r#"{{"id":"{id}","name":"{id}","version":"1","license":"CC0-1.0","download":"https://x/{id}.zip","sha256":"{}","bytes":1,"featured":true}}"#,
+                "a".repeat(64)
+            )
+        };
+        let list = format!(
+            r#"{{"version":1,"featured":["c","missing","a","c"],"worlds":[{},{},{}]}}"#,
+            world("a"),
+            world("b"),
+            world("c")
+        );
+        let path = temp.0.join("worlds.json");
+        std::fs::write(&path, &list).unwrap();
+        let worlds = load(&path.to_string_lossy()).unwrap();
+        let shelf: Vec<&str> = featured(&worlds).iter().map(|w| w.id.as_str()).collect();
+        // Unknown and repeated ids are skipped; an entry cannot feature itself.
+        assert_eq!(shelf, ["c", "a"]);
+        assert_eq!(worlds.iter().find(|w| w.id == "b").unwrap().featured, None);
+        // A published catalog's picks never count.
+        let published = merge(Vec::new(), parse_list(list.as_bytes()).unwrap().0);
+        assert!(featured(&published).is_empty());
+        // At most MAX_FEATURED picks.
+        let many: Vec<String> = (0..20).map(|i| format!("w{i}")).collect();
+        let entries = many
+            .iter()
+            .map(|id| Entry {
+                id: id.clone(),
+                ..entry(Path::new("https://x/a.zip"), b"zip")
+            })
+            .collect();
+        assert_eq!(featured(&mark_featured(entries, &many)).len(), MAX_FEATURED);
     }
 
     #[test]
