@@ -49,6 +49,11 @@ pub struct Entry {
     pub cover: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// The SARE ID that published it ([`sa_net::worlds::owner_of`]), only
+    /// for worlds from the published catalog, where the directory checked
+    /// the signature. Empty for the community list, which cannot prove it.
+    #[serde(default)]
+    pub owner: String,
     /// Place on Discover's Featured shelf (0 first) when its id is in the
     /// community list's `featured`. Never read from an entry itself.
     #[serde(skip)]
@@ -202,10 +207,68 @@ pub fn load(source: &str) -> Result<Vec<Entry>, String> {
         if let Ok((published, _)) =
             download(PUBLISHED_URL, MAX_LIST_BYTES, 15).and_then(|d| parse_list(&d))
         {
-            worlds = merge(worlds, published);
+            worlds = merge(without_owners(worlds), published);
+            return Ok(mark_featured(worlds, &featured));
         }
     }
-    Ok(mark_featured(worlds, &featured))
+    Ok(mark_featured(without_owners(worlds), &featured))
+}
+/// Only the published catalog can say which SARE ID made a world, so an
+/// owner in the community list (or any other list) is dropped.
+fn without_owners(mut worlds: Vec<Entry>) -> Vec<Entry> {
+    for world in &mut worlds {
+        world.owner.clear();
+    }
+    worlds
+}
+
+/// Who made a world, as Discover credits them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Creator {
+    /// Groups a creator's worlds: `id:<owner>` for worlds published with a
+    /// SARE ID, `name:<author, lowercase>` for the community list's.
+    pub key: String,
+    pub name: String,
+    /// Published from SARE Studio, so every world under this key really
+    /// comes from the same SARE ID (two people can share a name).
+    pub verified: bool,
+}
+pub fn creator(world: &Entry) -> Option<Creator> {
+    let name = world.author.trim();
+    if valid_owner(&world.owner) {
+        let name = if name.is_empty() {
+            "Unnamed creator"
+        } else {
+            name
+        };
+        return Some(Creator {
+            key: format!("id:{}", world.owner),
+            name: name.to_string(),
+            verified: true,
+        });
+    }
+    (!name.is_empty()).then(|| Creator {
+        key: format!("name:{}", name.to_lowercase()),
+        name: name.to_string(),
+        verified: false,
+    })
+}
+fn valid_owner(owner: &str) -> bool {
+    owner.len() == 32
+        && owner
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+/// Every world credited to `key`, in list order.
+pub fn by_creator<'a>(worlds: &'a [Entry], key: &str) -> Vec<&'a Entry> {
+    worlds
+        .iter()
+        .filter(|w| creator(w).is_some_and(|c| c.key == key))
+        .collect()
+}
+/// The published worlds of the SARE ID with this owner tag.
+pub fn by_owner<'a>(worlds: &'a [Entry], owner: &str) -> Vec<&'a Entry> {
+    by_creator(worlds, &format!("id:{owner}"))
 }
 fn merge(mut worlds: Vec<Entry>, published: Vec<Entry>) -> Vec<Entry> {
     for entry in published {
@@ -401,6 +464,7 @@ mod tests {
             bytes: data.len() as u64,
             cover: None,
             tags: Vec::new(),
+            owner: String::new(),
             featured: None,
         }
     }
@@ -466,6 +530,52 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].cover.as_deref(), Some("https://x/a.png"));
         assert_eq!(entries[0].tags, ["racing"]);
+    }
+
+    #[test]
+    fn creators_group_by_sare_id_and_names_cannot_borrow_one() {
+        let alice = "a".repeat(32);
+        let world = |id: &str, author: &str, owner: &str| Entry {
+            id: id.into(),
+            author: author.into(),
+            owner: owner.into(),
+            ..entry(Path::new("https://x/a.zip"), b"zip")
+        };
+        let worlds = vec![
+            world("a", "Alice", &alice),
+            world("b", "Alice (new name)", &alice),
+            // Same name, other SARE ID: not Alice's.
+            world("c", "Alice", &"b".repeat(32)),
+            // Community list: grouped by name, not verified.
+            world("d", "Bob", ""),
+            world("e", " bob ", ""),
+            world("f", "", ""),
+            world("g", "Bad owner", "zz"),
+        ];
+        let c = creator(&worlds[0]).unwrap();
+        assert!(c.verified);
+        let ids = |list: Vec<&Entry>| list.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(by_creator(&worlds, &c.key)), ["a", "b"]);
+        assert_eq!(ids(by_owner(&worlds, &alice)), ["a", "b"]);
+        let bob = creator(&worlds[3]).unwrap();
+        assert!(!bob.verified);
+        assert_eq!(ids(by_creator(&worlds, &bob.key)), ["d", "e"]);
+        assert_eq!(creator(&worlds[5]), None);
+        assert!(!creator(&worlds[6]).unwrap().verified);
+        // Only the published catalog may name an owner.
+        let dir = Temp::new("owners");
+        let list = dir.0.join("worlds.json");
+        let good = r#"{"id":"a","name":"A","version":"1","license":"MIT","download":"https://x/a.zip","sha256":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","bytes":10,"owner":"OWNER"}"#;
+        std::fs::write(
+            &list,
+            format!(
+                r#"{{"version":1,"worlds":[{}]}}"#,
+                good.replace("OWNER", &alice)
+            ),
+        )
+        .unwrap();
+        let loaded = load(list.to_str().unwrap()).unwrap();
+        assert_eq!(loaded[0].owner, "");
     }
 
     #[test]

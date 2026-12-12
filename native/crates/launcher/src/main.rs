@@ -57,6 +57,8 @@ enum Page {
     Create,
     /// One experience's own page (opened from a tile, not in the sidebar).
     Details,
+    /// A creator's worlds in Discover (opened from "by ...").
+    Creator,
     /// Mods and the resource cache, shown as "Mods".
     Resources,
     Settings,
@@ -104,6 +106,8 @@ struct Launcher {
     /// A world being installed from the catalog, and the last outcome.
     world_install: Option<WorldInstall>,
     world_install_message: Option<String>,
+    /// Whose worlds [`Page::Creator`] shows.
+    creator: Option<world_catalog::Creator>,
     /// SARE ID, friend list status and the Add friend form.
     friends: friends::Friends,
     friend_code_input: String,
@@ -220,6 +224,7 @@ impl Launcher {
             world_list_requested: false,
             world_install: None,
             world_install_message: None,
+            creator: None,
             friends: friends::Friends::new(Err("Not loaded".into())),
             friend_code_input: String::new(),
             friend_name_input: String::new(),
@@ -281,6 +286,7 @@ impl Launcher {
                 "profile" => Page::Profile,
                 "create" => Page::Create,
                 "details" => Page::Details,
+                "creator" => Page::Creator,
                 _ => Page::Home,
             };
             app.resource_tab = std::env::var("SARE_PREVIEW_RESOURCE_TAB")
@@ -290,6 +296,14 @@ impl Launcher {
                 .min(2);
             app.direct_open = std::env::var_os("SARE_PREVIEW_DIRECT").is_some();
             app.selected = std::env::var("SARE_PREVIEW_EXPERIENCE").ok();
+            app.creator =
+                std::env::var("SARE_PREVIEW_CREATOR")
+                    .ok()
+                    .map(|key| world_catalog::Creator {
+                        verified: key.starts_with("id:"),
+                        name: String::new(),
+                        key,
+                    });
             app.favorites_only = std::env::var_os("SARE_PREVIEW_FAVORITES").is_some();
             if let Ok(scale) = std::env::var("SARE_PREVIEW_SCALE")
                 .unwrap_or_default()
@@ -1583,6 +1597,7 @@ impl Launcher {
                         Page::Profile => self.profile(ui),
                         Page::Create => self.create(ui),
                         Page::Details => self.experience_page(ui),
+                        Page::Creator => self.creator_page(ui),
                     });
             });
         if self.worker.is_some()
