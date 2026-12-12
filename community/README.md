@@ -94,3 +94,23 @@ with only the download link left to fill in.
 
 Worlds follow the same rules as servers, and must not contain files from
 Rockstar games or anything you do not have the right to share.
+
+### Featured
+
+The top-level `featured` list picks worlds by hand for the **Featured**
+shelf at the top of Discover, in that order (up to 12):
+
+```json
+{
+  "version": 1,
+  "featured": ["hill-race", "harbour-town"],
+  "worlds": [ … ]
+}
+```
+
+An id may name a world in this file or one published from SARE Studio. Ids
+with no world are skipped. Only maintainers change `featured`, in a pull
+request of its own: a person plays the world first and checks that it works,
+looks finished and is not a pile of generated filler. Featured worlds are
+not shown a second time under *From the community*. Clients older than this
+list ignore it.

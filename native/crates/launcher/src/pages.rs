@@ -469,6 +469,9 @@ impl Launcher {
         });
         ui.add_space(14.);
         let filter = self.discover_filter;
+        if filter != 2 && self.catalog_search.trim().is_empty() {
+            self.featured_worlds(ui);
+        }
         let found: Vec<Experience> = self
             .games()
             .into_iter()
@@ -515,6 +518,42 @@ impl Launcher {
         }
     }
 
+    /// Discover's top: worlds picked by hand in the community list's
+    /// `featured` (docs/sare-client.md). Hidden while searching.
+    fn featured_worlds(&mut self, ui: &mut egui::Ui) {
+        if !self.world_list_requested {
+            self.browse_worlds();
+        }
+        ui.horizontal(|ui| {
+            ui.label(shell::icon(glyph::STAR, ACCENT));
+            ui.label(RichText::new("Featured").font(shell::semibold(18.)));
+        });
+        ui.add_space(6.);
+        let shelf: Vec<_> = crate::world_catalog::featured(&self.world_list)
+            .into_iter()
+            .cloned()
+            .collect();
+        if shelf.is_empty() {
+            if self.world_list_worker.is_some() {
+                ui.spinner();
+            } else if self.world_list_error.is_none() {
+                ui.label(
+                    RichText::new(
+                        "No featured worlds yet. Picks are made by people, in community/worlds.json in the SARE repository.",
+                    )
+                    .size(12.5)
+                    .color(MUTED),
+                );
+            }
+        } else {
+            let content = crate::local_mods::content_root();
+            for world in shelf {
+                self.world_row(ui, &world, &content);
+            }
+        }
+        ui.add_space(16.);
+    }
+
     /// Discover's second half: worlds from the community catalog.
     fn community_worlds(&mut self, ui: &mut egui::Ui) {
         if !self.world_list_requested {
@@ -541,89 +580,99 @@ impl Launcher {
             return;
         }
         let content = crate::local_mods::content_root();
+        let query = self.catalog_search.trim().to_lowercase();
+        // Featured worlds are already on the shelf above, unless searching.
         let worlds: Vec<_> = self
             .world_list
             .iter()
             .filter(|w| {
-                let query = self.catalog_search.trim().to_lowercase();
-                query.is_empty()
-                    || [&w.name, &w.author, &w.description]
+                if query.is_empty() {
+                    w.featured.is_none()
+                } else {
+                    [&w.name, &w.author, &w.description]
                         .iter()
                         .any(|t| t.to_lowercase().contains(&query))
+                }
             })
             .cloned()
             .collect();
         if worlds.is_empty() && self.world_list_worker.is_none() {
-            ui.label(
-                RichText::new(if self.world_list.is_empty() {
-                    "No shared worlds yet. Creators add theirs to community/worlds.json in the SARE repository."
-                } else {
-                    "No shared worlds match this search."
-                })
-                .size(12.5)
-                .color(MUTED),
-            );
+            let text = if self.world_list.is_empty() {
+                "No shared worlds yet. Creators add theirs to community/worlds.json in the SARE repository."
+            } else if query.is_empty() {
+                "Every shared world is featured above."
+            } else {
+                "No shared worlds match this search."
+            };
+            ui.label(RichText::new(text).size(12.5).color(MUTED));
             return;
         }
-        let installing = self.world_install.as_ref().map(|(name, _)| name.clone());
         for world in worlds {
-            let state = crate::world_catalog::state(&world, &content);
-            egui::Frame::new()
-                .fill(SURFACE)
-                .corner_radius(6)
-                .inner_margin(14)
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&world.name).font(shell::semibold(16.)));
-                            let by = if world.author.is_empty() {
-                                String::new()
-                            } else {
-                                format!("by {} · ", world.author)
-                            };
-                            ui.label(
-                                RichText::new(format!(
-                                    "{by}version {} · {} · {:.1} MiB",
-                                    world.version,
-                                    world.license,
-                                    world.bytes as f64 / 1048576.
-                                ))
-                                .size(12.5)
-                                .color(MUTED),
-                            );
-                            if !world.description.is_empty() {
-                                ui.label(&world.description);
+            self.world_row(ui, &world, &content);
+        }
+    }
+
+    /// One catalog world with its Install/Update button.
+    fn world_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        world: &crate::world_catalog::Entry,
+        content: &std::path::Path,
+    ) {
+        let installing = self.world_install.as_ref().map(|(name, _)| name.clone());
+        let state = crate::world_catalog::state(world, content);
+        egui::Frame::new()
+            .fill(SURFACE)
+            .corner_radius(6)
+            .inner_margin(14)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(&world.name).font(shell::semibold(16.)));
+                        let by = if world.author.is_empty() {
+                            String::new()
+                        } else {
+                            format!("by {} · ", world.author)
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "{by}version {} · {} · {:.1} MiB",
+                                world.version,
+                                world.license,
+                                world.bytes as f64 / 1048576.
+                            ))
+                            .size(12.5)
+                            .color(MUTED),
+                        );
+                        if !world.description.is_empty() {
+                            ui.label(&world.description);
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if installing.as_deref() == Some(world.name.as_str()) {
+                            ui.spinner();
+                            ui.label("Installing...");
+                            return;
+                        }
+                        let (label, enabled) = match state {
+                            crate::world_catalog::State::NotInstalled => ("Install", true),
+                            crate::world_catalog::State::Update => ("Update", true),
+                            crate::world_catalog::State::Installed => ("Installed", false),
+                            crate::world_catalog::State::Conflict => {
+                                ("You have a world with this id", false)
                             }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if installing.as_deref() == Some(world.name.as_str()) {
-                                ui.spinner();
-                                ui.label("Installing...");
-                                return;
-                            }
-                            let (label, enabled) = match state {
-                                crate::world_catalog::State::NotInstalled => ("Install", true),
-                                crate::world_catalog::State::Update => ("Update", true),
-                                crate::world_catalog::State::Installed => ("Installed", false),
-                                crate::world_catalog::State::Conflict => {
-                                    ("You have a world with this id", false)
-                                }
-                            };
-                            if ui
-                                .add_enabled(
-                                    enabled && installing.is_none(),
-                                    egui::Button::new(label),
-                                )
-                                .clicked()
-                            {
-                                self.install_world(world.clone());
-                            }
-                        });
+                        };
+                        if ui
+                            .add_enabled(enabled && installing.is_none(), egui::Button::new(label))
+                            .clicked()
+                        {
+                            self.install_world(world.clone());
+                        }
                     });
                 });
-            ui.add_space(6.);
-        }
+            });
+        ui.add_space(6.);
     }
 
     pub(super) fn library(&mut self, ui: &mut egui::Ui) {
