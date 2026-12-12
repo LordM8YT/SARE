@@ -86,6 +86,9 @@ on their own:
    is written by the directory, so its own `featured` is ignored. This is a
    lesson from other UGC platforms whose front page drowned in generated
    filler.
+   **One-click Play:** Discover's Play installs a world it does not have
+   (progress from `install_counted`'s byte counter) and starts it when the
+   install is done; *Install only* and *Update & play* sit beside it.
    Next: cover images for worlds that are not installed yet.
 4. **SARE ID and friends (done).** `sa_net::directory`: a SARE ID derived
    from `identity.key` with its own domain (servers never see it), a friend
