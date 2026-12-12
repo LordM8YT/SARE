@@ -148,6 +148,24 @@ impl PlayLogic {
             .filter(|(id, _)| self.logic.visible(**id))
             .flat_map(|(id, light)| light.object.batches.iter().map(move |b| (*id, b)))
     }
+    /// Hot reload: take the scripts of `layout` (the same world, edited
+    /// while playing) and start them again on the next frame. Everything
+    /// else keeps playing: the player, cars, and what the old scripts
+    /// changed (moved doors, colours, copies) stay as they are. Scripts on
+    /// objects added since the playtest started are left out until the
+    /// next playtest. Returns how many scripts will run.
+    pub fn reload_scripts(&mut self, layout: &Layout) -> usize {
+        self.layout.settings.scripts = layout.settings.scripts.clone();
+        for node in &mut self.layout.nodes {
+            node.scripts = layout
+                .node(node.id)
+                .map(|n| n.scripts.clone())
+                .unwrap_or_default();
+        }
+        self.scripts = None;
+        self.scripts_started = false;
+        sa_scene::world_logic::script_sources(&self.layout).len()
+    }
     /// The world settings of the layout being played.
     pub fn settings(&self) -> &sa_scene::world_layout::WorldSettings {
         &self.layout.settings
@@ -1215,5 +1233,30 @@ mod heading_tests {
             let back = super::heading_for(super::yaw_for(heading));
             assert!((back - heading).abs() < 1e-3, "{heading} -> {back}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sa_scene::world_layout::Script;
+
+    #[test]
+    fn hot_reload_takes_the_edited_scripts_and_starts_them_again() {
+        let mut layout = Layout::default();
+        layout.settings.scripts = vec![Script::new("Hello", "print('one')")];
+        let mut play = PlayLogic::with(&layout, None);
+        play.scripts_started = true;
+        layout.settings.scripts = vec![
+            Script::new("Hello", "print('two')"),
+            Script::new("Score", "print('score')"),
+        ];
+        assert_eq!(play.reload_scripts(&layout), 2);
+        assert!(!play.scripts_started, "the next frame starts them");
+        assert_eq!(play.layout.settings.scripts[0].source, "print('two')");
+        let mut off = Script::new("Score", "print('score')");
+        off.enabled = false;
+        layout.settings.scripts = vec![off];
+        assert_eq!(play.reload_scripts(&layout), 0);
     }
 }

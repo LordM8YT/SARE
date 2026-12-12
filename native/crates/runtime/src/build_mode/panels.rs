@@ -188,6 +188,7 @@ pub(super) fn section(ui: &mut Ui, title: &str) {
 
 /// The whole editor for one frame.
 pub fn draw(build: &mut BuildMode, root: &mut Ui, frame: &viewport::Frame) {
+    watch_scripts(build, root.ctx());
     compact(root);
     shortcuts(build, root);
     egui::Panel::top("build-top")
@@ -1077,6 +1078,18 @@ fn insert_group(build: &mut BuildMode, ui: &mut Ui) {
                 owner.map(|(id, _)| id),
                 &super::script_ui::EXAMPLES[0],
             );
+        }
+        if big_button(
+            ui,
+            "💻",
+            "VS Code",
+            false,
+            true,
+            "Open this world's folder in VS Code to write its scripts (scripts/*.lua and *.js). Saved changes play at once, also during a playtest.",
+        )
+        .clicked()
+        {
+            super::script_files::open_in_vscode(build);
         }
         if big_button(
             ui,
@@ -4259,7 +4272,7 @@ fn export_dialog(build: &mut BuildMode, ctx: &egui::Context) {
 }
 
 /// Show a folder in the system's file manager.
-fn open_folder(folder: &std::path::Path) {
+pub(super) fn open_folder(folder: &std::path::Path) {
     let program = if cfg!(windows) {
         "explorer.exe"
     } else if cfg!(target_os = "macos") {
@@ -4635,15 +4648,44 @@ pub fn playtest_overlay(build: &mut BuildMode, root: &mut Ui) {
                         ui.label(RichText::new("▶ Playtest").color(SUCCESS).strong());
                         ui.label(
                             RichText::new(format!(
-                                "{}: press F6 to return to Studio",
+                                "{}: press F6 to return to Studio, Esc to free the mouse",
                                 build.doc.info.name
                             ))
                             .color(TEXT),
                         );
+                        if ui
+                            .button("VS Code")
+                            .on_hover_text("Open the world's scripts in VS Code: save one there and it runs again at once")
+                            .clicked()
+                        {
+                            super::script_files::open_in_vscode(build);
+                        }
+                        if ui
+                            .button("⟳ Restart scripts")
+                            .on_hover_text("Run every script again from the top without leaving the playtest")
+                            .clicked()
+                        {
+                            build.requests.push(Request::ReloadScripts);
+                        }
                         if ui.button("Back to Studio").clicked() {
                             build.requests.push(Request::Playtest);
                         }
                     });
                 });
         });
+    watch_scripts(build, root.ctx());
+}
+
+/// Look at the script files about once a second (hot reload).
+fn watch_scripts(build: &mut BuildMode, ctx: &egui::Context) {
+    if build
+        .doc
+        .layout
+        .all_scripts()
+        .iter()
+        .any(|(_, s)| s.file.is_some())
+    {
+        super::script_files::poll(build, false);
+        ctx.request_repaint_after(super::script_files::EVERY);
+    }
 }

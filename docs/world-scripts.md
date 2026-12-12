@@ -58,6 +58,25 @@ built into SARE; there are no modules or `import` yet. A script's language
 is stored as `"language": "javascript"` in `layout.json`; scripts without it
 are Lua.
 
+## In VS Code
+
+Write scripts in VS Code (or any editor you like):
+
+1. In SARE Studio, click **💻 VS Code** on the Home ribbon. Studio saves
+   the world if a script has no file yet, then opens the world folder in VS
+   Code. Without VS Code installed (the `code` command), the folder opens in
+   your file manager instead.
+2. Edit a file under `scripts/` and save it (Ctrl+S). Studio picks the
+   change up within a second and says *Updated from file* in Output.
+3. **Hot reload:** during a playtest (F6) a saved change restarts the
+   world's scripts with the new text at once. You stay where you are, and
+   what the scripts already did (open doors, colours, copies) stays.
+   **⟳ Restart scripts** in the playtest banner runs them again from the top
+   without an edit. Press Esc to free the mouse for the banner.
+
+Saving in Studio never overwrites a newer file from VS Code: Studio reads
+changed files first.
+
 ## In Build Mode
 
 - **Script** on the Home ribbon (Insert) adds a script to the selected
