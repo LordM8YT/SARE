@@ -1,17 +1,15 @@
-//! World scripts in Build Mode: the script editor window, the Explorer's
+//! World scripts in SARE Studio: adding scripts from examples, the Explorer's
 //! script rows, the Scripts page (every script in the world) and the
 //! Scripts section of an object's Properties, with ready-made examples to
 //! start from. Scripts are kept in the layout (see
 //! `sa_scene::world_layout::Script`) and run when the world is played
 //! (`sa_scene::world_scripts`).
-use super::panels::{section, ERROR, WARNING};
+use super::panels::{section, ERROR};
 use super::BuildMode;
-use crate::ui_theme::{ACCENT, MUTED, SUCCESS, TEXT};
-use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, FontId, RichText, Ui};
+use crate::ui_theme::{MUTED, TEXT};
+use egui::{RichText, Ui};
 use sa_editor::history::Command;
 use sa_scene::world_layout::{Layout, Node, NodeId, Script};
-use std::time::{Duration, Instant};
 
 /// Where a script is: the world's own list, or an object's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,17 +18,6 @@ pub enum ScriptAt {
     Object(NodeId, usize),
 }
 impl ScriptAt {
-    fn owner(self) -> Option<NodeId> {
-        match self {
-            Self::World(_) => None,
-            Self::Object(id, _) => Some(id),
-        }
-    }
-    fn index(self) -> usize {
-        match self {
-            Self::World(i) | Self::Object(_, i) => i,
-        }
-    }
     fn of(owner: Option<NodeId>, index: usize) -> Self {
         match owner {
             None => Self::World(index),
@@ -38,23 +25,6 @@ impl ScriptAt {
         }
     }
 }
-
-/// The script open in the editor window.
-pub struct Editor {
-    pub at: ScriptAt,
-    /// The text being typed; written to the world after a pause, when the
-    /// window closes, and before saving or playing.
-    draft: String,
-    dirty: bool,
-    typed: Option<Instant>,
-    /// The compile error of the draft, if any.
-    problem: Option<String>,
-    checked: String,
-    help: bool,
-}
-
-/// Seconds of no typing before the text becomes an undo step.
-const PAUSE: Duration = Duration::from_millis(1200);
 
 /// A ready-made script to start from.
 pub struct Example {
@@ -273,29 +243,6 @@ door.on('use', async (player) => {
 ];
 
 /// Short help, shown in the editor.
-const HELP: &str = "\
-script.object        the object this script is on (nil for world scripts)
-world.find(name)     an object by name;  world.objects(), world.players()
-object.name  .visible  .position  .heading  .color  (set any but name)
-object.color = rgb(1, 0.5, 0)  (nil: its own colour again)
-object:show()  :hide()  :toggle()  :on(event, function)
-object:moveTo(vector(x, y, z), seconds, heading)  object:turnTo(heading, seconds)
-object:clone(vector(x, y, z), heading) a copy (not saved)   copy:destroy()
-player.name  .id  .position  .driving
-player:message(text, seconds)  player:teleport(object or vector(x, y, z), heading)
-player:hud(name, text)  world.hud(name, text)   on-screen text (nil removes it)
-world.message(text, seconds)   world.setHour(0-23)   world.setWeather('rain')
-world.on('enter' | 'leave' | 'use', [object,] function(player, object) end)
-world.on('checkpoint', function(player, race, number, total) end)
-world.on('finish', function(player, race, seconds) end)
-world.on('join' | 'quit', function(player) end)
-world.emit(name, ...)  /  world.on(name, function(...) end)   between scripts
-wait(seconds)  spawn(function)  delay(seconds, function)  every(seconds, function)
-print(...)  shows in Output.   vector(x, y, z) + - * , :length(), :distance(v)
-Objects that scripts show, hide or move: the script's own object, objects named
-in quotes, and objects ticked \"Scripts can change it\". Moved objects carry
-players standing on them; their zones stay where they were placed.";
-
 pub fn script(layout: &Layout, at: ScriptAt) -> Option<&Script> {
     match at {
         ScriptAt::World(i) => layout.settings.scripts.get(i),
@@ -336,7 +283,6 @@ fn total(build: &BuildMode) -> usize {
 
 /// Add an example script to `owner` and open it.
 pub fn add(build: &mut BuildMode, owner: Option<NodeId>, example: &Example) {
-    flush(build);
     if total(build) >= Script::MAX_SCRIPTS {
         build.error(format!(
             "A world can hold at most {} scripts",
@@ -375,237 +321,22 @@ pub fn add(build: &mut BuildMode, owner: Option<NodeId>, example: &Example) {
     }
 }
 
-/// Open a script in the editor window.
+/// Open a script in VS Code (scripting happens there, see
+/// `script_files`). A script without its file yet gets one (Save).
 pub fn open(build: &mut BuildMode, at: ScriptAt) {
-    flush(build);
-    let Some(script) = script(&build.doc.layout, at) else {
+    if script(&build.doc.layout, at).is_some_and(|s| s.file.is_none()) {
+        build.save();
+    }
+    let Some(file) = script(&build.doc.layout, at).and_then(|s| s.file.clone()) else {
         return;
     };
-    build.ui.script = Some(Editor {
-        at,
-        draft: script.source.clone(),
-        dirty: false,
-        typed: None,
-        problem: None,
-        checked: String::new(),
-        help: false,
-    });
-}
-
-/// Write the text being typed to the world, as one undo step.
-pub fn flush(build: &mut BuildMode) {
-    let Some(editor) = build.ui.script.as_mut().filter(|e| e.dirty) else {
-        return;
-    };
-    editor.dirty = false;
-    editor.typed = None;
-    let (at, draft) = (editor.at, editor.draft.clone());
-    let name = script(&build.doc.layout, at).map(|s| s.name.clone());
-    let label = format!("Edit script {}", name.unwrap_or_default());
-    if let Some(command) = change(build, at.owner(), &label, |list| {
-        if let Some(script) = list.get_mut(at.index()) {
-            script.source = draft;
-        }
-    }) {
-        build.execute(command);
-    }
-}
-
-fn display_name(layout: &Layout, at: ScriptAt) -> String {
-    let name = script(layout, at).map_or("", |s| s.name.as_str());
-    match at.owner().and_then(|id| layout.node(id)) {
-        Some(node) => format!("{}/{name}", node.name),
-        None => name.to_string(),
-    }
-}
-
-/// The editor window, once a frame.
-pub fn window(build: &mut BuildMode, ctx: &egui::Context) {
-    let Some(at) = build.ui.script.as_ref().map(|e| e.at) else {
-        return;
-    };
-    let Some(current) = script(&build.doc.layout, at).cloned() else {
-        // Deleted, or undone away.
-        build.ui.script = None;
-        return;
-    };
-    let full_name = display_name(&build.doc.layout, at);
-    let locked = at
-        .owner()
-        .is_some_and(|id| build.doc.layout.effective_locked(id));
-    let mut open = true;
-    let mut rename: Option<String> = None;
-    let mut enabled = current.enabled;
-    let javascript = current.is_javascript();
-    let mut insert: Option<&'static str> = None;
-    {
-        let editor = build.ui.script.as_mut().unwrap();
-        if !editor.dirty && editor.draft != current.source {
-            // Undo, redo or another edit changed it.
-            editor.draft = current.source.clone();
-        }
-        if editor.checked != editor.draft {
-            editor.checked = editor.draft.clone();
-            editor.problem = check(&full_name, &editor.draft, current.is_javascript());
-        }
-    }
-    let mut name = current.name.clone();
-    egui::Window::new(format!("📜 {full_name}"))
-        .id(egui::Id::new("script-editor"))
-        .open(&mut open)
-        .default_size([620.0, 460.0])
-        .default_pos(ctx.content_rect().center())
-        .pivot(egui::Align2::CENTER_CENTER)
-        .fade_in(false)
-        .fade_out(false)
-        .resizable(true)
-        .collapsible(true)
-        .show(ctx, |ui| {
-            let editor = build.ui.script.as_mut().unwrap();
-            ui.add_enabled_ui(!locked, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Name");
-                    let field = ui.add(egui::TextEdit::singleline(&mut name).desired_width(170.0));
-                    if field.lost_focus() && name.trim() != current.name && !name.trim().is_empty()
-                    {
-                        rename = Some(name.trim().chars().take(64).collect());
-                    }
-                    ui.checkbox(&mut enabled, "Enabled")
-                        .on_hover_text("Off: kept in the world but not run");
-                    ui.menu_button("+ Example", |ui| {
-                        // Examples in this script's language.
-                        for example in EXAMPLES
-                            .iter()
-                            .filter(|e| !e.name.starts_with("Empty") && e.javascript == javascript)
-                        {
-                            if ui
-                                .button(example.name)
-                                .on_hover_text(example.about)
-                                .clicked()
-                            {
-                                insert = Some(example.source);
-                                ui.close();
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text("Add an example to the end of this script");
-                    ui.toggle_value(&mut editor.help, "? Help");
-                });
-            });
-            if editor.help {
-                egui::Frame::new()
-                    .fill(Color32::from_black_alpha(60))
-                    .corner_radius(4.0)
-                    .inner_margin(6)
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(HELP).monospace().size(11.5).color(TEXT));
-                    });
-            }
-            match &editor.problem {
-                Some(problem) => {
-                    ui.label(RichText::new(format!("⚠ {problem}")).color(ERROR));
-                }
-                None => {
-                    ui.label(
-                        RichText::new(
-                            "✔ No syntax errors. Runs when you Play (F5) or play the world.",
-                        )
-                        .color(SUCCESS)
-                        .small(),
-                    );
-                }
-            }
-            if locked {
-                ui.label(
-                    RichText::new("The object is locked: unlock it to edit its scripts.")
-                        .color(WARNING),
-                );
-            }
-            let error_line = editor
-                .problem
-                .as_deref()
-                .and_then(|p| sa_lua::world::error_line(&full_name, p));
-            let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
-                let mut job = highlight(text.as_str(), error_line, javascript);
-                job.wrap.max_width = wrap;
-                ui.fonts_mut(|f| f.layout_job(job))
-            };
-            egui::ScrollArea::vertical()
-                .id_salt("script-text")
-                .auto_shrink(false)
-                .show(ui, |ui| {
-                    let response = ui.add_enabled(
-                        !locked,
-                        egui::TextEdit::multiline(&mut editor.draft)
-                            .code_editor()
-                            .lock_focus(true)
-                            .desired_rows(18)
-                            .desired_width(f32::INFINITY)
-                            .layouter(&mut layouter),
-                    );
-                    if response.changed() {
-                        editor.dirty = true;
-                        editor.typed = Some(Instant::now());
-                    }
-                    if response.lost_focus() && editor.dirty {
-                        editor.typed = Some(Instant::now() - PAUSE);
-                    }
-                });
-        });
-    if let Some(source) = insert {
-        let editor = build.ui.script.as_mut().unwrap();
-        if !editor.draft.ends_with('\n') && !editor.draft.is_empty() {
-            editor.draft.push('\n');
-        }
-        editor.draft.push('\n');
-        editor.draft.push_str(source);
-        editor.dirty = true;
-        editor.typed = Some(Instant::now() - PAUSE);
-    }
-    let paused = build
-        .ui
-        .script
-        .as_ref()
-        .and_then(|e| e.typed)
-        .is_some_and(|t| t.elapsed() >= PAUSE);
-    if paused || !open {
-        flush(build);
-    }
-    if let Some(editor) = build.ui.script.as_ref().filter(|e| e.dirty) {
-        let wait = PAUSE.saturating_sub(editor.typed.map_or(PAUSE, |t| t.elapsed()));
-        ctx.request_repaint_after(wait);
-    }
-    if enabled != current.enabled || rename.is_some() {
-        let label = if rename.is_some() {
-            "Rename script"
-        } else if enabled {
-            "Enable script"
-        } else {
-            "Disable script"
-        };
-        if let Some(command) = change(build, at.owner(), label, |list| {
-            if let Some(script) = list.get_mut(at.index()) {
-                script.enabled = enabled;
-                if let Some(name) = rename {
-                    script.name = name;
-                }
-            }
-        }) {
-            flush(build);
-            build.execute(command);
-        }
-    }
-    if !open {
-        build.ui.script = None;
-    }
+    super::script_files::open_in_vscode(build, Some(&file));
 }
 
 /// Rows of an object's scripts under it in the Explorer.
 pub fn explorer_rows(build: &mut BuildMode, ui: &mut Ui, node: &Node, depth: usize) {
     for (i, script) in node.scripts.iter().enumerate() {
         let at = ScriptAt::Object(node.id, i);
-        let open = build.ui.script.as_ref().is_some_and(|e| e.at == at);
         ui.horizontal(|ui| {
             ui.add_space(22.0 + depth as f32 * 14.0);
             let label = RichText::new(format!("📜 {}", script.name)).color(if script.enabled {
@@ -614,8 +345,8 @@ pub fn explorer_rows(build: &mut BuildMode, ui: &mut Ui, node: &Node, depth: usi
                 MUTED
             });
             if ui
-                .selectable_label(open, label)
-                .on_hover_text("A script on this object: click to edit it")
+                .selectable_label(false, label)
+                .on_hover_text("A script on this object: click to open it in VS Code")
                 .clicked()
             {
                 build.selection = vec![node.id];
@@ -649,16 +380,19 @@ fn list(build: &mut BuildMode, ui: &mut Ui, owner: Option<NodeId>, locked: bool)
             {
                 toggle = Some((i, on));
             }
-            let open = build.ui.script.as_ref().is_some_and(|e| e.at == at);
             let problem = checked(&script.name, &script.source, script.is_javascript());
             let mut text = RichText::new(format!("📜 {}", script.name));
             if problem.is_some() {
                 text = text.color(ERROR);
             }
-            let row = ui.selectable_label(open, text);
+            let row = ui.selectable_label(false, text);
+            let hint = script.file.as_deref().map_or_else(
+                || "Open this script in VS Code".to_string(),
+                |f| format!("{f}: open it in VS Code"),
+            );
             let row = match &problem {
                 Some(p) => row.on_hover_text(p),
-                None => row.on_hover_text("Edit this script"),
+                None => row.on_hover_text(hint),
             };
             if row.clicked() {
                 self::open(build, at);
@@ -684,20 +418,10 @@ fn list(build: &mut BuildMode, ui: &mut Ui, owner: Option<NodeId>, locked: bool)
             "Disable script"
         };
         if let Some(command) = change(build, owner, label, |list| list[i].enabled = on) {
-            flush(build);
             build.execute(command);
         }
     }
     if let Some(i) = remove {
-        flush(build);
-        if build
-            .ui
-            .script
-            .as_ref()
-            .is_some_and(|e| e.at.owner() == owner)
-        {
-            build.ui.script = None;
-        }
         if let Some(command) = change(build, owner, "Delete script", |list| {
             list.remove(i);
         }) {
@@ -826,137 +550,6 @@ fn checked(name: &str, source: &str, javascript: bool) -> Option<String> {
     })
 }
 
-/// Lua coloured for the editor: keywords, the script API, strings,
-/// numbers and comments; the line with a syntax error is underlined.
-fn highlight(text: &str, error_line: Option<usize>, javascript: bool) -> LayoutJob {
-    const JS_KEYWORDS: &[&str] = &[
-        "async",
-        "await",
-        "break",
-        "case",
-        "catch",
-        "class",
-        "const",
-        "continue",
-        "default",
-        "do",
-        "else",
-        "false",
-        "for",
-        "function",
-        "if",
-        "in",
-        "let",
-        "new",
-        "null",
-        "of",
-        "return",
-        "switch",
-        "this",
-        "throw",
-        "true",
-        "try",
-        "typeof",
-        "undefined",
-        "var",
-        "while",
-    ];
-    let keywords = if javascript {
-        JS_KEYWORDS
-    } else {
-        LUA_KEYWORDS
-    };
-    let comment_start = if javascript { "//" } else { "--" };
-    const LUA_KEYWORDS: &[&str] = &[
-        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if",
-        "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
-    ];
-    const API: &[&str] = &[
-        "world", "script", "wait", "spawn", "delay", "every", "print", "vector", "pairs", "ipairs",
-        "string", "math", "table", "tostring", "tonumber", "pcall",
-    ];
-    let font = FontId::monospace(13.0);
-    let colour = |c: Color32| TextFormat::simple(font.clone(), c);
-    let keyword = colour(Color32::from_rgb(198, 120, 221));
-    let api = colour(ACCENT);
-    let string = colour(Color32::from_rgb(152, 195, 121));
-    let number = colour(Color32::from_rgb(209, 154, 102));
-    let comment = colour(MUTED);
-    let plain = colour(TEXT);
-    let mut job = LayoutJob::default();
-    let bytes = text.as_bytes();
-    let mut line = 1;
-    let mut i = 0;
-    let push = |job: &mut LayoutJob, piece: &str, mut format: TextFormat, line: usize| {
-        if Some(line) == error_line {
-            format.underline = egui::Stroke::new(1.5, ERROR);
-        }
-        job.append(piece, 0.0, format);
-    };
-    while i < bytes.len() {
-        let c = bytes[i];
-        let start = i;
-        if c == b'\n' {
-            i += 1;
-            push(&mut job, "\n", plain.clone(), line);
-            line += 1;
-            continue;
-        }
-        let format = if text[i..].starts_with(comment_start) {
-            // A comment to the end of the line (block comments too, line by line).
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            comment.clone()
-        } else if c == b'"' || c == b'\'' || (javascript && c == b'`') {
-            i += 1;
-            while i < bytes.len() && bytes[i] != c && bytes[i] != b'\n' {
-                // An escape, unless it would swallow the line's end.
-                i += if bytes[i] == b'\\' && bytes.get(i + 1) != Some(&b'\n') {
-                    2
-                } else {
-                    1
-                };
-            }
-            // Past a real closing quote only: an unfinished string ends at
-            // the line's end, which is counted as a line.
-            if i < bytes.len() && bytes[i] == c {
-                i += 1;
-            }
-            string.clone()
-        } else if c.is_ascii_digit() {
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'.') {
-                i += 1;
-            }
-            number.clone()
-        } else if c.is_ascii_alphabetic() || c == b'_' {
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
-                i += 1;
-            }
-            let word = &text[start..i];
-            if keywords.contains(&word) {
-                keyword.clone()
-            } else if API.contains(&word) {
-                api.clone()
-            } else {
-                plain.clone()
-            }
-        } else {
-            // Anything else, one character at a time (keeps UTF-8 whole).
-            i += text[i..].chars().next().map_or(1, char::len_utf8);
-            plain.clone()
-        };
-        // An escape may have stepped into a character: finish it.
-        while i < bytes.len() && !text.is_char_boundary(i) {
-            i += 1;
-        }
-        let end = i.min(bytes.len());
-        let piece = text.get(start..end).unwrap_or("");
-        push(&mut job, piece, format, line);
-    }
-    job
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -971,26 +564,5 @@ mod tests {
                 example.name
             );
         }
-    }
-
-    #[test]
-    fn an_unfinished_string_does_not_shift_the_error_line() {
-        let text = "local a = 'open\nprint(a\nx = = 1\n";
-        let job = highlight(text, Some(3), false);
-        assert_eq!(job.text, text);
-        let underlined: String = job
-            .sections
-            .iter()
-            .filter(|s| s.format.underline.width > 0.0)
-            .map(|s| &text[s.byte_range.start.0..s.byte_range.end.0])
-            .collect();
-        assert_eq!(underlined, "x = = 1\n");
-    }
-
-    #[test]
-    fn highlighting_keeps_every_character() {
-        let text = "local x = 'a\\'b' -- note ø\nprint(x, 12.5, '\\ø')\n";
-        let job = highlight(text, Some(2), false);
-        assert_eq!(job.text, text);
     }
 }

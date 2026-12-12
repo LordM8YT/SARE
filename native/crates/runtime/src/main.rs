@@ -4053,7 +4053,7 @@ impl ApplicationHandler for App {
             return;
         };
         // Playing a playtest with the mouse held: keys move the player, and
-        // never type into a script editor left open over the game.
+        // never type into a text box left open over the game.
         let playing = state.captured
             && state.build.as_ref().is_some_and(|b| b.playtesting)
             && matches!(event, WindowEvent::KeyboardInput { .. });
@@ -4078,7 +4078,7 @@ impl ApplicationHandler for App {
                     return;
                 }
             }
-            // While playtesting with the mouse free (Esc), the script editor
+            // While playtesting with the mouse free (Esc), the banner
             // and the banner own the clicks and keys they are under or
             // typing in; the game gets the rest.
             if build.playtesting

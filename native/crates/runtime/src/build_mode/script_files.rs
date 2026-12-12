@@ -86,23 +86,53 @@ pub fn poll(build: &mut BuildMode, now: bool) -> usize {
     changed.len()
 }
 
-/// Open the world folder in VS Code (`code`), or in the file manager when
-/// VS Code is not installed. Scripts without a file get one first (Save).
-pub fn open_in_vscode(build: &mut BuildMode) {
-    if build
-        .doc
-        .layout
-        .all_scripts()
-        .iter()
-        .any(|(_, s)| s.file.is_none())
-    {
-        build.save();
+/// Autocomplete for the script API in VS Code: type definitions and the
+/// settings that point the Lua and JavaScript tools at them. Hidden folders
+/// stay out of shared worlds; `scripts/jsconfig.json` is tiny and harmless.
+const EDITOR_FILES: &[(&str, &str)] = &[
+    (".vscode/sare/sare.d.lua", include_str!("../../assets/vscode/sare.d.lua")),
+    (".vscode/sare/sare.d.ts", include_str!("../../assets/vscode/sare.d.ts")),
+    (
+        ".luarc.json",
+        "{\n  \"runtime.version\": \"Lua 5.4\",\n  \"workspace.library\": [\".vscode/sare\"]\n}\n",
+    ),
+    (
+        "scripts/jsconfig.json",
+        "{\n  \"compilerOptions\": { \"target\": \"ES2020\", \"lib\": [\"ES2020\"], \"checkJs\": false },\n  \"include\": [\"**/*.js\", \"../.vscode/sare/sare.d.ts\"]\n}\n",
+    ),
+    (
+        ".vscode/extensions.json",
+        "{\n  \"recommendations\": [\"sumneko.lua\"]\n}\n",
+    ),
+];
+
+/// Write [`EDITOR_FILES`] into the world `folder` (only those that differ).
+pub fn write_editor_files(folder: &std::path::Path) -> std::io::Result<()> {
+    for (name, text) in EDITOR_FILES {
+        let path = folder.join(name);
+        if std::fs::read(&path).ok().as_deref() == Some(text.as_bytes()) {
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, text)?;
     }
-    let folder = build.project.folder.clone();
-    let started = if cfg!(windows) {
+    Ok(())
+}
+
+/// Start VS Code on the world folder, optionally at one file. False when
+/// the `code` command is not there.
+fn code(folder: &std::path::Path, file: Option<&std::path::Path>) -> bool {
+    let mut args: Vec<std::ffi::OsString> = vec![folder.into()];
+    if let Some(file) = file {
+        args.push("-g".into());
+        args.push(file.into());
+    }
+    if cfg!(windows) {
         // `code` is a .cmd script on Windows, which only cmd can run.
         let mut command = std::process::Command::new("cmd");
-        command.arg("/C").arg("code").arg(&folder);
+        command.arg("/C").arg("code").args(&args);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -112,16 +142,36 @@ pub fn open_in_vscode(build: &mut BuildMode) {
         command.status().is_ok_and(|s| s.success())
     } else {
         std::process::Command::new("code")
-            .arg(&folder)
+            .args(&args)
             .spawn()
             .is_ok()
-    };
-    if started {
-        build.info("Opened the world in VS Code. Save a script there and it plays at once.");
+    }
+}
+
+/// Open the world folder in VS Code, at `file` when given, or the file
+/// manager when VS Code is not installed. Scripts without a file get one
+/// first (Save).
+pub fn open_in_vscode(build: &mut BuildMode, file: Option<&str>) {
+    if build
+        .doc
+        .layout
+        .all_scripts()
+        .iter()
+        .any(|(_, s)| s.file.is_none())
+    {
+        build.save();
+    }
+    let world = build.project.folder.clone();
+    if let Err(error) = write_editor_files(&world) {
+        build.warn(format!("Autocomplete files could not be written: {error}"));
+    }
+    let target = file.and_then(|f| sa_scene::world_layout::script_path(&folder(build), f).ok());
+    if code(&world, target.as_deref()) {
+        build.info("Opened in VS Code. Save a script there and it plays at once.");
     } else {
-        super::panels::open_folder(&folder);
+        super::panels::open_folder(target.as_deref().unwrap_or(&world));
         build.warn(
-            "VS Code was not found (the `code` command). Install it from code.visualstudio.com; the world folder is open instead, and any editor works.",
+            "VS Code was not found (the `code` command). Install it from code.visualstudio.com; the script is open in your default editor instead.",
         );
     }
 }

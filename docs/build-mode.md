@@ -408,7 +408,7 @@ actions can change them while playing.
 For more than the actions above, give an object a **script**: Lua that runs
 while the world is played, here, from the launcher and on servers. *Script*
 on the Home ribbon adds one to the selected object (or to the whole world)
-and opens the script editor; *+ Add script* in an object's Properties starts
+and opens it in VS Code (scripts are files in the world's `scripts/` folder, with hot reload while you playtest); *+ Add script* in an object's Properties starts
 from an example (a door that opens on E, a lift, a sliding door, race
 results and more). Scripts can react to zones, E, checkpoints and players
 joining, show, hide and move objects (a moving object carries players
