@@ -6,8 +6,9 @@ roleplay, racing, minigames, custom maps), with the workflow FiveM players
 already know and fewer of its limits. This document describes the full
 direction, what already exists, and what comes next. It is a plan, not a
 promise of dates. The [clean-room rules](../AGENTS.md) apply to every step: no
-Rockstar files, no code from the game executable or decompiled sources, and no
-paid features.
+Rockstar files, no code from the game executable or decompiled sources, and
+SARE itself stays free. Paid items may come later, always priced openly in real
+money and never through a virtual currency.
 
 ## Where SARE stands today
 
