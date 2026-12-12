@@ -166,6 +166,8 @@ pub struct Placing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Playtest,
+    /// Hot reload: the playtest runs the world's scripts as they are now.
+    ReloadScripts,
     Quit,
 }
 
@@ -1113,6 +1115,7 @@ impl State {
         for request in requests {
             match request {
                 Request::Playtest => self.toggle_playtest(),
+                Request::ReloadScripts => self.reload_playtest_scripts(),
                 Request::Quit => self.quit_requested = true,
             }
         }
@@ -1270,6 +1273,23 @@ impl State {
         self.pitch = 0.0;
         self.keys.clear();
         self.capture(true);
+    }
+
+    /// Hot reload while playtesting: the scripts start again from the
+    /// edited world, and the game keeps going around them.
+    pub(crate) fn reload_playtest_scripts(&mut self) {
+        let (Some(build), Some(play)) = (&mut self.build, &mut self.play_logic) else {
+            return;
+        };
+        if !build.playtesting {
+            return;
+        }
+        let count = play.reload_scripts(&build.doc.layout.resolved());
+        build.info(match count {
+            0 => "Scripts reloaded: none are on.".to_string(),
+            1 => "Scripts reloaded: 1 script runs again from the top.".to_string(),
+            n => format!("Scripts reloaded: {n} scripts run again from the top."),
+        });
     }
 
     /// The game is closing: keep unsaved work in the autosave.
@@ -2077,6 +2097,14 @@ impl State {
                 build.ui.smoke_fall = Some((Instant::now(), f32::MAX));
                 self.toggle_playtest();
                 assert!(self.build.as_ref().unwrap().playtesting);
+                // Hot reload keeps the playtest going.
+                self.reload_playtest_scripts();
+                let build = self.build.as_ref().unwrap();
+                assert!(build.playtesting && self.play_logic.is_some());
+                assert!(build
+                    .log
+                    .iter()
+                    .any(|l| l.text.starts_with("Scripts reloaded")));
             }
             f if self
                 .build

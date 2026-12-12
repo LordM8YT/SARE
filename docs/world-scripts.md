@@ -74,6 +74,15 @@ are Lua.
   **+ Example** to add an example to the end of the script, and **? Help**
   for a short list of the API. What you type becomes one undo step after a
   pause, when the window closes, and before saving or playing.
+- **Hot reload while playtesting (F6):** press Esc to free the mouse and
+  open **📜 Scripts** in the playtest banner. Pick a script to edit it over
+  the running game: when you stop typing, the scripts start again from the
+  top with your change, and everything else keeps going (the player, cars,
+  and what scripts already moved or coloured). A script with a syntax error
+  keeps its old version running until it parses. **⟳ Restart scripts**
+  runs them all again without an edit. Scripts on objects added during the
+  playtest wait for the next one. Click the game to play again; keys then
+  go to the player, not the editor.
 - While you play, `print` and errors show in **Output** with the script's
   name and line, for example `Script error in Door/Opener: Door/Opener:4:
   attempt to index a nil value`.

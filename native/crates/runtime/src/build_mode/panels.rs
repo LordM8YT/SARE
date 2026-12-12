@@ -4635,15 +4635,18 @@ pub fn playtest_overlay(build: &mut BuildMode, root: &mut Ui) {
                         ui.label(RichText::new("▶ Playtest").color(SUCCESS).strong());
                         ui.label(
                             RichText::new(format!(
-                                "{}: press F6 to return to Studio",
+                                "{}: press F6 to return to Studio, Esc to free the mouse",
                                 build.doc.info.name
                             ))
                             .color(TEXT),
                         );
+                        super::script_ui::playtest_menu(build, ui);
                         if ui.button("Back to Studio").clicked() {
                             build.requests.push(Request::Playtest);
                         }
                     });
                 });
         });
+    // Hot reload: the script editor stays open over the game.
+    super::script_ui::window(build, &root.ctx().clone());
 }

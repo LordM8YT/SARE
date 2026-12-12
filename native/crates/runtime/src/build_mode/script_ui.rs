@@ -5,7 +5,7 @@
 //! `sa_scene::world_layout::Script`) and run when the world is played
 //! (`sa_scene::world_scripts`).
 use super::panels::{section, ERROR, WARNING};
-use super::BuildMode;
+use super::{BuildMode, Request};
 use crate::ui_theme::{ACCENT, MUTED, SUCCESS, TEXT};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, Ui};
@@ -402,12 +402,18 @@ pub fn flush(build: &mut BuildMode) {
     let (at, draft) = (editor.at, editor.draft.clone());
     let name = script(&build.doc.layout, at).map(|s| s.name.clone());
     let label = format!("Edit script {}", name.unwrap_or_default());
+    let parses = editor.problem.is_none();
     if let Some(command) = change(build, at.owner(), &label, |list| {
         if let Some(script) = list.get_mut(at.index()) {
             script.source = draft;
         }
     }) {
         build.execute(command);
+        // Hot reload: the running playtest picks the edit up at once. A
+        // script that does not parse keeps the old version running.
+        if build.playtesting && parses {
+            build.requests.push(Request::ReloadScripts);
+        }
     }
 }
 
@@ -509,7 +515,11 @@ pub fn window(build: &mut BuildMode, ctx: &egui::Context) {
                 None => {
                     ui.label(
                         RichText::new(
-                            "✔ No syntax errors. Runs when you Play (F5) or play the world.",
+                            if build.playtesting {
+                                "✔ No syntax errors. Changes run in this playtest as soon as you stop typing."
+                            } else {
+                                "✔ No syntax errors. Runs when you Play (F5) or play the world."
+                            },
                         )
                         .color(SUCCESS)
                         .small(),
@@ -594,6 +604,9 @@ pub fn window(build: &mut BuildMode, ctx: &egui::Context) {
         }) {
             flush(build);
             build.execute(command);
+            if build.playtesting && !build.requests.contains(&Request::ReloadScripts) {
+                build.requests.push(Request::ReloadScripts);
+            }
         }
     }
     if !open {
@@ -743,6 +756,52 @@ pub fn object_section(build: &mut BuildMode, ui: &mut Ui, id: NodeId, node: &Nod
             }),
         );
     }
+}
+
+/// The playtest banner's Scripts menu: open any script to change it while
+/// playing (hot reload), or start them all again from the top.
+pub fn playtest_menu(build: &mut BuildMode, ui: &mut Ui) {
+    let mut entries: Vec<(ScriptAt, String)> = build
+        .doc
+        .layout
+        .settings
+        .scripts
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (ScriptAt::World(i), s.name.clone()))
+        .collect();
+    for node in build.doc.layout.nodes.iter() {
+        for (i, s) in node.scripts.iter().enumerate() {
+            entries.push((
+                ScriptAt::Object(node.id, i),
+                format!("{}/{}", node.name, s.name),
+            ));
+        }
+    }
+    ui.menu_button("📜 Scripts", |ui| {
+        if entries.is_empty() {
+            ui.label(RichText::new("This world has no scripts.").color(MUTED));
+        }
+        for (at, name) in entries {
+            if ui.button(name).clicked() {
+                open(build, at);
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui
+            .button("⟳ Restart scripts")
+            .on_hover_text("Run every script again from the top, without leaving the playtest")
+            .clicked()
+        {
+            build.requests.push(Request::ReloadScripts);
+            ui.close();
+        }
+    })
+    .response
+    .on_hover_text(
+        "Edit scripts while you play: changes run as soon as you stop typing. Esc frees the mouse.",
+    );
 }
 
 /// The Explorer's Scripts page: the world's own scripts and every object's.
