@@ -637,21 +637,23 @@ impl Launcher {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&world.name).font(shell::semibold(16.)));
-                        let by = if world.author.is_empty() {
-                            String::new()
-                        } else {
-                            format!("by {} · ", world.author)
-                        };
-                        ui.label(
-                            RichText::new(format!(
-                                "{by}version {} · {} · {:.1} MiB",
-                                world.version,
-                                world.license,
-                                world.bytes as f64 / 1048576.
-                            ))
-                            .size(12.5)
-                            .color(MUTED),
-                        );
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.;
+                            if let Some(creator) = crate::world_catalog::creator(world) {
+                                self.creator_link(ui, &creator);
+                                ui.label(RichText::new("·").size(12.5).color(MUTED));
+                            }
+                            ui.label(
+                                RichText::new(format!(
+                                    "version {} · {} · {:.1} MiB",
+                                    world.version,
+                                    world.license,
+                                    world.bytes as f64 / 1048576.
+                                ))
+                                .size(12.5)
+                                .color(MUTED),
+                            );
+                        });
                         if !world.description.is_empty() {
                             ui.label(&world.description);
                         }
@@ -722,6 +724,117 @@ impl Launcher {
                 });
             });
         ui.add_space(6.);
+    }
+
+    /// "by <name>", opening the creator's page; a seal marks a SARE ID.
+    fn creator_link(&mut self, ui: &mut egui::Ui, creator: &crate::world_catalog::Creator) {
+        ui.label(RichText::new("by").size(12.5).color(MUTED));
+        let link = ui.add(
+            egui::Label::new(
+                RichText::new(&creator.name)
+                    .size(12.5)
+                    .color(TEXT)
+                    .underline(),
+            )
+            .sense(egui::Sense::click()),
+        );
+        if creator.verified {
+            ui.label(shell::icon(glyph::SEAL_CHECK, ACCENT).size(13.))
+                .on_hover_text("Published from SARE Studio with this creator's SARE ID");
+        }
+        if link
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("See every world by this creator")
+            .clicked()
+        {
+            self.creator = Some(creator.clone());
+            self.page = Page::Creator;
+        }
+    }
+
+    /// Every Discover world by one creator, opened from "by ...".
+    pub(super) fn creator_page(&mut self, ui: &mut egui::Ui) {
+        if !self.world_list_requested {
+            self.browse_worlds();
+        }
+        if ui
+            .add(
+                egui::Button::new((
+                    shell::icon(glyph::ARROW_LEFT, MUTED),
+                    RichText::new("Discover").color(MUTED),
+                ))
+                .frame(false),
+            )
+            .clicked()
+        {
+            self.page = Page::Discover;
+        }
+        let Some(key) = self.creator.as_ref().map(|c| c.key.clone()) else {
+            self.page = Page::Discover;
+            return;
+        };
+        let worlds: Vec<_> = crate::world_catalog::by_creator(&self.world_list, &key)
+            .into_iter()
+            .cloned()
+            .collect();
+        // The newest name the creator uses, as long as the list has one.
+        if let Some(found) = worlds.last().and_then(crate::world_catalog::creator) {
+            self.creator = Some(found);
+        }
+        let Some(creator) = self.creator.clone() else {
+            return;
+        };
+        ui.add_space(8.);
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(72., 72.), egui::Sense::hover());
+            shell::avatar(ui.painter(), rect.center(), 36., &creator.name);
+            ui.add_space(10.);
+            ui.vertical(|ui| {
+                ui.add_space(10.);
+                ui.label(
+                    RichText::new(&creator.name)
+                        .font(shell::display(28.))
+                        .color(TEXT),
+                );
+                let count = match worlds.len() {
+                    1 => "1 world in Discover".to_string(),
+                    n => format!("{n} worlds in Discover"),
+                };
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(count).color(MUTED));
+                    ui.label(RichText::new("·").color(MUTED));
+                    if creator.verified {
+                        ui.label(shell::icon(glyph::SEAL_CHECK, ACCENT));
+                        ui.label(
+                            RichText::new("Published with a SARE ID: every world here is theirs")
+                                .color(MUTED),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(
+                                "Shared by name in the community list, not tied to a SARE ID",
+                            )
+                            .color(MUTED),
+                        );
+                    }
+                });
+            });
+        });
+        ui.add_space(14.);
+        if worlds.is_empty() {
+            if self.world_list_worker.is_some() {
+                ui.spinner();
+            } else {
+                ui.label(
+                    RichText::new("This creator has no worlds in Discover right now.").color(MUTED),
+                );
+            }
+            return;
+        }
+        let content = crate::local_mods::content_root();
+        for world in worlds {
+            self.world_row(ui, &world, &content);
+        }
     }
 
     pub(super) fn library(&mut self, ui: &mut egui::Ui) {
@@ -866,6 +979,7 @@ impl Launcher {
             .filter(|e| e.editable && e.creator == experience::LOCAL_CREATOR)
             .cloned()
             .collect();
+        self.published_worlds(ui);
         shell::section(ui, "Creations");
         if creations.is_empty() {
             if shell::empty_state(
@@ -879,6 +993,45 @@ impl Launcher {
             }
         } else {
             self.grid(ui, &creations);
+        }
+    }
+
+    /// Profile: the worlds this SARE ID published to Discover, so
+    /// creators see what players see under their name.
+    fn published_worlds(&mut self, ui: &mut egui::Ui) {
+        let Some(owner) = self.friends.owner.clone() else {
+            return;
+        };
+        if !self.world_list_requested {
+            self.browse_worlds();
+        }
+        let worlds: Vec<_> = crate::world_catalog::by_owner(&self.world_list, &owner)
+            .into_iter()
+            .cloned()
+            .collect();
+        shell::section(ui, "Published to Discover");
+        if worlds.is_empty() {
+            ui.label(
+                RichText::new(if self.world_list_worker.is_some() {
+                    "Looking in Discover..."
+                } else {
+                    "Nothing yet. Publish a world from SARE Studio (Publish to Discover in Workspace › Sharing) and it shows up here, with your name on it in Discover."
+                })
+                .size(12.5)
+                .color(MUTED),
+            );
+            return;
+        }
+        if let Some(creator) = worlds.first().and_then(crate::world_catalog::creator) {
+            if ui.link("See your creator page as players do").clicked() {
+                self.creator = Some(creator);
+                self.page = Page::Creator;
+            }
+            ui.add_space(4.);
+        }
+        let content = crate::local_mods::content_root();
+        for world in worlds {
+            self.world_row(ui, &world, &content);
         }
     }
 

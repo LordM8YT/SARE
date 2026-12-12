@@ -15,6 +15,8 @@ pub const DEFAULT_DIRECTORY: &str = sa_net::directory::OFFICIAL_URL;
 
 pub struct Friends {
     key: Option<ed25519_dalek::SigningKey>,
+    /// This SARE ID's owner tag in the published world catalog.
+    pub owner: Option<String>,
     /// This player's friend code, or why there is none.
     pub code: Result<String, String>,
     /// The last answer: friends online now, keyed by code.
@@ -33,6 +35,9 @@ impl Friends {
                 Some(key) => Ok(directory::friend_code(&key.verifying_key())),
                 None => Err(secret.err().unwrap_or_default()),
             },
+            owner: key
+                .as_ref()
+                .map(|k| sa_net::worlds::owner_of(&k.verifying_key())),
             key,
             online: Vec::new(),
             error: None,

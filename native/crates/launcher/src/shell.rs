@@ -195,7 +195,7 @@ pub fn page_icon(page: Page, active: bool) -> &'static str {
         (Page::Settings, true) => fill::GEAR_SIX,
         (Page::Help, false) => icons::QUESTION,
         (Page::Help, true) => fill::QUESTION,
-        (Page::Details, active) => page_icon(Page::Discover, active),
+        (Page::Details | Page::Creator, active) => page_icon(Page::Discover, active),
     }
 }
 

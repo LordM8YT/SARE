@@ -89,6 +89,14 @@ on their own:
    **One-click Play:** Discover's Play installs a world it does not have
    (progress from `install_counted`'s byte counter) and starts it when the
    install is done; *Install only* and *Update & play* sit beside it.
+   **Creators:** every world says *by <name>*; clicking it opens the
+   creator's page with all their worlds in Discover
+   (`world_catalog::creator`). Worlds published from Studio are grouped by
+   the catalog's `owner` tag (the SARE ID, checked by the directory) and get
+   a seal, so someone who reuses a name never lands on another creator's
+   page. Community list worlds are grouped by author name, without a seal;
+   an `owner` in any list but the published catalog is dropped. Profile
+   lists the worlds the player's own SARE ID published.
    Next: cover images for worlds that are not installed yet.
 4. **SARE ID and friends (done).** `sa_net::directory`: a SARE ID derived
    from `identity.key` with its own domain (servers never see it), a friend
