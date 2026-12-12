@@ -66,7 +66,10 @@ enum Page {
 }
 enum Work {
     Validation(PathBuf, sa_client::install::Validation),
-    Cache(sa_net::resources::CachePlan),
+    Cache(
+        sa_net::resources::CachePlan,
+        Vec<sa_net::resources::CachedWorld>,
+    ),
     Mods(Vec<local_mods::Entry>),
     Cleared(u64),
     Artwork(PathBuf, egui::ColorImage),
@@ -133,6 +136,8 @@ struct Launcher {
     log: Option<PathBuf>,
     report: String,
     cache: Option<sa_net::resources::CachePlan>,
+    /// Worlds downloaded from servers, listed with the cache.
+    server_worlds: Vec<sa_net::resources::CachedWorld>,
     mods: Vec<local_mods::Entry>,
     /// Content packs found in `content/`: folder and display name.
     packs: Vec<(PathBuf, String)>,
@@ -249,6 +254,7 @@ impl Launcher {
             log: None,
             report: String::new(),
             cache: None,
+            server_worlds: Vec::new(),
             mods: Vec::new(),
             packs: Vec::new(),
             experiences: experience::local(&[]),
@@ -499,8 +505,9 @@ impl Launcher {
                             }
                             self.validation = Some((path, result));
                         }
-                        Ok(Work::Cache(plan)) => {
+                        Ok(Work::Cache(plan, worlds)) => {
                             self.cache = Some(plan);
+                            self.server_worlds = worlds;
                             self.message =
                                 "Cache preview ready. Review the list before deleting.".into();
                         }
@@ -952,9 +959,11 @@ impl Launcher {
                 }
                 2 => {
                     self.work(move || {
-                        Ok(Work::Cache(sa_net::resources::inspect_cache(
-                            &sa_client::cache_dir(),
-                        )?))
+                        let cache = sa_client::cache_dir();
+                        Ok(Work::Cache(
+                            sa_net::resources::inspect_cache(&cache)?,
+                            sa_net::resources::cached_worlds(&cache),
+                        ))
                     });
                 }
                 _ => {}
@@ -1065,6 +1074,38 @@ impl Launcher {
                         });
                     }
                     ui.small("Local mods and original game files are preserved.");
+                    ui.separator();
+                    let total: u64 = self.server_worlds.iter().map(|w| w.bytes).sum();
+                    ui.label(
+                        RichText::new(format!(
+                            "Worlds downloaded from servers: {} / {:.1} MiB",
+                            self.server_worlds.len(),
+                            total as f64 / 1048576.
+                        ))
+                        .strong(),
+                    );
+                    ui.small("SARE keeps the 8 most recent. They download again when you join that server.");
+                    for world in &self.server_worlds {
+                        // `<world id>-<hash>`: show the id.
+                        let id = world
+                            .folder
+                            .rsplit_once('-')
+                            .map_or(world.folder.as_str(), |(id, _)| id);
+                        ui.label(format!("{id} / {:.1} MiB", world.bytes as f64 / 1048576.));
+                    }
+                    if ui
+                        .add_enabled(
+                            self.worker.is_none() && self.child.is_none() && total > 0,
+                            egui::Button::new("Delete downloaded server worlds"),
+                        )
+                        .clicked()
+                    {
+                        self.work(move || {
+                            Ok(Work::Cleared(sa_net::resources::clear_worlds(
+                                &sa_client::cache_dir(),
+                            )?))
+                        });
+                    }
                 }
             }
         }
