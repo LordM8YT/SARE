@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{
     io::Read,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -149,18 +150,38 @@ fn agent(timeout: u64) -> ureq::Agent {
         .into()
 }
 fn download(source: &str, limit: u64, timeout: u64) -> Result<Vec<u8>, String> {
+    download_counted(source, limit, timeout, &AtomicU64::new(0))
+}
+/// [`download`], adding each received byte to `received` as it arrives so
+/// the client can show progress.
+fn download_counted(
+    source: &str,
+    limit: u64,
+    timeout: u64,
+    received: &AtomicU64,
+) -> Result<Vec<u8>, String> {
     if !source.starts_with("https://") {
-        return std::fs::read(source).map_err(|e| format!("Could not read {source}: {e}"));
+        let data = std::fs::read(source).map_err(|e| format!("Could not read {source}: {e}"))?;
+        received.store(data.len() as u64, Ordering::Relaxed);
+        return Ok(data);
     }
-    agent(timeout)
+    let mut response = agent(timeout)
         .get(source)
         .call()
-        .map_err(|e| format!("Download failed: {e}"))?
-        .body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|e| format!("Download failed: {e}"))
+        .map_err(|e| format!("Download failed: {e}"))?;
+    let mut reader = response.body_mut().with_config().limit(limit).reader();
+    let mut data = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .map_err(|e| format!("Download failed: {e}"))?;
+        if n == 0 {
+            return Ok(data);
+        }
+        data.extend_from_slice(&chunk[..n]);
+        received.fetch_add(n as u64, Ordering::Relaxed);
+    }
 }
 
 pub fn source() -> String {
@@ -282,14 +303,23 @@ fn unpack(zip: &[u8], target: &Path) -> Result<(), String> {
 }
 
 /// Download, check and install `entry` into `content/<id>`.
+#[cfg(test)]
 pub fn install(entry: &Entry, content: &Path) -> Result<PathBuf, String> {
+    install_counted(entry, content, &AtomicU64::new(0))
+}
+/// [`install`], counting downloaded bytes into `received` for a progress bar.
+pub fn install_counted(
+    entry: &Entry,
+    content: &Path,
+    received: &AtomicU64,
+) -> Result<PathBuf, String> {
     if state(entry, content) == State::Conflict {
         return Err(format!(
             "You already have a world with the id \"{}\". Rename or remove that folder first.",
             entry.id
         ));
     }
-    let zip = download(&entry.download, entry.bytes + 1, 600)?;
+    let zip = download_counted(&entry.download, entry.bytes + 1, 600, received)?;
     if zip.len() as u64 != entry.bytes || format!("{:x}", Sha256::digest(&zip)) != entry.sha256 {
         return Err("The download does not match the catalog (size or SHA-256).".into());
     }
@@ -467,7 +497,13 @@ mod tests {
         std::fs::write(&path, &data).unwrap();
         let world = entry(&path, &data);
         assert_eq!(state(&world, &content.0), State::NotInstalled);
-        let folder = install(&world, &content.0).unwrap();
+        let received = AtomicU64::new(0);
+        let folder = install_counted(&world, &content.0, &received).unwrap();
+        assert_eq!(
+            received.load(Ordering::Relaxed),
+            world.bytes,
+            "progress reaches the size"
+        );
         assert_eq!(std::fs::read(folder.join("world.glb")).unwrap(), b"glb");
         assert!(!folder.join("readme.txt").exists());
         assert_eq!(state(&world, &content.0), State::Installed);

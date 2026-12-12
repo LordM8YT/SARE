@@ -612,14 +612,21 @@ impl Launcher {
         }
     }
 
-    /// One catalog world with its Install/Update button.
+    /// One catalog world: Play (downloads and installs it first when
+    /// needed, with progress), Install only, or Update.
     fn world_row(
         &mut self,
         ui: &mut egui::Ui,
         world: &crate::world_catalog::Entry,
         content: &std::path::Path,
     ) {
-        let installing = self.world_install.as_ref().map(|(name, _)| name.clone());
+        // (this world's progress, whether any install runs)
+        let progress = self
+            .world_install
+            .as_ref()
+            .filter(|i| i.id == world.id)
+            .map(|i| (i.progress(), i.total, i.play));
+        let busy = self.world_install.is_some();
         let state = crate::world_catalog::state(world, content);
         egui::Frame::new()
             .fill(SURFACE)
@@ -650,24 +657,66 @@ impl Launcher {
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if installing.as_deref() == Some(world.name.as_str()) {
-                            ui.spinner();
-                            ui.label("Installing...");
+                        if let Some((share, total, play)) = progress {
+                            ui.add(egui::ProgressBar::new(share).desired_width(180.).text(
+                                format!(
+                                    "{:.1} / {:.1} MiB",
+                                    share as f64 * total as f64 / 1048576.,
+                                    total as f64 / 1048576.
+                                ),
+                            ));
+                            ui.label(if share >= 1.0 {
+                                "Installing..."
+                            } else if play {
+                                "Downloading, then playing"
+                            } else {
+                                "Downloading"
+                            });
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(100));
                             return;
                         }
-                        let (label, enabled) = match state {
-                            crate::world_catalog::State::NotInstalled => ("Install", true),
-                            crate::world_catalog::State::Update => ("Update", true),
-                            crate::world_catalog::State::Installed => ("Installed", false),
-                            crate::world_catalog::State::Conflict => {
-                                ("You have a world with this id", false)
+                        use crate::world_catalog::State;
+                        match state {
+                            State::Installed => {
+                                if ui
+                                    .add_enabled(self.testbed_ready(), shell::play_button("Play"))
+                                    .clicked()
+                                {
+                                    self.start_pack(content.join(&world.id));
+                                }
                             }
-                        };
-                        if ui
-                            .add_enabled(enabled && installing.is_none(), egui::Button::new(label))
-                            .clicked()
-                        {
-                            self.install_world(world.clone());
+                            State::NotInstalled | State::Update => {
+                                let label = if state == State::Update {
+                                    "Update & play"
+                                } else {
+                                    "Play"
+                                };
+                                if ui
+                                    .add_enabled(!busy, shell::play_button(label))
+                                    .on_hover_text(format!(
+                                        "Download {:.1} MiB, install and start it",
+                                        world.bytes as f64 / 1048576.
+                                    ))
+                                    .clicked()
+                                {
+                                    self.install_world(world.clone(), true);
+                                }
+                                let only = if state == State::Update {
+                                    "Update only"
+                                } else {
+                                    "Install only"
+                                };
+                                if ui.add_enabled(!busy, egui::Button::new(only)).clicked() {
+                                    self.install_world(world.clone(), false);
+                                }
+                            }
+                            State::Conflict => {
+                                ui.add_enabled(
+                                    false,
+                                    egui::Button::new("You have a world with this id"),
+                                );
+                            }
                         }
                     });
                 });

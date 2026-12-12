@@ -24,6 +24,25 @@ mod shell;
 mod ui_theme;
 mod updater;
 mod world_catalog;
+
+/// A catalog world being downloaded and installed in the background.
+struct WorldInstall {
+    id: String,
+    name: String,
+    /// Bytes downloaded so far, and the whole ZIP.
+    received: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    total: u64,
+    /// Start the world as soon as it is installed (one-click Play).
+    play: bool,
+    worker: mpsc::Receiver<Result<PathBuf, String>>,
+}
+impl WorldInstall {
+    /// Downloaded share, 0 to 1.
+    fn progress(&self) -> f32 {
+        let got = self.received.load(std::sync::atomic::Ordering::Relaxed);
+        (got as f64 / self.total.max(1) as f64).min(1.0) as f32
+    }
+}
 use shell::palette::{ACCENT, BACKGROUND, MUTED, SURFACE, SURFACE_HIGH, TEXT};
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -83,7 +102,7 @@ struct Launcher {
     world_list_source: Option<String>,
     world_list_requested: bool,
     /// A world being installed from the catalog, and the last outcome.
-    world_install: Option<(String, mpsc::Receiver<Result<PathBuf, String>>)>,
+    world_install: Option<WorldInstall>,
     world_install_message: Option<String>,
     /// SARE ID, friend list status and the Add friend form.
     friends: friends::Friends,
@@ -357,22 +376,31 @@ impl Launcher {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
-        if let Some((name, worker)) = &self.world_install {
-            let outcome = match worker.try_recv() {
+        if let Some(install) = &self.world_install {
+            let outcome = match install.worker.try_recv() {
                 Ok(result) => Some(result),
                 Err(mpsc::TryRecvError::Disconnected) => Some(Err("Install task stopped.".into())),
                 Err(mpsc::TryRecvError::Empty) => None,
             };
             if let Some(outcome) = outcome {
+                let install = self.world_install.take().unwrap();
+                let name = &install.name;
+                let mut play = None;
                 self.world_install_message = Some(match outcome {
+                    Ok(folder) if install.play => {
+                        play = Some(folder);
+                        format!("{name} is installed. Starting it...")
+                    }
                     Ok(_) => format!("{name} is installed. Find it in your Library."),
                     Err(error) => {
                         log_error(&error);
                         format!("Could not install {name}: {error}")
                     }
                 });
-                self.world_install = None;
                 self.scan_packs();
+                if let Some(folder) = play.filter(|_| self.testbed_ready()) {
+                    self.start_pack(folder);
+                }
             }
         }
         if let Some(worker) = &self.community_worker {
@@ -765,15 +793,27 @@ impl Launcher {
         });
     }
     /// Install a catalog world into `content/` in the background.
-    fn install_world(&mut self, entry: world_catalog::Entry) {
+    fn install_world(&mut self, entry: world_catalog::Entry, play: bool) {
         if self.world_install.is_some() {
             return;
         }
         self.world_install_message = None;
         let (tx, rx) = mpsc::channel();
-        self.world_install = Some((entry.name.clone(), rx));
+        let received = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        self.world_install = Some(WorldInstall {
+            id: entry.id.clone(),
+            name: entry.name.clone(),
+            received: received.clone(),
+            total: entry.bytes,
+            play,
+            worker: rx,
+        });
         std::thread::spawn(move || {
-            let _ = tx.send(world_catalog::install(&entry, &local_mods::content_root()));
+            let _ = tx.send(world_catalog::install_counted(
+                &entry,
+                &local_mods::content_root(),
+                &received,
+            ));
         });
     }
     /// Download the community server list and ask each server for its status.
