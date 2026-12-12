@@ -196,6 +196,20 @@ class ClientPackageTests(unittest.TestCase):
                 package_client.package(root, root / 'output', 'windows')
             self.assertFalse((root / 'output').exists())
 
+    def test_bundled_pinned_notices_are_used_without_the_network(self):
+        import json
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'Cargo.toml').write_text('', encoding='utf-8')
+            commit = '07e286e24b046cf39e5c367daa2770b805a64692'
+            (root / '.cargo_vcs_info.json').write_text(json.dumps({'git': {'sha1': commit}}), encoding='utf-8')
+            dependency = {'manifest_path': str(root / 'Cargo.toml'), 'repository': 'https://gitlab.com/gilrs-project/gilrs'}
+            with patch.object(package_client.urllib.request, 'urlopen') as request:
+                files = package_client.upstream_notices(dependency, root / 'cache')
+            request.assert_not_called()
+            self.assertEqual(sorted(path.name for path, _ in files), ['LICENSE-APACHE', 'LICENSE-MIT'])
+            self.assertTrue(all(source.startswith('https://gitlab.com/gilrs-project/gilrs/-/raw/' + commit + '/') for _, source in files))
+
     def test_upstream_license_is_pinned_and_untrusted_hosts_are_not_contacted(self):
         import io
         import json

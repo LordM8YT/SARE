@@ -45,7 +45,15 @@ def upstream_notices(dependency, cache):
         return []
     base = (f'https://raw.githubusercontent.com/{match[2]}/{commit}/' if match[1] == 'github.com'
             else f'https://gitlab.com/{match[2]}/-/raw/{commit}/')
-    cache_root = cache / (match[2].replace('/', '_') + '-' + commit)
+    key = match[2].replace('/', '_') + '-' + commit
+    # Copies of the same pinned files, kept in the repository for hosts that
+    # rate-limit CI (GitLab answers raw downloads with 429 at times).
+    pinned = Path(__file__).resolve().parent / 'licenses' / 'pinned' / key
+    if pinned.is_dir():
+        files = sorted(p for p in pinned.iterdir() if p.is_file() and not p.is_symlink())
+        if files:
+            return [(path, base + path.name) for path in files]
+    cache_root = cache / key
     cache_root.mkdir(parents=True, exist_ok=True)
     def fetch(name):
         path = cache_root / name
