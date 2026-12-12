@@ -4052,7 +4052,14 @@ impl ApplicationHandler for App {
         let Some(state) = self.state.as_mut() else {
             return;
         };
-        let _ = state.gui_input.on_window_event(&state.window, &event);
+        // Playing a playtest with the mouse held: keys move the player, and
+        // never type into a script editor left open over the game.
+        let playing = state.captured
+            && state.build.as_ref().is_some_and(|b| b.playtesting)
+            && matches!(event, WindowEvent::KeyboardInput { .. });
+        if !playing {
+            let _ = state.gui_input.on_window_event(&state.window, &event);
+        }
         // Build Mode draws only when something changes: input wakes it.
         if !self.smoke {
             if let Some(wake) = state.build_mode_event(&event) {
@@ -4070,6 +4077,23 @@ impl ApplicationHandler for App {
                     state.toggle_playtest();
                     return;
                 }
+            }
+            // While playtesting with the mouse free (Esc), the script editor
+            // and the banner own the clicks and keys they are under or
+            // typing in; the game gets the rest.
+            if build.playtesting
+                && !state.captured
+                && match event {
+                    WindowEvent::KeyboardInput { .. } => {
+                        state.gui_context.egui_wants_keyboard_input()
+                    }
+                    WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                        state.gui_context.is_pointer_over_egui()
+                    }
+                    _ => false,
+                }
+            {
+                return;
             }
             // While editing, the editor (egui) owns keyboard and mouse.
             if !build.playtesting

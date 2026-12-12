@@ -20,6 +20,7 @@ pub mod net_graphs;
 mod pacing;
 mod panels;
 mod saved_models;
+mod script_files;
 mod script_ui;
 mod view_overlay;
 mod viewport;
@@ -166,6 +167,8 @@ pub struct Placing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Playtest,
+    /// Hot reload: the playtest runs the world's scripts as they are now.
+    ReloadScripts,
     Quit,
 }
 
@@ -209,6 +212,8 @@ pub struct BuildMode {
     /// The world's spawn flag held with the mouse: where it is now.
     pub spawn_drag: Option<[f32; 3]>,
     pub playtesting: bool,
+    /// Script files watched for edits made in VS Code.
+    pub script_watch: script_files::Watch,
     /// The vehicles the game's car list holds (the saved ones at start);
     /// playtest reloads them when the world's vehicles have changed.
     pub loaded_vehicles: Vec<sa_scene::content_pack::VehicleSpec>,
@@ -326,6 +331,7 @@ impl BuildMode {
             placing_spawn: false,
             spawn_drag: None,
             playtesting: false,
+            script_watch: Default::default(),
             loaded_vehicles: manifest.vehicles.clone(),
             log: Vec::new(),
             recovery,
@@ -524,6 +530,10 @@ impl BuildMode {
 
     pub fn save(&mut self) {
         script_ui::flush(self);
+        // Edits saved in VS Code a moment ago win over the copy in memory,
+        // and new scripts get their files now so the watch sees them.
+        script_files::poll(self, true);
+        self.doc.layout.assign_script_files();
         self.commit_preview();
         match self.project.save(&self.doc) {
             Ok(()) => {
@@ -1113,6 +1123,7 @@ impl State {
         for request in requests {
             match request {
                 Request::Playtest => self.toggle_playtest(),
+                Request::ReloadScripts => self.reload_playtest_scripts(),
                 Request::Quit => self.quit_requested = true,
             }
         }
@@ -1270,6 +1281,23 @@ impl State {
         self.pitch = 0.0;
         self.keys.clear();
         self.capture(true);
+    }
+
+    /// Hot reload while playtesting: the scripts start again from the
+    /// edited world, and the game keeps going around them.
+    pub(crate) fn reload_playtest_scripts(&mut self) {
+        let (Some(build), Some(play)) = (&mut self.build, &mut self.play_logic) else {
+            return;
+        };
+        if !build.playtesting {
+            return;
+        }
+        let count = play.reload_scripts(&build.doc.layout.resolved());
+        build.info(match count {
+            0 => "Scripts reloaded: none are on.".to_string(),
+            1 => "Scripts reloaded: 1 script runs again from the top.".to_string(),
+            n => format!("Scripts reloaded: {n} scripts run again from the top."),
+        });
     }
 
     /// The game is closing: keep unsaved work in the autosave.
@@ -2077,6 +2105,14 @@ impl State {
                 build.ui.smoke_fall = Some((Instant::now(), f32::MAX));
                 self.toggle_playtest();
                 assert!(self.build.as_ref().unwrap().playtesting);
+                // Hot reload keeps the playtest going.
+                self.reload_playtest_scripts();
+                let build = self.build.as_ref().unwrap();
+                assert!(build.playtesting && self.play_logic.is_some());
+                assert!(build
+                    .log
+                    .iter()
+                    .any(|l| l.text.starts_with("Scripts reloaded")));
             }
             f if self
                 .build
@@ -2171,5 +2207,56 @@ mod tests {
         let logic = sa_scene::world_logic::Logic::new(&build.doc.layout.resolved());
         assert_eq!(logic.spawn().unwrap().position, [10.0, -3.0, 0.5]);
         assert_eq!(build.spawn_position(), [10.0, -3.0, 0.5]);
+    }
+
+    #[test]
+    fn scripts_saved_in_vs_code_reach_studio_and_the_playtest() {
+        let root = std::env::temp_dir().join(format!("sare-vscode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("hill");
+        let (project, mut doc) =
+            sa_editor::project::Project::create(&folder, "hill", "Hill").unwrap();
+        doc.layout.settings.scripts =
+            vec![sa_scene::world_layout::Script::new("Start", "print(1)")];
+        project.save(&doc).unwrap();
+        let mut build = BuildMode::open(&folder).unwrap();
+        assert_eq!(super::script_files::poll(&mut build, true), 0, "first look");
+        let file = folder.join("scripts/Start.lua");
+        std::fs::write(&file, "print(2)").unwrap();
+        // Make sure the time differs even on coarse file systems.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        build.playtesting = true;
+        assert_eq!(super::script_files::poll(&mut build, true), 1);
+        assert_eq!(build.doc.layout.settings.scripts[0].source, "print(2)");
+        assert!(build.requests.contains(&super::Request::ReloadScripts));
+        // A new script made in Studio gets its file on save.
+        build.playtesting = false;
+        build
+            .doc
+            .layout
+            .settings
+            .scripts
+            .push(sa_scene::world_layout::Script::new("Score", "print(3)"));
+        build.save();
+        assert_eq!(
+            build.doc.layout.settings.scripts[1].file.as_deref(),
+            Some("scripts/Score.lua")
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join("scripts/Score.lua")).unwrap(),
+            "print(3)"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "print(2)",
+            "VS Code's edit stays"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

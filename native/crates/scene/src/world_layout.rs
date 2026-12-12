@@ -1107,15 +1107,12 @@ impl Layout {
         }
         Ok(())
     }
-    /// Write each script's text to its file in `folder` (a new one under
-    /// `scripts/` for scripts that have none yet, named after the object
-    /// and the script) and return the layout to save: the same, with
-    /// `file` set and no `source`. Files whose text is unchanged are not
-    /// touched, so an editor that has them open sees no change.
-    pub fn write_script_files(&self, folder: &std::path::Path) -> Result<Self> {
-        let mut saved = self.clone();
+    /// Give every script without a file of its own one under `scripts/`,
+    /// named after its object and itself (see [`Layout::write_script_files`]).
+    pub fn assign_script_files(&mut self) {
         let names: HashMap<NodeId, String> =
             self.nodes.iter().map(|n| (n.id, n.name.clone())).collect();
+        let saved = self;
         let mut taken: std::collections::HashSet<String> = saved
             .all_scripts()
             .iter()
@@ -1154,6 +1151,15 @@ impl Layout {
                 assign(Some(&owner), script);
             }
         }
+    }
+    /// Write each script's text to its file in `folder` (a new one under
+    /// `scripts/` for scripts that have none yet, named after the object
+    /// and the script) and return the layout to save: the same, with
+    /// `file` set and no `source`. Files whose text is unchanged are not
+    /// touched, so an editor that has them open sees no change.
+    pub fn write_script_files(&self, folder: &std::path::Path) -> Result<Self> {
+        let mut saved = self.clone();
+        saved.assign_script_files();
         for script in saved.scripts_mut() {
             let file = script.file.as_ref().expect("assigned above");
             let path = script_path(folder, file)?;
@@ -1164,7 +1170,7 @@ impl Layout {
         }
         Ok(saved)
     }
-    fn scripts_mut(&mut self) -> impl Iterator<Item = &mut Script> {
+    pub fn scripts_mut(&mut self) -> impl Iterator<Item = &mut Script> {
         self.settings
             .scripts
             .iter_mut()
