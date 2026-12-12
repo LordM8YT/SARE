@@ -914,9 +914,15 @@ impl WorldLook {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Script {
     pub name: String,
-    /// Lua source text.
-    #[serde(default)]
+    /// Lua or JavaScript source text. In a saved world it lives in
+    /// [`Script::file`] instead, and reading the layout fills it in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    /// The script's own file in the world folder (`scripts/...lua` or
+    /// `.js`), so creators edit it in VS Code or any editor. Worlds saved
+    /// before kept the text in `source`; saving moves it to a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     /// Off: kept, but not run.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub enabled: bool,
@@ -943,9 +949,18 @@ impl Script {
         Self {
             name: name.into(),
             source: source.into(),
+            file: None,
             enabled: true,
             language: Self::LUA.into(),
             extra: Map::new(),
+        }
+    }
+    /// The file extension for its language.
+    pub fn extension(&self) -> &'static str {
+        if self.is_javascript() {
+            "js"
+        } else {
+            "lua"
         }
     }
     pub fn is_javascript(&self) -> bool {
@@ -1057,15 +1072,103 @@ impl Layout {
         written.version = version;
         Ok(serde_json::to_string_pretty(&written)? + "\n")
     }
+    /// Read a saved layout and the script files beside it (see
+    /// [`Script::file`]).
     pub fn read(path: &std::path::Path) -> Result<Self> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        Self::from_json(&text).with_context(|| format!("in {}", path.display()))
+        let mut layout =
+            Self::from_json(&text).with_context(|| format!("in {}", path.display()))?;
+        layout.read_script_files(path.parent().unwrap_or(std::path::Path::new(".")))?;
+        Ok(layout)
     }
     /// Write atomically: a temporary file next to `path`, then a rename, so
-    /// a crash mid-save never leaves a half-written layout behind.
+    /// a crash mid-save never leaves a half-written layout behind. Scripts
+    /// go to their own files first (see [`Layout::write_script_files`]).
     pub fn write(&self, path: &std::path::Path) -> Result<()> {
-        write_atomic(path, self.to_json()?.as_bytes())
+        let folder = path.parent().unwrap_or(std::path::Path::new("."));
+        let saved = self.write_script_files(folder)?;
+        write_atomic(path, saved.to_json()?.as_bytes())
+    }
+    /// Fill every script's `source` from its file in `folder`.
+    pub fn read_script_files(&mut self, folder: &std::path::Path) -> Result<()> {
+        for script in self.scripts_mut() {
+            let Some(file) = &script.file else { continue };
+            let path = script_path(folder, file)?;
+            let bytes = std::fs::read(&path)
+                .with_context(|| format!("reading the script {}", path.display()))?;
+            ensure!(
+                bytes.len() <= Script::MAX_SOURCE,
+                "the script {file} is bigger than {} KiB",
+                Script::MAX_SOURCE / 1024
+            );
+            script.source = String::from_utf8(bytes)
+                .with_context(|| format!("the script {file} is not UTF-8 text"))?;
+        }
+        Ok(())
+    }
+    /// Write each script's text to its file in `folder` (a new one under
+    /// `scripts/` for scripts that have none yet, named after the object
+    /// and the script) and return the layout to save: the same, with
+    /// `file` set and no `source`. Files whose text is unchanged are not
+    /// touched, so an editor that has them open sees no change.
+    pub fn write_script_files(&self, folder: &std::path::Path) -> Result<Self> {
+        let mut saved = self.clone();
+        let names: HashMap<NodeId, String> =
+            self.nodes.iter().map(|n| (n.id, n.name.clone())).collect();
+        let mut taken: std::collections::HashSet<String> = saved
+            .all_scripts()
+            .iter()
+            .filter_map(|(_, s)| s.file.as_ref().map(|f| f.to_lowercase()))
+            .collect();
+        // A copied object or script points at the same file as its original:
+        // the first keeps it, the copy gets a file of its own.
+        let mut used = std::collections::HashSet::new();
+        let mut assign = |owner: Option<&str>, script: &mut Script| {
+            if let Some(file) = &script.file {
+                if used.insert(file.to_lowercase()) {
+                    return;
+                }
+            }
+            let base = match owner {
+                Some(object) => {
+                    format!("scripts/{}/{}", file_name(object), file_name(&script.name))
+                }
+                None => format!("scripts/{}", file_name(&script.name)),
+            };
+            let mut file = format!("{base}.{}", script.extension());
+            let mut n = 2;
+            while !taken.insert(file.to_lowercase()) {
+                file = format!("{base}-{n}.{}", script.extension());
+                n += 1;
+            }
+            used.insert(file.to_lowercase());
+            script.file = Some(file);
+        };
+        for script in &mut saved.settings.scripts {
+            assign(None, script);
+        }
+        for node in &mut saved.nodes {
+            let owner = names.get(&node.id).cloned().unwrap_or_default();
+            for script in &mut node.scripts {
+                assign(Some(&owner), script);
+            }
+        }
+        for script in saved.scripts_mut() {
+            let file = script.file.as_ref().expect("assigned above");
+            let path = script_path(folder, file)?;
+            if std::fs::read(&path).ok().as_deref() != Some(script.source.as_bytes()) {
+                write_atomic(&path, script.source.as_bytes())?;
+            }
+            script.source.clear();
+        }
+        Ok(saved)
+    }
+    fn scripts_mut(&mut self) -> impl Iterator<Item = &mut Script> {
+        self.settings
+            .scripts
+            .iter_mut()
+            .chain(self.nodes.iter_mut().flat_map(|n| n.scripts.iter_mut()))
     }
     /// Every script in the world, in order: the world's own first (None),
     /// then each object's (its id).
@@ -1194,6 +1297,9 @@ impl Layout {
                 script.name,
                 Script::MAX_SOURCE / 1024
             );
+            if let Some(file) = &script.file {
+                script_path(std::path::Path::new(""), file)?;
+            }
         }
         let groups: HashMap<NodeId, Option<NodeId>> = self
             .nodes
@@ -1385,6 +1491,46 @@ impl Layout {
 }
 
 /// Write `bytes` to `path` through a temporary file and a rename.
+/// A script file's place in `folder`: a plain relative path under
+/// `scripts/` ending in `.lua` or `.js`.
+pub fn script_path(folder: &std::path::Path, file: &str) -> Result<std::path::PathBuf> {
+    let path = std::path::Path::new(file);
+    ensure!(
+        path.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+            && path.starts_with("scripts")
+            && matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("lua" | "js")
+            )
+            && file.len() <= 200,
+        "the script file {file} must be a .lua or .js file inside the world's scripts folder"
+    );
+    Ok(folder.join(path))
+}
+/// A name as a file name: letters, digits, `-` and `_`; anything else
+/// becomes `-`.
+fn file_name(name: &str) -> String {
+    let clean: String = name
+        .trim()
+        .chars()
+        .take(48)
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let clean = clean.trim_matches('-').to_string();
+    if clean.is_empty() {
+        "script".into()
+    } else {
+        clean
+    }
+}
+
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     let folder = path.parent().unwrap_or(std::path::Path::new("."));
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
@@ -1591,6 +1737,80 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn scripts_are_saved_as_their_own_files() {
+        let dir = std::env::temp_dir().join(format!("sare-script-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join(FILE);
+        let mut layout = Layout::default();
+        layout.settings.scripts = vec![Script::new("Welcome message", "print('hi')")];
+        let id = layout.allocate_id();
+        let mut door = Node::group(id, "Front Door");
+        let mut js = Script::new("Opener", "world.on('use', () => {})");
+        js.language = Script::JAVASCRIPT.into();
+        door.scripts = vec![js];
+        layout.nodes.push(door.clone());
+        // A copy of the door, as Duplicate makes it after a save.
+        layout.write(&path).unwrap();
+        let mut read = Layout::read(&path).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("scripts/Welcome-message.lua")).unwrap(),
+            "print('hi')"
+        );
+        assert_eq!(
+            read.nodes[0].scripts[0].file.as_deref(),
+            Some("scripts/Front-Door/Opener.js")
+        );
+        assert_eq!(read.nodes[0].scripts[0].source, "world.on('use', () => {})");
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("print('hi')"), "no source in layout.json");
+        // Editing the file (in VS Code) is what the next read sees.
+        std::fs::write(dir.join("scripts/Welcome-message.lua"), "print('edited')").unwrap();
+        assert_eq!(
+            Layout::read(&path).unwrap().settings.scripts[0].source,
+            "print('edited')"
+        );
+        // A copy pointing at the same file gets its own file on save.
+        let mut copy = read.nodes[0].clone();
+        copy.id = read.allocate_id();
+        copy.scripts[0].source = "// copy".into();
+        read.nodes.push(copy);
+        read.write(&path).unwrap();
+        let again = Layout::read(&path).unwrap();
+        assert_eq!(
+            again.nodes[1].scripts[0].file.as_deref(),
+            Some("scripts/Front-Door/Opener-2.js")
+        );
+        assert_eq!(
+            again.nodes[0].scripts[0].source,
+            "world.on('use', () => {})"
+        );
+        assert_eq!(again.nodes[1].scripts[0].source, "// copy");
+        // Old worlds with the text inside layout.json still read.
+        let mut old = Layout::default();
+        old.settings.scripts = vec![Script::new("Old", "print('old')")];
+        std::fs::write(&path, old.to_json().unwrap()).unwrap();
+        assert_eq!(
+            Layout::read(&path).unwrap().settings.scripts[0].source,
+            "print('old')"
+        );
+        // Files outside scripts/ are refused.
+        for bad in [
+            "../evil.lua",
+            "scripts/../../x.lua",
+            "content.json",
+            "scripts/a.exe",
+            "/scripts/a.lua",
+        ] {
+            let mut layout = Layout::default();
+            let mut script = Script::new("Bad", "");
+            script.file = Some(bad.into());
+            layout.settings.scripts = vec![script];
+            assert!(layout.validate().is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

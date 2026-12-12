@@ -17,7 +17,7 @@ const KEEP_WORLDS: usize = 8;
 const COMPLETE: &str = ".complete";
 /// What a content pack may hold: scenes, textures, data and scripts.
 const EXTENSIONS: &[&str] = &[
-    "glb", "gltf", "bin", "png", "jpg", "jpeg", "ktx2", "json", "lua", "md", "txt",
+    "glb", "gltf", "bin", "png", "jpg", "jpeg", "ktx2", "json", "lua", "js", "md", "txt",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

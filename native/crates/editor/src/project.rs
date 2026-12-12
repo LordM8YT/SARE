@@ -174,8 +174,8 @@ impl Project {
         let parsed: Manifest = serde_json::from_value(manifest.clone())
             .context("the world settings cannot be saved")?;
         check(&parsed)?;
-        let layout_text = document.layout.to_json()?;
-        write_atomic(&self.layout_path(), layout_text.as_bytes())?;
+        // Scripts go to their own files under scripts/ (Layout::write).
+        document.layout.write(&self.layout_path())?;
         write_atomic(
             &self.folder.join(MANIFEST),
             (serde_json::to_string_pretty(&manifest)? + "\n").as_bytes(),
