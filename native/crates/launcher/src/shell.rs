@@ -385,9 +385,13 @@ fn tint(seed: &str, value: f32, saturation: f32) -> Color32 {
     Color32::from_rgb(rgb[0], rgb[1], rgb[2])
 }
 
+/// The built-in Testbed has no pack folder, so its cover ships in the client:
+/// a real capture of the Testbed world, 800 x 450.
+const TESTBED_COVER: &[u8] = include_bytes!("../assets/covers/testbed.png");
+
 /// Cover images, loaded the first time a card is drawn and kept until the
 /// worlds are scanned again. A pack can ship `cover.png` (16:9 works best);
-/// without one it gets a generated gradient.
+/// the Testbed's is built in; anything else gets a generated gradient.
 #[derive(Default)]
 pub struct Covers {
     textures: HashMap<String, (egui::TextureHandle, bool)>,
@@ -425,11 +429,14 @@ impl Covers {
         if let Some(found) = self.textures.get(&experience.id) {
             return found.clone();
         }
-        let own = experience
-            .pack_folder()
-            .map(|folder| folder.join("cover.png"))
-            .filter(|path| path.is_file())
-            .and_then(|path| crate::artwork::load(&path).ok());
+        let own = match experience.kind {
+            Kind::Testbed => crate::artwork::load_bytes(TESTBED_COVER).ok(),
+            _ => experience
+                .pack_folder()
+                .map(|folder| folder.join("cover.png"))
+                .filter(|path| path.is_file())
+                .and_then(|path| crate::artwork::load(&path).ok()),
+        };
         let is_own = own.is_some();
         let texture = ctx.load_texture(
             format!("cover-{}", experience.id),
