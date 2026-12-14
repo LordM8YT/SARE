@@ -7,7 +7,16 @@ pub fn load(path: &Path) -> anyhow::Result<egui::ColorImage> {
         path.metadata()?.len() <= 24 * 1024 * 1024,
         "Choose a PNG smaller than 24 MiB"
     );
-    let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?));
+    decode(BufReader::new(File::open(path)?))
+}
+
+/// Decode a PNG that ships inside the client (for example the Testbed cover).
+pub fn load_bytes(bytes: &[u8]) -> anyhow::Result<egui::ColorImage> {
+    decode(std::io::Cursor::new(bytes))
+}
+
+fn decode<R: std::io::BufRead + std::io::Seek>(source: R) -> anyhow::Result<egui::ColorImage> {
+    let mut decoder = png::Decoder::new(source);
     decoder.set_limits(png::Limits {
         bytes: 64 * 1024 * 1024,
     });

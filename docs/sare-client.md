@@ -25,7 +25,10 @@ font families because Inter has glyphs in the same private-use range, so put
 icons in buttons as a separate part: `Button::new((shell::icon(..), "Label"))`.
 Colours are in `shell::palette`: neutral greys, gold only for the main action
 and the active page. A content pack can ship `cover.png` (16:9) as its card
-image; without one it gets a generated gradient.
+image; the built-in Testbed's cover ships in the client
+(`launcher/assets/covers/testbed.png`). Anything else gets a generated gradient.
+Covers are real captures of the world, never painted or AI-made pictures of
+gameplay that is not there.
 
 ## Data rules
 

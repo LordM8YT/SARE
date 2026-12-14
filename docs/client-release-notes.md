@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Version 0.61.0 — SARE Studio update:
+- SARE Client: real cover pictures. SARE Testbed, Gameplay Sample, Obstacle Course and Racing Track now show a picture of the actual world (captured in SARE) on Home, in Library and in Create, instead of a coloured placeholder.
 - Discover: credit for creators. Every world shows *by <name>*; click the name to see all of that creator's worlds. Worlds published from SARE Studio get a seal, because they are tied to the creator's SARE ID, so nobody can put their world on your page by using your name. Profile › Published to Discover lists the worlds you published.
 - Mods › Download cache now also lists the worlds you downloaded from servers, with their size, and *Delete downloaded server worlds* frees the space (they download again when you join that server).
 - Discover: one-click Play. A shared world you do not have yet now has a big Play button that downloads it, installs it and starts it, with a progress bar (MiB of MiB) while it downloads. Install only is still there, Update & play updates an older copy, and installed worlds play straight from Discover.
