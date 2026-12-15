@@ -58,8 +58,9 @@ pub struct Entry {
     /// the signature. Empty for the community list, which cannot prove it.
     #[serde(default)]
     pub owner: String,
-    /// Marketplace price in real money (docs/MARKETPLACE.md). Nothing can
-    /// be bought yet, so Discover shows it as "Coming soon".
+    /// Marketplace price in real money (docs/MARKETPLACE.md). Discover sells
+    /// it through the directory when it has a price in a currency Checkout
+    /// offers, and shows "Coming soon" otherwise.
     #[serde(default)]
     pub price: Option<sa_net::market::Price>,
     /// Only worlds are listed; other kinds are for later marketplace steps.
@@ -385,6 +386,27 @@ fn unpack(zip: &[u8], target: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The price Discover sells `entry` at today, such as `49 kr`, or `None`
+/// when it has none in a currency Checkout offers (decision 6: NOK only).
+pub fn for_sale(entry: &Entry) -> Option<String> {
+    let price = entry.price.as_ref()?;
+    sa_net::market::SELLING_CURRENCIES
+        .iter()
+        .find_map(|&currency| price.get(currency).map(|a| currency.format(a)))
+}
+/// The bought copy of a paid `entry`, installed like a free world from the
+/// directory's short-lived `link`.
+pub fn bought(entry: &Entry, link: &sa_net::market::DownloadLink) -> Entry {
+    Entry {
+        price: None,
+        download: link.url.clone(),
+        sha256: link.sha256.clone(),
+        bytes: link.bytes,
+        version: link.version.clone(),
+        ..entry.clone()
+    }
+}
+
 /// Download, check and install `entry` into `content/<id>`.
 #[cfg(test)]
 pub fn install(entry: &Entry, content: &Path) -> Result<PathBuf, String> {
@@ -397,7 +419,7 @@ pub fn install_counted(
     received: &AtomicU64,
 ) -> Result<PathBuf, String> {
     if entry.price.is_some() {
-        return Err(format!("{} is not for sale yet.", entry.name));
+        return Err(format!("Buy {} first.", entry.name));
     }
     if state(entry, content) == State::Conflict {
         return Err(format!(
@@ -511,8 +533,32 @@ mod tests {
         assert_eq!(worlds[0].price.unwrap().label(), "49 kr · €4.49");
         let temp = Temp::new("priced");
         let err = install(&worlds[0], &temp.0).unwrap_err();
-        assert!(err.contains("not for sale yet"), "{err}");
+        assert!(err.contains("Buy Paid first"), "{err}");
         assert!(!temp.0.join("paid").exists());
+        // Sold in NOK only for now; a euro-only price is not for sale yet.
+        assert_eq!(for_sale(&worlds[0]).unwrap(), "49 kr");
+        let mut euro = worlds[0].clone();
+        euro.price = Some(sa_net::market::Price {
+            nok: None,
+            eur: Some(449),
+            usd: None,
+        });
+        assert_eq!(for_sale(&euro), None);
+        // The bought copy installs like a free world from the private link.
+        let link = sa_net::market::DownloadLink {
+            url: "https://bucket.example/paid.zip".into(),
+            sha256: "c".repeat(64),
+            bytes: 99,
+            version: "2".into(),
+            expires: 1,
+        };
+        let copy = bought(&worlds[0], &link);
+        assert_eq!(copy.price, None);
+        assert_eq!(
+            (copy.download.as_str(), copy.bytes),
+            (link.url.as_str(), 99)
+        );
+        assert_eq!((copy.version.as_str(), copy.name.as_str()), ("2", "Paid"));
     }
 
     #[test]
