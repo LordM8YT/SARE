@@ -216,7 +216,7 @@ Rules checked when a product is submitted:
 | **M0** | Stripe account for the ENK with Connect (Express) and Stripe Tax, MVA registration and VAT plan with an accountant, creator and buyer terms. No code (Patrick) | — |
 | **M1** | Product schema: price (minor units + currency), license, previews, `kind` (asset/world/script). Catalog and Client show prices as "Coming soon"; nothing can be bought yet. **Done:** `sa_net::market`, see [community/README.md](../community/README.md#priced-worlds-sare-marketplace-preview) | — |
 | **M2** | Directory: private bucket for paid ZIPs and purchase records (no separate database needed), signed short-lived download links, admin grant. **Done:** `sa_net::market`, `sa_net::s3`, see [sare-directory.md](sare-directory.md#marketplace-downloads) | M1 |
-| **M3** | Checkout: Buy button opens Stripe Checkout with the SARE ID owner tag; signed Stripe webhook writes entitlements; refunds and chargebacks revoke | M0, M2 |
+| **M3** | Checkout: Buy button opens Stripe Checkout with the SARE ID owner tag; signed Stripe webhook writes entitlements; refunds and chargebacks revoke. **Webhook done** (`sa_net::stripe`, `POST /v1/market/stripe`); Checkout endpoint and Buy button next | M0, M2 |
 | **M4** | Studio: "Sell" in the Publish window (price, license, previews), creator onboarding to Stripe Express, review queue for first 3 products | M3 |
 | **M5** | Client: **Library** of purchases, re-download and updates, recovery code for the SARE ID | M3 |
 | **M6** | Trust & safety: report reasons, DMCA page, takedown and payout hold, script scan on submit (should land before M3 goes live) | M2 |

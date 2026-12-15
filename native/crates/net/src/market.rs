@@ -163,6 +163,15 @@ pub struct Purchase {
     pub active: bool,
     pub updated: u64,
 }
+/// Who an order (Stripe PaymentIntent) belongs to, `orders/<order>.json`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct OrderRecord {
+    pub owner: String,
+    pub product: String,
+    /// Set by a full refund or a chargeback; the order is never granted again.
+    pub revoked: bool,
+    pub updated: u64,
+}
 /// The current file of a paid product, `products/<product>.json`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProductFile {
@@ -351,6 +360,8 @@ mod service {
     pub struct Market {
         blobs: Box<dyn Blobs>,
         admins: HashSet<String>,
+        /// The webhook signing secret (`whsec_...`) once Stripe is set up.
+        stripe_webhook_secret: Option<String>,
     }
     impl Market {
         /// `admins` are friend codes that may grant and revoke by hand.
@@ -361,7 +372,32 @@ mod service {
                     .into_iter()
                     .filter_map(|c| crate::directory::normalize_code(&c))
                     .collect(),
+                stripe_webhook_secret: None,
             }
+        }
+        /// Accept Stripe webhooks signed with `secret` (`STRIPE_WEBHOOK_SECRET`).
+        pub fn with_stripe_webhook(mut self, secret: String) -> Self {
+            self.stripe_webhook_secret = Some(secret);
+            self
+        }
+        /// Whether Stripe webhooks are accepted.
+        pub fn takes_stripe(&self) -> bool {
+            self.stripe_webhook_secret.is_some()
+        }
+        /// A Stripe webhook: check the `Stripe-Signature` header against the
+        /// raw body, then apply the event.
+        pub fn stripe_webhook(
+            &self,
+            payload: &[u8],
+            signature: &str,
+            now: u64,
+        ) -> Result<String, String> {
+            let secret = self
+                .stripe_webhook_secret
+                .as_deref()
+                .ok_or("This directory does not take Stripe payments")?;
+            crate::stripe::verify_signature(payload, signature, secret, now)?;
+            self.apply_stripe(&crate::stripe::parse_event(payload)?, now)
         }
         fn purchase_key(owner: &str, product: &str) -> String {
             format!("purchases/{owner}/{product}.json")
@@ -445,6 +481,75 @@ mod service {
                 "Purchase granted".into()
             })
         }
+        fn order_key(order: &str) -> Result<String, String> {
+            if order.is_empty()
+                || order.len() > 100
+                || !order.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                return Err("Invalid order reference".into());
+            }
+            Ok(format!("orders/{order}.json"))
+        }
+        /// Apply a Stripe webhook event whose signature was already checked
+        /// (step M3). A paid Checkout grants the product and remembers the
+        /// order in `orders/<payment intent>.json`, so a later full refund or
+        /// chargeback can find and revoke it. Stripe retries and may deliver
+        /// out of order: a revoked order is never granted again by a late
+        /// "paid" event.
+        pub fn apply_stripe(
+            &self,
+            event: &crate::stripe::Event,
+            now: u64,
+        ) -> Result<String, String> {
+            use crate::stripe::Event;
+            match event {
+                Event::Paid {
+                    order,
+                    owner,
+                    product,
+                    ..
+                } => {
+                    let key = Self::order_key(order)?;
+                    if !valid_owner(owner) || !crate::resources::valid_pack_id(product) {
+                        return Err("Invalid owner or product in Checkout metadata".into());
+                    }
+                    if let Some(record) = self.order_record(&key)? {
+                        if record.revoked {
+                            return Ok(format!("Order {order} was already revoked"));
+                        }
+                    }
+                    let record = OrderRecord {
+                        owner: owner.clone(),
+                        product: product.clone(),
+                        revoked: false,
+                        updated: now,
+                    };
+                    let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+                    self.blobs.put(&key, &data)?;
+                    self.set_purchase(owner, product, order, true, now)?;
+                    Ok(format!("Granted {product}"))
+                }
+                Event::Refunded { order } | Event::Disputed { order } => {
+                    let key = Self::order_key(order)?;
+                    let Some(mut record) = self.order_record(&key)? else {
+                        return Ok(format!("No purchase for order {order}"));
+                    };
+                    record.revoked = true;
+                    record.updated = now;
+                    let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+                    self.blobs.put(&key, &data)?;
+                    self.set_purchase(&record.owner, &record.product, order, false, now)?;
+                    Ok(format!("Revoked {}", record.product))
+                }
+                Event::Ignored(kind) => Ok(format!("Ignored {kind}")),
+            }
+        }
+        fn order_record(&self, key: &str) -> Result<Option<OrderRecord>, String> {
+            Ok(self
+                .blobs
+                .get(key)?
+                .and_then(|data| serde_json::from_slice(&data).ok()))
+        }
     }
 
     #[cfg(test)]
@@ -521,6 +626,64 @@ mod service {
             assert!(market
                 .download(&download(&buyer, "harbour-rp", now), now)
                 .is_err());
+        }
+
+        #[test]
+        fn stripe_events_grant_and_revoke_once() {
+            use crate::stripe::Event;
+            let (market, _, _) = setup();
+            let owner = crate::worlds::owner_of(&sare_id("buyer secret").verifying_key());
+            let now = 1_800_000_000;
+            let paid = Event::Paid {
+                session: "cs_test_1".into(),
+                order: "pi_1".into(),
+                owner: owner.clone(),
+                product: "harbour-rp".into(),
+                currency: "nok".into(),
+                subtotal: 3920,
+                total: 4900,
+            };
+            assert_eq!(
+                market.apply_stripe(&paid, now).unwrap(),
+                "Granted harbour-rp"
+            );
+            assert!(market.owns(&owner, "harbour-rp").unwrap());
+            // Stripe retries are harmless.
+            market.apply_stripe(&paid, now).unwrap();
+            assert!(market.owns(&owner, "harbour-rp").unwrap());
+            let refund = Event::Refunded {
+                order: "pi_1".into(),
+            };
+            assert_eq!(
+                market.apply_stripe(&refund, now).unwrap(),
+                "Revoked harbour-rp"
+            );
+            assert!(!market.owns(&owner, "harbour-rp").unwrap());
+            // A late "paid" retry never brings a refunded purchase back.
+            market.apply_stripe(&paid, now + 5).unwrap();
+            assert!(!market.owns(&owner, "harbour-rp").unwrap());
+            // Unknown orders, disputes and bad metadata.
+            let dispute = Event::Disputed {
+                order: "pi_unknown".into(),
+            };
+            assert!(market
+                .apply_stripe(&dispute, now)
+                .unwrap()
+                .starts_with("No purchase"));
+            let bad = Event::Paid {
+                session: "cs_test_2".into(),
+                order: "pi_2".into(),
+                owner: "not-a-tag".into(),
+                product: "harbour-rp".into(),
+                currency: "nok".into(),
+                subtotal: 3920,
+                total: 4900,
+            };
+            assert!(market.apply_stripe(&bad, now).is_err());
+            let traversal = Event::Refunded {
+                order: "../x".into(),
+            };
+            assert!(market.apply_stripe(&traversal, now).is_err());
         }
 
         #[test]
