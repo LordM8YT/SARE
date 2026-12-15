@@ -28,3 +28,7 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: SARE_MARKET_RETURN_URL
+        sync: false
