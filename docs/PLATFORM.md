@@ -8,7 +8,7 @@ direction, what already exists, and what comes next. It is a plan, not a
 promise of dates. The [clean-room rules](../AGENTS.md) apply to every step: no
 Rockstar files, no code from the game executable or decompiled sources, and
 SARE itself stays free. Paid items may come later, always priced openly in real
-money and never through a virtual currency.
+money and never through a virtual currency (see the [marketplace plan](MARKETPLACE.md)).
 
 ## Where SARE stands today
 
