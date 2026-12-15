@@ -28,45 +28,82 @@ For comparison (December 2026): Roblox keeps roughly 70 % of what developers
 earn, Steam and the Unity Asset Store 30 %, Epic's Fab 12 %. SARE at 5–10 % is
 the cheapest place to sell.
 
-Example, a script priced at **100 kr** to a buyer in Norway (25 % MVA; numbers
-are rough and depend on the provider chosen in step M0):
+Example, a script priced at **100 kr** to a buyer in Norway (25 % MVA;
+Stripe's fees are rough and depend on card and country):
 
 | Line | Amount |
 | --- | --- |
 | Buyer pays | 100.00 kr |
-| VAT (collected and paid by the provider) | −20.00 kr |
+| MVA (SARE reports and pays it) | −20.00 kr |
 | Price excluding VAT | 80.00 kr |
-| Provider fee (about 5 % + card fee) | about −6.50 kr |
+| Stripe card fee (about 1.5–3 % + a fixed part) | about −4.50 kr |
+| Stripe Tax and Connect fees | about −1.00 kr |
 | SARE 5 % | −4.00 kr |
-| **Creator receives** | **about 69.50 kr** |
+| **Creator receives** | **about 70.50 kr** |
 
-## Why a merchant of record
+## Payments: Stripe Connect (decided 2026-12-15)
 
-Selling digital content to consumers in Norway, the EU and elsewhere means
-collecting VAT in the buyer's country, handling refunds and chargebacks, and
-paying sellers in many countries. In the EU, a platform that sells other
-people's electronic services in its own checkout is normally treated as the
-seller for VAT purposes. SARE should not hold buyers' money or run VAT
-returns, so it should use a **merchant of record** (MoR): a provider that is
-the legal seller, collects and pays VAT, handles chargebacks and pays out to
-creators.
+Patrick chose **Stripe**. With Stripe Connect, SARE's ENK is the seller in
+the checkout and pays creators their share. That means SARE, not a
+provider, is responsible for VAT and disputes, so this has to be set up with
+care:
 
-Candidates (verify current terms in step M0):
+- **Stripe Checkout** shows the final price with VAT in NOK, EUR or USD.
+  **Stripe Tax** works out the VAT for the buyer's country.
+- **VAT is SARE's job.** In the EU, a platform that sells other people's
+  digital products in its own checkout is normally treated as the seller for
+  VAT. So SARE's ENK must be registered for MVA in Norway (needed once sales
+  pass 50,000 kr in 12 months), register for the EU's non-Union OSS scheme
+  for EU buyers, and check US state sales tax with Stripe Tax as sales grow.
+  An accountant should confirm this before launch.
+- **Creators** connect a **Stripe Express** account from Studio. Stripe
+  checks their identity and pays out to their bank. SARE never stores bank
+  details.
+- **Each sale** uses *separate charges and transfers*: the buyer pays SARE's
+  platform account through Checkout, and the creator's share is sent with a
+  Transfer afterwards. Stripe's planner (2026-12-15) defaults marketplaces to
+  destination charges, but with Stripe Tax the VAT would then land on the
+  creator's account and have to be pulled back with a transfer reversal on
+  every sale. Separate transfers avoid that, and let SARE wait out the
+  **48-hour refund window** before paying the creator.
+- **Transfer amount** = price excluding VAT (`amount_subtotal`) − SARE's cut
+  (5 %, later 10 %) − the Stripe fees for that payment. SARE keeps the rest
+  and pays the VAT from it.
 
-| Provider | Merchant of record | Split payouts to many creators | Notes |
-| --- | --- | --- | --- |
-| **Tebex** | Yes | Yes, through Tebex Wallet (used by BuiltByBit for split payments) | Known to FiveM and Minecraft creators. Standard platform fee 5 % (FiveM stores 15 %). Payout every 7 days |
-| Stripe Connect | No (SARE or each creator is the seller) | Yes, built for marketplaces | Cheapest and most flexible, but SARE would own VAT and disputes. Only an option once SARE is a registered company with an accountant |
-| Paddle / Lemon Squeezy | Yes | Not designed for many independent sellers | Fits selling SARE's own things, not a marketplace |
+- **Refunds and chargebacks** come back through Stripe webhooks, revoke the
+  purchase and reverse the creator's transfer.
+- **Stripe Managed Payments** (Stripe's own merchant of record, 2026) would
+  take VAT off SARE's hands, but it is not clear that it supports
+  marketplaces with Connect. Ask Stripe; if it does, switch to it.
 
-**Recommendation:** Tebex first, if they confirm that a third-party
-marketplace can split each sale between the creator's wallet and SARE.
-Otherwise Stripe Connect, but only after SARE is a company with VAT handled.
+### Stripe integration plan (from Stripe's planner, 2026-12-15)
+
+| Choice | Setting |
+| --- | --- |
+| Platform type | Marketplace, SARE is merchant of record. Never `on_behalf_of` |
+| Creators | Accounts v2 with `configuration.recipient` and the `stripe_balance.stripe_transfers` capability, `dashboard: express`, `fees_collector` and `losses_collector` = `application`. Not the legacy `type: express` |
+| Cross-border | Norway is in the EEA, so creators in 100+ countries can be paid out |
+| Onboarding | Stripe-hosted Account Link opened in the browser from Studio (embedded onboarding needs a web page, which SARE does not have yet). Check `stripe_transfers` status before any transfer |
+| Creator dashboard | Express Dashboard through a login link |
+| Charges | Checkout Session on the platform account, `automatic_tax` on, product tax code for downloadable software or digital goods |
+| Fee | Transfer less than the charge (no `application_fee_amount`, which does not work with separate transfers) |
+| Risk | SARE carries fraud and dispute losses: Radar for Platforms on from day one; accept loss liability under Connect platform profile before creating accounts |
+| Webhooks | `checkout.session.completed` grants the purchase; `charge.refunded` and `charge.dispute.created` revoke it and reverse the creator's transfer if it was already sent |
+| Keys | Development in a Stripe **sandbox**. `STRIPE_SECRET_KEY` (a restricted key) and `STRIPE_WEBHOOK_SECRET` only as secrets on Render, never in the repository |
+
+Dashboard steps for Patrick (M0): register the platform under Connect, fill in
+the business details and platform profile, set branding (name SARE, logo),
+accept loss liability, turn on Stripe Tax with Norway as origin, and create a
+sandbox for development.
+
+Alternatives considered: Tebex (merchant of record, used for FiveM; split
+payouts through Tebex Wallet) and Paddle / Lemon Squeezy (merchants of record,
+but not built for many independent sellers).
 
 ## What has to be true before the first sale
 
 1. **A legal seller-side entity.** Patrick needs a company (ENK or AS in
-   Norway) to sign with the provider, receive SARE's cut and publish terms.
+   Norway) to sign with Stripe, receive SARE's cut and publish terms.
 2. **Terms.** Creator terms (what may be sold, the cut, payouts, takedowns,
    tax responsibility for their own income) and buyer terms (refunds, what a
    license allows). Written in plain English, linked from Studio and Client.
@@ -93,14 +130,14 @@ marketplace adds three things next to it:
                ▼                                        ▼
      private bucket (R2/B2)  ◄── short-lived link ── entitlement check
                                                         ▲
-                         provider webhook (paid / refunded / chargeback)
+                         Stripe webhook    (paid / refunded / chargeback)
 ```
 
 - **Private storage.** Paid ZIPs go to a private bucket (Cloudflare R2 has no
   download fees; Backblaze B2 is an alternative). The directory hands out a
   signed link valid for a few minutes, only to a SARE ID that owns the item.
 - **Entitlements.** A small table: `(sare_id_owner_tag, product_id, order_id,
-  status)`. Written only by the provider's signed webhook, never by the client.
+  status)`. Written only by the signed Stripe webhook, never by the client.
   A refund or chargeback sets it to revoked.
 - **Persistent storage for the directory.** Today the directory keeps friends
   in memory and the free Render plan sleeps. Purchases must survive
@@ -111,12 +148,12 @@ marketplace adds three things next to it:
 ### Buying with a SARE ID
 
 SARE has no accounts or passwords, and that stays. At checkout, the client
-opens the provider's page with the buyer's SARE ID owner tag in the order
-metadata. The provider's webhook tells the directory "owner tag X bought
+opens Stripe Checkout with the buyer's SARE ID owner tag in the order
+metadata. The Stripe webhook tells the directory "owner tag X bought
 product Y". To download, the client signs a request with the same SARE ID key.
 If a player loses `identity.key` they lose their purchases, so step M5 adds a
-**recovery code** (shown once, like a 2FA backup code) and the provider's
-order e-mail as proof for manual restore.
+**recovery code** (shown once, like a 2FA backup code) and the Stripe receipt
+e-mail as proof for manual restore.
 
 ### Who needs to buy what
 
@@ -176,11 +213,11 @@ Rules checked when a product is submitted:
 
 | Step | What | Depends on |
 | --- | --- | --- |
-| **M0** | Decide provider and company, sign up, write creator and buyer terms. No code (Patrick) | — |
+| **M0** | Stripe account for the ENK with Connect (Express) and Stripe Tax, MVA registration and VAT plan with an accountant, creator and buyer terms. No code (Patrick) | — |
 | **M1** | Product schema: price (minor units + currency), license, previews, `kind` (asset/world/script). Catalog and Client show prices as "Coming soon"; nothing can be bought yet. **Done:** `sa_net::market`, see [community/README.md](../community/README.md#priced-worlds-sare-marketplace-preview) | — |
 | **M2** | Directory: private bucket for paid ZIPs and purchase records (no separate database needed), signed short-lived download links, admin grant. **Done:** `sa_net::market`, `sa_net::s3`, see [sare-directory.md](sare-directory.md#marketplace-downloads) | M1 |
-| **M3** | Checkout: Buy button opens provider checkout with the SARE ID owner tag; signed webhook writes entitlements; refunds and chargebacks revoke | M0, M2 |
-| **M4** | Studio: "Sell" in the Publish window (price, license, previews), creator onboarding to the provider's payout wallet, review queue for first 3 products | M3 |
+| **M3** | Checkout: Buy button opens Stripe Checkout with the SARE ID owner tag; signed Stripe webhook writes entitlements; refunds and chargebacks revoke | M0, M2 |
+| **M4** | Studio: "Sell" in the Publish window (price, license, previews), creator onboarding to Stripe Express, review queue for first 3 products | M3 |
 | **M5** | Client: **Library** of purchases, re-download and updates, recovery code for the SARE ID | M3 |
 | **M6** | Trust & safety: report reasons, DMCA page, takedown and payout hold, script scan on submit (should land before M3 goes live) | M2 |
 | **M7** | Ratings (buyers only) and creator replies, previews and demos on product pages | M5 |
@@ -192,13 +229,13 @@ the first step that needs M0 done.
 
 ## Decisions (Patrick, 2026-12-15)
 
-1. Seller entity: Patrick's Norwegian sole proprietorship (ENK) signs with the
-   provider.
+1. Seller entity: Patrick's Norwegian sole proprietorship (ENK) signs with
+   Stripe. Payment provider: **Stripe Connect** (Patrick, 2026-12-15).
 2. Currencies: **NOK, EUR and USD**. The creator sets a price in each (or one
    price converted once and shown rounded); the buyer always sees the final
    price in their currency before paying.
 3. The cut goes from 5 % to 10 % **12 months after the first sale**, announced
    at launch.
 4. Price range: **10 kr – 2,000 kr** (and about the same in EUR and USD).
-5. Refunds: within **48 hours** if the item does not work, handled by the
-   provider, on top of what the law requires.
+5. Refunds: within **48 hours** if the item does not work, refunded
+   through Stripe, on top of what the law requires.
