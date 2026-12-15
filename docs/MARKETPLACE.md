@@ -19,7 +19,7 @@ The [clean-room rules](../AGENTS.md) and the money rule apply to everything:
 | | |
 | --- | --- |
 | What can be sold | Assets (models, vehicles, clothing, props, textures, sounds), worlds (Studio worlds and content packs), scripts (server resources, Lua/JS) |
-| SARE's cut | **5 %** at launch. Later **10 %**, announced at launch with a fixed date (proposal: 12 months after the first sale), never raised without at least 3 months' notice |
+| SARE's cut | **5 %** at launch. Later **10 %**, announced at launch with a fixed date (12 months after the first sale), never raised without at least 3 months' notice |
 | What the cut is taken from | The price **excluding VAT** |
 | Payment provider fees | Paid by the sale, shown to the creator on every payout line |
 | Free publishing | Unchanged: free worlds stay on the existing [Publish to Discover](sare-directory.md#publish-to-discover) path |
@@ -190,11 +190,15 @@ Rules checked when a product is submitted:
 Steps M1, M2 and M6 can be built and tested without a payment provider. M3 is
 the first step that needs M0 done.
 
-## Open questions for Patrick
+## Decisions (Patrick, 2026-12-15)
 
-1. Is there (or will there be) a company to sign with Tebex or Stripe?
-2. Which currencies: NOK only at first, or NOK + EUR + USD?
-3. Date for switching from 5 % to 10 %: 12 months after launch?
-4. Minimum and maximum price (proposal: 10 kr – 2,000 kr)?
-5. Refund policy beyond the law (proposal: refund within 48 hours if the item
-   does not work, handled by the provider)?
+1. Seller entity: Patrick's Norwegian sole proprietorship (ENK) signs with the
+   provider.
+2. Currencies: **NOK, EUR and USD**. The creator sets a price in each (or one
+   price converted once and shown rounded); the buyer always sees the final
+   price in their currency before paying.
+3. The cut goes from 5 % to 10 % **12 months after the first sale**, announced
+   at launch.
+4. Price range: **10 kr – 2,000 kr** (and about the same in EUR and USD).
+5. Refunds: within **48 hours** if the item does not work, handled by the
+   provider, on top of what the law requires.
