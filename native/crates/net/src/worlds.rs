@@ -64,6 +64,47 @@ pub struct Action {
     /// Why, for a report.
     #[serde(default)]
     pub reason: String,
+    /// What kind of problem a report is about. Clients from before the
+    /// marketplace leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<ReportReason>,
+}
+/// The reasons Discover offers on its Report button (docs/MARKETPLACE.md).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportReason {
+    /// Ripped from another game or taken from someone without permission.
+    Stolen,
+    /// Breaks its own or someone else's license.
+    License,
+    /// Scripts or files that do harm.
+    Harmful,
+    /// Not what the listing says.
+    Misleading,
+    Other,
+}
+impl ReportReason {
+    pub const ALL: [ReportReason; 5] = [
+        ReportReason::Stolen,
+        ReportReason::License,
+        ReportReason::Harmful,
+        ReportReason::Misleading,
+        ReportReason::Other,
+    ];
+    /// How the Report button and the maintainers' issue name it.
+    pub fn label(self) -> &'static str {
+        match self {
+            ReportReason::Stolen => "Stolen or ripped content",
+            ReportReason::License => "License breach",
+            ReportReason::Harmful => "Harmful script or files",
+            ReportReason::Misleading => "Misleading listing",
+            ReportReason::Other => "Something else",
+        }
+    }
+    /// Reports maintainers should look at first.
+    pub fn urgent(self) -> bool {
+        matches!(self, ReportReason::Stolen | ReportReason::Harmful)
+    }
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -480,7 +521,7 @@ pub(crate) mod service {
                         .filter(|c| !c.is_control() || *c == '\n')
                         .take(500)
                         .collect();
-                    if reason.trim().is_empty() {
+                    if reason.trim().is_empty() && action.category.is_none() {
                         return Err("Say what is wrong with the world".into());
                     }
                     {
@@ -504,18 +545,28 @@ pub(crate) mod service {
                         .iter()
                         .find(|e| e.id == action.id)
                         .ok_or("That world is not in Discover")?;
+                    let kind = action.category.map_or("Report", |c| c.label());
+                    let urgent = if action.category.is_some_and(ReportReason::urgent) {
+                        "**Urgent:** hide it first (unpublish), then check. See docs/COPYRIGHT.md.\n\n"
+                    } else {
+                        ""
+                    };
+                    let said = if reason.trim().is_empty() {
+                        "(no details given)".to_string()
+                    } else {
+                        reason.trim().replace('\n', "\n> ")
+                    };
                     let body = format!(
-                        "World: `{}` ({}) version {}\nCreator tag: `{}`\nReporter tag: `{}`\n\n> {}\n\n\
+                        "{urgent}Reason: {kind}\nWorld: `{}` ({}) version {}\nCreator tag: `{}`\nReporter tag: `{}`\n\n> {said}\n\n\
                          To remove it, an admin unpublishes it, or deletes its entry from `worlds.json`.",
                         world.id,
                         world.name,
                         world.version,
                         world.owner,
                         owner,
-                        reason.trim().replace('\n', "\n> ")
                     );
                     self.store
-                        .report(&format!("Report: {} ({})", world.name, world.id), &body)?;
+                        .report(&format!("{kind}: {} ({})", world.name, world.id), &body)?;
                     Ok("Thanks; the report was sent to the SARE maintainers".into())
                 }
             }
@@ -965,6 +1016,7 @@ pub(crate) mod service {
                     action: kind,
                     id: id.into(),
                     reason: reason.into(),
+                    category: None,
                 },
             )
         }
@@ -1142,10 +1194,33 @@ pub(crate) mod service {
                     now,
                 )
                 .unwrap();
+            // A reason from the Report button needs no text.
+            let carol = sare_id("carol");
+            let mut stolen = Action {
+                key: hex(carol.verifying_key().as_bytes()),
+                time: now,
+                action: ActionKind::Report,
+                id: "hill-race".into(),
+                reason: String::new(),
+                category: Some(ReportReason::Stolen),
+            };
+            worlds.act(&sign_action(&carol, &stolen), now).unwrap();
             assert_eq!(
                 *memory.reports.lock().unwrap(),
-                ["Report: Hill Race (hill-race)"]
+                [
+                    "Report: Hill Race (hill-race)",
+                    "Stolen or ripped content: Hill Race (hill-race)"
+                ]
             );
+            // Old clients' requests (no category) still parse.
+            stolen.category = None;
+            let old: Action = serde_json::from_str(
+                &serde_json::to_string(&stolen)
+                    .unwrap()
+                    .replace(",\"category\":null", ""),
+            )
+            .unwrap();
+            assert_eq!(old.category, None);
             assert!(worlds
                 .act(&action(&bob, ActionKind::Report, "nothing", "x", now), now)
                 .is_err());

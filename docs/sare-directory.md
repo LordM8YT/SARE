@@ -251,6 +251,10 @@ owners download them.
 - `POST /v1/market/grant` with a signed `{"key", "time", "owner", "product",
   "order", "revoke"}` lets an admin (`SARE_WORLDS_ADMINS`) give or take back a
   product by hand. Stripe's webhook will record purchases in step M3.
+- `POST /v1/market/takedown` with a signed `{"key", "time", "product",
+  "reason", "restore"}` lets an admin take a product down after a valid
+  report or [copyright claim](COPYRIGHT.md) (`takedowns/<id>.json`), or
+  restore it. While it is down, downloads are refused and payouts are held.
 
 ### Set it up on Render
 

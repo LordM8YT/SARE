@@ -154,6 +154,27 @@ pub struct Grant {
     #[serde(default)]
     pub revoke: bool,
 }
+/// What a directory admin signs to take a product down after a valid
+/// report or copyright claim (or to restore it). While it is down nobody
+/// gets a new download link and its creator's payouts are held (step M3).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Takedown {
+    pub key: String,
+    pub time: u64,
+    pub product: String,
+    /// Why, for the record, for example the report's issue number.
+    pub reason: String,
+    #[serde(default)]
+    pub restore: bool,
+}
+/// A takedown record, `takedowns/<product>.json` in the bucket.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TakedownRecord {
+    pub reason: String,
+    /// False once restored.
+    pub active: bool,
+    pub updated: u64,
+}
 /// One purchase record, `purchases/<owner>/<product>.json` in the bucket.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Purchase {
@@ -200,6 +221,12 @@ pub fn sign_download(
 }
 pub fn sign_grant(key: &ed25519_dalek::SigningKey, grant: &Grant) -> crate::directory::Signed {
     sign_value(key, grant)
+}
+pub fn sign_takedown(
+    key: &ed25519_dalek::SigningKey,
+    takedown: &Takedown,
+) -> crate::directory::Signed {
+    sign_value(key, takedown)
 }
 /// An owner tag as the catalog writes it: 32 lowercase hex digits.
 #[cfg_attr(not(feature = "directory"), allow(dead_code))]
@@ -406,12 +433,65 @@ mod service {
                 None => false,
             })
         }
+        /// Whether `product` is taken down. Step M3 holds the creator's
+        /// payouts for it while this is true.
+        pub fn taken_down(&self, product: &str) -> Result<bool, String> {
+            if !crate::resources::valid_pack_id(product) {
+                return Ok(false);
+            }
+            Ok(
+                match self.blobs.get(&format!("takedowns/{product}.json"))? {
+                    Some(data) => serde_json::from_slice::<TakedownRecord>(&data)
+                        .map(|t| t.active)
+                        // A record that cannot be read errs on the safe side.
+                        .unwrap_or(true),
+                    None => false,
+                },
+            )
+        }
+        /// Take a product down or restore it; directory admins only.
+        pub fn takedown(&self, signed: &Signed, now: u64) -> Result<String, String> {
+            let (request, key) = verify::<Takedown>(signed, |t| (&t.key, t.time), now)?;
+            if !self.admins.contains(&friend_code(&key)) {
+                return Err("Only directory admins can do that".into());
+            }
+            if !crate::resources::valid_pack_id(&request.product) {
+                return Err("Invalid product id".into());
+            }
+            let reason: String = request
+                .reason
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(300)
+                .collect();
+            if reason.trim().is_empty() && !request.restore {
+                return Err("Say why it is taken down".into());
+            }
+            let record = TakedownRecord {
+                reason,
+                active: !request.restore,
+                updated: now,
+            };
+            let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+            self.blobs
+                .put(&format!("takedowns/{}.json", request.product), &data)?;
+            Ok(if request.restore {
+                "The product is available again".into()
+            } else {
+                "The product is taken down; no new downloads, payouts held".into()
+            })
+        }
         /// A short-lived link to the product's current file, for its owner.
         pub fn download(&self, signed: &Signed, now: u64) -> Result<DownloadLink, String> {
             let (request, key) = verify::<Download>(signed, |d| (&d.key, d.time), now)?;
             let owner = crate::worlds::owner_of(&key);
             if !self.owns(&owner, &request.product)? {
                 return Err("You have not bought this".into());
+            }
+            if self.taken_down(&request.product)? {
+                return Err(
+                    "This item was taken down after a report and cannot be downloaded now".into(),
+                );
             }
             let file = self
                 .blobs
@@ -521,6 +601,46 @@ mod service {
             assert!(market
                 .download(&download(&buyer, "harbour-rp", now), now)
                 .is_err());
+        }
+
+        #[test]
+        fn takedowns_stop_downloads_until_restored() {
+            let (market, _, admin) = setup();
+            let buyer = sare_id("buyer secret");
+            let owner = crate::worlds::owner_of(&buyer.verifying_key());
+            let now = 1_800_000_000;
+            market
+                .set_purchase(&owner, "harbour-rp", "cs_test_1", true, now)
+                .unwrap();
+            let takedown = |key: &ed25519_dalek::SigningKey, reason: &str, restore| {
+                sign_takedown(
+                    key,
+                    &Takedown {
+                        key: crate::identity::hex(key.verifying_key().as_bytes()),
+                        time: now,
+                        product: "harbour-rp".into(),
+                        reason: reason.into(),
+                        restore,
+                    },
+                )
+            };
+            // Only admins, and only with a reason.
+            assert!(market.takedown(&takedown(&buyer, "x", false), now).is_err());
+            assert!(market.takedown(&takedown(&admin, " ", false), now).is_err());
+            assert!(!market.taken_down("harbour-rp").unwrap());
+            market
+                .takedown(&takedown(&admin, "Copyright claim #12", false), now)
+                .unwrap();
+            assert!(market.taken_down("harbour-rp").unwrap());
+            let err = market
+                .download(&download(&buyer, "harbour-rp", now), now)
+                .unwrap_err();
+            assert!(err.contains("taken down"), "{err}");
+            market.takedown(&takedown(&admin, "", true), now).unwrap();
+            assert!(!market.taken_down("harbour-rp").unwrap());
+            assert!(market
+                .download(&download(&buyer, "harbour-rp", now), now)
+                .is_ok());
         }
 
         #[test]
