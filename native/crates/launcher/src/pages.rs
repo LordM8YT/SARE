@@ -768,6 +768,13 @@ impl Launcher {
             return;
         };
         let asking = self.market_worker.is_some();
+        if asking {
+            // Nothing else repaints while the directory (which may need half
+            // a minute to wake up) answers.
+            ui.spinner();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(200));
+        }
         if matches!(state, State::Installed | State::Update) {
             if ui
                 .add_enabled(self.testbed_ready(), shell::play_button("Play"))
