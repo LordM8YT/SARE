@@ -11,6 +11,13 @@
 //! catalog on its branch `SARE_WORLDS_BRANCH` (default `worlds`).
 //! `SARE_WORLDS_ADMINS` lists friend codes, separated by commas, that may
 //! unpublish any world.
+//!
+//! The marketplace (docs/MARKETPLACE.md) is on when `SARE_MARKET_BUCKET` is
+//! set: paid files and purchase records go to that private S3-compatible
+//! bucket at `SARE_MARKET_ENDPOINT` (for Cloudflare R2
+//! `https://<account>.r2.cloudflarestorage.com`), region `SARE_MARKET_REGION`
+//! (default `auto`), with the access key `SARE_MARKET_KEY_ID` and
+//! `SARE_MARKET_SECRET`. `SARE_WORLDS_ADMINS` may also grant purchases.
 fn main() -> std::io::Result<()> {
     let address = std::env::args().nth(1).unwrap_or_else(|| {
         match std::env::var("PORT").ok().filter(|p| !p.trim().is_empty()) {
@@ -20,21 +27,53 @@ fn main() -> std::io::Result<()> {
     });
     let listener = std::net::TcpListener::bind(&address)?;
     println!("SARE directory listening on {}", listener.local_addr()?);
-    let var = |name| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-    match var("SARE_WORLDS_TOKEN") {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let admins: Vec<String> = var("SARE_WORLDS_ADMINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|c| c.trim().to_string())
+        .collect();
+    let worlds = match var("SARE_WORLDS_TOKEN") {
         Some(token) => {
             let repo = var("SARE_WORLDS_REPO").unwrap_or_else(|| "LordM8YT/SARE".into());
             let branch = var("SARE_WORLDS_BRANCH").unwrap_or_else(|| "worlds".into());
             let store = sa_net::worlds::GitHub::new(repo.trim(), branch.trim(), token.trim());
             println!("Publishing worlds to {}", store.catalog_url());
-            let admins = var("SARE_WORLDS_ADMINS").unwrap_or_default();
-            let admins = admins.split(',').map(|c| c.trim().to_string());
-            let worlds = sa_net::worlds::Worlds::new(Box::new(store), admins);
-            sa_net::directory::serve_with_worlds(listener, worlds)
+            Some(sa_net::worlds::Worlds::new(
+                Box::new(store),
+                admins.iter().cloned(),
+            ))
         }
         None => {
             println!("Publishing is off: SARE_WORLDS_TOKEN is not set");
-            sa_net::directory::serve(listener)
+            None
         }
-    }
+    };
+    let market = match var("SARE_MARKET_BUCKET") {
+        Some(bucket) => {
+            let need = |name: &str| {
+                var(name).ok_or_else(|| {
+                    std::io::Error::other(format!("SARE_MARKET_BUCKET is set but {name} is not"))
+                })
+            };
+            let bucket = sa_net::s3::Bucket {
+                endpoint: need("SARE_MARKET_ENDPOINT")?
+                    .trim()
+                    .trim_end_matches('/')
+                    .into(),
+                bucket: bucket.trim().into(),
+                region: var("SARE_MARKET_REGION").unwrap_or_else(|| "auto".into()),
+                key_id: need("SARE_MARKET_KEY_ID")?.trim().into(),
+                secret: need("SARE_MARKET_SECRET")?.trim().into(),
+            };
+            println!("Marketplace storage: {bucket:?}");
+            let blobs = sa_net::market::S3Blobs::new(bucket);
+            Some(sa_net::market::Market::new(Box::new(blobs), admins))
+        }
+        None => {
+            println!("The marketplace is off: SARE_MARKET_BUCKET is not set");
+            None
+        }
+    };
+    sa_net::directory::serve_with(listener, worlds, market)
 }
