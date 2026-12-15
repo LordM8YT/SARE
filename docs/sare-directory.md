@@ -28,8 +28,9 @@ player sets another under **Settings › Friends**, or `SARE_DIRECTORY`.
 API: `POST /v1/heartbeat` with `{"payload": "<heartbeat JSON>", "signature":
 "<hex>"}`, answered with `{"online": [{"code", "name", "playing"}]}`, and
 `GET /health` with `{"online": <count>, "publishing": <true when world
-publishing is set up>}`. World publishing is described in
-[Publish to Discover](#publish-to-discover).
+publishing is set up>, "market": <true when the marketplace is set up>}`.
+World publishing is described in [Publish to Discover](#publish-to-discover),
+the marketplace in [Marketplace downloads](#marketplace-downloads).
 
 ## Run one locally
 
@@ -55,7 +56,7 @@ reverse proxy is needed. Without an argument, `sa-directory` listens on
    `sare-directory`. Press **Deploy Blueprint**. The first build takes a few
    minutes.
 3. **Check**: open `https://sare-directory.onrender.com/health` (Render shows
-   the exact address on the service page). It answers `{"online":0,"publishing":false}` (`true` once publishing is set up).
+   the exact address on the service page). It answers `{"online":0,"publishing":false,"market":false}` (`true` once each is set up).
 4. **Make it the default**: set `DEFAULT_DIRECTORY` in
    `native/crates/launcher/src/friends.rs` to that address and release a
    client.
@@ -139,7 +140,7 @@ extra setup.
 
    and run `sudo systemctl reload caddy`.
 8. **Check** from any PC: `https://directory.example.org/health` shows
-   `{"online":0,"publishing":false}`.
+   `{"online":0,"publishing":false,"market":false}`.
 9. **Make it the default**: set `DEFAULT_DIRECTORY` in
    `native/crates/launcher/src/friends.rs` to the `https://` address and
    release a client.
@@ -225,3 +226,43 @@ Another repository or branch can be used with `SARE_WORLDS_REPO`
 
 Without the token the directory runs as before and answers publishing
 requests with `503`.
+
+## Marketplace downloads
+
+Step M2 of the [marketplace plan](MARKETPLACE.md). Nothing can be bought
+yet; this is the part that keeps paid files private and lets only their
+owners download them.
+
+- **Storage.** A private S3-compatible bucket (Cloudflare R2 for the official
+  directory: free up to 10 GB, no download fees). The directory only ever
+  uses short presigned URLs, so the bucket is never public.
+  - `products/<id>.json`: the current file of a paid product,
+    `{"zip": "<object key>", "sha256", "bytes", "version"}`.
+  - `products/<id>/<sha256>.zip`: the file itself.
+  - `purchases/<owner tag>/<id>.json`: who owns what,
+    `{"product", "order", "active", "updated"}`. `active` is false after a
+    refund or chargeback.
+- **No accounts.** A purchase belongs to the buyer's SARE ID owner tag (the
+  same one-way hash the world catalog uses), never to an e-mail address.
+- `POST /v1/market/download` with a signed `{"key", "time", "product"}`
+  (signed with the `sare-market-v1` domain) answers
+  `{"url", "sha256", "bytes", "version", "expires"}` to an owner; the link
+  works for 5 minutes. Everyone else gets `400 You have not bought this`.
+- `POST /v1/market/grant` with a signed `{"key", "time", "owner", "product",
+  "order", "revoke"}` lets an admin (`SARE_WORLDS_ADMINS`) give or take back a
+  product by hand. Stripe's webhook will record purchases in step M3.
+
+### Set it up on Render
+
+1. In Cloudflare: *R2 › Create bucket* (for example `sare-market`, private),
+   then *Manage API tokens › Create token* with **Object Read & Write** on
+   that bucket only.
+2. On the `sare-directory` service in Render, *Environment*:
+   `SARE_MARKET_BUCKET` (bucket name), `SARE_MARKET_ENDPOINT`
+   (`https://<account id>.r2.cloudflarestorage.com`), `SARE_MARKET_KEY_ID`
+   and `SARE_MARKET_SECRET` (from the token). Optional `SARE_MARKET_REGION`
+   (default `auto`). Then *Manual Deploy*.
+3. **Check**: `/health` answers `"market":true`.
+
+Until step M4 (selling from Studio), product files are uploaded to the bucket
+by hand.

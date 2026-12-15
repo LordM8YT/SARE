@@ -17,3 +17,12 @@ services:
         sync: false
       - key: SARE_WORLDS_ADMINS
         sync: false
+      # Marketplace storage (docs/sare-directory.md#marketplace-downloads).
+      - key: SARE_MARKET_BUCKET
+        sync: false
+      - key: SARE_MARKET_ENDPOINT
+        sync: false
+      - key: SARE_MARKET_KEY_ID
+        sync: false
+      - key: SARE_MARKET_SECRET
+        sync: false

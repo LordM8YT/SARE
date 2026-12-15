@@ -119,6 +119,457 @@ pub fn valid_previews(previews: &[String]) -> bool {
         })
 }
 
+// ---------------------------------------------------------------------------
+// Purchases and downloads (step M2). Buyers have no accounts: a purchase
+// belongs to a SARE ID owner tag ([`crate::worlds::owner_of`]). Paid files and
+// purchase records live in a private bucket; the directory hands an owner a
+// link that works for [`LINK_SECONDS`].
+// ---------------------------------------------------------------------------
+
+const SIGN_DOMAIN: &str = "sare-market-v1";
+/// How long a download link works.
+pub const LINK_SECONDS: u64 = 300;
+
+/// What a buyer signs to get a download link for a product they own.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Download {
+    /// SARE ID public key, hex.
+    pub key: String,
+    /// Unix seconds when sent.
+    pub time: u64,
+    pub product: String,
+}
+/// What a directory admin signs to give (or take back) a product by hand,
+/// for example a free copy or a refund handled outside Stripe. Stripe's
+/// webhook (step M3) will call `Market::set_purchase` directly.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Grant {
+    pub key: String,
+    pub time: u64,
+    /// Owner tag of the buyer.
+    pub owner: String,
+    pub product: String,
+    /// Order reference, for example a Stripe Checkout Session id.
+    pub order: String,
+    #[serde(default)]
+    pub revoke: bool,
+}
+/// One purchase record, `purchases/<owner>/<product>.json` in the bucket.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Purchase {
+    pub product: String,
+    pub order: String,
+    /// False after a refund or chargeback.
+    pub active: bool,
+    pub updated: u64,
+}
+/// The current file of a paid product, `products/<product>.json`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ProductFile {
+    /// Object key of the ZIP in the bucket.
+    pub zip: String,
+    pub sha256: String,
+    pub bytes: u64,
+    pub version: String,
+}
+/// The directory's answer to a [`Download`].
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct DownloadLink {
+    pub url: String,
+    pub sha256: String,
+    pub bytes: u64,
+    pub version: String,
+    /// Unix seconds after which `url` stops working.
+    pub expires: u64,
+}
+
+fn message(payload: &str) -> Vec<u8> {
+    format!("{SIGN_DOMAIN}\n{payload}").into_bytes()
+}
+fn sign_value(key: &ed25519_dalek::SigningKey, value: &impl Serialize) -> crate::directory::Signed {
+    use ed25519_dalek::Signer;
+    let payload = serde_json::to_string(value).expect("a request serializes");
+    let signature = crate::identity::hex(&key.sign(&message(&payload)).to_bytes());
+    crate::directory::Signed { payload, signature }
+}
+pub fn sign_download(
+    key: &ed25519_dalek::SigningKey,
+    download: &Download,
+) -> crate::directory::Signed {
+    sign_value(key, download)
+}
+pub fn sign_grant(key: &ed25519_dalek::SigningKey, grant: &Grant) -> crate::directory::Signed {
+    sign_value(key, grant)
+}
+/// An owner tag as the catalog writes it: 32 lowercase hex digits.
+#[cfg_attr(not(feature = "directory"), allow(dead_code))]
+fn valid_owner(owner: &str) -> bool {
+    owner.len() == 32
+        && owner
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[cfg(feature = "directory")]
+mod service {
+    use super::*;
+    use crate::directory::{friend_code, Signed};
+    use crate::identity::unhex;
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    use std::collections::HashSet;
+
+    const CLOCK_SLACK: u64 = 300;
+    const MAX_REQUEST: usize = 4 * 1024;
+    const MAX_RECORD: u64 = 64 * 1024;
+
+    /// Private storage for paid files and purchase records.
+    pub trait Blobs: Send + Sync {
+        /// The object at `key`, or `None` when there is none.
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
+        fn put(&self, key: &str, data: &[u8]) -> Result<(), String>;
+        /// A link anyone holding it may GET `key` with until `now + ttl`.
+        fn link(&self, key: &str, now: u64, ttl: u64) -> String;
+    }
+
+    /// An S3-compatible bucket (Cloudflare R2 for the official directory),
+    /// reached only through presigned URLs.
+    pub struct S3Blobs {
+        bucket: crate::s3::Bucket,
+        agent: ureq::Agent,
+    }
+    impl S3Blobs {
+        pub fn new(bucket: crate::s3::Bucket) -> Self {
+            let agent = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_global(Some(std::time::Duration::from_secs(30)))
+                .build()
+                .into();
+            Self { bucket, agent }
+        }
+    }
+    fn unix_now() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+    fn refused(method: &str, key: &str, status: u16) -> String {
+        eprintln!("market storage: {method} {key} failed: {status}");
+        "Storage refused the request; try again later".into()
+    }
+    impl Blobs for S3Blobs {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            let url = self.bucket.presign("GET", key, unix_now(), 60);
+            let mut response = self
+                .agent
+                .get(&url)
+                .call()
+                .map_err(|e| format!("Storage is unreachable: {e}"))?;
+            match response.status().as_u16() {
+                200 => response
+                    .body_mut()
+                    .with_config()
+                    .limit(MAX_RECORD)
+                    .read_to_vec()
+                    .map(Some)
+                    .map_err(|e| format!("Storage answer broke off: {e}")),
+                404 => Ok(None),
+                status => Err(refused("GET", key, status)),
+            }
+        }
+        fn put(&self, key: &str, data: &[u8]) -> Result<(), String> {
+            let url = self.bucket.presign("PUT", key, unix_now(), 60);
+            let response = self
+                .agent
+                .put(&url)
+                .send(data)
+                .map_err(|e| format!("Storage is unreachable: {e}"))?;
+            match response.status().as_u16() {
+                200 | 201 | 204 => Ok(()),
+                status => Err(refused("PUT", key, status)),
+            }
+        }
+        fn link(&self, key: &str, now: u64, ttl: u64) -> String {
+            self.bucket.presign("GET", key, now, ttl)
+        }
+    }
+
+    /// Bucket contents in memory, for tests and local runs.
+    #[derive(Default)]
+    pub struct MemoryBlobs(pub std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+    impl Blobs for MemoryBlobs {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.0.lock().unwrap().get(key).cloned())
+        }
+        fn put(&self, key: &str, data: &[u8]) -> Result<(), String> {
+            self.0.lock().unwrap().insert(key.into(), data.to_vec());
+            Ok(())
+        }
+        fn link(&self, key: &str, now: u64, ttl: u64) -> String {
+            format!("https://bucket.example/{key}?until={}", now + ttl)
+        }
+    }
+    impl<T: Blobs> Blobs for std::sync::Arc<T> {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            (**self).get(key)
+        }
+        fn put(&self, key: &str, data: &[u8]) -> Result<(), String> {
+            (**self).put(key, data)
+        }
+        fn link(&self, key: &str, now: u64, ttl: u64) -> String {
+            (**self).link(key, now, ttl)
+        }
+    }
+
+    fn verify<T: for<'de> Deserialize<'de>>(
+        signed: &Signed,
+        key_of: impl Fn(&T) -> (&str, u64),
+        now: u64,
+    ) -> Result<(T, VerifyingKey), String> {
+        if signed.payload.len() > MAX_REQUEST {
+            return Err("Request too large".into());
+        }
+        let request: T = serde_json::from_str(&signed.payload).map_err(|_| "Invalid request")?;
+        let (key, time) = key_of(&request);
+        let key = unhex::<32>(key)
+            .and_then(|k| VerifyingKey::from_bytes(&k).ok())
+            .ok_or("Invalid SARE ID")?;
+        let signature = unhex::<64>(&signed.signature).ok_or("Invalid signature")?;
+        key.verify(
+            &message(&signed.payload),
+            &Signature::from_bytes(&signature),
+        )
+        .map_err(|_| "Signature check failed")?;
+        if time.abs_diff(now) > CLOCK_SLACK {
+            return Err("Your clock is off by more than five minutes".into());
+        }
+        Ok((request, key))
+    }
+
+    /// The marketplace side of the directory: who owns what, and links to
+    /// what they own.
+    pub struct Market {
+        blobs: Box<dyn Blobs>,
+        admins: HashSet<String>,
+    }
+    impl Market {
+        /// `admins` are friend codes that may grant and revoke by hand.
+        pub fn new(blobs: Box<dyn Blobs>, admins: impl IntoIterator<Item = String>) -> Self {
+            Self {
+                blobs,
+                admins: admins
+                    .into_iter()
+                    .filter_map(|c| crate::directory::normalize_code(&c))
+                    .collect(),
+            }
+        }
+        fn purchase_key(owner: &str, product: &str) -> String {
+            format!("purchases/{owner}/{product}.json")
+        }
+        /// Record that `owner` bought `product` (or lost it after a refund).
+        /// Stripe's webhook calls this in step M3.
+        pub fn set_purchase(
+            &self,
+            owner: &str,
+            product: &str,
+            order: &str,
+            active: bool,
+            now: u64,
+        ) -> Result<(), String> {
+            if !valid_owner(owner) {
+                return Err("Invalid owner".into());
+            }
+            if !crate::resources::valid_pack_id(product) {
+                return Err("Invalid product id".into());
+            }
+            if order.is_empty() || order.len() > 100 || order.chars().any(char::is_control) {
+                return Err("Invalid order reference".into());
+            }
+            let record = Purchase {
+                product: product.into(),
+                order: order.into(),
+                active,
+                updated: now,
+            };
+            let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+            self.blobs.put(&Self::purchase_key(owner, product), &data)
+        }
+        /// Whether `owner` holds an active purchase of `product`.
+        pub fn owns(&self, owner: &str, product: &str) -> Result<bool, String> {
+            if !valid_owner(owner) || !crate::resources::valid_pack_id(product) {
+                return Ok(false);
+            }
+            Ok(match self.blobs.get(&Self::purchase_key(owner, product))? {
+                Some(data) => serde_json::from_slice::<Purchase>(&data)
+                    .map(|p| p.active && p.product == product)
+                    .unwrap_or(false),
+                None => false,
+            })
+        }
+        /// A short-lived link to the product's current file, for its owner.
+        pub fn download(&self, signed: &Signed, now: u64) -> Result<DownloadLink, String> {
+            let (request, key) = verify::<Download>(signed, |d| (&d.key, d.time), now)?;
+            let owner = crate::worlds::owner_of(&key);
+            if !self.owns(&owner, &request.product)? {
+                return Err("You have not bought this".into());
+            }
+            let file = self
+                .blobs
+                .get(&format!("products/{}.json", request.product))?
+                .and_then(|data| serde_json::from_slice::<ProductFile>(&data).ok())
+                .ok_or("This product has no file yet; try again later")?;
+            Ok(DownloadLink {
+                url: self.blobs.link(&file.zip, now, LINK_SECONDS),
+                sha256: file.sha256,
+                bytes: file.bytes,
+                version: file.version,
+                expires: now + LINK_SECONDS,
+            })
+        }
+        /// Grant or revoke by hand; directory admins only.
+        pub fn grant(&self, signed: &Signed, now: u64) -> Result<String, String> {
+            let (grant, key) = verify::<Grant>(signed, |g| (&g.key, g.time), now)?;
+            if !self.admins.contains(&friend_code(&key)) {
+                return Err("Only directory admins can do that".into());
+            }
+            self.set_purchase(
+                &grant.owner,
+                &grant.product,
+                &grant.order,
+                !grant.revoke,
+                now,
+            )?;
+            Ok(if grant.revoke {
+                "Purchase revoked".into()
+            } else {
+                "Purchase granted".into()
+            })
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::directory::sare_id;
+        use std::sync::Arc;
+
+        fn setup() -> (Market, Arc<MemoryBlobs>, ed25519_dalek::SigningKey) {
+            let admin = sare_id("admin secret");
+            let code = friend_code(&admin.verifying_key());
+            let blobs = Arc::new(MemoryBlobs::default());
+            let file = ProductFile {
+                zip: "products/harbour-rp/abc.zip".into(),
+                sha256: "ab".repeat(32),
+                bytes: 1234,
+                version: "1.0.0".into(),
+            };
+            blobs
+                .put(
+                    "products/harbour-rp.json",
+                    &serde_json::to_vec(&file).unwrap(),
+                )
+                .unwrap();
+            let market = Market::new(Box::new(blobs.clone()), [code]);
+            (market, blobs, admin)
+        }
+        fn download(key: &ed25519_dalek::SigningKey, product: &str, time: u64) -> Signed {
+            sign_download(
+                key,
+                &Download {
+                    key: crate::identity::hex(key.verifying_key().as_bytes()),
+                    time,
+                    product: product.into(),
+                },
+            )
+        }
+
+        #[test]
+        fn only_owners_get_short_lived_links() {
+            let (market, _, _) = setup();
+            let buyer = sare_id("buyer secret");
+            let owner = crate::worlds::owner_of(&buyer.verifying_key());
+            let now = 1_800_000_000;
+            let err = market
+                .download(&download(&buyer, "harbour-rp", now), now)
+                .unwrap_err();
+            assert_eq!(err, "You have not bought this");
+            market
+                .set_purchase(&owner, "harbour-rp", "cs_test_1", true, now)
+                .unwrap();
+            let link = market
+                .download(&download(&buyer, "harbour-rp", now), now)
+                .unwrap();
+            assert_eq!(
+                link.url,
+                "https://bucket.example/products/harbour-rp/abc.zip?until=1800000300"
+            );
+            assert_eq!((link.bytes, link.expires), (1234, now + LINK_SECONDS));
+            // Someone else, a stale clock and a tampered request.
+            let other = sare_id("other secret");
+            assert!(market
+                .download(&download(&other, "harbour-rp", now), now)
+                .is_err());
+            let stale = market.download(&download(&buyer, "harbour-rp", now - 600), now);
+            assert!(stale.unwrap_err().contains("clock"));
+            let mut forged = download(&buyer, "harbour-rp", now);
+            forged.payload = forged.payload.replace("harbour-rp", "other-pack");
+            assert!(market.download(&forged, now).is_err());
+            // A refund takes it away.
+            market
+                .set_purchase(&owner, "harbour-rp", "cs_test_1", false, now)
+                .unwrap();
+            assert!(market
+                .download(&download(&buyer, "harbour-rp", now), now)
+                .is_err());
+        }
+
+        #[test]
+        fn only_admins_grant_and_bad_ids_never_reach_storage() {
+            let (market, blobs, admin) = setup();
+            let buyer = sare_id("buyer secret");
+            let owner = crate::worlds::owner_of(&buyer.verifying_key());
+            let now = 1_800_000_000;
+            let grant = |key: &ed25519_dalek::SigningKey, revoke| {
+                sign_grant(
+                    key,
+                    &Grant {
+                        key: crate::identity::hex(key.verifying_key().as_bytes()),
+                        time: now,
+                        owner: owner.clone(),
+                        product: "harbour-rp".into(),
+                        order: "gift".into(),
+                        revoke,
+                    },
+                )
+            };
+            assert!(market.grant(&grant(&buyer, false), now).is_err());
+            assert!(!market.owns(&owner, "harbour-rp").unwrap());
+            assert_eq!(
+                market.grant(&grant(&admin, false), now).unwrap(),
+                "Purchase granted"
+            );
+            assert!(market.owns(&owner, "harbour-rp").unwrap());
+            assert!(blobs
+                .get(&format!("purchases/{owner}/harbour-rp.json"))
+                .unwrap()
+                .is_some());
+            market.grant(&grant(&admin, true), now).unwrap();
+            assert!(!market.owns(&owner, "harbour-rp").unwrap());
+            assert!(market
+                .set_purchase("../x", "harbour-rp", "o", true, now)
+                .is_err());
+            assert!(market.set_purchase(&owner, "../x", "o", true, now).is_err());
+            assert!(market
+                .set_purchase(&owner, "harbour-rp", "", true, now)
+                .is_err());
+            let before = blobs.0.lock().unwrap().len();
+            assert_eq!(before, 2);
+        }
+    }
+}
+#[cfg(feature = "directory")]
+pub use service::*;
+
 #[cfg(test)]
 mod tests {
     use super::*;

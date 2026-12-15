@@ -277,9 +277,10 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
         ("GET", "/health") => {
             let online = state.directory.lock().unwrap().online();
             let publishing = state.publishing();
+            let market = state.selling();
             (
                 "200 OK",
-                format!("{{\"online\":{online},\"publishing\":{publishing}}}"),
+                format!("{{\"online\":{online},\"publishing\":{publishing},\"market\":{market}}}"),
             )
         }
         ("POST", "/v1/heartbeat") if length <= MAX_BODY => {
@@ -328,6 +329,34 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
                 match receive_world(worlds, &mut reader, length) {
                     Ok(entry) => ("200 OK", serde_json::json!({ "world": entry }).to_string()),
                     Err((status, e)) => error(status, e),
+                }
+            }
+        },
+        #[cfg(feature = "directory")]
+        ("POST", "/v1/market/download" | "/v1/market/grant") => match &state.market {
+            None => error(
+                "503 Service Unavailable",
+                "This directory does not sell anything".into(),
+            ),
+            Some(_) if length > 4 * 1024 => ("413 Payload Too Large", "{}".into()),
+            Some(market) => {
+                let mut data = vec![0; length];
+                reader.read_exact(&mut data)?;
+                let now = unix_now();
+                let signed = serde_json::from_slice::<Signed>(&data)
+                    .map_err(|_| "Invalid request".to_string());
+                let reply = if path == "/v1/market/download" {
+                    signed
+                        .and_then(|s| market.download(&s, now))
+                        .and_then(|link| serde_json::to_string(&link).map_err(|e| e.to_string()))
+                } else {
+                    signed
+                        .and_then(|s| market.grant(&s, now))
+                        .map(|message| serde_json::json!({ "message": message }).to_string())
+                };
+                match reply {
+                    Ok(body) => ("200 OK", body),
+                    Err(e) => error("400 Bad Request", e),
                 }
             }
         },
@@ -389,11 +418,19 @@ struct State {
     directory: Mutex<Directory>,
     #[cfg(feature = "directory")]
     worlds: Option<crate::worlds::Worlds>,
+    #[cfg(feature = "directory")]
+    market: Option<crate::market::Market>,
 }
 impl State {
     fn publishing(&self) -> bool {
         #[cfg(feature = "directory")]
         return self.worlds.is_some();
+        #[cfg(not(feature = "directory"))]
+        false
+    }
+    fn selling(&self) -> bool {
+        #[cfg(feature = "directory")]
+        return self.market.is_some();
         #[cfg(not(feature = "directory"))]
         false
     }
@@ -407,17 +444,30 @@ pub fn serve(listener: TcpListener) -> io::Result<()> {
             directory: Mutex::default(),
             #[cfg(feature = "directory")]
             worlds: None,
+            #[cfg(feature = "directory")]
+            market: None,
         },
     )
 }
 /// Run the directory with world publishing through `worlds`.
 #[cfg(feature = "directory")]
 pub fn serve_with_worlds(listener: TcpListener, worlds: crate::worlds::Worlds) -> io::Result<()> {
+    serve_with(listener, Some(worlds), None)
+}
+/// Run the directory with world publishing and the marketplace, each when
+/// set up.
+#[cfg(feature = "directory")]
+pub fn serve_with(
+    listener: TcpListener,
+    worlds: Option<crate::worlds::Worlds>,
+    market: Option<crate::market::Market>,
+) -> io::Result<()> {
     serve_state(
         listener,
         State {
             directory: Mutex::default(),
-            worlds: Some(worlds),
+            worlds,
+            market,
         },
     )
 }
@@ -590,7 +640,7 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(
-            response.ends_with("{\"online\":1,\"publishing\":false}"),
+            response.ends_with("{\"online\":1,\"publishing\":false,\"market\":false}"),
             "{response}"
         );
     }
@@ -645,7 +695,72 @@ mod tests {
         write!(stream, "GET /health HTTP/1.1\r\n\r\n").unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
-        assert!(response.ends_with("\"publishing\":true}"), "{response}");
+        assert!(
+            response.ends_with("\"publishing\":true,\"market\":false}"),
+            "{response}"
+        );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(feature = "directory")]
+    #[test]
+    fn the_http_service_hands_out_download_links_to_owners_only() {
+        use crate::market::{Download, Market, MemoryBlobs, ProductFile};
+        let blobs = std::sync::Arc::new(MemoryBlobs::default());
+        let file = ProductFile {
+            zip: "products/harbour-rp/a.zip".into(),
+            sha256: "ab".repeat(32),
+            bytes: 10,
+            version: "1.0.0".into(),
+        };
+        use crate::market::Blobs;
+        blobs
+            .put(
+                "products/harbour-rp.json",
+                &serde_json::to_vec(&file).unwrap(),
+            )
+            .unwrap();
+        let market = Market::new(Box::new(blobs.clone()), []);
+        let (alice, _) = player("alice");
+        let owner = crate::worlds::owner_of(&alice.verifying_key());
+        market
+            .set_purchase(&owner, "harbour-rp", "cs_test_1", true, unix_now())
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || serve_with(listener, None, Some(market)));
+        let ask = |key: &SigningKey| {
+            let signed = crate::market::sign_download(
+                key,
+                &Download {
+                    key: crate::identity::hex(key.verifying_key().as_bytes()),
+                    time: unix_now(),
+                    product: "harbour-rp".into(),
+                },
+            );
+            let body = serde_json::to_string(&signed).unwrap();
+            let mut stream = TcpStream::connect(address).unwrap();
+            write!(
+                stream,
+                "POST /v1/market/download HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        };
+        let response = ask(&alice);
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("products/harbour-rp/a.zip"), "{response}");
+        let (bob, _) = player("bob");
+        let response = ask(&bob);
+        assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+        assert!(response.contains("You have not bought this"), "{response}");
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(stream, "GET /health HTTP/1.1\r\n\r\n").unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.ends_with("\"market\":true}"), "{response}");
     }
 }
