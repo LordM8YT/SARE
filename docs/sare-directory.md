@@ -259,6 +259,10 @@ owners download them.
   `orders/<payment intent>.json` (`{"owner", "product", "revoked", "updated"}`);
   a full `charge.refunded` or a `charge.dispute.created` revokes it. A revoked
   order is never granted again, even when Stripe retries an old event.
+- `POST /v1/market/takedown` with a signed `{"key", "time", "product",
+  "reason", "restore"}` lets an admin take a product down after a valid
+  report or [copyright claim](COPYRIGHT.md) (`takedowns/<id>.json`), or
+  restore it. While it is down, downloads are refused and payouts are held.
 
 ### Set it up on Render
 
