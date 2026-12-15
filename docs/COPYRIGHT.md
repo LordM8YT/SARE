@@ -53,5 +53,14 @@ lists, published world files) can also be reported to GitHub through its own
 
 ## Harmful scripts
 
+Every world published to Discover gets an automatic **script check**: its
+Lua and JavaScript files are scanned for signs of hidden code (very long
+lines, long encoded strings, text built from character codes, `load`/`eval`)
+and for calls that reach outside a sandbox (internet, files, other programs,
+console commands). Findings never block publishing; they open a
+`Script check` issue for a maintainer to look at. World scripts already run
+in a sandbox ([world-scripts.md](world-scripts.md#how-scripts-run)); the
+check matters most for server scripts sold later.
+
 A script that steals data, damages files or attacks servers is taken down
 without waiting, and the creator's payouts are held while it is checked.

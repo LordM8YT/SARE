@@ -690,6 +690,125 @@ mod service {
 #[cfg(feature = "directory")]
 pub use service::*;
 
+// ---------------------------------------------------------------------------
+// Script check (step M6b). A quick look at Lua and JavaScript for signs that
+// a script hides what it does or reaches outside its sandbox. It never
+// blocks anything by itself: findings go to the maintainers for a person to
+// look at. World scripts run sandboxed (docs/world-scripts.md); server
+// resources sold as scripts later do not, which is what most rules are for.
+// ---------------------------------------------------------------------------
+
+/// One finding in a script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptFlag {
+    pub file: String,
+    /// 1-based line number.
+    pub line: usize,
+    pub what: &'static str,
+}
+
+/// Findings kept per file, so one bad file cannot flood a report.
+pub const MAX_FLAGS_PER_FILE: usize = 20;
+
+const RISKY_CALLS: &[(&str, &str)] = &[
+    ("loadstring(", "Runs code built at runtime"),
+    ("load(", "Runs code built at runtime"),
+    ("eval(", "Runs code built at runtime"),
+    ("new Function(", "Runs code built at runtime"),
+    ("PerformHttpRequest", "Talks to the internet"),
+    ("fetch(", "Talks to the internet"),
+    ("XMLHttpRequest", "Talks to the internet"),
+    ("WebSocket", "Talks to the internet"),
+    ("io.open", "Reads or writes files"),
+    ("io.popen", "Starts other programs"),
+    ("os.execute", "Starts other programs"),
+    ("os.remove", "Deletes files"),
+    ("os.rename", "Moves files"),
+    ("SaveResourceFile", "Writes files"),
+    ("ExecuteCommand", "Runs server console commands"),
+    ("child_process", "Starts other programs"),
+    ("require(", "Loads other modules"),
+];
+
+/// Check one script. `file` is only used to label the findings.
+pub fn scan_script(file: &str, text: &str) -> Vec<ScriptFlag> {
+    let mut flags: Vec<ScriptFlag> = Vec::new();
+    let mut add = |line: usize, what: &'static str| {
+        let seen = flags.iter().any(|f| f.line == line && f.what == what);
+        if !seen && flags.len() < MAX_FLAGS_PER_FILE {
+            flags.push(ScriptFlag {
+                file: file.to_string(),
+                line,
+                what,
+            });
+        }
+    };
+    for (n, line) in text.lines().enumerate() {
+        let n = n + 1;
+        let code = line.trim_start();
+        if code.starts_with("--") || code.starts_with("//") {
+            continue;
+        }
+        if line.len() > 1000 {
+            add(n, "Very long line, possibly hidden code");
+        }
+        if longest_encoded_run(line) >= 256 {
+            add(n, "Long encoded string, possibly hidden code");
+        }
+        if line.contains("string.char(") && line.matches(',').count() >= 8 {
+            add(n, "Builds text from character codes, possibly hidden code");
+        }
+        if line.matches("\\x").count() >= 16 || line.matches("\\u{").count() >= 16 {
+            add(n, "Many escaped characters, possibly hidden code");
+        }
+        for (needle, what) in RISKY_CALLS {
+            if contains_call(line, needle) {
+                add(n, what);
+            }
+        }
+    }
+    flags
+}
+
+/// `needle` in `line` where it starts a word, so `world.load(` or
+/// `preload(` do not count as `load(`.
+fn contains_call(line: &str, needle: &str) -> bool {
+    let first = needle.as_bytes()[0];
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    line.match_indices(needle).any(|(at, _)| {
+        at == 0 || {
+            let before = line.as_bytes()[at - 1];
+            // `os.execute` style needles may follow anything but a word
+            // character; `load(` must not follow `.` or `:` (a method).
+            !word(before) && (!word(first) || (before != b'.' && before != b':'))
+        }
+    })
+}
+
+/// The longest run of base64 or hex characters in `line`.
+fn longest_encoded_run(line: &str) -> usize {
+    let mut best = 0;
+    let mut run = 0;
+    for b in line.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=') {
+            run += 1;
+            best = best.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    best
+}
+
+/// Findings as a Markdown list for the maintainers.
+pub fn describe_flags(flags: &[ScriptFlag]) -> String {
+    flags
+        .iter()
+        .map(|f| format!("- `{}` line {}: {}", f.file, f.line, f.what))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,5 +857,39 @@ mod tests {
         assert!(valid_previews(&["https://example.org/a.png".into()]));
         assert!(!valid_previews(&["http://example.org/a.png".into()]));
         assert!(!valid_previews(&vec!["https://e.org/a.png".to_string(); 5]));
+    }
+
+    #[test]
+    fn script_check_flags_hidden_code_and_risky_calls() {
+        let clean = "-- load(this) is only a comment\nlocal door = world.object(\"door\")\nworld.on(\"touch\", function() door:load(1) end)\nprint(string.format(\"%d\", 3))\n";
+        assert_eq!(scan_script("main.lua", clean), []);
+        let bad = format!(
+            "local s = \"{}\"\nload(s)()\nPerformHttpRequest(\"http://x\", cb)\nos.execute(\"rm -rf /\")\nlocal t = string.char(104,101,108,108,111,32,119,111,114)\n",
+            "QUJD".repeat(80)
+        );
+        let found: Vec<_> = scan_script("evil.lua", &bad)
+            .into_iter()
+            .map(|f| (f.line, f.what))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (1, "Long encoded string, possibly hidden code"),
+                (2, "Runs code built at runtime"),
+                (3, "Talks to the internet"),
+                (4, "Starts other programs"),
+                (5, "Builds text from character codes, possibly hidden code"),
+            ]
+        );
+        let js = "const f = new Function(code);\neval(x);\nfetch('https://x');\n";
+        assert_eq!(scan_script("a.js", js).len(), 3);
+        // One file cannot flood the report.
+        let many = "eval(x)\n".repeat(100);
+        assert_eq!(scan_script("a.js", &many).len(), MAX_FLAGS_PER_FILE);
+        let text = describe_flags(&scan_script("evil.lua", &bad)[..1]);
+        assert_eq!(
+            text,
+            "- `evil.lua` line 1: Long encoded string, possibly hidden code"
+        );
     }
 }
