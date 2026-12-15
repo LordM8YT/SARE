@@ -40,9 +40,13 @@ pub struct Entry {
     pub description: String,
     pub version: String,
     pub license: String,
-    /// `https://` link to a ZIP with the world folder.
+    /// `https://` link to a ZIP with the world folder. Empty for a priced
+    /// product, which is never downloaded from the catalog.
+    #[serde(default)]
     pub download: String,
+    #[serde(default)]
     pub sha256: String,
+    #[serde(default)]
     pub bytes: u64,
     /// `https://` link to its 16:9 cover (published worlds).
     #[serde(default)]
@@ -54,6 +58,15 @@ pub struct Entry {
     /// the signature. Empty for the community list, which cannot prove it.
     #[serde(default)]
     pub owner: String,
+    /// Marketplace price in real money (docs/MARKETPLACE.md). Nothing can
+    /// be bought yet, so Discover shows it as "Coming soon".
+    #[serde(default)]
+    pub price: Option<sa_net::market::Price>,
+    /// Only worlds are listed; other kinds are for later marketplace steps.
+    #[serde(default)]
+    pub kind: sa_net::market::Kind,
+    #[serde(default)]
+    pub previews: Vec<String>,
     /// Place on Discover's Featured shelf (0 first) when its id is in the
     /// community list's `featured`. Never read from an entry itself.
     #[serde(skip)]
@@ -83,12 +96,19 @@ fn valid(e: &Entry) -> bool {
         && short(&e.version, 24)
         && !e.license.trim().is_empty()
         && short(&e.license, 64)
-        && e.download.starts_with("https://")
-        && e.download.len() <= 300
-        && e.sha256.len() == 64
-        && e.sha256.bytes().all(|b| b.is_ascii_hexdigit())
-        && e.bytes > 0
-        && e.bytes <= MAX_ZIP_BYTES
+        && e.kind == sa_net::market::Kind::World
+        && match &e.price {
+            Some(price) => price.valid(),
+            None => {
+                e.download.starts_with("https://")
+                    && e.download.len() <= 300
+                    && e.sha256.len() == 64
+                    && e.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                    && e.bytes > 0
+                    && e.bytes <= MAX_ZIP_BYTES
+            }
+        }
+        && sa_net::market::valid_previews(&e.previews)
         && e.cover
             .as_ref()
             .is_none_or(|c| c.starts_with("https://") && c.len() <= 300)
@@ -376,6 +396,9 @@ pub fn install_counted(
     content: &Path,
     received: &AtomicU64,
 ) -> Result<PathBuf, String> {
+    if entry.price.is_some() {
+        return Err(format!("{} is not for sale yet.", entry.name));
+    }
     if state(entry, content) == State::Conflict {
         return Err(format!(
             "You already have a world with the id \"{}\". Rename or remove that folder first.",
@@ -465,8 +488,31 @@ mod tests {
             cover: None,
             tags: Vec::new(),
             owner: String::new(),
+            price: None,
+            kind: Default::default(),
+            previews: Vec::new(),
             featured: None,
         }
+    }
+
+    #[test]
+    fn priced_worlds_are_listed_but_never_downloaded() {
+        let list = r#"{"version":1,"worlds":[
+            {"id":"paid","name":"Paid","version":"1","license":"SARE Standard","price":{"nok":4900,"eur":449},"previews":["https://x/1.png"]},
+            {"id":"cheap","name":"Too cheap","version":"1","license":"MIT","price":{"nok":500}},
+            {"id":"script","name":"A script","version":"1","license":"MIT","kind":"script","price":{"usd":499}},
+            {"id":"nolink","name":"Free, no link","version":"1","license":"MIT"}
+        ]}"#;
+        let worlds = parse(list.as_bytes()).unwrap();
+        let ids: Vec<_> = worlds.iter().map(|w| w.id.as_str()).collect();
+        // Out-of-range prices, other kinds and free worlds without a
+        // download are dropped.
+        assert_eq!(ids, ["paid"]);
+        assert_eq!(worlds[0].price.unwrap().label(), "49 kr · €4.49");
+        let temp = Temp::new("priced");
+        let err = install(&worlds[0], &temp.0).unwrap_err();
+        assert!(err.contains("not for sale yet"), "{err}");
+        assert!(!temp.0.join("paid").exists());
     }
 
     #[test]

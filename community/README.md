@@ -95,6 +95,33 @@ with only the download link left to fill in.
 Worlds follow the same rules as servers, and must not contain files from
 Rockstar games or anything you do not have the right to share.
 
+### Priced worlds (SARE Marketplace preview)
+
+An entry may carry a price in real money, including VAT, in minor units
+(øre or cents), for one or more of NOK, EUR and USD
+([marketplace plan](../docs/MARKETPLACE.md)):
+
+```json
+{
+  "id": "harbour-rp",
+  "name": "Harbour RP",
+  "author": "Your name",
+  "description": "A small RP town with a harbour.",
+  "version": "1.0.0",
+  "license": "SARE Standard",
+  "price": { "nok": 4900, "eur": 449, "usd": 499 },
+  "previews": ["https://…/shot-1.png"]
+}
+```
+
+Prices must be 10–2,000 kr, or €1–€200 and $1–$200. Up to four `previews`
+(`https://`). Nothing can be bought yet: SARE Client shows the price and a
+disabled **Coming soon** button and never downloads the world. A priced
+entry must **not** have `download`, `sha256` or `bytes`, so clients from
+before this change (which need them) leave it out instead of installing it.
+`kind` is `world` (the default); `asset` and `script` are for later
+marketplace steps and are not listed yet.
+
 ### Featured
 
 The top-level `featured` list picks worlds by hand for the **Featured**

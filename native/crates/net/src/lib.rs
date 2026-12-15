@@ -6,6 +6,7 @@ pub mod conditioner;
 pub mod directory;
 pub mod entities;
 pub mod identity;
+pub mod market;
 pub mod passengers;
 pub mod relay;
 pub mod resources;
