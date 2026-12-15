@@ -55,7 +55,8 @@ care:
   VAT. So SARE's ENK must be registered for MVA in Norway (needed once sales
   pass 50,000 kr in 12 months), register for the EU's non-Union OSS scheme
   for EU buyers, and check US state sales tax with Stripe Tax as sales grow.
-  An accountant should confirm this before launch.
+  Check this with Skatteetaten before launch; see decision 6 for the launch
+  plan (NOK only at first).
 - **Creators** connect a **Stripe Express** account from Studio. Stripe
   checks their identity and pays out to their bank. SARE never stores bank
   details.
@@ -213,7 +214,7 @@ Rules checked when a product is submitted:
 
 | Step | What | Depends on |
 | --- | --- | --- |
-| **M0** | Stripe account for the ENK with Connect (Express) and Stripe Tax, MVA registration and VAT plan with an accountant, creator and buyer terms. No code (Patrick) | — |
+| **M0** | Stripe account for the ENK with Connect (Express) and Stripe Tax, VAT plan (decision 6: NOK only until MVA and OSS registration), creator and buyer terms. No code (Patrick) | — |
 | **M1** | Product schema: price (minor units + currency), license, previews, `kind` (asset/world/script). Catalog and Client show prices as "Coming soon"; nothing can be bought yet. **Done:** `sa_net::market`, see [community/README.md](../community/README.md#priced-worlds-sare-marketplace-preview) | — |
 | **M2** | Directory: private bucket for paid ZIPs and purchase records (no separate database needed), signed short-lived download links, admin grant. **Done:** `sa_net::market`, `sa_net::s3`, see [sare-directory.md](sare-directory.md#marketplace-downloads) | M1 |
 | **M3** | Checkout: Buy button opens Stripe Checkout with the SARE ID owner tag; signed Stripe webhook writes entitlements; refunds and chargebacks revoke. **Webhook done** (`sa_net::stripe`, `POST /v1/market/stripe`); Checkout endpoint and Buy button next | M0, M2 |
@@ -239,3 +240,13 @@ the first step that needs M0 done.
 4. Price range: **10 kr – 2,000 kr** (and about the same in EUR and USD).
 5. Refunds: within **48 hours** if the item does not work, refunded
    through Stripe, on top of what the law requires.
+6. **Launch in NOK for buyers in Norway only.** Until SARE's ENK passes
+   50,000 kr in sales over 12 months it is not registered for MVA, so no VAT
+   is charged and no Stripe Tax registration is added. EUR and USD prices stay
+   in the product schema but Checkout does not offer them yet. EUR opens once
+   SARE is registered for the EU's non-Union OSS scheme (EU VAT on digital
+   sales to consumers is due from the first euro for sellers outside the EU);
+   USD opens after that (US sales tax only applies past about $100,000 or 200
+   sales in one state). Patrick has no accountant: check the rules with
+   Skatteetaten's free help, and use an accounting app (Fiken, Conta) for the
+   MVA return once registered.
