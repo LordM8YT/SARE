@@ -103,10 +103,10 @@ marketplace adds three things next to it:
   status)`. Written only by the provider's signed webhook, never by the client.
   A refund or chargeback sets it to revoked.
 - **Persistent storage for the directory.** Today the directory keeps friends
-  in memory and the free Render plan sleeps. Entitlements must survive
-  restarts, so the marketplace needs a real database (a hosted Postgres or
-  SQLite on a persistent disk). This is the first running cost; it should be
-  paid from SARE's cut.
+  in memory and the free Render plan sleeps. Purchases must survive
+  restarts, so they are kept as small records in the same private bucket as
+  the paid files (one object per purchase). No database server is needed,
+  and R2's free tier covers it to start with.
 
 ### Buying with a SARE ID
 
@@ -178,7 +178,7 @@ Rules checked when a product is submitted:
 | --- | --- | --- |
 | **M0** | Decide provider and company, sign up, write creator and buyer terms. No code (Patrick) | — |
 | **M1** | Product schema: price (minor units + currency), license, previews, `kind` (asset/world/script). Catalog and Client show prices as "Coming soon"; nothing can be bought yet. **Done:** `sa_net::market`, see [community/README.md](../community/README.md#priced-worlds-sare-marketplace-preview) | — |
-| **M2** | Directory: persistent database, private bucket upload for paid ZIPs, signed short-lived download links, entitlement table (tested with a fake "paid" webhook) | M1 |
+| **M2** | Directory: private bucket for paid ZIPs and purchase records (no separate database needed), signed short-lived download links, admin grant. **Done:** `sa_net::market`, `sa_net::s3`, see [sare-directory.md](sare-directory.md#marketplace-downloads) | M1 |
 | **M3** | Checkout: Buy button opens provider checkout with the SARE ID owner tag; signed webhook writes entitlements; refunds and chargebacks revoke | M0, M2 |
 | **M4** | Studio: "Sell" in the Publish window (price, license, previews), creator onboarding to the provider's payout wallet, review queue for first 3 products | M3 |
 | **M5** | Client: **Library** of purchases, re-download and updates, recovery code for the SARE ID | M3 |
