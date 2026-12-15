@@ -1,0 +1,47 @@
+name: Copyright claim (takedown request)
+description: Something in SARE Discover or the SARE Marketplace uses your work without permission.
+title: "Copyright claim: "
+labels: ["report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [docs/COPYRIGHT.md](https://github.com/LordM8YT/SARE/blob/main/docs/COPYRIGHT.md) first.
+        This issue is **public**. Do not put your home address or phone number here.
+  - type: input
+    id: item
+    attributes:
+      label: Item in SARE
+      description: The world or product id, or its name and creator as shown in SARE Client.
+    validations:
+      required: true
+  - type: textarea
+    id: original
+    attributes:
+      label: Your original work
+      description: What it is and where it was published first (links).
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What was copied
+      description: Which files, models, textures, scripts or parts of them.
+    validations:
+      required: true
+  - type: input
+    id: who
+    attributes:
+      label: Your name, and who you act for
+      description: Yourself, or the company or person who owns the rights.
+    validations:
+      required: true
+  - type: checkboxes
+    id: statements
+    attributes:
+      label: Statements
+      options:
+        - label: I believe in good faith that this use is not allowed by the owner, its agent or the law.
+          required: true
+        - label: The information in this claim is accurate, and I own the rights or may act for the owner.
+          required: true

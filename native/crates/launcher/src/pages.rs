@@ -667,6 +667,11 @@ impl Launcher {
                         if !world.description.is_empty() {
                             ui.label(&world.description);
                         }
+                        // Only worlds published through the directory can be
+                        // reported there; the community list is a pull request.
+                        if !world.owner.is_empty() {
+                            self.report_row(ui, world);
+                        }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if let Some((share, total, play)) = progress {
@@ -741,6 +746,71 @@ impl Launcher {
                 });
             });
         ui.add_space(6.);
+    }
+
+    /// The Report link under a published world, its form and the answer.
+    fn report_row(&mut self, ui: &mut egui::Ui, world: &crate::world_catalog::Entry) {
+        use sa_net::worlds::ReportReason;
+        let open = self.report_form.as_ref().is_some_and(|f| f.id == world.id);
+        if !open {
+            if ui
+                .add(egui::Button::new(RichText::new("Report").size(12.).color(MUTED)).frame(false))
+                .on_hover_text("Tell the SARE maintainers about stolen content, a license breach, a harmful script or a misleading listing")
+                .clicked()
+            {
+                self.report_form = Some(crate::ReportForm {
+                    id: world.id.clone(),
+                    category: ReportReason::Stolen,
+                    text: String::new(),
+                });
+                self.report_message = None;
+            }
+        } else {
+            let sending = self.report_worker.is_some();
+            let mut send = false;
+            let mut cancel = false;
+            if let Some(form) = &mut self.report_form {
+                ui.add_space(4.);
+                ui.label(
+                    RichText::new(format!("Report {}", world.name)).font(shell::semibold(13.)),
+                );
+                egui::ComboBox::from_id_salt(("report-reason", &world.id))
+                    .selected_text(form.category.label())
+                    .show_ui(ui, |ui| {
+                        for reason in ReportReason::ALL {
+                            ui.selectable_value(&mut form.category, reason, reason.label());
+                        }
+                    });
+                ui.add(
+                    egui::TextEdit::multiline(&mut form.text)
+                        .hint_text("What is wrong? Links to the original help with stolen content.")
+                        .desired_rows(2)
+                        .char_limit(500),
+                );
+                ui.horizontal(|ui| {
+                    send = ui
+                        .add_enabled(!sending, egui::Button::new("Send report"))
+                        .clicked();
+                    cancel = ui
+                        .add_enabled(!sending, egui::Button::new("Cancel"))
+                        .clicked();
+                    if sending {
+                        ui.spinner();
+                    }
+                });
+            }
+            if send {
+                self.send_report();
+            }
+            if cancel {
+                self.report_form = None;
+            }
+        }
+        if let Some((id, message)) = &self.report_message {
+            if id == &world.id {
+                ui.label(RichText::new(message).size(12.5).color(ACCENT));
+            }
+        }
     }
 
     /// "by <name>", opening the creator's page; a seal marks a SARE ID.

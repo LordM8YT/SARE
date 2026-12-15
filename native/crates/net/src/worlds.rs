@@ -64,6 +64,47 @@ pub struct Action {
     /// Why, for a report.
     #[serde(default)]
     pub reason: String,
+    /// What kind of problem a report is about. Clients from before the
+    /// marketplace leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<ReportReason>,
+}
+/// The reasons Discover offers on its Report button (docs/MARKETPLACE.md).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportReason {
+    /// Ripped from another game or taken from someone without permission.
+    Stolen,
+    /// Breaks its own or someone else's license.
+    License,
+    /// Scripts or files that do harm.
+    Harmful,
+    /// Not what the listing says.
+    Misleading,
+    Other,
+}
+impl ReportReason {
+    pub const ALL: [ReportReason; 5] = [
+        ReportReason::Stolen,
+        ReportReason::License,
+        ReportReason::Harmful,
+        ReportReason::Misleading,
+        ReportReason::Other,
+    ];
+    /// How the Report button and the maintainers' issue name it.
+    pub fn label(self) -> &'static str {
+        match self {
+            ReportReason::Stolen => "Stolen or ripped content",
+            ReportReason::License => "License breach",
+            ReportReason::Harmful => "Harmful script or files",
+            ReportReason::Misleading => "Misleading listing",
+            ReportReason::Other => "Something else",
+        }
+    }
+    /// Reports maintainers should look at first.
+    pub fn urgent(self) -> bool {
+        matches!(self, ReportReason::Stolen | ReportReason::Harmful)
+    }
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -353,7 +394,7 @@ pub(crate) mod service {
             if bytes != p.bytes || !sha256.eq_ignore_ascii_case(&p.sha256) {
                 return Err("The ZIP does not match what was signed".into());
             }
-            let cover = inspect_zip(zip, &p.id)?;
+            let (cover, scripts) = inspect_zip(zip, &p.id)?;
             let (mut catalog, version) = self.store.catalog()?;
             let existing = catalog.worlds.iter().position(|e| e.id == p.id);
             if let Some(i) = existing {
@@ -439,6 +480,25 @@ pub(crate) mod service {
                 .save_catalog(&catalog, version.as_deref(), &note)?;
             // Older versions' files are no longer listed.
             let _ = self.store.prune(&p.id, &keep);
+            // A person looks at scripts that hide what they do or reach out
+            // of their sandbox (docs/COPYRIGHT.md). It never blocks a publish.
+            let flags: Vec<_> = scripts
+                .iter()
+                .flat_map(|(name, text)| crate::market::scan_script(name, text))
+                .collect();
+            if !flags.is_empty() {
+                let body = format!(
+                    "The script check found something in `{}` ({}) version {}, creator tag `{}`. \
+                     It is listed in Discover; look at it and unpublish it if it does harm.\n\n{}",
+                    entry.id,
+                    entry.name,
+                    entry.version,
+                    entry.owner,
+                    crate::market::describe_flags(&flags)
+                );
+                let title = format!("Script check: {} ({})", entry.name, entry.id);
+                let _ = self.store.report(&title, &body);
+            }
             Ok(entry)
         }
         /// Unpublish or report; returns a message for the player.
@@ -480,7 +540,7 @@ pub(crate) mod service {
                         .filter(|c| !c.is_control() || *c == '\n')
                         .take(500)
                         .collect();
-                    if reason.trim().is_empty() {
+                    if reason.trim().is_empty() && action.category.is_none() {
                         return Err("Say what is wrong with the world".into());
                     }
                     {
@@ -504,18 +564,28 @@ pub(crate) mod service {
                         .iter()
                         .find(|e| e.id == action.id)
                         .ok_or("That world is not in Discover")?;
+                    let kind = action.category.map_or("Report", |c| c.label());
+                    let urgent = if action.category.is_some_and(ReportReason::urgent) {
+                        "**Urgent:** hide it first (unpublish), then check. See docs/COPYRIGHT.md.\n\n"
+                    } else {
+                        ""
+                    };
+                    let said = if reason.trim().is_empty() {
+                        "(no details given)".to_string()
+                    } else {
+                        reason.trim().replace('\n', "\n> ")
+                    };
                     let body = format!(
-                        "World: `{}` ({}) version {}\nCreator tag: `{}`\nReporter tag: `{}`\n\n> {}\n\n\
+                        "{urgent}Reason: {kind}\nWorld: `{}` ({}) version {}\nCreator tag: `{}`\nReporter tag: `{}`\n\n> {said}\n\n\
                          To remove it, an admin unpublishes it, or deletes its entry from `worlds.json`.",
                         world.id,
                         world.name,
                         world.version,
                         world.owner,
                         owner,
-                        reason.trim().replace('\n', "\n> ")
                     );
                     self.store
-                        .report(&format!("Report: {} ({})", world.name, world.id), &body)?;
+                        .report(&format!("{kind}: {} ({})", world.name, world.id), &body)?;
                     Ok("Thanks; the report was sent to the SARE maintainers".into())
                 }
             }
@@ -543,7 +613,13 @@ pub(crate) mod service {
 
     /// Check that `zip` holds the world `id` within Discover's limits, the same
     /// way SARE Client unpacks it, and return its `cover.png` if it has one.
-    fn inspect_zip(zip: &Path, id: &str) -> Result<Option<Vec<u8>>, String> {
+    /// Scripts read for the script check: at most this much each, and in all.
+    const MAX_SCRIPT_BYTES: u64 = 512 * 1024;
+    const MAX_SCRIPTS_BYTES: u64 = 4 * 1024 * 1024;
+    /// The world's cover and its Lua and JavaScript files (name, text).
+    type Inspected = (Option<Vec<u8>>, Vec<(String, String)>);
+
+    fn inspect_zip(zip: &Path, id: &str) -> Result<Inspected, String> {
         let file = std::fs::File::open(zip).map_err(|e| format!("Could not read the ZIP: {e}"))?;
         let mut archive =
             zip::ZipArchive::new(file).map_err(|_| "The upload is not a valid ZIP".to_string())?;
@@ -597,7 +673,31 @@ pub(crate) mod service {
             }
             _ => None,
         };
-        Ok(cover)
+        let mut scripts = Vec::new();
+        let mut read = 0_u64;
+        for i in 0..archive.len() {
+            let Ok(entry) = archive.by_index(i) else {
+                continue;
+            };
+            let name = entry.name().to_string();
+            let script = name.ends_with(".lua") || name.ends_with(".js");
+            if !script || !name.starts_with(&root) || entry.size() > MAX_SCRIPT_BYTES {
+                continue;
+            }
+            if read + entry.size() > MAX_SCRIPTS_BYTES {
+                break;
+            }
+            let mut text = String::new();
+            if entry
+                .take(MAX_SCRIPT_BYTES)
+                .read_to_string(&mut text)
+                .is_ok()
+            {
+                read += text.len() as u64;
+                scripts.push((name, text));
+            }
+        }
+        Ok((cover, scripts))
     }
 
     /// The official store: a GitHub repository. Each world is a pre-release
@@ -965,6 +1065,7 @@ pub(crate) mod service {
                     action: kind,
                     id: id.into(),
                     reason: reason.into(),
+                    category: None,
                 },
             )
         }
@@ -1107,6 +1208,51 @@ pub(crate) mod service {
         }
 
         #[test]
+        fn the_script_check_tells_maintainers_but_never_blocks() {
+            let dir = temp("scripts");
+            let memory = std::sync::Arc::new(Memory::default());
+            let worlds = Worlds::new(Box::new(memory.clone()), []);
+            let alice = sare_id("alice");
+            let now = 1_800_000_000;
+            let make = |id: &str, script: &str| {
+                let path = dir.join(format!("{id}.zip"));
+                let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+                let options = zip::write::SimpleFileOptions::default();
+                zip.start_file(format!("{id}/content.json"), options)
+                    .unwrap();
+                write!(zip, "{{\"id\":\"{id}\",\"name\":\"Test\"}}").unwrap();
+                zip.start_file(format!("{id}/scripts/main.lua"), options)
+                    .unwrap();
+                zip.write_all(script.as_bytes()).unwrap();
+                zip.finish().unwrap();
+                path
+            };
+            let clean = make(
+                "calm-town",
+                "world.on(\"touch\", function() print(1) end)\n",
+            );
+            let ticket = worlds
+                .check(&publish_for(&alice, &clean, "calm-town", "1", now), now)
+                .unwrap();
+            worlds.publish(ticket, &clean, now).unwrap();
+            assert!(memory.reports.lock().unwrap().is_empty());
+            let evil = make("odd-town", "load(\"x\")()\n");
+            let ticket = worlds
+                .check(
+                    &publish_for(&alice, &evil, "odd-town", "1", now + 60),
+                    now + 60,
+                )
+                .unwrap();
+            worlds.publish(ticket, &evil, now + 60).unwrap();
+            assert_eq!(memory.catalog.lock().unwrap().0.worlds.len(), 2);
+            assert_eq!(
+                *memory.reports.lock().unwrap(),
+                ["Script check: Hill Race (odd-town)"]
+            );
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
         fn reports_reach_the_maintainers_and_admins_can_remove() {
             let dir = temp("report");
             let memory = std::sync::Arc::new(Memory::default());
@@ -1142,10 +1288,33 @@ pub(crate) mod service {
                     now,
                 )
                 .unwrap();
+            // A reason from the Report button needs no text.
+            let carol = sare_id("carol");
+            let mut stolen = Action {
+                key: hex(carol.verifying_key().as_bytes()),
+                time: now,
+                action: ActionKind::Report,
+                id: "hill-race".into(),
+                reason: String::new(),
+                category: Some(ReportReason::Stolen),
+            };
+            worlds.act(&sign_action(&carol, &stolen), now).unwrap();
             assert_eq!(
                 *memory.reports.lock().unwrap(),
-                ["Report: Hill Race (hill-race)"]
+                [
+                    "Report: Hill Race (hill-race)",
+                    "Stolen or ripped content: Hill Race (hill-race)"
+                ]
             );
+            // Old clients' requests (no category) still parse.
+            stolen.category = None;
+            let old: Action = serde_json::from_str(
+                &serde_json::to_string(&stolen)
+                    .unwrap()
+                    .replace(",\"category\":null", ""),
+            )
+            .unwrap();
+            assert_eq!(old.category, None);
             assert!(worlds
                 .act(&action(&bob, ActionKind::Report, "nothing", "x", now), now)
                 .is_err());

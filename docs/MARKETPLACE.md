@@ -200,8 +200,8 @@ Rules checked when a product is submitted:
 
 - Every product page has **Report** with reasons: stolen or ripped content,
   license breach, malware or harmful script, misleading listing.
-- A **DMCA / copyright** page with a contact address and a counter-notice
-  process, as GitHub and other stores have.
+- A **DMCA / copyright** page ([COPYRIGHT.md](COPYRIGHT.md)) with a claim
+  form and a counter-notice process, as GitHub and other stores have.
 - When a valid claim arrives: the product is hidden at once, new sales stop,
   the creator's pending payout for it is held, existing buyers keep what they
   have unless it is clearly stolen.
@@ -219,7 +219,7 @@ Rules checked when a product is submitted:
 | **M3** | Checkout: Buy button opens Stripe Checkout with the SARE ID owner tag; signed Stripe webhook writes entitlements; refunds and chargebacks revoke | M0, M2 |
 | **M4** | Studio: "Sell" in the Publish window (price, license, previews), creator onboarding to Stripe Express, review queue for first 3 products | M3 |
 | **M5** | Client: **Library** of purchases, re-download and updates, recovery code for the SARE ID | M3 |
-| **M6** | Trust & safety: report reasons, DMCA page, takedown and payout hold, script scan on submit (should land before M3 goes live) | M2 |
+| **M6** | Trust & safety: report reasons, DMCA page, takedown and payout hold, script scan on submit (should land before M3 goes live). **Done (M6a):** Report button with reasons in Discover, [COPYRIGHT.md](COPYRIGHT.md) and claim form, `/v1/market/takedown`, automatic script check on publish (`sa_net::market::scan_script`) | M2 |
 | **M7** | Ratings (buyers only) and creator replies, previews and demos on product pages | M5 |
 | **M8** | Server side: server owner purchases unlock paid resources on their server; players get them streamed free | M5 |
 | **M9** | Creator dashboard: sales, payouts, refunds, the cut on each line | M4 |
