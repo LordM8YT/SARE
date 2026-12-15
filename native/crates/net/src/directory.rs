@@ -284,9 +284,10 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
             let publishing = state.publishing();
             let market = state.selling();
             let stripe = state.stripe();
+            let checkout = state.checkout();
             (
                 "200 OK",
-                format!("{{\"online\":{online},\"publishing\":{publishing},\"market\":{market},\"stripe\":{stripe}}}"),
+                format!("{{\"online\":{online},\"publishing\":{publishing},\"market\":{market},\"stripe\":{stripe},\"checkout\":{checkout}}}"),
             )
         }
         ("POST", "/v1/heartbeat") if length <= MAX_BODY => {
@@ -339,44 +340,50 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
             }
         },
         #[cfg(feature = "directory")]
-        ("POST", "/v1/market/download" | "/v1/market/grant" | "/v1/market/takedown") => {
-            match &state.market {
-                None => error(
-                    "503 Service Unavailable",
-                    "This directory does not sell anything".into(),
-                ),
-                Some(_) if length > 4 * 1024 => ("413 Payload Too Large", "{}".into()),
-                Some(market) => {
-                    let mut data = vec![0; length];
-                    reader.read_exact(&mut data)?;
-                    let now = unix_now();
-                    let signed = serde_json::from_slice::<Signed>(&data)
-                        .map_err(|_| "Invalid request".to_string());
-                    let reply = if path == "/v1/market/download" {
-                        signed
-                            .and_then(|s| market.download(&s, now))
-                            .and_then(|link| {
-                                serde_json::to_string(&link).map_err(|e| e.to_string())
-                            })
-                    } else {
-                        let act = |s: Signed| {
-                            if path == "/v1/market/grant" {
-                                market.grant(&s, now)
-                            } else {
-                                market.takedown(&s, now)
-                            }
-                        };
-                        signed
-                            .and_then(act)
-                            .map(|message| serde_json::json!({ "message": message }).to_string())
+        (
+            "POST",
+            "/v1/market/download"
+            | "/v1/market/grant"
+            | "/v1/market/takedown"
+            | "/v1/market/checkout",
+        ) => match &state.market {
+            None => error(
+                "503 Service Unavailable",
+                "This directory does not sell anything".into(),
+            ),
+            Some(_) if length > 4 * 1024 => ("413 Payload Too Large", "{}".into()),
+            Some(market) => {
+                let mut data = vec![0; length];
+                reader.read_exact(&mut data)?;
+                let now = unix_now();
+                let signed = serde_json::from_slice::<Signed>(&data)
+                    .map_err(|_| "Invalid request".to_string());
+                let reply = if path == "/v1/market/checkout" {
+                    signed
+                        .and_then(|s| market.checkout(&s, now))
+                        .and_then(|link| serde_json::to_string(&link).map_err(|e| e.to_string()))
+                } else if path == "/v1/market/download" {
+                    signed
+                        .and_then(|s| market.download(&s, now))
+                        .and_then(|link| serde_json::to_string(&link).map_err(|e| e.to_string()))
+                } else {
+                    let act = |s: Signed| {
+                        if path == "/v1/market/grant" {
+                            market.grant(&s, now)
+                        } else {
+                            market.takedown(&s, now)
+                        }
                     };
-                    match reply {
-                        Ok(body) => ("200 OK", body),
-                        Err(e) => error("400 Bad Request", e),
-                    }
+                    signed
+                        .and_then(act)
+                        .map(|message| serde_json::json!({ "message": message }).to_string())
+                };
+                match reply {
+                    Ok(body) => ("200 OK", body),
+                    Err(e) => error("400 Bad Request", e),
                 }
             }
-        }
+        },
         #[cfg(feature = "directory")]
         ("POST", "/v1/market/stripe") => match &state.market {
             Some(market) if market.takes_stripe() => {
@@ -476,6 +483,12 @@ impl State {
     fn selling(&self) -> bool {
         #[cfg(feature = "directory")]
         return self.market.is_some();
+        #[cfg(not(feature = "directory"))]
+        false
+    }
+    fn checkout(&self) -> bool {
+        #[cfg(feature = "directory")]
+        return self.market.as_ref().is_some_and(|m| m.takes_payments());
         #[cfg(not(feature = "directory"))]
         false
     }
@@ -692,7 +705,7 @@ mod tests {
         stream.read_to_string(&mut response).unwrap();
         assert!(
             response
-                .ends_with("{\"online\":1,\"publishing\":false,\"market\":false,\"stripe\":false}"),
+                .ends_with("{\"online\":1,\"publishing\":false,\"market\":false,\"stripe\":false,\"checkout\":false}"),
             "{response}"
         );
     }
@@ -748,7 +761,9 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(
-            response.ends_with("\"publishing\":true,\"market\":false,\"stripe\":false}"),
+            response.ends_with(
+                "\"publishing\":true,\"market\":false,\"stripe\":false,\"checkout\":false}"
+            ),
             "{response}"
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -764,6 +779,8 @@ mod tests {
             sha256: "ab".repeat(32),
             bytes: 10,
             version: "1.0.0".into(),
+            name: String::new(),
+            price: Default::default(),
         };
         use crate::market::Blobs;
         blobs
@@ -840,7 +857,7 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(
-            response.ends_with("\"market\":true,\"stripe\":true}"),
+            response.ends_with("\"market\":true,\"stripe\":true,\"checkout\":false}"),
             "{response}"
         );
     }

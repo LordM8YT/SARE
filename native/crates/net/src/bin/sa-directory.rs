@@ -20,6 +20,9 @@
 //! `SARE_MARKET_SECRET`. `SARE_WORLDS_ADMINS` may also grant purchases.
 //! With `STRIPE_WEBHOOK_SECRET` (`whsec_...`) set too, Stripe's webhook at
 //! `POST /v1/market/stripe` grants paid purchases and revokes refunded ones.
+//! `STRIPE_SECRET_KEY` (a restricted key with Checkout Sessions write) turns
+//! on `POST /v1/market/checkout`; buyers return to `SARE_MARKET_RETURN_URL`
+//! (default: the SARE repository page) after paying.
 fn main() -> std::io::Result<()> {
     let address = std::env::args().nth(1).unwrap_or_else(|| {
         match std::env::var("PORT").ok().filter(|p| !p.trim().is_empty()) {
@@ -70,7 +73,16 @@ fn main() -> std::io::Result<()> {
             };
             println!("Marketplace storage: {bucket:?}");
             let blobs = sa_net::market::S3Blobs::new(bucket);
-            let market = sa_net::market::Market::new(Box::new(blobs), admins);
+            let mut market = sa_net::market::Market::new(Box::new(blobs), admins);
+            if let Some(key) = var("STRIPE_SECRET_KEY") {
+                let back = var("SARE_MARKET_RETURN_URL")
+                    .unwrap_or_else(|| "https://github.com/LordM8YT/SARE".into());
+                println!("Stripe Checkout: on, buyers return to {back}");
+                market = market.with_payments(
+                    Box::new(sa_net::market::StripeApi::new(key.trim().into())),
+                    back.trim().into(),
+                );
+            }
             Some(match var("STRIPE_WEBHOOK_SECRET") {
                 Some(secret) => {
                     println!("Stripe webhooks: on");
