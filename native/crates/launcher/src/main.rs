@@ -25,6 +25,13 @@ mod ui_theme;
 mod updater;
 mod world_catalog;
 
+/// The Report form open under a Discover world.
+struct ReportForm {
+    id: String,
+    category: sa_net::worlds::ReportReason,
+    text: String,
+}
+
 /// A catalog world being downloaded and installed in the background.
 struct WorldInstall {
     id: String,
@@ -109,6 +116,11 @@ struct Launcher {
     /// A world being installed from the catalog, and the last outcome.
     world_install: Option<WorldInstall>,
     world_install_message: Option<String>,
+    /// Report button: the open form, the report being sent and, per world id,
+    /// the last answer.
+    report_form: Option<ReportForm>,
+    report_worker: Option<(String, mpsc::Receiver<Result<String, String>>)>,
+    report_message: Option<(String, String)>,
     /// Whose worlds [`Page::Creator`] shows.
     creator: Option<world_catalog::Creator>,
     /// SARE ID, friend list status and the Add friend form.
@@ -229,6 +241,9 @@ impl Launcher {
             world_list_requested: false,
             world_install: None,
             world_install_message: None,
+            report_form: None,
+            report_worker: None,
+            report_message: None,
             creator: None,
             friends: friends::Friends::new(Err("Not loaded".into())),
             friend_code_input: String::new(),
@@ -394,6 +409,28 @@ impl Launcher {
                     self.world_list_error = Some("World list task stopped.".into());
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some((id, worker)) = &self.report_worker {
+            let outcome = match worker.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err("Report task stopped.".into())),
+                Err(mpsc::TryRecvError::Empty) => None,
+            };
+            if let Some(outcome) = outcome {
+                let id = id.clone();
+                self.report_worker = None;
+                let text = match outcome {
+                    Ok(message) => {
+                        self.report_form = None;
+                        message
+                    }
+                    Err(error) => {
+                        log_error(&error);
+                        format!("The report could not be sent: {error}")
+                    }
+                };
+                self.report_message = Some((id, text));
             }
         }
         if let Some(install) = &self.world_install {
@@ -811,6 +848,32 @@ impl Launcher {
         self.world_list_worker = Some(rx);
         std::thread::spawn(move || {
             let _ = tx.send(world_catalog::load(&source));
+        });
+    }
+    /// Send the open Report form to the directory in the background.
+    fn send_report(&mut self) {
+        let Some(form) = &self.report_form else {
+            return;
+        };
+        if self.report_worker.is_some() {
+            return;
+        }
+        let secret = match sa_client::identity_secret() {
+            Ok(secret) => secret,
+            Err(error) => {
+                self.report_message = Some((form.id.clone(), format!("No SARE ID: {error}")));
+                return;
+            }
+        };
+        let url = friends::directory_url(&self.config.directory);
+        let (id, category, text) = (form.id.clone(), form.category, form.text.clone());
+        let (tx, rx) = mpsc::channel();
+        self.report_worker = Some((id.clone(), rx));
+        self.report_message = None;
+        std::thread::spawn(move || {
+            let _ = tx.send(sa_editor::discover::report(
+                &id, category, &text, &secret, &url,
+            ));
         });
     }
     /// Install a catalog world into `content/` in the background.

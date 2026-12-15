@@ -266,6 +266,10 @@ owners download them.
   `"price": {"nok": 4900}` next to the file fields). Owners get
   `400 You already own this`. Only NOK is sold until SARE is registered for
   MVA and OSS (decision 6 in [MARKETPLACE.md](MARKETPLACE.md)).
+- `POST /v1/market/takedown` with a signed `{"key", "time", "product",
+  "reason", "restore"}` lets an admin take a product down after a valid
+  report or [copyright claim](COPYRIGHT.md) (`takedowns/<id>.json`), or
+  restore it. While it is down, downloads are refused and payouts are held.
 
 ### Set it up on Render
 

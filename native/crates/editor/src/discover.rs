@@ -164,6 +164,7 @@ pub fn unpublish(id: &str, secret: &str, url: &str) -> Result<String, String> {
             action: ActionKind::Unpublish,
             id: id.to_string(),
             reason: String::new(),
+            category: None,
         },
     );
     let value = answer(
@@ -175,6 +176,38 @@ pub fn unpublish(id: &str, secret: &str, url: &str) -> Result<String, String> {
     Ok(value["message"]
         .as_str()
         .unwrap_or("The world is no longer in Discover")
+        .to_string())
+}
+
+/// Report a Discover world to the SARE maintainers.
+pub fn report(
+    id: &str,
+    category: sa_net::worlds::ReportReason,
+    reason: &str,
+    secret: &str,
+    url: &str,
+) -> Result<String, String> {
+    let key = sare_id(secret);
+    let signed: Signed = sa_net::worlds::sign_action(
+        &key,
+        &Action {
+            key: hex(key.verifying_key().as_bytes()),
+            time: unix_now(),
+            action: ActionKind::Report,
+            id: id.to_string(),
+            reason: reason.chars().take(500).collect(),
+            category: Some(category),
+        },
+    );
+    let value = answer(
+        agent(url)
+            .post(format!("{url}/v1/worlds/action"))
+            .header("Content-Type", "application/json")
+            .send(serde_json::to_vec(&signed).map_err(|e| e.to_string())?),
+    )?;
+    Ok(value["message"]
+        .as_str()
+        .unwrap_or("Thanks; the report was sent")
         .to_string())
 }
 
