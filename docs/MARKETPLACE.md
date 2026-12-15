@@ -59,14 +59,42 @@ care:
 - **Creators** connect a **Stripe Express** account from Studio. Stripe
   checks their identity and pays out to their bank. SARE never stores bank
   details.
-- **Each sale** is a destination charge with an application fee: Stripe sends
-  the creator their part and keeps SARE's cut (5 %, later 10 %) on SARE's
-  account.
+- **Each sale** uses *separate charges and transfers*: the buyer pays SARE's
+  platform account through Checkout, and the creator's share is sent with a
+  Transfer afterwards. Stripe's planner (2026-12-15) defaults marketplaces to
+  destination charges, but with Stripe Tax the VAT would then land on the
+  creator's account and have to be pulled back with a transfer reversal on
+  every sale. Separate transfers avoid that, and let SARE wait out the
+  **48-hour refund window** before paying the creator.
+- **Transfer amount** = price excluding VAT (`amount_subtotal`) − SARE's cut
+  (5 %, later 10 %) − the Stripe fees for that payment. SARE keeps the rest
+  and pays the VAT from it.
+
 - **Refunds and chargebacks** come back through Stripe webhooks, revoke the
   purchase and reverse the creator's transfer.
 - **Stripe Managed Payments** (Stripe's own merchant of record, 2026) would
   take VAT off SARE's hands, but it is not clear that it supports
   marketplaces with Connect. Ask Stripe; if it does, switch to it.
+
+### Stripe integration plan (from Stripe's planner, 2026-12-15)
+
+| Choice | Setting |
+| --- | --- |
+| Platform type | Marketplace, SARE is merchant of record. Never `on_behalf_of` |
+| Creators | Accounts v2 with `configuration.recipient` and the `stripe_balance.stripe_transfers` capability, `dashboard: express`, `fees_collector` and `losses_collector` = `application`. Not the legacy `type: express` |
+| Cross-border | Norway is in the EEA, so creators in 100+ countries can be paid out |
+| Onboarding | Stripe-hosted Account Link opened in the browser from Studio (embedded onboarding needs a web page, which SARE does not have yet). Check `stripe_transfers` status before any transfer |
+| Creator dashboard | Express Dashboard through a login link |
+| Charges | Checkout Session on the platform account, `automatic_tax` on, product tax code for downloadable software or digital goods |
+| Fee | Transfer less than the charge (no `application_fee_amount`, which does not work with separate transfers) |
+| Risk | SARE carries fraud and dispute losses: Radar for Platforms on from day one; accept loss liability under Connect platform profile before creating accounts |
+| Webhooks | `checkout.session.completed` grants the purchase; `charge.refunded` and `charge.dispute.created` revoke it and reverse the creator's transfer if it was already sent |
+| Keys | Development in a Stripe **sandbox**. `STRIPE_SECRET_KEY` (a restricted key) and `STRIPE_WEBHOOK_SECRET` only as secrets on Render, never in the repository |
+
+Dashboard steps for Patrick (M0): register the platform under Connect, fill in
+the business details and platform profile, set branding (name SARE, logo),
+accept loss liability, turn on Stripe Tax with Norway as origin, and create a
+sandbox for development.
 
 Alternatives considered: Tebex (merchant of record, used for FiveM; split
 payouts through Tebex Wallet) and Paddle / Lemon Squeezy (merchants of record,
