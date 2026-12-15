@@ -672,6 +672,11 @@ impl Launcher {
                         if !world.owner.is_empty() {
                             self.report_row(ui, world);
                         }
+                        if let Some((id, message)) = &self.market_message {
+                            if id == &world.id && !message.is_empty() {
+                                ui.label(RichText::new(message).size(12.5).color(ACCENT));
+                            }
+                        }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if let Some((share, total, play)) = progress {
@@ -693,14 +698,11 @@ impl Launcher {
                                 .request_repaint_after(std::time::Duration::from_millis(100));
                             return;
                         }
+                        use crate::world_catalog::State;
                         if world.price.is_some() {
-                            ui.add_enabled(false, egui::Button::new("Coming soon"))
-                                .on_disabled_hover_text(
-                                    "Paid worlds open with the SARE Marketplace. Nothing can be bought yet.",
-                                );
+                            self.paid_buttons(ui, world, state, content, busy);
                             return;
                         }
-                        use crate::world_catalog::State;
                         match state {
                             State::Installed => {
                                 if ui
@@ -746,6 +748,55 @@ impl Launcher {
                 });
             });
         ui.add_space(6.);
+    }
+
+    /// Buy, Install bought and Play for a paid world. A bought copy has
+    /// no catalog hash, so any installed copy counts as installed; Install
+    /// bought fetches the newest version again.
+    fn paid_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        world: &crate::world_catalog::Entry,
+        state: crate::world_catalog::State,
+        content: &std::path::Path,
+        busy: bool,
+    ) {
+        use crate::world_catalog::State;
+        let Some(price) = crate::world_catalog::for_sale(world) else {
+            ui.add_enabled(false, egui::Button::new("Coming soon"))
+                .on_disabled_hover_text("Not for sale in Norwegian kroner yet.");
+            return;
+        };
+        let asking = self.market_worker.is_some();
+        if matches!(state, State::Installed | State::Update) {
+            if ui
+                .add_enabled(self.testbed_ready(), shell::play_button("Play"))
+                .clicked()
+            {
+                self.start_pack(content.join(&world.id));
+            }
+        } else if state == State::Conflict {
+            ui.add_enabled(false, egui::Button::new("You have a world with this id"));
+            return;
+        } else if ui
+            .add_enabled(!asking, shell::play_button(&format!("Buy {price}")))
+            .on_hover_text("Pay with Stripe in your browser. The world is tied to your SARE ID.")
+            .clicked()
+        {
+            self.market(world.clone(), false);
+        }
+        let again = if state == State::NotInstalled {
+            "Install bought"
+        } else {
+            "Download again"
+        };
+        if ui
+            .add_enabled(!asking && !busy, egui::Button::new(again))
+            .on_hover_text("Download the copy your SARE ID bought")
+            .clicked()
+        {
+            self.market(world.clone(), true);
+        }
     }
 
     /// The Report link under a published world, its form and the answer.

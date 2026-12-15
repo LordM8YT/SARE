@@ -32,6 +32,14 @@ struct ReportForm {
     text: String,
 }
 
+/// What the directory answered for a paid world.
+enum Bought {
+    /// The Stripe Checkout page to open in the browser.
+    Checkout(String),
+    /// The buyer owns it: a short-lived link to its ZIP.
+    Download(sa_net::market::DownloadLink),
+}
+
 /// A catalog world being downloaded and installed in the background.
 struct WorldInstall {
     id: String,
@@ -121,6 +129,12 @@ struct Launcher {
     report_form: Option<ReportForm>,
     report_worker: Option<(String, mpsc::Receiver<Result<String, String>>)>,
     report_message: Option<(String, String)>,
+    /// Buy / Install bought: the world asked about, and per world id the
+    /// last answer.
+    market_worker: Option<(world_catalog::Entry, mpsc::Receiver<Result<Bought, String>>)>,
+    market_message: Option<(String, String)>,
+    /// A Checkout page to open in the browser on the next frame.
+    open_link: Option<String>,
     /// Whose worlds [`Page::Creator`] shows.
     creator: Option<world_catalog::Creator>,
     /// SARE ID, friend list status and the Add friend form.
@@ -244,6 +258,9 @@ impl Launcher {
             report_form: None,
             report_worker: None,
             report_message: None,
+            market_worker: None,
+            market_message: None,
+            open_link: None,
             creator: None,
             friends: friends::Friends::new(Err("Not loaded".into())),
             friend_code_input: String::new(),
@@ -431,6 +448,32 @@ impl Launcher {
                     }
                 };
                 self.report_message = Some((id, text));
+            }
+        }
+        if let Some((entry, worker)) = &self.market_worker {
+            let outcome = match worker.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err("Market task stopped.".into())),
+                Err(mpsc::TryRecvError::Empty) => None,
+            };
+            if let Some(outcome) = outcome {
+                let entry = entry.clone();
+                self.market_worker = None;
+                let text = match outcome {
+                    Ok(Bought::Checkout(url)) => {
+                        self.open_link = Some(url);
+                        "Finish paying in your browser, then press Install bought.".to_string()
+                    }
+                    Ok(Bought::Download(link)) => {
+                        self.install_world(world_catalog::bought(&entry, &link), true);
+                        String::new()
+                    }
+                    Err(error) => {
+                        log_error(&error);
+                        error
+                    }
+                };
+                self.market_message = Some((entry.id, text));
             }
         }
         if let Some(install) = &self.world_install {
@@ -874,6 +917,33 @@ impl Launcher {
             let _ = tx.send(sa_editor::discover::report(
                 &id, category, &text, &secret, &url,
             ));
+        });
+    }
+    /// Buy a paid world (open Stripe Checkout) or, with `install`, fetch the
+    /// copy this SARE ID bought, in the background.
+    fn market(&mut self, entry: world_catalog::Entry, install: bool) {
+        if self.market_worker.is_some() {
+            return;
+        }
+        let secret = match sa_client::identity_secret() {
+            Ok(secret) => secret,
+            Err(error) => {
+                self.market_message = Some((entry.id, format!("No SARE ID: {error}")));
+                return;
+            }
+        };
+        let url = friends::directory_url(&self.config.directory);
+        let id = entry.id.clone();
+        let (tx, rx) = mpsc::channel();
+        self.market_worker = Some((entry, rx));
+        self.market_message = None;
+        std::thread::spawn(move || {
+            let result = if install {
+                sa_editor::discover::bought(&id, &secret, &url).map(Bought::Download)
+            } else {
+                sa_editor::discover::checkout(&id, &secret, &url).map(Bought::Checkout)
+            };
+            let _ = tx.send(result);
         });
     }
     /// Install a catalog world into `content/` in the background.
@@ -1582,6 +1652,9 @@ impl Launcher {
             ctx.request_repaint();
         }
         self.poll();
+        if let Some(url) = self.open_link.take() {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
         if let Some(image) = self.pending_artwork.take() {
             self.hero = Some(ctx.load_texture("hero", image, egui::TextureOptions::LINEAR));
         }

@@ -211,6 +211,56 @@ pub fn report(
         .to_string())
 }
 
+/// Ask the directory for a Stripe Checkout page to buy `product` with
+/// this SARE ID. The buyer pays in the browser; the purchase is granted to
+/// the SARE ID when Stripe tells the directory it was paid.
+pub fn checkout(product: &str, secret: &str, url: &str) -> Result<String, String> {
+    let link: sa_net::market::CheckoutLink = market_post(product, secret, url, "checkout")?;
+    // Only ever open Stripe's own page from what the directory sent.
+    if !link.url.starts_with("https://checkout.stripe.com/") {
+        return Err("The SARE directory sent an unexpected payment link".into());
+    }
+    Ok(link.url)
+}
+
+/// A short-lived link to the ZIP of a product this SARE ID bought.
+pub fn bought(
+    product: &str,
+    secret: &str,
+    url: &str,
+) -> Result<sa_net::market::DownloadLink, String> {
+    let link: sa_net::market::DownloadLink = market_post(product, secret, url, "download")?;
+    if !link.url.starts_with("https://") {
+        return Err("The SARE directory sent an unexpected download link".into());
+    }
+    Ok(link)
+}
+
+/// POST a signed [`sa_net::market::Download`] to `/v1/market/<path>`.
+fn market_post<T: serde::de::DeserializeOwned>(
+    product: &str,
+    secret: &str,
+    url: &str,
+    path: &str,
+) -> Result<T, String> {
+    let key = sare_id(secret);
+    let signed = sa_net::market::sign_download(
+        &key,
+        &sa_net::market::Download {
+            key: hex(key.verifying_key().as_bytes()),
+            time: unix_now(),
+            product: product.to_string(),
+        },
+    );
+    let value = answer(
+        agent(url)
+            .post(format!("{url}/v1/market/{path}"))
+            .header("Content-Type", "application/json")
+            .send(serde_json::to_vec(&signed).map_err(|e| e.to_string())?),
+    )?;
+    serde_json::from_value(value).map_err(|_| "The SARE directory sent an invalid answer".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,5 +333,73 @@ mod tests {
         let again = publish(&exported, &project.folder, &[], "bob", &url).unwrap_err();
         assert!(again.contains("Another creator"), "{again}");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Private storage for the market test.
+    #[derive(Clone, Default)]
+    struct Blobs(Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>);
+    impl sa_net::market::Blobs for Blobs {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.0.lock().unwrap().get(key).cloned())
+        }
+        fn put(&self, key: &str, data: &[u8]) -> Result<(), String> {
+            self.0.lock().unwrap().insert(key.into(), data.to_vec());
+            Ok(())
+        }
+        fn link(&self, key: &str, now: u64, ttl: u64) -> String {
+            format!("https://bucket.example/{key}?expires={}", now + ttl)
+        }
+    }
+    struct Stripe;
+    impl sa_net::market::Payments for Stripe {
+        fn create_checkout(&self, _: &[(String, String)]) -> Result<String, String> {
+            Ok("https://checkout.stripe.com/c/pay/cs_test_1".into())
+        }
+    }
+
+    #[test]
+    fn client_buys_then_downloads_through_a_directory() {
+        let blobs = Blobs::default();
+        let file = sa_net::market::ProductFile {
+            zip: "products/harbour-rp/abc.zip".into(),
+            sha256: "ab".repeat(32),
+            bytes: 1234,
+            version: "1.0.0".into(),
+            name: "Harbour RP".into(),
+            price: sa_net::market::Price {
+                nok: Some(4900),
+                eur: None,
+                usd: None,
+            },
+        };
+        sa_net::market::Blobs::put(
+            &blobs,
+            "products/harbour-rp.json",
+            &serde_json::to_vec(&file).unwrap(),
+        )
+        .unwrap();
+        let market = sa_net::market::Market::new(Box::new(blobs.clone()), [])
+            .with_payments(Box::new(Stripe), "https://sare.example/".into());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || sa_net::directory::serve_with(listener, None, Some(market)));
+
+        let page = checkout("harbour-rp", "buyer", &url).unwrap();
+        assert_eq!(page, "https://checkout.stripe.com/c/pay/cs_test_1");
+        let unpaid = bought("harbour-rp", "buyer", &url).unwrap_err();
+        assert!(!unpaid.is_empty());
+        // Stripe's webhook would record this; here it is written by hand.
+        let owner = sa_net::worlds::owner_of(&sare_id("buyer").verifying_key());
+        let market = sa_net::market::Market::new(Box::new(blobs.clone()), []);
+        market
+            .set_purchase(&owner, "harbour-rp", "pi_test_1", true, 0)
+            .unwrap();
+        let link = bought("harbour-rp", "buyer", &url).unwrap();
+        assert_eq!((link.bytes, link.version.as_str()), (1234, "1.0.0"));
+        assert!(link
+            .url
+            .starts_with("https://bucket.example/products/harbour-rp/abc.zip"));
+        // Owners are not sold the same product twice.
+        assert!(checkout("harbour-rp", "buyer", &url).is_err());
     }
 }
