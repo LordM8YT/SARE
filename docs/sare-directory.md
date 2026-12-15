@@ -49,10 +49,11 @@ an `https://….onrender.com` address with a certificate, so no VM, domain or
 reverse proxy is needed. Without an argument, `sa-directory` listens on
 `0.0.0.0:$PORT`, which Render sets.
 
-1. Sign in at [render.com](https://render.com) with **GitHub**. The free plan
-   needs no card.
+1. Sign in at [render.com](https://render.com) with **GitHub**. The Starter
+   plan ($7/month, never sleeps) needs a card on file; a test copy can use
+   the free plan instead (change `plan:` in `render.yaml`).
 2. *New › Blueprint*, give Render access to the SARE repository and pick it.
-   Render reads `render.yaml` and shows one free web service,
+   Render reads `render.yaml` and shows one web service,
    `sare-directory`. Press **Deploy Blueprint**. The first build takes a few
    minutes.
 3. **Check**: open `https://sare-directory.onrender.com/health` (Render shows
