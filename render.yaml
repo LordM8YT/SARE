@@ -1,15 +1,17 @@
 # Render Blueprint for the official SARE directory (friends and online
-# status). See docs/sare-directory.md. Free plan, no card needed.
+# status). See docs/sare-directory.md. Starter plan ($7/month) so it never
+# sleeps: Stripe webhooks and Checkout must answer at once.
 services:
   - type: web
     name: sare-directory
     runtime: docker
-    plan: free
+    plan: starter
     region: frankfurt
     dockerContext: ./native
     dockerfilePath: ./native/crates/net/directory.Dockerfile
     healthCheckPath: /health
-    autoDeploy: false
+    # Deploy main after its CI checks pass.
+    autoDeployTrigger: checksPass
     # World publishing (docs/sare-directory.md#publish-to-discover). The
     # token is a secret: set it on the service page, never in this file.
     envVars:

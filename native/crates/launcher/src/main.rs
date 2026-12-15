@@ -1597,6 +1597,25 @@ fn relay_error(address: &str, error: &std::io::Error) -> String {
         _ => format!("Cannot reach the relay directory at {address}: {error}"),
     }
 }
+/// Open an `https://` link in the default browser. eframe is built without
+/// its link opener, so `ctx.open_url` would do nothing.
+fn open_in_browser(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Refused to open a link that is not https://".into());
+    }
+    let result = if cfg!(windows) {
+        // `explorer <url>` hands the link to the default browser; `cmd /c
+        // start` would treat `&` in it as a command separator.
+        std::process::Command::new("explorer.exe").arg(url).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).spawn()
+    };
+    result
+        .map(drop)
+        .map_err(|e| format!("Could not open your browser: {e}. Open this link yourself: {url}"))
+}
 fn open_folder(path: PathBuf, message: &mut String) {
     if let Err(error) = std::fs::create_dir_all(&path) {
         *message = error.to_string();
@@ -1653,7 +1672,12 @@ impl Launcher {
         }
         self.poll();
         if let Some(url) = self.open_link.take() {
-            ctx.open_url(egui::OpenUrl::new_tab(url));
+            if let Err(error) = open_in_browser(&url) {
+                log_error(&error);
+                if let Some((_, message)) = &mut self.market_message {
+                    *message = error;
+                }
+            }
         }
         if let Some(image) = self.pending_artwork.take() {
             self.hero = Some(ctx.load_texture("hero", image, egui::TextureOptions::LINEAR));
