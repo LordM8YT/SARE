@@ -11,6 +11,7 @@ pub mod passengers;
 pub mod relay;
 pub mod resources;
 pub mod s3;
+pub mod stripe;
 pub mod worlds;
 pub use passengers::{PassengerSeat, RideReply, RideRequest, RideResult};
 use std::{

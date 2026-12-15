@@ -184,6 +184,15 @@ pub struct Purchase {
     pub active: bool,
     pub updated: u64,
 }
+/// Who an order (Stripe PaymentIntent) belongs to, `orders/<order>.json`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct OrderRecord {
+    pub owner: String,
+    pub product: String,
+    /// Set by a full refund or a chargeback; the order is never granted again.
+    pub revoked: bool,
+    pub updated: u64,
+}
 /// The current file of a paid product, `products/<product>.json`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProductFile {
@@ -192,7 +201,23 @@ pub struct ProductFile {
     pub sha256: String,
     pub bytes: u64,
     pub version: String,
+    /// Shown on Stripe Checkout and the receipt.
+    #[serde(default)]
+    pub name: String,
+    /// What the product costs; Checkout only sells products with a price.
+    #[serde(default)]
+    pub price: Price,
 }
+/// The directory's answer to a checkout request: a Stripe Checkout page to
+/// open in the browser.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CheckoutLink {
+    pub url: String,
+}
+/// Currencies Checkout offers today. Decision 6 in docs/MARKETPLACE.md:
+/// NOK for buyers in Norway only, until SARE is registered for MVA and the
+/// EU's OSS scheme.
+pub const SELLING_CURRENCIES: [Currency; 1] = [Currency::Nok];
 /// The directory's answer to a [`Download`].
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DownloadLink {
@@ -256,6 +281,54 @@ mod service {
         fn put(&self, key: &str, data: &[u8]) -> Result<(), String>;
         /// A link anyone holding it may GET `key` with until `now + ttl`.
         fn link(&self, key: &str, now: u64, ttl: u64) -> String;
+    }
+
+    /// Where Checkout Sessions are created. [`StripeApi`] in production.
+    pub trait Payments: Send + Sync {
+        /// `POST /v1/checkout/sessions` with `form`; answers the page URL.
+        fn create_checkout(&self, form: &[(String, String)]) -> Result<String, String>;
+    }
+
+    /// Stripe's API with a secret (preferably restricted) key.
+    pub struct StripeApi {
+        secret_key: String,
+        agent: ureq::Agent,
+    }
+    impl StripeApi {
+        pub fn new(secret_key: String) -> Self {
+            let agent = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_global(Some(std::time::Duration::from_secs(30)))
+                .build()
+                .into();
+            Self { secret_key, agent }
+        }
+    }
+    impl Payments for StripeApi {
+        fn create_checkout(&self, form: &[(String, String)]) -> Result<String, String> {
+            let mut response = self
+                .agent
+                .post("https://api.stripe.com/v1/checkout/sessions")
+                .header("Authorization", &format!("Bearer {}", self.secret_key))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .send(crate::stripe::encode_form(form).as_bytes())
+                .map_err(|e| format!("Stripe is unreachable: {e}"))?;
+            let status = response.status().as_u16();
+            let body = response
+                .body_mut()
+                .with_config()
+                .limit(MAX_RECORD)
+                .read_to_vec()
+                .map_err(|e| format!("Stripe answer broke off: {e}"))?;
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            match body.get("url").and_then(|u| u.as_str()) {
+                Some(url) if status == 200 => Ok(url.to_owned()),
+                _ => {
+                    eprintln!("Stripe checkout failed ({status}): {body}");
+                    Err("Payments are unavailable right now; try again later".into())
+                }
+            }
+        }
     }
 
     /// An S3-compatible bucket (Cloudflare R2 for the official directory),
@@ -378,6 +451,10 @@ mod service {
     pub struct Market {
         blobs: Box<dyn Blobs>,
         admins: HashSet<String>,
+        /// The webhook signing secret (`whsec_...`) once Stripe is set up.
+        stripe_webhook_secret: Option<String>,
+        /// Checkout, and the page Stripe sends the buyer back to.
+        payments: Option<(Box<dyn Payments>, String)>,
     }
     impl Market {
         /// `admins` are friend codes that may grant and revoke by hand.
@@ -388,7 +465,91 @@ mod service {
                     .into_iter()
                     .filter_map(|c| crate::directory::normalize_code(&c))
                     .collect(),
+                stripe_webhook_secret: None,
+                payments: None,
             }
+        }
+        /// Sell through Stripe Checkout; buyers come back to `return_url`.
+        pub fn with_payments(mut self, payments: Box<dyn Payments>, return_url: String) -> Self {
+            self.payments = Some((payments, return_url));
+            self
+        }
+        /// Whether Checkout is on.
+        pub fn takes_payments(&self) -> bool {
+            self.payments.is_some()
+        }
+        /// A Stripe Checkout page for the signer to buy `product`, in NOK.
+        pub fn checkout(&self, signed: &Signed, now: u64) -> Result<CheckoutLink, String> {
+            let (payments, return_url) = self
+                .payments
+                .as_ref()
+                .ok_or("Nothing can be bought here yet")?;
+            let (request, key) = verify::<Download>(signed, |d| (&d.key, d.time), now)?;
+            let owner = crate::worlds::owner_of(&key);
+            if !crate::resources::valid_pack_id(&request.product) {
+                return Err("Invalid product id".into());
+            }
+            if self.owns(&owner, &request.product)? {
+                return Err("You already own this".into());
+            }
+            if self.taken_down(&request.product)? {
+                return Err("This product is not for sale".into());
+            }
+            let file = self
+                .blobs
+                .get(&format!("products/{}.json", request.product))?
+                .and_then(|data| serde_json::from_slice::<ProductFile>(&data).ok())
+                .ok_or("This product is not for sale")?;
+            let (currency, amount) = SELLING_CURRENCIES
+                .iter()
+                .find_map(|&c| file.price.get(c).map(|a| (c, a)))
+                .ok_or("This product is not for sale in NOK yet")?;
+            let (low, high) = currency.range();
+            if !(low..=high).contains(&amount) {
+                return Err("This product's price is out of range".into());
+            }
+            let name = if file.name.trim().is_empty() {
+                request.product.as_str()
+            } else {
+                file.name.trim()
+            };
+            let form = crate::stripe::Checkout {
+                product: &request.product,
+                name,
+                owner: &owner,
+                currency,
+                amount,
+                success_url: return_url,
+                cancel_url: return_url,
+            }
+            .form();
+            Ok(CheckoutLink {
+                url: payments.create_checkout(&form)?,
+            })
+        }
+        /// Accept Stripe webhooks signed with `secret` (`STRIPE_WEBHOOK_SECRET`).
+        pub fn with_stripe_webhook(mut self, secret: String) -> Self {
+            self.stripe_webhook_secret = Some(secret);
+            self
+        }
+        /// Whether Stripe webhooks are accepted.
+        pub fn takes_stripe(&self) -> bool {
+            self.stripe_webhook_secret.is_some()
+        }
+        /// A Stripe webhook: check the `Stripe-Signature` header against the
+        /// raw body, then apply the event.
+        pub fn stripe_webhook(
+            &self,
+            payload: &[u8],
+            signature: &str,
+            now: u64,
+        ) -> Result<String, String> {
+            let secret = self
+                .stripe_webhook_secret
+                .as_deref()
+                .ok_or("This directory does not take Stripe payments")?;
+            crate::stripe::verify_signature(payload, signature, secret, now)?;
+            self.apply_stripe(&crate::stripe::parse_event(payload)?, now)
         }
         fn purchase_key(owner: &str, product: &str) -> String {
             format!("purchases/{owner}/{product}.json")
@@ -525,6 +686,75 @@ mod service {
                 "Purchase granted".into()
             })
         }
+        fn order_key(order: &str) -> Result<String, String> {
+            if order.is_empty()
+                || order.len() > 100
+                || !order.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                return Err("Invalid order reference".into());
+            }
+            Ok(format!("orders/{order}.json"))
+        }
+        /// Apply a Stripe webhook event whose signature was already checked
+        /// (step M3). A paid Checkout grants the product and remembers the
+        /// order in `orders/<payment intent>.json`, so a later full refund or
+        /// chargeback can find and revoke it. Stripe retries and may deliver
+        /// out of order: a revoked order is never granted again by a late
+        /// "paid" event.
+        pub fn apply_stripe(
+            &self,
+            event: &crate::stripe::Event,
+            now: u64,
+        ) -> Result<String, String> {
+            use crate::stripe::Event;
+            match event {
+                Event::Paid {
+                    order,
+                    owner,
+                    product,
+                    ..
+                } => {
+                    let key = Self::order_key(order)?;
+                    if !valid_owner(owner) || !crate::resources::valid_pack_id(product) {
+                        return Err("Invalid owner or product in Checkout metadata".into());
+                    }
+                    if let Some(record) = self.order_record(&key)? {
+                        if record.revoked {
+                            return Ok(format!("Order {order} was already revoked"));
+                        }
+                    }
+                    let record = OrderRecord {
+                        owner: owner.clone(),
+                        product: product.clone(),
+                        revoked: false,
+                        updated: now,
+                    };
+                    let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+                    self.blobs.put(&key, &data)?;
+                    self.set_purchase(owner, product, order, true, now)?;
+                    Ok(format!("Granted {product}"))
+                }
+                Event::Refunded { order } | Event::Disputed { order } => {
+                    let key = Self::order_key(order)?;
+                    let Some(mut record) = self.order_record(&key)? else {
+                        return Ok(format!("No purchase for order {order}"));
+                    };
+                    record.revoked = true;
+                    record.updated = now;
+                    let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+                    self.blobs.put(&key, &data)?;
+                    self.set_purchase(&record.owner, &record.product, order, false, now)?;
+                    Ok(format!("Revoked {}", record.product))
+                }
+                Event::Ignored(kind) => Ok(format!("Ignored {kind}")),
+            }
+        }
+        fn order_record(&self, key: &str) -> Result<Option<OrderRecord>, String> {
+            Ok(self
+                .blobs
+                .get(key)?
+                .and_then(|data| serde_json::from_slice(&data).ok()))
+        }
     }
 
     #[cfg(test)]
@@ -542,6 +772,12 @@ mod service {
                 sha256: "ab".repeat(32),
                 bytes: 1234,
                 version: "1.0.0".into(),
+                name: "Harbour RP".into(),
+                price: Price {
+                    nok: Some(4900),
+                    eur: Some(449),
+                    usd: None,
+                },
             };
             blobs
                 .put(
@@ -601,6 +837,143 @@ mod service {
             assert!(market
                 .download(&download(&buyer, "harbour-rp", now), now)
                 .is_err());
+        }
+
+        #[derive(Default)]
+        struct FakeStripe(std::sync::Mutex<Vec<Vec<(String, String)>>>);
+        impl Payments for Arc<FakeStripe> {
+            fn create_checkout(&self, form: &[(String, String)]) -> Result<String, String> {
+                self.0.lock().unwrap().push(form.to_vec());
+                Ok("https://checkout.stripe.com/c/pay/cs_test_1".into())
+            }
+        }
+
+        #[test]
+        fn checkout_sells_in_nok_to_non_owners() {
+            let (market, blobs, _) = setup();
+            let buyer = sare_id("buyer secret");
+            let owner = crate::worlds::owner_of(&buyer.verifying_key());
+            let now = 1_800_000_000;
+            let request = download(&buyer, "harbour-rp", now);
+            assert!(market.checkout(&request, now).is_err(), "payments are off");
+            let stripe = Arc::new(FakeStripe::default());
+            let market =
+                market.with_payments(Box::new(stripe.clone()), "https://sare.example/".into());
+            let link = market.checkout(&request, now).unwrap();
+            assert_eq!(link.url, "https://checkout.stripe.com/c/pay/cs_test_1");
+            let forms = stripe.0.lock().unwrap().clone();
+            let get = |k: &str| {
+                forms[0]
+                    .iter()
+                    .find(|(key, _)| key == k)
+                    .map(|(_, v)| v.clone())
+            };
+            assert_eq!(
+                get("line_items[0][price_data][currency]").as_deref(),
+                Some("nok")
+            );
+            assert_eq!(
+                get("line_items[0][price_data][unit_amount]").as_deref(),
+                Some("4900")
+            );
+            assert_eq!(
+                get("line_items[0][price_data][product_data][name]").as_deref(),
+                Some("Harbour RP")
+            );
+            assert_eq!(get("metadata[owner]"), Some(owner.clone()));
+            // Owners cannot buy twice.
+            market
+                .set_purchase(&owner, "harbour-rp", "pi_1", true, now)
+                .unwrap();
+            assert_eq!(
+                market.checkout(&request, now).unwrap_err(),
+                "You already own this"
+            );
+            // EUR or USD only: not for sale yet (NOK only at launch).
+            let file = ProductFile {
+                zip: "products/x/a.zip".into(),
+                sha256: "ab".repeat(32),
+                bytes: 1,
+                version: "1".into(),
+                name: String::new(),
+                price: Price {
+                    nok: None,
+                    eur: Some(499),
+                    usd: Some(499),
+                },
+            };
+            blobs
+                .put(
+                    "products/euro-only.json",
+                    &serde_json::to_vec(&file).unwrap(),
+                )
+                .unwrap();
+            let err = market
+                .checkout(&download(&buyer, "euro-only", now), now)
+                .unwrap_err();
+            assert!(err.contains("NOK"), "{err}");
+            assert!(market
+                .checkout(&download(&buyer, "missing", now), now)
+                .is_err());
+            assert_eq!(stripe.0.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn stripe_events_grant_and_revoke_once() {
+            use crate::stripe::Event;
+            let (market, _, _) = setup();
+            let owner = crate::worlds::owner_of(&sare_id("buyer secret").verifying_key());
+            let now = 1_800_000_000;
+            let paid = Event::Paid {
+                session: "cs_test_1".into(),
+                order: "pi_1".into(),
+                owner: owner.clone(),
+                product: "harbour-rp".into(),
+                currency: "nok".into(),
+                subtotal: 3920,
+                total: 4900,
+            };
+            assert_eq!(
+                market.apply_stripe(&paid, now).unwrap(),
+                "Granted harbour-rp"
+            );
+            assert!(market.owns(&owner, "harbour-rp").unwrap());
+            // Stripe retries are harmless.
+            market.apply_stripe(&paid, now).unwrap();
+            assert!(market.owns(&owner, "harbour-rp").unwrap());
+            let refund = Event::Refunded {
+                order: "pi_1".into(),
+            };
+            assert_eq!(
+                market.apply_stripe(&refund, now).unwrap(),
+                "Revoked harbour-rp"
+            );
+            assert!(!market.owns(&owner, "harbour-rp").unwrap());
+            // A late "paid" retry never brings a refunded purchase back.
+            market.apply_stripe(&paid, now + 5).unwrap();
+            assert!(!market.owns(&owner, "harbour-rp").unwrap());
+            // Unknown orders, disputes and bad metadata.
+            let dispute = Event::Disputed {
+                order: "pi_unknown".into(),
+            };
+            assert!(market
+                .apply_stripe(&dispute, now)
+                .unwrap()
+                .starts_with("No purchase"));
+            let bad = Event::Paid {
+                session: "cs_test_2".into(),
+                order: "pi_2".into(),
+                owner: "not-a-tag".into(),
+                product: "harbour-rp".into(),
+                currency: "nok".into(),
+                subtotal: 3920,
+                total: 4900,
+            };
+            assert!(market.apply_stripe(&bad, now).is_err());
+            let traversal = Event::Refunded {
+                order: "../x".into(),
+            };
+            assert!(market.apply_stripe(&traversal, now).is_err());
         }
 
         #[test]

@@ -261,6 +261,7 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
     let mut parts = line.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let mut length = 0_usize;
+    let mut stripe_signature = String::new();
     loop {
         let mut header = String::new();
         if head.read_line(&mut header)? == 0 || header.trim().is_empty() {
@@ -269,18 +270,24 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
         if let Some((name, value)) = header.split_once(':') {
             if name.trim().eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().unwrap_or(usize::MAX);
+            } else if name.trim().eq_ignore_ascii_case("stripe-signature") {
+                stripe_signature = value.trim().to_owned();
             }
         }
     }
+    #[cfg(not(feature = "directory"))]
+    drop(stripe_signature);
     let error = |status, e: String| (status, serde_json::json!({ "error": e }).to_string());
     let (status, body) = match (method, path) {
         ("GET", "/health") => {
             let online = state.directory.lock().unwrap().online();
             let publishing = state.publishing();
             let market = state.selling();
+            let stripe = state.stripe();
+            let checkout = state.checkout();
             (
                 "200 OK",
-                format!("{{\"online\":{online},\"publishing\":{publishing},\"market\":{market}}}"),
+                format!("{{\"online\":{online},\"publishing\":{publishing},\"market\":{market},\"stripe\":{stripe},\"checkout\":{checkout}}}"),
             )
         }
         ("POST", "/v1/heartbeat") if length <= MAX_BODY => {
@@ -333,44 +340,78 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
             }
         },
         #[cfg(feature = "directory")]
-        ("POST", "/v1/market/download" | "/v1/market/grant" | "/v1/market/takedown") => {
-            match &state.market {
-                None => error(
-                    "503 Service Unavailable",
-                    "This directory does not sell anything".into(),
-                ),
-                Some(_) if length > 4 * 1024 => ("413 Payload Too Large", "{}".into()),
-                Some(market) => {
+        (
+            "POST",
+            "/v1/market/download"
+            | "/v1/market/grant"
+            | "/v1/market/takedown"
+            | "/v1/market/checkout",
+        ) => match &state.market {
+            None => error(
+                "503 Service Unavailable",
+                "This directory does not sell anything".into(),
+            ),
+            Some(_) if length > 4 * 1024 => ("413 Payload Too Large", "{}".into()),
+            Some(market) => {
+                let mut data = vec![0; length];
+                reader.read_exact(&mut data)?;
+                let now = unix_now();
+                let signed = serde_json::from_slice::<Signed>(&data)
+                    .map_err(|_| "Invalid request".to_string());
+                let reply = if path == "/v1/market/checkout" {
+                    signed
+                        .and_then(|s| market.checkout(&s, now))
+                        .and_then(|link| serde_json::to_string(&link).map_err(|e| e.to_string()))
+                } else if path == "/v1/market/download" {
+                    signed
+                        .and_then(|s| market.download(&s, now))
+                        .and_then(|link| serde_json::to_string(&link).map_err(|e| e.to_string()))
+                } else {
+                    let act = |s: Signed| {
+                        if path == "/v1/market/grant" {
+                            market.grant(&s, now)
+                        } else {
+                            market.takedown(&s, now)
+                        }
+                    };
+                    signed
+                        .and_then(act)
+                        .map(|message| serde_json::json!({ "message": message }).to_string())
+                };
+                match reply {
+                    Ok(body) => ("200 OK", body),
+                    Err(e) => error("400 Bad Request", e),
+                }
+            }
+        },
+        #[cfg(feature = "directory")]
+        ("POST", "/v1/market/stripe") => match &state.market {
+            Some(market) if market.takes_stripe() => {
+                if length > 64 * 1024 {
+                    ("413 Payload Too Large", "{}".into())
+                } else {
                     let mut data = vec![0; length];
                     reader.read_exact(&mut data)?;
-                    let now = unix_now();
-                    let signed = serde_json::from_slice::<Signed>(&data)
-                        .map_err(|_| "Invalid request".to_string());
-                    let reply = if path == "/v1/market/download" {
-                        signed
-                            .and_then(|s| market.download(&s, now))
-                            .and_then(|link| {
-                                serde_json::to_string(&link).map_err(|e| e.to_string())
-                            })
-                    } else {
-                        let act = |s: Signed| {
-                            if path == "/v1/market/grant" {
-                                market.grant(&s, now)
-                            } else {
-                                market.takedown(&s, now)
-                            }
-                        };
-                        signed
-                            .and_then(act)
-                            .map(|message| serde_json::json!({ "message": message }).to_string())
-                    };
-                    match reply {
-                        Ok(body) => ("200 OK", body),
-                        Err(e) => error("400 Bad Request", e),
+                    match market.stripe_webhook(&data, &stripe_signature, unix_now()) {
+                        Ok(message) => {
+                            println!("Stripe: {message}");
+                            (
+                                "200 OK",
+                                serde_json::json!({ "message": message }).to_string(),
+                            )
+                        }
+                        Err(e) => {
+                            eprintln!("Stripe webhook refused: {e}");
+                            error("400 Bad Request", e)
+                        }
                     }
                 }
             }
-        }
+            _ => error(
+                "503 Service Unavailable",
+                "This directory does not take Stripe payments".into(),
+            ),
+        },
         _ => ("404 Not Found", "{}".into()),
     };
     let mut stream = stream;
@@ -442,6 +483,18 @@ impl State {
     fn selling(&self) -> bool {
         #[cfg(feature = "directory")]
         return self.market.is_some();
+        #[cfg(not(feature = "directory"))]
+        false
+    }
+    fn checkout(&self) -> bool {
+        #[cfg(feature = "directory")]
+        return self.market.as_ref().is_some_and(|m| m.takes_payments());
+        #[cfg(not(feature = "directory"))]
+        false
+    }
+    fn stripe(&self) -> bool {
+        #[cfg(feature = "directory")]
+        return self.market.as_ref().is_some_and(|m| m.takes_stripe());
         #[cfg(not(feature = "directory"))]
         false
     }
@@ -651,7 +704,8 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(
-            response.ends_with("{\"online\":1,\"publishing\":false,\"market\":false}"),
+            response
+                .ends_with("{\"online\":1,\"publishing\":false,\"market\":false,\"stripe\":false,\"checkout\":false}"),
             "{response}"
         );
     }
@@ -707,7 +761,9 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(
-            response.ends_with("\"publishing\":true,\"market\":false}"),
+            response.ends_with(
+                "\"publishing\":true,\"market\":false,\"stripe\":false,\"checkout\":false}"
+            ),
             "{response}"
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -723,6 +779,8 @@ mod tests {
             sha256: "ab".repeat(32),
             bytes: 10,
             version: "1.0.0".into(),
+            name: String::new(),
+            price: Default::default(),
         };
         use crate::market::Blobs;
         blobs
@@ -731,7 +789,8 @@ mod tests {
                 &serde_json::to_vec(&file).unwrap(),
             )
             .unwrap();
-        let market = Market::new(Box::new(blobs.clone()), []);
+        let market =
+            Market::new(Box::new(blobs.clone()), []).with_stripe_webhook("whsec_test".into());
         let (alice, _) = player("alice");
         let owner = crate::worlds::owner_of(&alice.verifying_key());
         market
@@ -768,10 +827,38 @@ mod tests {
         let response = ask(&bob);
         assert!(response.starts_with("HTTP/1.1 400"), "{response}");
         assert!(response.contains("You have not bought this"), "{response}");
+        // Bob pays through Stripe Checkout; the signed webhook grants it.
+        let bob_owner = crate::worlds::owner_of(&bob.verifying_key());
+        let event = format!(
+            r#"{{"type":"checkout.session.completed","data":{{"object":{{"id":"cs_1","payment_status":"paid","payment_intent":"pi_1","currency":"nok","amount_subtotal":3920,"amount_total":4900,"metadata":{{"owner":"{bob_owner}","product":"harbour-rp"}}}}}}}}"#
+        );
+        let webhook = |signature: &str| {
+            let mut stream = TcpStream::connect(address).unwrap();
+            write!(
+                stream,
+                "POST /v1/market/stripe HTTP/1.1\r\nHost: x\r\nStripe-Signature: {signature}\r\nContent-Length: {}\r\n\r\n{event}",
+                event.len()
+            )
+            .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        };
+        let time = unix_now();
+        let forged = webhook(&format!("t={time},v1={}", "00".repeat(32)));
+        assert!(forged.starts_with("HTTP/1.1 400"), "{forged}");
+        let signed = crate::s3::hmac(b"whsec_test", format!("{time}.{event}").as_bytes());
+        let signature = format!("t={time},v1={}", crate::identity::hex(&signed));
+        let response = webhook(&signature);
+        assert!(response.contains("Granted harbour-rp"), "{response}");
+        assert!(ask(&bob).starts_with("HTTP/1.1 200"));
         let mut stream = TcpStream::connect(address).unwrap();
         write!(stream, "GET /health HTTP/1.1\r\n\r\n").unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
-        assert!(response.ends_with("\"market\":true}"), "{response}");
+        assert!(
+            response.ends_with("\"market\":true,\"stripe\":true,\"checkout\":false}"),
+            "{response}"
+        );
     }
 }

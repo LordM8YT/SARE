@@ -250,7 +250,22 @@ owners download them.
   works for 5 minutes. Everyone else gets `400 You have not bought this`.
 - `POST /v1/market/grant` with a signed `{"key", "time", "owner", "product",
   "order", "revoke"}` lets an admin (`SARE_WORLDS_ADMINS`) give or take back a
-  product by hand. Stripe's webhook will record purchases in step M3.
+  product by hand.
+- `POST /v1/market/stripe` is Stripe's webhook (step M3). The
+  `Stripe-Signature` header is checked against `STRIPE_WEBHOOK_SECRET`
+  (signatures older than 5 minutes are refused). A paid
+  `checkout.session.completed` grants the product named in the session's
+  `metadata.owner` / `metadata.product` and stores
+  `orders/<payment intent>.json` (`{"owner", "product", "revoked", "updated"}`);
+  a full `charge.refunded` or a `charge.dispute.created` revokes it. A revoked
+  order is never granted again, even when Stripe retries an old event.
+- `POST /v1/market/checkout` with a signed `{"key", "time", "product"}` (the
+  same shape as a download) answers `{"url"}`: a Stripe Checkout page in NOK
+  for that SARE ID, to open in the browser. It needs `STRIPE_SECRET_KEY` and a
+  NOK price in `products/<id>.json` (`"name"` and
+  `"price": {"nok": 4900}` next to the file fields). Owners get
+  `400 You already own this`. Only NOK is sold until SARE is registered for
+  MVA and OSS (decision 6 in [MARKETPLACE.md](MARKETPLACE.md)).
 - `POST /v1/market/takedown` with a signed `{"key", "time", "product",
   "reason", "restore"}` lets an admin take a product down after a valid
   report or [copyright claim](COPYRIGHT.md) (`takedowns/<id>.json`), or
@@ -267,6 +282,18 @@ owners download them.
    and `SARE_MARKET_SECRET` (from the token). Optional `SARE_MARKET_REGION`
    (default `auto`). Then *Manual Deploy*.
 3. **Check**: `/health` answers `"market":true`.
+4. **Stripe** (sandbox first): in the Stripe Dashboard, *Developers ›
+   Webhooks › Add destination*, endpoint
+   `https://sare-directory.onrender.com/v1/market/stripe`, events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `charge.refunded` and `charge.dispute.created`. Copy its signing secret
+   (`whsec_...`) into `STRIPE_WEBHOOK_SECRET` on Render and deploy again.
+   `/health` then answers `"stripe":true`.
+5. **Checkout**: *Developers › API keys › Create restricted key* with
+   **Checkout Sessions: Write** only. Put it in `STRIPE_SECRET_KEY` on Render
+   (never in the repository or a chat), and optionally
+   `SARE_MARKET_RETURN_URL` for the page buyers land on after paying. Deploy;
+   `/health` answers `"checkout":true`.
 
 Until step M4 (selling from Studio), product files are uploaded to the bucket
 by hand.
