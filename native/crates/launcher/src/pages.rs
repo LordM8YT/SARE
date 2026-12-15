@@ -643,17 +643,27 @@ impl Launcher {
                                 self.creator_link(ui, &creator);
                                 ui.label(RichText::new("·").size(12.5).color(MUTED));
                             }
+                            let size = if world.bytes > 0 {
+                                format!(" · {:.1} MiB", world.bytes as f64 / 1048576.)
+                            } else {
+                                String::new()
+                            };
                             ui.label(
                                 RichText::new(format!(
-                                    "version {} · {} · {:.1} MiB",
-                                    world.version,
-                                    world.license,
-                                    world.bytes as f64 / 1048576.
+                                    "version {} · {}{size}",
+                                    world.version, world.license,
                                 ))
                                 .size(12.5)
                                 .color(MUTED),
                             );
                         });
+                        if let Some(price) = &world.price {
+                            ui.label(
+                                RichText::new(price.label())
+                                    .font(shell::semibold(14.))
+                                    .color(ACCENT),
+                            );
+                        }
                         if !world.description.is_empty() {
                             ui.label(&world.description);
                         }
@@ -676,6 +686,13 @@ impl Launcher {
                             });
                             ui.ctx()
                                 .request_repaint_after(std::time::Duration::from_millis(100));
+                            return;
+                        }
+                        if world.price.is_some() {
+                            ui.add_enabled(false, egui::Button::new("Coming soon"))
+                                .on_disabled_hover_text(
+                                    "Paid worlds open with the SARE Marketplace. Nothing can be bought yet.",
+                                );
                             return;
                         }
                         use crate::world_catalog::State;

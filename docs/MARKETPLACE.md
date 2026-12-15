@@ -177,7 +177,7 @@ Rules checked when a product is submitted:
 | Step | What | Depends on |
 | --- | --- | --- |
 | **M0** | Decide provider and company, sign up, write creator and buyer terms. No code (Patrick) | — |
-| **M1** | Product schema: price (minor units + currency), license, previews, `kind` (asset/world/script). Catalog and Client show prices as "Coming soon"; nothing can be bought yet | — |
+| **M1** | Product schema: price (minor units + currency), license, previews, `kind` (asset/world/script). Catalog and Client show prices as "Coming soon"; nothing can be bought yet. **Done:** `sa_net::market`, see [community/README.md](../community/README.md#priced-worlds-sare-marketplace-preview) | — |
 | **M2** | Directory: persistent database, private bucket upload for paid ZIPs, signed short-lived download links, entitlement table (tested with a fake "paid" webhook) | M1 |
 | **M3** | Checkout: Buy button opens provider checkout with the SARE ID owner tag; signed webhook writes entitlements; refunds and chargebacks revoke | M0, M2 |
 | **M4** | Studio: "Sell" in the Publish window (price, license, previews), creator onboarding to the provider's payout wallet, review queue for first 3 products | M3 |
