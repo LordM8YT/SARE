@@ -535,8 +535,24 @@ pub fn serve_with(
         },
     )
 }
+/// How often the directory pays creators whose refund window has passed.
+#[cfg(feature = "directory")]
+const PAYOUT_EVERY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 fn serve_state(listener: TcpListener, state: State) -> io::Result<()> {
     let state = Arc::new(state);
+    #[cfg(feature = "directory")]
+    if state.checkout() {
+        let state = state.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(PAYOUT_EVERY);
+            if let Some(market) = &state.market {
+                match market.pay_creators(unix_now()) {
+                    Ok(log) => log.iter().for_each(|line| println!("Payout: {line}")),
+                    Err(e) => eprintln!("Payouts failed: {e}"),
+                }
+            }
+        });
+    }
     let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -781,6 +797,7 @@ mod tests {
             version: "1.0.0".into(),
             name: String::new(),
             price: Default::default(),
+            creator_account: String::new(),
         };
         use crate::market::Blobs;
         blobs

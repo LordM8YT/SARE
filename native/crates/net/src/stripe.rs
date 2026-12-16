@@ -75,9 +75,12 @@ pub enum Event {
         owner: String,
         product: String,
         currency: String,
-        /// Price without VAT, which SARE's cut and the creator's share use.
+        /// Before discounts and tax; it includes VAT where prices are
+        /// shown with VAT (NOK, EUR).
         subtotal: i64,
         total: i64,
+        /// VAT Stripe Tax collected (`total_details.amount_tax`).
+        tax: i64,
     },
     /// The whole payment was refunded: revoke the purchase.
     Refunded { order: String },
@@ -131,6 +134,11 @@ pub fn parse_event(payload: &[u8]) -> Result<Event, String> {
                     .get("amount_total")
                     .and_then(|v| v.as_i64())
                     .ok_or_else(|| missing("amount_total"))?,
+                tax: object
+                    .get("total_details")
+                    .and_then(|t| t.get("amount_tax"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0),
             }
         }
         "charge.refunded" => {
@@ -230,12 +238,38 @@ pub fn encode_form(pairs: &[(String, String)]) -> String {
         .join("&")
 }
 
-/// The creator's share of a sale in minor units: the price without VAT,
-/// less SARE's cut (`cut_percent`, rounded to the nearest minor unit) and
+/// The creator's share of a sale in minor units: `net` (what the buyer
+/// paid less VAT, `total - tax`), less SARE's cut (`cut_percent`, rounded to the nearest minor unit) and
 /// Stripe's fee for the payment. Never below zero.
-pub fn creator_share(subtotal: i64, cut_percent: u32, stripe_fee: i64) -> i64 {
-    let cut = (subtotal * i64::from(cut_percent) + 50) / 100;
-    (subtotal - cut - stripe_fee).max(0)
+pub fn creator_share(net: i64, cut_percent: u32, stripe_fee: i64) -> i64 {
+    let cut = (net * i64::from(cut_percent) + 50) / 100;
+    (net - cut - stripe_fee).max(0)
+}
+
+/// The form for `POST /v1/transfers` that pays a creator `amount` for
+/// `order`, tied to the buyer's charge so it waits for that money to be
+/// available instead of needing SARE's own balance.
+pub fn transfer_form(
+    amount: i64,
+    currency: &str,
+    destination: &str,
+    charge: &str,
+    order: &str,
+    product: &str,
+) -> Vec<(String, String)> {
+    [
+        ("amount", amount.to_string()),
+        ("currency", currency.to_owned()),
+        ("destination", destination.to_owned()),
+        ("source_transaction", charge.to_owned()),
+        ("transfer_group", order.to_owned()),
+        ("description", format!("SARE Marketplace sale of {product}")),
+        ("metadata[order]", order.to_owned()),
+        ("metadata[product]", product.to_owned()),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect()
 }
 
 #[cfg(test)]
@@ -275,7 +309,7 @@ mod tests {
     fn paid_sessions_refunds_and_disputes_are_read() {
         let paid = br#"{"id":"evt_1","type":"checkout.session.completed","data":{"object":{
             "id":"cs_test_1","payment_status":"paid","payment_intent":"pi_1","currency":"nok",
-            "amount_subtotal":3920,"amount_total":4900,
+            "amount_subtotal":4900,"amount_total":4900,"total_details":{"amount_tax":980},
             "metadata":{"owner":"0123456789abcdef0123456789abcdef","product":"cool-car"}}}}"#;
         assert_eq!(
             parse_event(paid),
@@ -285,8 +319,9 @@ mod tests {
                 owner: "0123456789abcdef0123456789abcdef".into(),
                 product: "cool-car".into(),
                 currency: "nok".into(),
-                subtotal: 3920,
+                subtotal: 4900,
                 total: 4900,
+                tax: 980,
             })
         );
         let unpaid = br#"{"type":"checkout.session.completed","data":{"object":{"payment_status":"unpaid"}}}"#;

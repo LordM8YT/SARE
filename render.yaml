@@ -34,3 +34,5 @@ services:
         sync: false
       - key: SARE_MARKET_RETURN_URL
         sync: false
+      - key: SARE_MARKET_CUT_PERCENT
+        value: "5"
