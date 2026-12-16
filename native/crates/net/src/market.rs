@@ -192,7 +192,25 @@ pub struct OrderRecord {
     /// Set by a full refund or a chargeback; the order is never granted again.
     pub revoked: bool,
     pub updated: u64,
+    /// What the buyer paid less VAT, in minor units of `currency`: the base
+    /// for SARE's cut and the creator's share.
+    #[serde(default)]
+    pub net: i64,
+    #[serde(default)]
+    pub currency: String,
+    /// Unix seconds of the payment; the creator is paid
+    /// [`REFUND_WINDOW`] later.
+    #[serde(default)]
+    pub paid: u64,
+    /// The Stripe transfer that paid the creator, once sent.
+    #[serde(default)]
+    pub transfer: Option<String>,
 }
+/// How long after a sale the creator's share waits, so a refund for an
+/// item that does not work (MARKETPLACE.md, decision 5) costs them nothing.
+pub const REFUND_WINDOW: u64 = 48 * 3600;
+/// SARE's cut at launch, in percent of the price without VAT.
+pub const LAUNCH_CUT_PERCENT: u32 = 5;
 /// The current file of a paid product, `products/<product>.json`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProductFile {
@@ -207,6 +225,10 @@ pub struct ProductFile {
     /// What the product costs; Checkout only sells products with a price.
     #[serde(default)]
     pub price: Price,
+    /// The creator's Stripe connected account (`acct_…`) that receives
+    /// their share. Empty for SARE's own products, which pay nobody.
+    #[serde(default)]
+    pub creator_account: String,
 }
 /// The directory's answer to a checkout request: a Stripe Checkout page to
 /// open in the browser.
@@ -273,6 +295,8 @@ mod service {
     const CLOCK_SLACK: u64 = 300;
     const MAX_REQUEST: usize = 4 * 1024;
     const MAX_RECORD: u64 = 64 * 1024;
+    /// Orders whose creator is not paid yet (JSON list of PaymentIntent ids).
+    const PENDING: &str = "payouts/pending.json";
 
     /// Private storage for paid files and purchase records.
     pub trait Blobs: Send + Sync {
@@ -287,6 +311,29 @@ mod service {
     pub trait Payments: Send + Sync {
         /// `POST /v1/checkout/sessions` with `form`; answers the page URL.
         fn create_checkout(&self, form: &[(String, String)]) -> Result<String, String>;
+        /// The charge of PaymentIntent `order` and Stripe's fee for it.
+        fn charge_of(&self, order: &str) -> Result<Charge, String> {
+            Err(format!("No charge lookup for {order}"))
+        }
+        /// `POST /v1/transfers` with `form`, sent once per `idempotency`
+        /// key however often it is retried; answers the transfer id.
+        fn transfer(&self, form: &[(String, String)], idempotency: &str) -> Result<String, String> {
+            let _ = (form, idempotency);
+            Err("Transfers are not supported here".into())
+        }
+        /// Take a transfer back in full (refund or chargeback).
+        fn reverse_transfer(&self, transfer: &str, idempotency: &str) -> Result<(), String> {
+            let _ = idempotency;
+            Err(format!("Cannot reverse {transfer} here"))
+        }
+    }
+    /// A buyer's charge, as a creator's transfer needs it.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Charge {
+        pub id: String,
+        /// Stripe's fee in minor units of `fee_currency`.
+        pub fee: i64,
+        pub fee_currency: String,
     }
 
     /// Stripe's API with a secret (preferably restricted) key.
@@ -304,15 +351,31 @@ mod service {
             Self { secret_key, agent }
         }
     }
-    impl Payments for StripeApi {
-        fn create_checkout(&self, form: &[(String, String)]) -> Result<String, String> {
-            let mut response = self
-                .agent
-                .post("https://api.stripe.com/v1/checkout/sessions")
-                .header("Authorization", &format!("Bearer {}", self.secret_key))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .send(crate::stripe::encode_form(form).as_bytes())
-                .map_err(|e| format!("Stripe is unreachable: {e}"))?;
+    impl StripeApi {
+        /// Call the API and read its JSON answer with the HTTP status.
+        fn call(
+            &self,
+            path: &str,
+            form: Option<&[(String, String)]>,
+            idempotency: Option<&str>,
+        ) -> Result<(u16, serde_json::Value), String> {
+            let url = format!("https://api.stripe.com{path}");
+            let auth = format!("Bearer {}", self.secret_key);
+            let result = match form {
+                Some(form) => {
+                    let mut request = self
+                        .agent
+                        .post(&url)
+                        .header("Authorization", &auth)
+                        .header("Content-Type", "application/x-www-form-urlencoded");
+                    if let Some(key) = idempotency {
+                        request = request.header("Idempotency-Key", key);
+                    }
+                    request.send(crate::stripe::encode_form(form).as_bytes())
+                }
+                None => self.agent.get(&url).header("Authorization", &auth).call(),
+            };
+            let mut response = result.map_err(|e| format!("Stripe is unreachable: {e}"))?;
             let status = response.status().as_u16();
             let body = response
                 .body_mut()
@@ -320,13 +383,67 @@ mod service {
                 .limit(MAX_RECORD)
                 .read_to_vec()
                 .map_err(|e| format!("Stripe answer broke off: {e}"))?;
-            let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            Ok((status, serde_json::from_slice(&body).unwrap_or_default()))
+        }
+    }
+    impl Payments for StripeApi {
+        fn create_checkout(&self, form: &[(String, String)]) -> Result<String, String> {
+            let (status, body) = self.call("/v1/checkout/sessions", Some(form), None)?;
             match body.get("url").and_then(|u| u.as_str()) {
                 Some(url) if status == 200 => Ok(url.to_owned()),
                 _ => {
                     eprintln!("Stripe checkout failed ({status}): {body}");
                     Err("Payments are unavailable right now; try again later".into())
                 }
+            }
+        }
+        fn charge_of(&self, order: &str) -> Result<Charge, String> {
+            let (status, body) = self.call(
+                &format!("/v1/payment_intents/{order}?expand[]=latest_charge.balance_transaction"),
+                None,
+                None,
+            )?;
+            let charge = &body["latest_charge"];
+            let balance = &charge["balance_transaction"];
+            match (
+                charge["id"].as_str(),
+                balance["fee"].as_i64(),
+                balance["currency"].as_str(),
+            ) {
+                (Some(id), Some(fee), Some(currency)) if status == 200 => Ok(Charge {
+                    id: id.to_owned(),
+                    fee,
+                    fee_currency: currency.to_owned(),
+                }),
+                _ => Err(format!(
+                    "No settled charge for {order} yet ({status}): {}",
+                    body["error"]["message"].as_str().unwrap_or("")
+                )),
+            }
+        }
+        fn transfer(&self, form: &[(String, String)], idempotency: &str) -> Result<String, String> {
+            let (status, body) = self.call("/v1/transfers", Some(form), Some(idempotency))?;
+            match body["id"].as_str() {
+                Some(id) if status == 200 => Ok(id.to_owned()),
+                _ => Err(format!(
+                    "Transfer refused ({status}): {}",
+                    body["error"]["message"].as_str().unwrap_or("")
+                )),
+            }
+        }
+        fn reverse_transfer(&self, transfer: &str, idempotency: &str) -> Result<(), String> {
+            let (status, body) = self.call(
+                &format!("/v1/transfers/{transfer}/reversals"),
+                Some(&[]),
+                Some(idempotency),
+            )?;
+            if status == 200 {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Reversal refused ({status}): {}",
+                    body["error"]["message"].as_str().unwrap_or("")
+                ))
             }
         }
     }
@@ -455,6 +572,10 @@ mod service {
         stripe_webhook_secret: Option<String>,
         /// Checkout, and the page Stripe sends the buyer back to.
         payments: Option<(Box<dyn Payments>, String)>,
+        /// SARE's cut in percent of the price without VAT.
+        cut_percent: u32,
+        /// Serialises edits of `payouts/pending.json`.
+        pending: std::sync::Mutex<()>,
     }
     impl Market {
         /// `admins` are friend codes that may grant and revoke by hand.
@@ -467,7 +588,14 @@ mod service {
                     .collect(),
                 stripe_webhook_secret: None,
                 payments: None,
+                cut_percent: LAUNCH_CUT_PERCENT,
+                pending: std::sync::Mutex::new(()),
             }
+        }
+        /// Take `percent` of each sale instead of [`LAUNCH_CUT_PERCENT`].
+        pub fn with_cut(mut self, percent: u32) -> Self {
+            self.cut_percent = percent.min(100);
+            self
         }
         /// Sell through Stripe Checkout; buyers come back to `return_url`.
         pub fn with_payments(mut self, payments: Box<dyn Payments>, return_url: String) -> Self {
@@ -712,6 +840,9 @@ mod service {
                     order,
                     owner,
                     product,
+                    currency,
+                    total,
+                    tax,
                     ..
                 } => {
                     let key = Self::order_key(order)?;
@@ -723,15 +854,28 @@ mod service {
                             return Ok(format!("Order {order} was already revoked"));
                         }
                     }
+                    let earlier = self.order_record(&key)?;
                     let record = OrderRecord {
                         owner: owner.clone(),
                         product: product.clone(),
                         revoked: false,
                         updated: now,
+                        net: (total - tax).max(0),
+                        currency: currency.clone(),
+                        // A retried event keeps the first payment time.
+                        paid: earlier.as_ref().map_or(now, |r| r.paid),
+                        transfer: earlier.and_then(|r| r.transfer),
                     };
                     let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
                     self.blobs.put(&key, &data)?;
                     self.set_purchase(owner, product, order, true, now)?;
+                    if record.transfer.is_none() {
+                        self.edit_pending(|list| {
+                            if !list.contains(order) {
+                                list.push(order.clone());
+                            }
+                        })?;
+                    }
                     Ok(format!("Granted {product}"))
                 }
                 Event::Refunded { order } | Event::Disputed { order } => {
@@ -744,10 +888,125 @@ mod service {
                     let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
                     self.blobs.put(&key, &data)?;
                     self.set_purchase(&record.owner, &record.product, order, false, now)?;
-                    Ok(format!("Revoked {}", record.product))
+                    let mut message = format!("Revoked {}", record.product);
+                    // Paid out already (a chargeback after 48 hours): take
+                    // the creator's share back.
+                    if let Some(transfer) = &record.transfer {
+                        let reversed = match &self.payments {
+                            Some((payments, _)) => payments
+                                .reverse_transfer(transfer, &format!("sare-reverse-{order}")),
+                            None => Err("Stripe is not set up".into()),
+                        };
+                        message += &match reversed {
+                            Ok(()) => format!(", reversed {transfer}"),
+                            Err(e) => format!(", REVERSE {transfer} BY HAND: {e}"),
+                        };
+                    }
+                    Ok(message)
                 }
                 Event::Ignored(kind) => Ok(format!("Ignored {kind}")),
             }
+        }
+        /// Pay creators their share of every sale older than
+        /// [`REFUND_WINDOW`] that was not refunded, disputed or taken down.
+        /// The directory calls this every few minutes; each line it answers
+        /// is one order's outcome, for the log.
+        pub fn pay_creators(&self, now: u64) -> Result<Vec<String>, String> {
+            let Some((payments, _)) = &self.payments else {
+                return Ok(Vec::new());
+            };
+            let _guard = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            let orders = self.read_pending()?;
+            let mut keep = Vec::new();
+            let mut log = Vec::new();
+            for order in orders {
+                match self.pay_creator(payments.as_ref(), &order, now) {
+                    Ok(Some(line)) => log.push(line),
+                    Ok(None) => keep.push(order),
+                    Err(e) => {
+                        log.push(format!("{order}: {e}; trying again later"));
+                        keep.push(order);
+                    }
+                }
+            }
+            self.write_pending(&keep)?;
+            Ok(log)
+        }
+        /// One pending order: `Ok(None)` keeps it waiting, `Ok(Some(..))` is
+        /// done with it.
+        fn pay_creator(
+            &self,
+            payments: &dyn Payments,
+            order: &str,
+            now: u64,
+        ) -> Result<Option<String>, String> {
+            let key = Self::order_key(order)?;
+            let Some(mut record) = self.order_record(&key)? else {
+                return Ok(Some(format!("{order}: no order record")));
+            };
+            if record.revoked || record.transfer.is_some() {
+                return Ok(Some(format!("{order}: refunded or already paid")));
+            }
+            if now < record.paid + REFUND_WINDOW || self.taken_down(&record.product)? {
+                return Ok(None);
+            }
+            let file = self
+                .blobs
+                .get(&format!("products/{}.json", record.product))?
+                .and_then(|data| serde_json::from_slice::<ProductFile>(&data).ok())
+                .ok_or("no product file")?;
+            let account = file.creator_account.trim();
+            if account.is_empty() {
+                return Ok(Some(format!("{order}: SARE's own product, nobody to pay")));
+            }
+            if !account.starts_with("acct_") || account.len() > 64 {
+                return Err(format!("invalid creator_account {account:?}"));
+            }
+            let charge = payments.charge_of(order)?;
+            if !charge.fee_currency.eq_ignore_ascii_case(&record.currency) {
+                return Err(format!(
+                    "fee is in {}, sale in {}; pay by hand",
+                    charge.fee_currency, record.currency
+                ));
+            }
+            let amount = crate::stripe::creator_share(record.net, self.cut_percent, charge.fee);
+            if amount <= 0 {
+                return Ok(Some(format!("{order}: nothing left after cut and fees")));
+            }
+            let form = crate::stripe::transfer_form(
+                amount,
+                &record.currency,
+                account,
+                &charge.id,
+                order,
+                &record.product,
+            );
+            let transfer = payments.transfer(&form, &format!("sare-transfer-{order}"))?;
+            record.transfer = Some(transfer.clone());
+            record.updated = now;
+            let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+            self.blobs.put(&key, &data)?;
+            Ok(Some(format!(
+                "{order}: paid {amount} {} to {account} ({transfer})",
+                record.currency
+            )))
+        }
+        fn read_pending(&self) -> Result<Vec<String>, String> {
+            Ok(self
+                .blobs
+                .get(PENDING)?
+                .and_then(|data| serde_json::from_slice(&data).ok())
+                .unwrap_or_default())
+        }
+        fn write_pending(&self, orders: &[String]) -> Result<(), String> {
+            let data = serde_json::to_vec(orders).map_err(|e| e.to_string())?;
+            self.blobs.put(PENDING, &data)
+        }
+        fn edit_pending(&self, edit: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
+            let _guard = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            let mut orders = self.read_pending()?;
+            edit(&mut orders);
+            self.write_pending(&orders)
         }
         fn order_record(&self, key: &str) -> Result<Option<OrderRecord>, String> {
             Ok(self
@@ -778,6 +1037,7 @@ mod service {
                     eur: Some(449),
                     usd: None,
                 },
+                creator_account: "acct_creator1".into(),
             };
             blobs
                 .put(
@@ -901,6 +1161,7 @@ mod service {
                     eur: Some(499),
                     usd: Some(499),
                 },
+                creator_account: String::new(),
             };
             blobs
                 .put(
@@ -930,8 +1191,9 @@ mod service {
                 owner: owner.clone(),
                 product: "harbour-rp".into(),
                 currency: "nok".into(),
-                subtotal: 3920,
+                subtotal: 4900,
                 total: 4900,
+                tax: 0,
             };
             assert_eq!(
                 market.apply_stripe(&paid, now).unwrap(),
@@ -966,14 +1228,131 @@ mod service {
                 owner: "not-a-tag".into(),
                 product: "harbour-rp".into(),
                 currency: "nok".into(),
-                subtotal: 3920,
+                subtotal: 4900,
                 total: 4900,
+                tax: 0,
             };
             assert!(market.apply_stripe(&bad, now).is_err());
             let traversal = Event::Refunded {
                 order: "../x".into(),
             };
             assert!(market.apply_stripe(&traversal, now).is_err());
+        }
+
+        /// Stripe for payouts: one settled charge per order, transfers and
+        /// reversals recorded.
+        /// A transfer form and its idempotency key.
+        type SentTransfer = (Vec<(String, String)>, String);
+        #[derive(Default)]
+        struct FakePayouts {
+            transfers: std::sync::Mutex<Vec<SentTransfer>>,
+            reversed: std::sync::Mutex<Vec<String>>,
+        }
+        impl Payments for Arc<FakePayouts> {
+            fn create_checkout(&self, _: &[(String, String)]) -> Result<String, String> {
+                Ok("https://checkout.stripe.com/c/pay/cs_test_1".into())
+            }
+            fn charge_of(&self, order: &str) -> Result<Charge, String> {
+                Ok(Charge {
+                    id: format!("ch_{order}"),
+                    fee: 200,
+                    fee_currency: "nok".into(),
+                })
+            }
+            fn transfer(
+                &self,
+                form: &[(String, String)],
+                idempotency: &str,
+            ) -> Result<String, String> {
+                let mut list = self.transfers.lock().unwrap();
+                list.push((form.to_vec(), idempotency.into()));
+                Ok(format!("tr_{}", list.len()))
+            }
+            fn reverse_transfer(&self, transfer: &str, _: &str) -> Result<(), String> {
+                self.reversed.lock().unwrap().push(transfer.into());
+                Ok(())
+            }
+        }
+
+        #[test]
+        fn creators_are_paid_after_48_hours_unless_refunded() {
+            use crate::stripe::Event;
+            let (market, _, admin) = setup();
+            let stripe = Arc::new(FakePayouts::default());
+            let market = market.with_payments(Box::new(stripe.clone()), "https://x/".into());
+            let owner = crate::worlds::owner_of(&sare_id("buyer secret").verifying_key());
+            let now = 1_800_000_000;
+            let paid = |order: &str| Event::Paid {
+                session: "cs".into(),
+                order: order.into(),
+                owner: owner.clone(),
+                product: "harbour-rp".into(),
+                currency: "nok".into(),
+                subtotal: 4900,
+                total: 4900,
+                tax: 980,
+            };
+            market.apply_stripe(&paid("pi_1"), now).unwrap();
+            market.apply_stripe(&paid("pi_2"), now).unwrap();
+            // A retried event neither queues twice nor restarts the clock.
+            market.apply_stripe(&paid("pi_1"), now + 60).unwrap();
+            assert_eq!(market.read_pending().unwrap(), ["pi_1", "pi_2"]);
+            // pi_2 is refunded inside the window.
+            market
+                .apply_stripe(
+                    &Event::Refunded {
+                        order: "pi_2".into(),
+                    },
+                    now + 3600,
+                )
+                .unwrap();
+            // The refunded order leaves the queue; pi_1 still waits.
+            let log = market.pay_creators(now + REFUND_WINDOW - 1).unwrap();
+            assert_eq!(log.len(), 1, "{log:?}");
+            assert_eq!(market.read_pending().unwrap(), ["pi_1"]);
+            assert!(stripe.transfers.lock().unwrap().is_empty());
+            // A takedown holds the payout.
+            let takedown = |restore| {
+                sign_takedown(
+                    &admin,
+                    &Takedown {
+                        key: crate::identity::hex(admin.verifying_key().as_bytes()),
+                        time: now,
+                        product: "harbour-rp".into(),
+                        reason: "claim".into(),
+                        restore,
+                    },
+                )
+            };
+            market.takedown(&takedown(false), now).unwrap();
+            let later = now + REFUND_WINDOW;
+            assert!(market.pay_creators(later).unwrap().is_empty());
+            assert_eq!(market.read_pending().unwrap(), ["pi_1"]);
+            market.takedown(&takedown(true), now).unwrap();
+            let log = market.pay_creators(later).unwrap();
+            assert!(log[0].contains("paid 3524 nok to acct_creator1"), "{log:?}");
+            assert!(market.read_pending().unwrap().is_empty());
+            let transfers = stripe.transfers.lock().unwrap().clone();
+            assert_eq!(transfers.len(), 1);
+            let (form, key) = &transfers[0];
+            let get = |k: &str| form.iter().find(|(f, _)| f == k).map(|(_, v)| v.as_str());
+            // 3920 kr net, 5 % cut (196), 200 fee.
+            assert_eq!(get("amount"), Some("3524"));
+            assert_eq!(get("destination"), Some("acct_creator1"));
+            assert_eq!(get("source_transaction"), Some("ch_pi_1"));
+            assert_eq!(key, "sare-transfer-pi_1");
+            // A chargeback after the payout takes the share back.
+            let log = market
+                .apply_stripe(
+                    &Event::Disputed {
+                        order: "pi_1".into(),
+                    },
+                    later + 10,
+                )
+                .unwrap();
+            assert!(log.contains("reversed tr_1"), "{log}");
+            assert_eq!(*stripe.reversed.lock().unwrap(), ["tr_1"]);
+            assert!(market.pay_creators(later + 20).unwrap().is_empty());
         }
 
         #[test]

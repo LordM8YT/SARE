@@ -271,6 +271,16 @@ owners download them.
   "reason", "restore"}` lets an admin take a product down after a valid
   report or [copyright claim](COPYRIGHT.md) (`takedowns/<id>.json`), or
   restore it. While it is down, downloads are refused and payouts are held.
+- **Creator payouts** (step M3c). A paid order is queued in
+  `payouts/pending.json`. Every 15 minutes the directory pays each order
+  older than **48 hours** (the refund window) that was not refunded,
+  disputed or taken down: a Stripe transfer of the price without VAT, less
+  SARE's cut (`SARE_MARKET_CUT_PERCENT`, default 5) and Stripe's fee for
+  that payment, to `"creator_account": "acct_..."` in `products/<id>.json`
+  (the creator's connected account; empty for SARE's own products). The
+  transfer is tied to the buyer's charge (`source_transaction`) and sent
+  once per order (idempotency key `sare-transfer-<order>`), and its id is
+  kept in the order record. A chargeback after the payout reverses it.
 
 ### Set it up on Render
 
@@ -290,8 +300,10 @@ owners download them.
    `charge.refunded` and `charge.dispute.created`. Copy its signing secret
    (`whsec_...`) into `STRIPE_WEBHOOK_SECRET` on Render and deploy again.
    `/health` then answers `"stripe":true`.
-5. **Checkout**: *Developers › API keys › Create restricted key* with
-   **Checkout Sessions: Write** only. Put it in `STRIPE_SECRET_KEY` on Render
+5. **Checkout and payouts**: *Developers › API keys › Create restricted
+   key* with **Checkout Sessions: Write**, **PaymentIntents: Read**,
+   **Charges: Read**, **Balance transaction sources: Read** and
+   **Transfers: Write**, nothing else. Put it in `STRIPE_SECRET_KEY` on Render
    (never in the repository or a chat), and optionally
    `SARE_MARKET_RETURN_URL` for the page buyers land on after paying. Deploy;
    `/health` answers `"checkout":true`.

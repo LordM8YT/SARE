@@ -74,6 +74,12 @@ fn main() -> std::io::Result<()> {
             println!("Marketplace storage: {bucket:?}");
             let blobs = sa_net::market::S3Blobs::new(bucket);
             let mut market = sa_net::market::Market::new(Box::new(blobs), admins);
+            if let Some(cut) = var("SARE_MARKET_CUT_PERCENT") {
+                let cut: u32 = cut.trim().parse().map_err(|_| {
+                    std::io::Error::other("SARE_MARKET_CUT_PERCENT must be a whole number")
+                })?;
+                market = market.with_cut(cut);
+            }
             if let Some(key) = var("STRIPE_SECRET_KEY") {
                 let back = var("SARE_MARKET_RETURN_URL")
                     .unwrap_or_else(|| "https://github.com/LordM8YT/SARE".into());

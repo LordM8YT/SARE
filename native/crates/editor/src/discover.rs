@@ -371,6 +371,7 @@ mod tests {
                 eur: None,
                 usd: None,
             },
+            creator_account: String::new(),
         };
         sa_net::market::Blobs::put(
             &blobs,
