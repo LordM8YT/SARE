@@ -246,6 +246,48 @@ pub fn creator_share(net: i64, cut_percent: u32, stripe_fee: i64) -> i64 {
     (net - cut - stripe_fee).max(0)
 }
 
+/// The body for `POST /v2/core/accounts`: a creator who receives SARE's
+/// transfers (recipient configuration) and sees them in the Express
+/// Dashboard. SARE, the merchant of record, pays Stripe's fees and carries
+/// losses, as Stripe requires for this setup.
+pub fn recipient_account(email: &str, country: &str) -> serde_json::Value {
+    serde_json::json!({
+        "contact_email": email,
+        "identity": { "country": country },
+        "dashboard": "express",
+        "defaults": {
+            "responsibilities": {
+                "fees_collector": "application",
+                "losses_collector": "application"
+            }
+        },
+        "configuration": {
+            "recipient": {
+                "capabilities": {
+                    "stripe_balance": { "stripe_transfers": { "requested": true } }
+                }
+            }
+        },
+        "include": ["configuration.recipient", "identity", "defaults"]
+    })
+}
+/// The body for `POST /v2/core/account_links`: Stripe-hosted onboarding
+/// for the recipient configuration. Stripe sends the creator to
+/// `return_url` when they finish or leave, and also when the link expired.
+pub fn onboarding_link(account: &str, return_url: &str) -> serde_json::Value {
+    serde_json::json!({
+        "account": account,
+        "use_case": {
+            "type": "account_onboarding",
+            "account_onboarding": {
+                "configurations": ["recipient"],
+                "return_url": return_url,
+                "refresh_url": return_url
+            }
+        }
+    })
+}
+
 /// The form for `POST /v1/transfers` that pays a creator `amount` for
 /// `order`, tied to the buyer's charge so it waits for that money to be
 /// available instead of needing SARE's own balance.

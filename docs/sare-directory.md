@@ -281,6 +281,15 @@ owners download them.
   transfer is tied to the buyer's charge (`source_transaction`) and sent
   once per order (idempotency key `sare-transfer-<order>`), and its id is
   kept in the order record. A chargeback after the payout reverses it.
+- `POST /v1/market/payouts` with a signed `{"key", "time", "email",
+  "country"}` (step M4, Studio's *Publish to Discover › Get paid*) creates a
+  Stripe connected account for that SARE ID the first time (Accounts v2,
+  `recipient` configuration, Express dashboard, SARE collects fees and
+  covers losses), keeps it in `creators/<owner>.json`, and answers
+  `{"url", "account", "ready"}`: a single-use Stripe onboarding page and
+  whether Stripe can pay the account yet. Payouts for a product go to the
+  account of the SARE ID in its `"creator"` field when `"creator_account"`
+  is empty.
 
 ### Set it up on Render
 
@@ -303,7 +312,10 @@ owners download them.
 5. **Checkout and payouts**: *Developers › API keys › Create restricted
    key* with **Checkout Sessions: Write**, **PaymentIntents: Read**,
    **Charges: Read**, **Balance transaction sources: Read** and
-   **Transfers: Write**, nothing else. Put it in `STRIPE_SECRET_KEY` on Render
+   **Transfers: Write**, plus for Get paid **Account Links: Write**
+   (Connect) and under Accounts v2 **Accounts v2: Read**, **Recipient
+   Configuration: Write** and **Merchant Configuration: Write** (it covers
+   `/v2/core/account_links`), nothing else. Put it in `STRIPE_SECRET_KEY` on Render
    (never in the repository or a chat), and optionally
    `SARE_MARKET_RETURN_URL` for the page buyers land on after paying. Deploy;
    `/health` answers `"checkout":true`.

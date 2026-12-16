@@ -14,6 +14,8 @@ use std::sync::mpsc::{channel, Receiver};
 enum Done {
     Published(Box<sa_net::worlds::Entry>),
     Unpublished(String),
+    /// Stripe's onboarding page for Get paid.
+    Paid(sa_net::market::OnboardLink),
 }
 
 /// The Publish to Discover window, while it is open.
@@ -26,6 +28,11 @@ pub struct DiscoverDialog {
     result: Option<Result<String, String>>,
     /// The world is in Discover (published from this PC).
     published: Option<String>,
+    /// Get paid: where Stripe reaches the creator, and their country.
+    email: String,
+    country: String,
+    /// The creator's Stripe account can receive payouts.
+    paid_ready: Option<bool>,
 }
 
 impl BuildMode {
@@ -37,6 +44,9 @@ impl BuildMode {
             job: None,
             result: None,
             published: settings.published_version,
+            email: String::new(),
+            country: "NO".into(),
+            paid_ready: None,
         });
     }
 
@@ -116,6 +126,40 @@ impl BuildMode {
         }
     }
 
+    /// Get paid: connect this SARE ID to a Stripe account in the browser.
+    fn connect_stripe(&mut self) {
+        if self.discover_busy() {
+            return;
+        }
+        let Some((email, country)) = self
+            .discover
+            .as_ref()
+            .map(|d| (d.email.trim().to_string(), d.country.trim().to_string()))
+        else {
+            return;
+        };
+        if !sa_net::market::valid_email(&email) {
+            self.set_discover_result(Err("Enter the e-mail address Stripe should use".into()));
+            return;
+        }
+        let secret = match sa_client::identity_secret() {
+            Ok(secret) => secret,
+            Err(error) => {
+                self.set_discover_result(Err(format!("Your SARE ID is not readable: {error:#}")));
+                return;
+            }
+        };
+        let url = discover::directory_url();
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(discover::get_paid(&email, &country, &secret, &url).map(Done::Paid));
+        });
+        if let Some(dialog) = &mut self.discover {
+            dialog.job = Some(rx);
+            dialog.result = None;
+        }
+    }
+
     fn set_discover_result(&mut self, result: Result<String, String>) {
         match &result {
             Ok(text) => self.info(text.clone()),
@@ -155,6 +199,20 @@ impl BuildMode {
                 settings.published_version = None;
                 dialog.published = None;
                 Ok(text)
+            }
+            Ok(Done::Paid(link)) => {
+                dialog.paid_ready = Some(link.ready);
+                let opened = discover::open_in_browser(&link.url);
+                self.set_discover_result(match opened {
+                    Err(error) => Err(error),
+                    Ok(()) if link.ready => Ok(
+                        "Your Stripe account can receive payouts. Stripe opened in your browser if you want to change your details.".into(),
+                    ),
+                    Ok(()) => Ok(
+                        "Finish the Stripe form in your browser. Payouts start once Stripe has checked your details.".into(),
+                    ),
+                });
+                return;
             }
             Err(error) => Err(error),
         };
@@ -228,6 +286,55 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
                 };
                 ui.label(RichText::new(text).color(SUCCESS));
             }
+            egui::CollapsingHeader::new("💰 Get paid")
+                .default_open(false)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(
+                            "Sell worlds, assets and scripts in Discover: buyers pay SARE through Stripe, and Stripe pays your share to your bank 48 hours after each sale (SARE keeps 5%). Connect a Stripe account once for this SARE ID.",
+                        )
+                        .small()
+                        .color(MUTED),
+                    );
+                    egui::Grid::new("discover-paid").num_columns(2).show(ui, |ui| {
+                        ui.label("E-mail");
+                        ui.add_enabled(
+                            !busy,
+                            egui::TextEdit::singleline(&mut dialog.email)
+                                .hint_text("you@example.com")
+                                .char_limit(200),
+                        );
+                        ui.end_row();
+                        ui.label("Country");
+                        ui.add_enabled(
+                            !busy,
+                            egui::TextEdit::singleline(&mut dialog.country)
+                                .desired_width(40.0)
+                                .char_limit(2),
+                        )
+                        .on_hover_text("Two letters, for example NO for Norway");
+                        ui.end_row();
+                    });
+                    match dialog.paid_ready {
+                        Some(true) => {
+                            ui.label(RichText::new("✔ Ready for payouts").color(SUCCESS));
+                        }
+                        Some(false) => {
+                            ui.label(
+                                RichText::new("Stripe still needs your details before it can pay you.")
+                                    .color(WARNING),
+                            );
+                        }
+                        None => {}
+                    }
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Connect Stripe"))
+                        .on_hover_text("Opens Stripe in your browser to add your bank account and ID")
+                        .clicked()
+                    {
+                        action = Some(Action::GetPaid);
+                    }
+                });
             if !dialog.warnings.is_empty() {
                 section(ui, "Before you publish");
                 for warning in &dialog.warnings {
@@ -274,6 +381,7 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
     match action {
         Some(Action::Publish) => build.publish_to_discover(),
         Some(Action::Unpublish) => build.unpublish_from_discover(),
+        Some(Action::GetPaid) => build.connect_stripe(),
         Some(Action::Close) => build.discover = None,
         None => {}
     }
@@ -282,5 +390,6 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
 enum Action {
     Publish,
     Unpublish,
+    GetPaid,
     Close,
 }

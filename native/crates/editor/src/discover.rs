@@ -236,6 +236,72 @@ pub fn bought(
     Ok(link)
 }
 
+/// Connect this SARE ID to a Stripe account so sales of its products are
+/// paid out. The answer carries Stripe's onboarding page, which the
+/// creator opens in the browser; `ready` is true once Stripe can pay them.
+pub fn get_paid(
+    email: &str,
+    country: &str,
+    secret: &str,
+    url: &str,
+) -> Result<sa_net::market::OnboardLink, String> {
+    let key = sare_id(secret);
+    let signed = sa_net::market::sign_onboard(
+        &key,
+        &sa_net::market::Onboard {
+            key: hex(key.verifying_key().as_bytes()),
+            time: unix_now(),
+            email: email.trim().to_string(),
+            country: country.trim().to_ascii_uppercase(),
+        },
+    );
+    let value = answer(
+        agent(url)
+            .post(format!("{url}/v1/market/payouts"))
+            .header("Content-Type", "application/json")
+            .send(serde_json::to_vec(&signed).map_err(|e| e.to_string())?),
+    )?;
+    let link: sa_net::market::OnboardLink = serde_json::from_value(value)
+        .map_err(|_| String::from("The SARE directory sent an invalid answer"))?;
+    // Only ever open Stripe's own onboarding page.
+    if !stripe_page(&link.url) {
+        return Err("The SARE directory sent an unexpected Stripe link".into());
+    }
+    Ok(link)
+}
+
+/// Open an https link in the default browser. On Windows `rundll32
+/// url.dll,FileProtocolHandler` keeps the `#fragment` that Stripe's pages
+/// need (`explorer.exe` drops it) and, unlike `cmd /c start`, never reads
+/// `&` as a command separator.
+pub fn open_in_browser(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Refused to open a link that is not https://".into());
+    }
+    let result = if cfg!(windows) {
+        std::process::Command::new("rundll32.exe")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(url)
+            .spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).spawn()
+    };
+    result
+        .map(drop)
+        .map_err(|e| format!("Could not open your browser: {e}. Open this link yourself: {url}"))
+}
+
+/// Whether `url` is an https page on Stripe's own domain.
+fn stripe_page(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    host == "stripe.com" || host.ends_with(".stripe.com")
+}
+
 /// POST a signed [`sa_net::market::Download`] to `/v1/market/<path>`.
 fn market_post<T: serde::de::DeserializeOwned>(
     product: &str,
@@ -355,6 +421,12 @@ mod tests {
         fn create_checkout(&self, _: &[(String, String)]) -> Result<String, String> {
             Ok("https://checkout.stripe.com/c/pay/cs_test_1".into())
         }
+        fn create_recipient(&self, _: &str, _: &str) -> Result<String, String> {
+            Ok("acct_test_creator".into())
+        }
+        fn onboarding_link(&self, account: &str, _: &str) -> Result<String, String> {
+            Ok(format!("https://connect.stripe.com/setup/e/{account}/abc"))
+        }
     }
 
     #[test]
@@ -372,6 +444,7 @@ mod tests {
                 usd: None,
             },
             creator_account: String::new(),
+            creator: String::new(),
         };
         sa_net::market::Blobs::put(
             &blobs,
@@ -402,5 +475,32 @@ mod tests {
             .starts_with("https://bucket.example/products/harbour-rp/abc.zip"));
         // Owners are not sold the same product twice.
         assert!(checkout("harbour-rp", "buyer", &url).is_err());
+    }
+
+    #[test]
+    fn creators_connect_stripe_from_studio() {
+        let blobs = Blobs::default();
+        let market = sa_net::market::Market::new(Box::new(blobs.clone()), [])
+            .with_payments(Box::new(Stripe), "https://sare.example/".into());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || sa_net::directory::serve_with(listener, None, Some(market)));
+
+        assert!(get_paid("not-an-email", "NO", "creator", &url).is_err());
+        let link = get_paid("me@example.com", "no", "creator", &url).unwrap();
+        assert_eq!(link.account, "acct_test_creator");
+        assert!(!link.ready);
+        assert!(link.url.starts_with("https://connect.stripe.com/"));
+        // Asking again reuses the same account.
+        let again = get_paid("me@example.com", "NO", "creator", &url).unwrap();
+        assert_eq!(again.account, link.account);
+    }
+
+    #[test]
+    fn only_stripe_pages_are_opened() {
+        assert!(stripe_page("https://connect.stripe.com/setup/x"));
+        assert!(!stripe_page("https://stripe.com.evil.example/"));
+        assert!(!stripe_page("http://connect.stripe.com/"));
+        assert!(!stripe_page("https://evilstripe.com/"));
     }
 }
