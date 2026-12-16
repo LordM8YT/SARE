@@ -312,8 +312,10 @@ owners download them.
 5. **Checkout and payouts**: *Developers › API keys › Create restricted
    key* with **Checkout Sessions: Write**, **PaymentIntents: Read**,
    **Charges: Read**, **Balance transaction sources: Read** and
-   **Transfers: Write**, plus under Connect **Accounts: Write** and
-   **Account Links: Write** for Get paid, nothing else. Put it in `STRIPE_SECRET_KEY` on Render
+   **Transfers: Write**, plus for Get paid **Account Links: Write**
+   (Connect) and under Accounts v2 **Accounts v2: Read**, **Recipient
+   Configuration: Write** and **Merchant Configuration: Write** (it covers
+   `/v2/core/account_links`), nothing else. Put it in `STRIPE_SECRET_KEY` on Render
    (never in the repository or a chat), and optionally
    `SARE_MARKET_RETURN_URL` for the page buyers land on after paying. Deploy;
    `/health` answers `"checkout":true`.
