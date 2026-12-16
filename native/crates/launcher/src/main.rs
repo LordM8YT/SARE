@@ -1604,9 +1604,12 @@ fn open_in_browser(url: &str) -> Result<(), String> {
         return Err("Refused to open a link that is not https://".into());
     }
     let result = if cfg!(windows) {
-        // `explorer <url>` hands the link to the default browser; `cmd /c
-        // start` would treat `&` in it as a command separator.
-        std::process::Command::new("explorer.exe").arg(url).spawn()
+        // The URL handler keeps the whole link. `explorer <url>` drops the
+        // `#…` part, which Stripe Checkout needs, and `cmd /c start` would
+        // treat `&` in it as a command separator.
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn()
     } else if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(url).spawn()
     } else {
