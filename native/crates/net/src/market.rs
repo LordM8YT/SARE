@@ -167,6 +167,34 @@ pub struct Takedown {
     #[serde(default)]
     pub restore: bool,
 }
+/// What a creator signs in Studio to get paid: the directory creates (once)
+/// a Stripe connected account for their SARE ID and answers a link to
+/// Stripe's hosted onboarding, where they add their bank account.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Onboard {
+    pub key: String,
+    pub time: u64,
+    /// Where Stripe reaches the creator; required for a connected account.
+    pub email: String,
+    /// ISO 3166-1 alpha-2, for example `NO`.
+    pub country: String,
+}
+/// The directory's answer to an [`Onboard`].
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct OnboardLink {
+    /// Stripe's onboarding page; single use, expires in minutes.
+    pub url: String,
+    /// The connected account (`acct_…`) payouts go to.
+    pub account: String,
+    /// Whether the account can already receive transfers.
+    pub ready: bool,
+}
+/// A creator's connected account, `creators/<owner>.json` in the bucket.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CreatorRecord {
+    pub account: String,
+    pub updated: u64,
+}
 /// A takedown record, `takedowns/<product>.json` in the bucket.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct TakedownRecord {
@@ -226,9 +254,13 @@ pub struct ProductFile {
     #[serde(default)]
     pub price: Price,
     /// The creator's Stripe connected account (`acct_…`) that receives
-    /// their share. Empty for SARE's own products, which pay nobody.
+    /// their share. When empty, the account the `creator` SARE ID set up
+    /// through Get paid is used; with neither it is SARE's own product.
     #[serde(default)]
     pub creator_account: String,
+    /// The creator's SARE ID owner tag.
+    #[serde(default)]
+    pub creator: String,
 }
 /// The directory's answer to a checkout request: a Stripe Checkout page to
 /// open in the browser.
@@ -268,6 +300,24 @@ pub fn sign_download(
 }
 pub fn sign_grant(key: &ed25519_dalek::SigningKey, grant: &Grant) -> crate::directory::Signed {
     sign_value(key, grant)
+}
+pub fn sign_onboard(
+    key: &ed25519_dalek::SigningKey,
+    onboard: &Onboard,
+) -> crate::directory::Signed {
+    sign_value(key, onboard)
+}
+/// A plausible e-mail address for Stripe's `contact_email`.
+pub fn valid_email(email: &str) -> bool {
+    let email = email.trim();
+    let mut parts = email.splitn(2, '@');
+    let (user, host) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    email.len() <= 200
+        && !user.is_empty()
+        && host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 pub fn sign_takedown(
     key: &ed25519_dalek::SigningKey,
@@ -326,7 +376,25 @@ mod service {
             let _ = idempotency;
             Err(format!("Cannot reverse {transfer} here"))
         }
+        /// Create a connected account that can receive transfers (Accounts
+        /// v2, recipient configuration, Express Dashboard); answers its id.
+        fn create_recipient(&self, email: &str, country: &str) -> Result<String, String> {
+            let _ = (email, country);
+            Err("Creator accounts are not supported here".into())
+        }
+        /// A single-use link to Stripe's hosted onboarding for `account`.
+        fn onboarding_link(&self, account: &str, return_url: &str) -> Result<String, String> {
+            let _ = (account, return_url);
+            Err("Onboarding is not supported here".into())
+        }
+        /// Whether `account` can receive transfers yet.
+        fn transfers_ready(&self, account: &str) -> Result<bool, String> {
+            let _ = account;
+            Ok(false)
+        }
     }
+    /// The API version for `/v2` calls (the account's default for `/v1`).
+    const STRIPE_V2_VERSION: &str = "2026-11-18.endive";
     /// A buyer's charge, as a creator's transfer needs it.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Charge {
@@ -386,7 +454,88 @@ mod service {
             Ok((status, serde_json::from_slice(&body).unwrap_or_default()))
         }
     }
+    impl StripeApi {
+        /// A `/v2` call: JSON in and out, with the API version header.
+        fn call_v2(
+            &self,
+            path: &str,
+            body: Option<&serde_json::Value>,
+        ) -> Result<(u16, serde_json::Value), String> {
+            let url = format!("https://api.stripe.com{path}");
+            let auth = format!("Bearer {}", self.secret_key);
+            let result = match body {
+                Some(body) => self
+                    .agent
+                    .post(&url)
+                    .header("Authorization", &auth)
+                    .header("Stripe-Version", STRIPE_V2_VERSION)
+                    .header("Content-Type", "application/json")
+                    .send(body.to_string().as_bytes()),
+                None => self
+                    .agent
+                    .get(&url)
+                    .header("Authorization", &auth)
+                    .header("Stripe-Version", STRIPE_V2_VERSION)
+                    .call(),
+            };
+            let mut response = result.map_err(|e| format!("Stripe is unreachable: {e}"))?;
+            let status = response.status().as_u16();
+            let data = response
+                .body_mut()
+                .with_config()
+                .limit(MAX_RECORD)
+                .read_to_vec()
+                .map_err(|e| format!("Stripe answer broke off: {e}"))?;
+            Ok((status, serde_json::from_slice(&data).unwrap_or_default()))
+        }
+    }
     impl Payments for StripeApi {
+        fn create_recipient(&self, email: &str, country: &str) -> Result<String, String> {
+            let (status, body) = self.call_v2(
+                "/v2/core/accounts",
+                Some(&crate::stripe::recipient_account(email, country)),
+            )?;
+            match body["id"].as_str() {
+                Some(id) if status == 200 => Ok(id.to_owned()),
+                _ => {
+                    eprintln!("Stripe account create failed ({status}): {body}");
+                    Err(format!(
+                        "Stripe refused the account: {}",
+                        body["error"]["message"]
+                            .as_str()
+                            .unwrap_or("try again later")
+                    ))
+                }
+            }
+        }
+        fn onboarding_link(&self, account: &str, return_url: &str) -> Result<String, String> {
+            let (status, body) = self.call_v2(
+                "/v2/core/account_links",
+                Some(&crate::stripe::onboarding_link(account, return_url)),
+            )?;
+            match body["url"].as_str() {
+                Some(url) if status == 200 => Ok(url.to_owned()),
+                _ => {
+                    eprintln!("Stripe account link failed ({status}): {body}");
+                    Err("Stripe onboarding is unavailable right now; try again later".into())
+                }
+            }
+        }
+        fn transfers_ready(&self, account: &str) -> Result<bool, String> {
+            let (status, body) = self.call_v2(
+                &format!("/v2/core/accounts/{account}?include=configuration.recipient"),
+                None,
+            )?;
+            if status != 200 {
+                return Err(format!("Stripe account lookup failed ({status})"));
+            }
+            Ok(
+                body["configuration"]["recipient"]["capabilities"]["stripe_balance"]
+                    ["stripe_transfers"]["status"]
+                    .as_str()
+                    == Some("active"),
+            )
+        }
         fn create_checkout(&self, form: &[(String, String)]) -> Result<String, String> {
             let (status, body) = self.call("/v1/checkout/sessions", Some(form), None)?;
             match body.get("url").and_then(|u| u.as_str()) {
@@ -907,6 +1056,59 @@ mod service {
                 Event::Ignored(kind) => Ok(format!("Ignored {kind}")),
             }
         }
+        /// Get paid: create (once) the creator's connected account and
+        /// answer a fresh link to Stripe's hosted onboarding for it.
+        pub fn onboard(&self, signed: &Signed, now: u64) -> Result<OnboardLink, String> {
+            let (payments, return_url) = self
+                .payments
+                .as_ref()
+                .ok_or("Payouts are not set up on this directory")?;
+            let (request, key) = verify::<Onboard>(signed, |o| (&o.key, o.time), now)?;
+            let owner = crate::worlds::owner_of(&key);
+            let country = request.country.trim().to_ascii_uppercase();
+            if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_uppercase()) {
+                return Err("Pick your country".into());
+            }
+            if !valid_email(&request.email) {
+                return Err("Enter a valid e-mail address".into());
+            }
+            let record_key = format!("creators/{owner}.json");
+            let existing = self
+                .blobs
+                .get(&record_key)?
+                .and_then(|data| serde_json::from_slice::<CreatorRecord>(&data).ok());
+            let account = match existing {
+                Some(record) => record.account,
+                None => {
+                    let account = payments.create_recipient(request.email.trim(), &country)?;
+                    let record = CreatorRecord {
+                        account: account.clone(),
+                        updated: now,
+                    };
+                    let data = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+                    self.blobs.put(&record_key, &data)?;
+                    account
+                }
+            };
+            let ready = payments.transfers_ready(&account).unwrap_or(false);
+            let url = payments.onboarding_link(&account, return_url)?;
+            Ok(OnboardLink {
+                url,
+                account,
+                ready,
+            })
+        }
+        /// The connected account `owner` set up through Get paid.
+        pub fn creator_account(&self, owner: &str) -> Result<Option<String>, String> {
+            if !valid_owner(owner) {
+                return Ok(None);
+            }
+            Ok(self
+                .blobs
+                .get(&format!("creators/{owner}.json"))?
+                .and_then(|data| serde_json::from_slice::<CreatorRecord>(&data).ok())
+                .map(|r| r.account))
+        }
         /// Pay creators their share of every sale older than
         /// [`REFUND_WINDOW`] that was not refunded, disputed or taken down.
         /// The directory calls this every few minutes; each line it answers
@@ -955,7 +1157,13 @@ mod service {
                 .get(&format!("products/{}.json", record.product))?
                 .and_then(|data| serde_json::from_slice::<ProductFile>(&data).ok())
                 .ok_or("no product file")?;
-            let account = file.creator_account.trim();
+            let linked = match file.creator_account.trim() {
+                "" => self
+                    .creator_account(file.creator.trim())?
+                    .unwrap_or_default(),
+                account => account.to_owned(),
+            };
+            let account = linked.as_str();
             if account.is_empty() {
                 return Ok(Some(format!("{order}: SARE's own product, nobody to pay")));
             }
@@ -1038,6 +1246,7 @@ mod service {
                     usd: None,
                 },
                 creator_account: "acct_creator1".into(),
+                creator: String::new(),
             };
             blobs
                 .put(
@@ -1162,6 +1371,7 @@ mod service {
                     usd: Some(499),
                 },
                 creator_account: String::new(),
+                creator: String::new(),
             };
             blobs
                 .put(
@@ -1247,6 +1457,7 @@ mod service {
         struct FakePayouts {
             transfers: std::sync::Mutex<Vec<SentTransfer>>,
             reversed: std::sync::Mutex<Vec<String>>,
+            accounts: std::sync::Mutex<Vec<String>>,
         }
         impl Payments for Arc<FakePayouts> {
             fn create_checkout(&self, _: &[(String, String)]) -> Result<String, String> {
@@ -1272,6 +1483,80 @@ mod service {
                 self.reversed.lock().unwrap().push(transfer.into());
                 Ok(())
             }
+            fn create_recipient(&self, email: &str, country: &str) -> Result<String, String> {
+                let mut list = self.accounts.lock().unwrap();
+                list.push(format!("{email} {country}"));
+                Ok(format!("acct_new{}", list.len()))
+            }
+            fn onboarding_link(&self, account: &str, back: &str) -> Result<String, String> {
+                Ok(format!(
+                    "https://connect.stripe.com/setup/{account}?back={back}"
+                ))
+            }
+        }
+
+        #[test]
+        fn creators_get_one_account_and_payouts_find_it() {
+            use crate::stripe::Event;
+            let (market, blobs, _) = setup();
+            let stripe = Arc::new(FakePayouts::default());
+            let market = market.with_payments(Box::new(stripe.clone()), "https://x/".into());
+            let creator = sare_id("creator secret");
+            let tag = crate::worlds::owner_of(&creator.verifying_key());
+            let now = 1_800_000_000;
+            let onboard = |email: &str, country: &str| {
+                sign_onboard(
+                    &creator,
+                    &Onboard {
+                        key: crate::identity::hex(creator.verifying_key().as_bytes()),
+                        time: now,
+                        email: email.into(),
+                        country: country.into(),
+                    },
+                )
+            };
+            assert!(market.onboard(&onboard("nope", "NO"), now).is_err());
+            assert!(market.onboard(&onboard("a@b.no", "Norway"), now).is_err());
+            let first = market.onboard(&onboard(" a@b.no ", "no"), now).unwrap();
+            assert_eq!(first.account, "acct_new1");
+            assert!(first
+                .url
+                .starts_with("https://connect.stripe.com/setup/acct_new1"));
+            assert!(!first.ready);
+            // Asking again gives a fresh link to the same account.
+            let again = market.onboard(&onboard("other@b.no", "NO"), now).unwrap();
+            assert_eq!(again.account, "acct_new1");
+            assert_eq!(*stripe.accounts.lock().unwrap(), ["a@b.no NO"]);
+            assert_eq!(
+                market.creator_account(&tag).unwrap().as_deref(),
+                Some("acct_new1")
+            );
+            // A product that names its creator pays the linked account.
+            let mut file: ProductFile =
+                serde_json::from_slice(&blobs.get("products/harbour-rp.json").unwrap().unwrap())
+                    .unwrap();
+            file.creator_account.clear();
+            file.creator = tag;
+            blobs
+                .put(
+                    "products/harbour-rp.json",
+                    &serde_json::to_vec(&file).unwrap(),
+                )
+                .unwrap();
+            let buyer = crate::worlds::owner_of(&sare_id("buyer secret").verifying_key());
+            let paid = Event::Paid {
+                session: "cs".into(),
+                order: "pi_9".into(),
+                owner: buyer,
+                product: "harbour-rp".into(),
+                currency: "nok".into(),
+                subtotal: 4900,
+                total: 4900,
+                tax: 0,
+            };
+            market.apply_stripe(&paid, now).unwrap();
+            let log = market.pay_creators(now + REFUND_WINDOW).unwrap();
+            assert!(log[0].contains("to acct_new1"), "{log:?}");
         }
 
         #[test]

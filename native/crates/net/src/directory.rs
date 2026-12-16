@@ -345,7 +345,8 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
             "/v1/market/download"
             | "/v1/market/grant"
             | "/v1/market/takedown"
-            | "/v1/market/checkout",
+            | "/v1/market/checkout"
+            | "/v1/market/payouts",
         ) => match &state.market {
             None => error(
                 "503 Service Unavailable",
@@ -358,7 +359,11 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
                 let now = unix_now();
                 let signed = serde_json::from_slice::<Signed>(&data)
                     .map_err(|_| "Invalid request".to_string());
-                let reply = if path == "/v1/market/checkout" {
+                let reply = if path == "/v1/market/payouts" {
+                    signed
+                        .and_then(|s| market.onboard(&s, now))
+                        .and_then(|link| serde_json::to_string(&link).map_err(|e| e.to_string()))
+                } else if path == "/v1/market/checkout" {
                     signed
                         .and_then(|s| market.checkout(&s, now))
                         .and_then(|link| serde_json::to_string(&link).map_err(|e| e.to_string()))
@@ -798,6 +803,7 @@ mod tests {
             name: String::new(),
             price: Default::default(),
             creator_account: String::new(),
+            creator: String::new(),
         };
         use crate::market::Blobs;
         blobs
