@@ -61,6 +61,7 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `endpoint_add_tcp "0.0.0.0:7777"` | Game endpoint. rcon answers over UDP on the same port. |
 | `sv_hostname "Name"` | Server name (1–24 characters) in the browser. |
 | `sv_maxclients 20` | Player slots, 1–64 (default 20). Can be changed live. Relayed games stay at 20. |
+| `set sv_requireIdentity true` | Only players who pass the signed identity check can join (default). Can be changed live. |
 | `ensure name` / `ensure [category]` | Start a resource, or every resource in a bracket folder. |
 | `set` / `sets` / `setr` | Convars; `sets` marks server information (`sv_projectName`, `tags`, `locale`). |
 | `exec file.cfg` | Run another cfg file. |
@@ -77,7 +78,7 @@ for rcon) on the port for internet hosting.
 
 `status`, `resources`, `ensure|start|stop|restart <resource>`, `refresh`,
 `world_reset [instance]`,
-`clientkick <id> <reason>`, `say <text>`, `add_principal player.<id> group.admin`,
+`clientkick <id> <reason>`, `ban`, `unban`, `banlist`, `say <text>`, `add_principal player.<id> group.admin`,
 `test_ace`, `list_aces`, `cmdlist`, `quit`. Any `RegisterCommand` command can be
 run from the console. Players run commands from chat (`/respawn`); built-in and
 restricted commands need `command.<name>` in the ACL.
@@ -135,6 +136,19 @@ it up. The ACL can grant rights by license:
 `add_principal identifier.license:... group.admin`. Servers from earlier
 versions keep `identity.salt`; then games also report their old, unsigned
 license as `legacy:...`, which is only a claim and never matches the ACL.
+
+Only verified players can join (`sv_requireIdentity`, on by default). A game
+that does not sign the challenge within 5 seconds is refused, and nothing it
+sends before signing (movement, events, traffic, script downloads) is
+accepted. Set `sv_requireIdentity false` only for trusted tests; then players
+without a license can join and bans can be dodged.
+
+Ban players by license with `ban <id|license:...> [reason]` (drops them if
+online), `unban <license:...>` and `banlist`. Bans are saved in `bans.json`
+next to server.cfg, which you can also edit by hand; a damaged file stops
+the server from starting rather than unbanning everyone. In game, admins
+need `command.ban` in the ACL, for example
+`add_ace group.admin command.ban allow`.
 Resource KVP (`SetResourceKvp`, `GetResourceKvpString` ...) saves to
 `kvp/<resource>.json` next to server.cfg, at most a second after a change.
 Saves are atomic, keep the previous file as `.json.bak`, and a damaged file is

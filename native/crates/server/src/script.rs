@@ -73,6 +73,8 @@ pub struct State {
     pub appearances: BTreeMap<u32, sa_net::appearance::Appearance>,
     /// Build Mode gameplay of the content pack world, run by the server.
     pub world: Option<crate::world::Game>,
+    /// Banned licenses, saved in `bans.json` next to server.cfg.
+    pub bans: crate::bans::BanList,
 }
 impl State {
     pub fn new(resources_dir: PathBuf) -> Self {
@@ -81,7 +83,9 @@ impl State {
             .unwrap_or(Path::new("."))
             .to_path_buf();
         let kvp = crate::kvp::Store::new(root.join("kvp"));
+        let bans = crate::bans::BanList::empty(root.join("bans.json"));
         Self {
+            bans,
             session: None,
             peers: Vec::new(),
             convars: BTreeMap::new(),

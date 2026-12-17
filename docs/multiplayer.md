@@ -189,10 +189,14 @@ Inactive connections time out after ten seconds. Host identities are assigned
 by the host; guests cannot submit another player's ID or a world snapshot.
 Dedicated servers check each player's identity with a signed Ed25519
 challenge-response bound to the server's key, both sides' fresh nonces and
-the player's ID ([details](sarebox.md#player-identity)). Player-hosted
-sessions have no server key and give players no license.
+the player's ID ([details](sarebox.md#player-identity)). By default
+(`sv_requireIdentity`) they only admit players who pass that check within 5
+seconds, accept no gameplay messages before it, and refuse banned licenses
+(`bans.json`). Player-hosted sessions have no server key and give players no
+license.
 
-Sessions currently have no password, encryption or gameplay anti-cheat. Test
+Sessions currently have no password, encryption or gameplay anti-cheat
+(see the [server safety plan](server-safety-plan.md)). Test
 with people you trust. Movement remains client-authoritative.
 
 ## Launch options and verification

@@ -45,6 +45,9 @@ const MAX_INBOX: usize = 256;
 const EVENT_BUDGET: u32 = 30;
 const TICK: Duration = Duration::from_millis(50);
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// A server that requires identities drops players who have not signed by then.
+pub const AUTH_DEADLINE: Duration = Duration::from_secs(5);
+const UNVERIFIED: &str = "This server only accepts verified SARE players. Update SARE, or check that your identity.key can be read.";
 const MAX_FRAME: usize = 16 * 1024;
 /// Largest client script bundle a host serves or a client accepts.
 pub const MAX_SCRIPT_BYTES: usize = 8 * 1024 * 1024;
@@ -412,6 +415,16 @@ fn safe_name(name: &str) -> String {
         name
     }
 }
+/// A ban reason as players see it: one line, at most 120 characters.
+fn safe_reason(reason: &str) -> String {
+    reason
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid multiplayer packet")
 }
@@ -566,6 +579,11 @@ struct Mailbox {
     /// are in bucket 0; buckets listed in `quiet_buckets` share no traffic.
     buckets: Mutex<HashMap<u32, u32>>,
     quiet_buckets: Mutex<HashSet<u32>>,
+    /// Hosts with a server key: only players who pass the identity check
+    /// may play (see [`Session::set_require_identity`]).
+    require_identity: AtomicBool,
+    /// Hosts: banned licenses and the reason shown to the player.
+    bans: Mutex<HashMap<String, String>>,
 }
 impl Mailbox {
     fn receive(&self, event: NetEvent) {
@@ -787,6 +805,24 @@ impl Session {
     pub fn set_server_key(&self, key: identity::ServerKey) {
         *self.mail.server_key.lock().unwrap() = Some(Arc::new(key));
     }
+    /// Hosts only: refuse players who do not pass the identity check. Only
+    /// takes effect with a server key. Unverified players cannot move,
+    /// send events or download scripts, and are dropped after
+    /// [`AUTH_DEADLINE`] without a valid signature.
+    pub fn set_require_identity(&self, required: bool) {
+        self.mail
+            .require_identity
+            .store(required, Ordering::Relaxed);
+    }
+    /// Hosts only: licenses (64 hex digits) that may not join, with the
+    /// reason the player sees. Replaces the whole list. Players already in
+    /// the session are not dropped; use [`Session::drop_player`] for that.
+    pub fn set_bans(&self, bans: HashMap<String, String>) {
+        *self.mail.bans.lock().unwrap() = bans
+            .into_iter()
+            .map(|(license, reason)| (license.to_ascii_lowercase(), safe_reason(&reason)))
+            .collect();
+    }
     /// Hosts only: the salt of protocol 8 identities. With one, players'
     /// games also report their old identity as a migration claim.
     pub fn set_identity_salt(&self, salt: &str) {
@@ -876,6 +912,8 @@ struct Guest {
     budget: (Instant, u32),
     /// (client nonce, server nonce) while the identity check is open.
     challenge: Option<(String, String)>,
+    /// When `Hello` arrived, for the identity deadline.
+    hello_at: Instant,
     identity: Option<PlayerIdentity>,
     /// Shares traffic, and the traffic it last sent.
     traffic_ok: bool,
@@ -929,6 +967,7 @@ fn host_worker(
                 scripts: VecDeque::new(),
                 budget: (Instant::now(), 0),
                 challenge: None,
+                hello_at: Instant::now(),
                 identity: None,
                 traffic_ok: false,
                 traffic: Vec::new(),
@@ -954,13 +993,23 @@ fn host_worker(
         seats.reconcile(&source);
         seats.release_across(bucket);
         let mut admitted = guests.iter().filter(|g| g.hello).count();
+        let strict = mail.require_identity.load(Ordering::Relaxed)
+            && mail.server_key.lock().unwrap().is_some();
         guests.retain_mut(|guest| {
             if guest.wire.last.elapsed() > TIMEOUT {
+                return false;
+            }
+            if strict && guest.hello && guest.identity.is_none() && guest.hello_at.elapsed() > AUTH_DEADLINE {
+                let _ = guest.wire.queue(&Message::Reject("Player identity check timed out.".into()));
+                let _ = guest.wire.flush();
                 return false;
             }
             let Ok(messages) = guest.wire.read() else {
                 return false;
             };
+            // With a required identity, gameplay (poses, events, traffic,
+            // scripts) waits for a valid `Auth`; anything earlier drops the
+            // connection.
             for message in messages {
                 match message {
                     Message::Info if !guest.hello && !guest.assets => {
@@ -992,7 +1041,7 @@ fn host_worker(
                     Message::ResourceQuery { .. } if !guest.hello && !guest.assets => {
                         let _=guest.wire.queue(&Message::Reject("Incompatible multiplayer version. Update client and host to the same build.".into()));let _=guest.wire.flush();return false;
                     }
-                    Message::ScriptFile { sha256 } if guest.hello => {
+                    Message::ScriptFile { sha256 } if guest.hello && (!strict || guest.identity.is_some()) => {
                         if guest.scripts.len() >= MAX_SCRIPT_REQUESTS { return false; }
                         guest.scripts.push_back(sha256);
                     }
@@ -1022,9 +1071,15 @@ fn host_worker(
                             let _ = guest.wire.flush();
                             return false;
                         }
+                        if strict && !nonce.as_deref().is_some_and(identity::valid_hex32) {
+                            let _ = guest.wire.queue(&Message::Reject(UNVERIFIED.into()));
+                            let _ = guest.wire.flush();
+                            return false;
+                        }
                         admitted += 1;
                         guest.peer.name = safe_name(&name);
                         guest.hello = true;
+                        guest.hello_at = Instant::now();
                         guest.traffic_ok = traffic;
                         let key = mail.server_key.lock().unwrap().clone();
                         let challenge = match (key, nonce) {
@@ -1070,15 +1125,22 @@ fn host_worker(
                             let _ = guest.wire.flush();
                             return false;
                         }
+                        let banned = mail.bans.lock().unwrap().get(&key).cloned();
+                        if let Some(reason) = banned {
+                            let text = if reason.is_empty() { "You are banned from this server.".to_string() } else { format!("You are banned from this server: {reason}") };
+                            let _ = guest.wire.queue(&Message::Reject(text));
+                            let _ = guest.wire.flush();
+                            return false;
+                        }
                         guest.identity = Some(PlayerIdentity { license: key, legacy });
                     }
                     Message::Ping(nonce) if guest.hello => {
                         if guest.wire.queue(&Message::Pong(nonce)).is_err(){return false;}
                     }
-                    Message::Traffic(cars) if guest.hello && guest.traffic_ok && valid_traffic(&cars) => {
+                    Message::Traffic(cars) if guest.hello && (!strict || guest.identity.is_some()) && guest.traffic_ok && valid_traffic(&cars) => {
                         guest.traffic = cars;
                     }
-                    Message::Pose(pose) if guest.hello && pose.valid() => {
+                    Message::Pose(pose) if guest.hello && (!strict || guest.identity.is_some()) && pose.valid() => {
                         // Only cars in the player's own bucket can be boarded.
                         let own = bucket(guest.peer.id);
                         let visible: Vec<Peer> =
@@ -1086,7 +1148,7 @@ fn host_worker(
                         guest.peer.pose = seats.apply(guest.peer.id, pose, &visible);
                         guest.ready = true;
                     }
-                    Message::Event { name, payload } if guest.hello && valid_event(&name, &payload) => {
+                    Message::Event { name, payload } if guest.hello && (!strict || guest.identity.is_some()) && valid_event(&name, &payload) => {
                         if guest.budget.0.elapsed() >= Duration::from_secs(1) {
                             guest.budget = (Instant::now(), 0);
                         }
@@ -1674,6 +1736,20 @@ mod tests {
         assert!(back.siren);
     }
 
+    /// Sends `Hello` without waiting for an answer.
+    fn handshake_raw(host: &Session, nonce: Option<String>) -> (Wire, u32, Option<Challenge>) {
+        let mut wire = Wire::new(TcpStream::connect(host.address).unwrap()).unwrap();
+        wire.queue(&Message::Hello {
+            version: VERSION,
+            name: "Raw".into(),
+            resources: None,
+            nonce,
+            traffic: false,
+        })
+        .unwrap();
+        wire.flush().unwrap();
+        (wire, 0, None)
+    }
     /// A raw client speaking the protocol by hand.
     fn handshake(host: &Session, nonce: Option<String>) -> (Wire, u32, Option<Challenge>) {
         let mut wire = Wire::new(TcpStream::connect(host.address).unwrap()).unwrap();
@@ -1787,6 +1863,125 @@ mod tests {
         });
         assert_eq!(host.identity(other), None);
         drop(wire);
+    }
+    /// Reads until the host closes the connection; returns its `Reject`.
+    fn rejection(host: &Session, wire: &mut Wire) -> Option<String> {
+        let mut reason = None;
+        wait_up_to(AUTH_DEADLINE + Duration::from_secs(5), || {
+            host.update(Pose::default());
+            let _ = wire.flush();
+            match wire.read() {
+                Ok(messages) => {
+                    for message in messages {
+                        if let Message::Reject(text) = message {
+                            reason = Some(text);
+                        }
+                    }
+                    wire.closed
+                }
+                Err(_) => true,
+            }
+        });
+        reason
+    }
+    fn honest_auth(
+        wire: &mut Wire,
+        secret: &str,
+        client: &str,
+        id: u32,
+        challenge: &Challenge,
+    ) -> String {
+        let (key, signature) = identity::sign_auth(
+            secret,
+            &challenge.server_key,
+            client,
+            &challenge.nonce,
+            id,
+            None,
+        );
+        wire.queue(&Message::Auth {
+            key: key.clone(),
+            signature,
+            legacy: None,
+        })
+        .unwrap();
+        wire.flush().unwrap();
+        key
+    }
+
+    #[test]
+    fn servers_that_require_identity_admit_only_verified_unbanned_players() {
+        let host =
+            Session::dedicated_resources(address(), "Strict", resources::Share::default()).unwrap();
+        host.set_server_key(identity::ServerKey::generate());
+        host.set_require_identity(true);
+
+        // No nonce: an unsigned or older game is refused at once.
+        let (mut unsigned, _, _) = handshake_raw(&host, None);
+        assert_eq!(rejection(&host, &mut unsigned).as_deref(), Some(UNVERIFIED));
+
+        // Moving before signing ends the connection; the player never shows.
+        let (mut early, early_id, challenge) = handshake(&host, Some(identity::nonce()));
+        assert!(challenge.is_some());
+        early.queue(&Message::Pose(Pose::default())).unwrap();
+        rejection(&host, &mut early);
+        assert!(report(&host).peers.iter().all(|p| p.id != early_id));
+
+        // An honest player signs, then plays.
+        let client = identity::nonce();
+        let (mut honest, id, challenge) = handshake(&host, Some(client.clone()));
+        let license = honest_auth(&mut honest, "good player", &client, id, &challenge.unwrap());
+        honest.queue(&Message::Pose(Pose::default())).unwrap();
+        wait(|| {
+            host.update(Pose::default());
+            let _ = honest.flush();
+            let _ = honest.read();
+            report(&host).peers.iter().any(|p| p.id == id)
+        });
+        assert_eq!(host.identity(id), Some(license));
+
+        // A banned license is refused with the reason.
+        let client = identity::nonce();
+        let (probe, probe_id, challenge) = handshake(&host, Some(client.clone()));
+        let challenge = challenge.unwrap();
+        let (banned, _) = identity::sign_auth(
+            "cheater",
+            &challenge.server_key,
+            &client,
+            &challenge.nonce,
+            probe_id,
+            None,
+        );
+        drop(probe);
+        host.set_bans(HashMap::from([(
+            banned.to_ascii_uppercase(),
+            "Speed hacks\n".to_string(),
+        )]));
+        let client = identity::nonce();
+        let (mut cheater, cheater_id, challenge) = handshake(&host, Some(client.clone()));
+        honest_auth(
+            &mut cheater,
+            "cheater",
+            &client,
+            cheater_id,
+            &challenge.unwrap(),
+        );
+        assert_eq!(
+            rejection(&host, &mut cheater).as_deref(),
+            Some("You are banned from this server: Speed hacks")
+        );
+        assert_eq!(host.identity(cheater_id), None);
+
+        // Saying hello and never signing times out.
+        let (mut silent, silent_id, _) = handshake(&host, Some(identity::nonce()));
+        assert_eq!(
+            rejection(&host, &mut silent).as_deref(),
+            Some("Player identity check timed out.")
+        );
+        assert!(report(&host).peers.iter().all(|p| p.id != silent_id));
+        // The honest player is still there.
+        assert!(report(&host).peers.iter().any(|p| p.id == id));
+        drop(honest);
     }
     fn address() -> SocketAddr {
         "127.0.0.1:0".parse().unwrap()

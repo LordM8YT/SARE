@@ -2,6 +2,7 @@
 //! `resources/[category]/<resource>/fxmanifest.lua` and server-side Lua.
 //! No window, GPU, Steam or game installation is needed.
 mod acl;
+mod bans;
 mod cfg;
 mod console;
 mod db;
@@ -345,6 +346,32 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         format!("Server identity key: {}", key.public_hex()),
     );
     session.set_server_key(key);
+    // Only signed players may join, unless the owner turns it off (for
+    // example for sa-bots load tests from old builds).
+    let required = require_identity(&shared);
+    session.set_require_identity(required);
+    if !required {
+        out(
+            &shared,
+            "sv_requireIdentity is off: unverified players can join without a license, and bans can be dodged.",
+        );
+    }
+    let bans_path = resources_dir
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("bans.json");
+    let bans = bans::BanList::load(bans_path).map_err(anyhow::Error::msg)?;
+    if !bans.entries.is_empty() {
+        out(
+            &shared,
+            format!(
+                "{} banned players loaded from bans.json.",
+                bans.entries.len()
+            ),
+        );
+    }
+    session.set_bans(bans.for_session());
+    shared.borrow_mut().bans = bans;
     let salt = legacy_salt(&shared, &resources_dir);
     if !salt.is_empty() {
         out(
@@ -471,6 +498,15 @@ fn pump(
     Ok(())
 }
 
+/// `sv_requireIdentity`: on unless set to false, off, no or 0.
+pub fn require_identity(shared: &Shared) -> bool {
+    !shared
+        .borrow()
+        .convar("sv_requireIdentity")
+        .is_some_and(|v| {
+            ["false", "off", "no", "0"].contains(&v.trim().to_ascii_lowercase().as_str())
+        })
+}
 /// The server's identity key in `server.key` next to server.cfg, created on
 /// first start. Players' `license:` identifiers are their keys for this
 /// server key: back it up, because a new key gives every player a new

@@ -18,7 +18,9 @@ world_reset [instance]      reset a Build Mode world instance (all: no number)
 add_ace|remove_ace <principal> <object> <allow|deny>
 add_principal|remove_principal <child> <parent>
 test_ace <principal> <object>, list_aces
-status, clientkick <id> <reason>, cmdlist, quit [reason]";
+status, clientkick <id> <reason>, cmdlist, quit [reason]
+ban <id|license> [reason], unban <license>, banlist
+sv_requireIdentity <true|false>  only signed players may join (default true)";
 
 pub struct Console {
     pub shared: Shared,
@@ -191,6 +193,33 @@ impl Console {
                     _ => self.say("Usage: clientkick <id> <reason>"),
                 }
             }
+            "ban" if !args.is_empty() => {
+                let reason = args[1..].join(" ");
+                let message = self.ban(arg(0), &reason);
+                self.say(message);
+            }
+            "unban" if args.len() == 1 => {
+                let message = self.unban(arg(0));
+                self.say(message);
+            }
+            "banlist" => {
+                let lines: Vec<String> = self
+                    .shared
+                    .borrow()
+                    .bans
+                    .entries
+                    .iter()
+                    .map(|(license, ban)| {
+                        format!("license:{license}  {}  {}", ban.name, ban.reason)
+                    })
+                    .collect();
+                if lines.is_empty() {
+                    self.say("No banned players.");
+                }
+                for line in lines {
+                    self.say(line);
+                }
+            }
             "cmdlist" | "help" => {
                 self.say(HELP);
                 let commands: Vec<String> = self.shared.borrow().commands.keys().cloned().collect();
@@ -225,7 +254,73 @@ impl Console {
             || ["steam_webapikey", "onesync", "gamename"].contains(&name)
             || self.shared.borrow().convars.contains_key(name)
     }
+    /// `ban <player id | license> [reason]`: saves the ban and drops the
+    /// player if they are online.
+    fn ban(&self, target: &str, reason: &str) -> String {
+        let session = self.shared.borrow().session.clone();
+        let online = target.parse::<u32>().ok();
+        let (license, name, id) = match online {
+            Some(id) => {
+                let license = session.as_ref().and_then(|s| s.identity(id));
+                let Some(license) = license else {
+                    return format!("Player {id} is not online or has no license.");
+                };
+                let name = self
+                    .shared
+                    .borrow()
+                    .peers
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
+                (license, name, Some(id))
+            }
+            None => (target.to_string(), String::new(), None),
+        };
+        let added = self.shared.borrow_mut().bans.add(&license, &name, reason);
+        let license = match added {
+            Ok(license) => license,
+            Err(error) => return format!("{error} Usage: ban <player id | license:...> [reason]"),
+        };
+        let bans = self.shared.borrow().bans.for_session();
+        if let Some(session) = &session {
+            session.set_bans(bans);
+            // Drop every connection signed with that license.
+            let peers: Vec<u32> = self.shared.borrow().peers.iter().map(|p| p.id).collect();
+            for peer in peers.into_iter().chain(id) {
+                if session.identity(peer).as_deref() == Some(license.as_str()) {
+                    let text = if reason.is_empty() {
+                        "You are banned from this server.".to_string()
+                    } else {
+                        format!("You are banned from this server: {reason}")
+                    };
+                    session.drop_player(peer, &text);
+                }
+            }
+        }
+        format!("Banned license:{license}.")
+    }
+    fn unban(&self, license: &str) -> String {
+        let removed = self.shared.borrow_mut().bans.remove(license);
+        match removed {
+            Ok(true) => {
+                let bans = self.shared.borrow().bans.for_session();
+                if let Some(session) = &self.shared.borrow().session {
+                    session.set_bans(bans);
+                }
+                "Unbanned.".into()
+            }
+            Ok(false) => "That license is not banned. Usage: unban <license:...>".into(),
+            Err(error) => error,
+        }
+    }
     fn convar_changed(&self, name: &str) {
+        if name.eq_ignore_ascii_case("sv_requireIdentity") {
+            let required = crate::require_identity(&self.shared);
+            if let Some(session) = &self.shared.borrow().session {
+                session.set_require_identity(required);
+            }
+        }
         if name.eq_ignore_ascii_case("sv_maxclients") {
             let state = self.shared.borrow();
             let value = state.convar(name).and_then(|v| v.parse::<usize>().ok());

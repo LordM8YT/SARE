@@ -62,6 +62,10 @@ fn main() {
             _ => usage(),
         }
     }
+    // A throwaway identity, so servers that require signed players
+    // (sv_requireIdentity, on by default) admit the bots. All bots of one
+    // run share it, which servers allow.
+    sa_net::set_identity_secret(&sa_net::identity::nonce());
     let mut rng = Rng(0x5a5e_b075);
     let mut bots = Vec::new();
     for i in 0..count {
