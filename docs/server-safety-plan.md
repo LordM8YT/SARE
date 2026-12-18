@@ -31,7 +31,7 @@ shared world.
    `/report` for players with staff notified at once, `/reports`,
    `/closereport`, `/mute` and `/unmute` by license, `/warn`, `/warnings`
    and `/modlog`.
-3. **Admin panel, txAdmin-style but built in.** A web panel served by
+3. **Admin panel, txAdmin-style but built in** (web panel done; in-game menu next). A web panel served by
    `sa-server` (local or behind a password): live player list with kick,
    ban, mute and warn, reports, the moderation log, the console, resource
    restarts, and scheduled restarts with chat warnings. The in-game

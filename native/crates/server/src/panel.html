@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SARE Server Panel</title>
+<style>
+:root { --bg:#0f1115; --card:#181b22; --line:#262a33; --text:#e8eaf0; --dim:#8b91a0; --accent:#ff7a1a; --red:#ff5a5a; --green:#45d483; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+header b { font-size:17px; } header .dim { flex:1; }
+nav { display:flex; gap:4px; padding:8px 12px; overflow-x:auto; border-bottom:1px solid var(--line); }
+nav button { background:none; border:0; color:var(--dim); padding:8px 12px; border-radius:8px; font:inherit; cursor:pointer; white-space:nowrap; }
+nav button.on { background:var(--card); color:var(--text); }
+main { padding:16px; max-width:1000px; margin:0 auto; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+.dim { color:var(--dim); } .red { color:var(--red); } .green { color:var(--green); }
+table { width:100%; border-collapse:collapse; } td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--dim); font-weight:500; font-size:13px; }
+button.act, .btn { background:#232733; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin:2px; font:inherit; font-size:13px; cursor:pointer; }
+button.act:hover, .btn:hover { border-color:var(--accent); }
+button.danger { color:var(--red); }
+input { background:#11131a; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; width:100%; }
+.row { display:flex; gap:8px; } .row input { flex:1; }
+pre { background:#0a0c10; border-radius:8px; padding:10px; height:55vh; overflow:auto; margin:0 0 10px; white-space:pre-wrap; word-break:break-word; font:13px/1.4 ui-monospace, Consolas, monospace; }
+.mono { font-family:ui-monospace, Consolas, monospace; font-size:12px; }
+#login { max-width:360px; margin:12vh auto; }
+.stats { display:flex; gap:12px; flex-wrap:wrap; } .stats .card { flex:1; min-width:140px; margin:0; }
+.big { font-size:24px; font-weight:600; }
+.hidden { display:none; }
+</style>
+</head>
+<body>
+<div id="login" class="card hidden">
+  <h2>SARE Server Panel</h2>
+  <p class="dim">Sign in with the server's <span class="mono">adminpanel_password</span>.</p>
+  <form id="loginForm"><input id="password" type="password" autocomplete="current-password" placeholder="Password" autofocus>
+  <p><button class="btn" type="submit">Sign in</button> <span id="loginError" class="red"></span></p></form>
+</div>
+<div id="app" class="hidden">
+  <header><b id="hostname">SARE server</b><span class="dim" id="summary"></span><button class="btn" id="logout">Sign out</button></header>
+  <nav id="tabs"></nav>
+  <main id="view"></main>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const el = (tag, props, ...children) => {
+  const node = document.createElement(tag);
+  Object.assign(node, props || {});
+  for (const c of children) node.append(c instanceof Node ? c : document.createTextNode(String(c ?? '')));
+  return node;
+};
+async function call(path, body) {
+  const options = { method: body ? 'POST' : 'GET', headers: { 'X-SARE-Panel': '1' }, credentials: 'same-origin' };
+  if (body) { options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && path !== '/login') { showLogin(); throw new Error('Sign in first.'); }
+  if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
+  return data;
+}
+async function command(line) {
+  const result = await call('/api/command', { line });
+  const text = (result.output || '').trim();
+  if (text) toast(text);
+  refresh();
+  return text;
+}
+function toast(text) {
+  const t = el('div', { className: 'card', style: 'position:fixed;bottom:12px;left:12px;right:12px;max-width:600px;margin:auto;z-index:5;white-space:pre-wrap' }, text);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 5000);
+}
+// Answers go into console lines: no ';' (a second command) or quotes.
+function ask(question, fallback) {
+  const answer = window.prompt(question, fallback || '');
+  return answer === null ? null : answer.replace(/[;"\\]/g, ' ').trim();
+}
+const fmtTime = (s) => new Date(s * 1000).toLocaleString();
+const fmtUptime = (s) => `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min`;
+
+let overview = null, moderation = null, tab = 'Players', consoleNext = 0, consoleText = '';
+const tabs = ['Players', 'Reports', 'Bans', 'Log', 'Console', 'Resources', 'Server'];
+
+function showLogin() { $('app').classList.add('hidden'); $('login').classList.remove('hidden'); }
+function showApp() { $('login').classList.add('hidden'); $('app').classList.remove('hidden'); }
+
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  $('loginError').textContent = '';
+  try { await call('/login', { password: $('password').value }); $('password').value = ''; showApp(); refresh(); }
+  catch (err) { $('loginError').textContent = err.message; }
+};
+$('logout').onclick = async () => { await call('/logout', {}).catch(() => {}); showLogin(); };
+
+function drawTabs() {
+  const nav = $('tabs');
+  nav.replaceChildren(...tabs.map((name) => {
+    const open = name === 'Reports' && moderation ? moderation.reports.filter((r) => r.open).length : 0;
+    const b = el('button', { className: name === tab ? 'on' : '' }, open ? `${name} (${open})` : name);
+    b.onclick = () => { tab = name; draw(); };
+    return b;
+  }));
+}
+
+function playerActions(p) {
+  const kick = el('button', { className: 'act' }, 'Kick');
+  kick.onclick = () => { const r = ask(`Kick ${p.name}? Reason:`, 'Kicked by staff'); if (r !== null) command(`clientkick ${p.id} ${r}`); };
+  const warn = el('button', { className: 'act' }, 'Warn');
+  warn.onclick = () => { const r = ask(`Warning for ${p.name}:`); if (r) command(`warn ${p.id} ${r}`); };
+  const mute = el('button', { className: 'act' }, 'Mute');
+  mute.onclick = () => { const m = ask(`Mute ${p.name} for how many minutes? (0 = until unmuted)`, '30'); if (m === null) return; const r = ask('Reason:', '') ?? ''; command(`mute ${p.id} ${parseInt(m, 10) || 0} ${r}`); };
+  const unmute = el('button', { className: 'act' }, 'Unmute');
+  unmute.onclick = () => command(`unmute ${p.id}`);
+  const ban = el('button', { className: 'act danger' }, 'Ban');
+  ban.onclick = () => { const r = ask(`Ban ${p.name}? Reason:`); if (r !== null && confirm(`Ban ${p.name} from this server?`)) command(`ban ${p.id} ${r}`); };
+  return el('td', {}, kick, warn, mute, unmute, ban);
+}
+
+function draw() {
+  drawTabs();
+  const view = $('view');
+  if (!overview) { view.replaceChildren(el('p', { className: 'dim' }, 'Loading...')); return; }
+  $('hostname').textContent = overview.hostname;
+  $('summary').textContent = `${overview.players.length}/${overview.max_players} players · up ${fmtUptime(overview.uptime)}` +
+    (overview.restart ? ` · restart in ${Math.ceil(overview.restart.seconds / 60)} min` : '');
+  if (tab === 'Players') {
+    if (!overview.players.length) return view.replaceChildren(el('div', { className: 'card dim' }, 'No players online.'));
+    const rows = overview.players.map((p) => el('tr', {},
+      el('td', {}, p.id), el('td', {}, p.name, el('div', { className: 'dim mono' }, p.license ? 'license:' + p.license.slice(0, 16) + '…' : 'no license')),
+      el('td', { className: 'dim' }, p.bucket ? 'instance ' + p.bucket : ''), playerActions(p)));
+    view.replaceChildren(el('div', { className: 'card' }, el('table', {}, el('tr', {}, el('th', {}, 'ID'), el('th', {}, 'Player'), el('th', {}, ''), el('th', {}, 'Actions')), ...rows)));
+  } else if (tab === 'Reports') {
+    const list = (moderation?.reports || []).slice().reverse();
+    if (!list.length) return view.replaceChildren(el('div', { className: 'card dim' }, 'No reports yet. Players send them with /report <id> <what happened>.'));
+    view.replaceChildren(...list.map((r) => {
+      const close = el('button', { className: 'act' }, 'Close');
+      close.onclick = () => command(`closereport ${r.n}`);
+      return el('div', { className: 'card' },
+        el('div', {}, el('b', {}, `#${r.n} `), r.open ? el('span', { className: 'red' }, 'open') : el('span', { className: 'dim' }, 'closed' + (r.closed_by ? ' by ' + r.closed_by : '')), el('span', { className: 'dim' }, ' · ' + fmtTime(r.at))),
+        el('p', {}, `${r.from} reported ${r.target}: ${r.reason}`),
+        el('div', { className: 'dim mono' }, r.target_license || ''), r.open ? close : '');
+    }));
+  } else if (tab === 'Bans') {
+    const add = el('button', { className: 'btn' }, 'Ban a license');
+    add.onclick = () => { const l = ask('License (license:... or 64 hex digits):'); if (!l) return; const r = ask('Reason:', '') ?? ''; command(`ban ${l} ${r}`); };
+    const rows = (moderation?.bans || []).map((b) => {
+      const un = el('button', { className: 'act' }, 'Unban');
+      un.onclick = () => { if (confirm(`Unban ${b.name || b.license}?`)) command(`unban ${b.license}`); };
+      return el('tr', {}, el('td', {}, b.name || '—', el('div', { className: 'dim mono' }, b.license.slice(0, 24) + '…')), el('td', {}, b.reason), el('td', { className: 'dim' }, b.at ? fmtTime(b.at) : ''), el('td', {}, un));
+    });
+    view.replaceChildren(el('div', { className: 'card' }, add, rows.length ? el('table', {}, ...rows) : el('p', { className: 'dim' }, 'No banned players.')));
+  } else if (tab === 'Log') {
+    const lines = (moderation?.log || []).slice().reverse();
+    view.replaceChildren(el('div', { className: 'card' }, lines.length ? el('pre', {}, lines.join('\n')) : el('p', { className: 'dim' }, 'Nothing logged yet.')));
+  } else if (tab === 'Console') {
+    const out = el('pre', { id: 'consoleOut' }, consoleText);
+    const input = el('input', { placeholder: 'Console command, e.g. status' });
+    const form = el('form', { className: 'row' }, input, el('button', { className: 'btn', type: 'submit' }, 'Run'));
+    form.onsubmit = (e) => { e.preventDefault(); const line = input.value.trim(); if (line) { input.value = ''; command(line); } };
+    view.replaceChildren(el('div', { className: 'card' }, out, form));
+    out.scrollTop = out.scrollHeight;
+  } else if (tab === 'Resources') {
+    const rows = overview.resources.map((r) => {
+      const buttons = r.started
+        ? [['Restart', `restart ${r.name}`], ['Stop', `stop ${r.name}`]]
+        : [['Start', `ensure ${r.name}`]];
+      return el('tr', {}, el('td', {}, r.name), el('td', { className: r.started ? 'green' : 'dim' }, r.started ? 'started' : 'stopped'),
+        el('td', {}, ...buttons.map(([label, line]) => { const b = el('button', { className: 'act' }, label); b.onclick = () => command(line); return b; })));
+    });
+    const rescan = el('button', { className: 'btn' }, 'Rescan resources');
+    rescan.onclick = () => command('refresh');
+    view.replaceChildren(el('div', { className: 'card' }, rescan, el('table', {}, ...rows)));
+  } else if (tab === 'Server') {
+    const restart = el('button', { className: 'btn' }, 'Restart in…');
+    restart.onclick = () => { const m = ask('Restart in how many minutes? Players are warned in chat.', '5'); if (m === null) return; const r = ask('Reason shown to players:', 'Server restart') ?? ''; command(`restart_in ${parseInt(m, 10) || 0} ${r}`); };
+    const cancel = el('button', { className: 'btn' }, 'Cancel restart');
+    cancel.onclick = () => command('restart_cancel');
+    const say = el('button', { className: 'btn' }, 'Announce');
+    say.onclick = () => { const t = ask('Message to every player:'); if (t) command(`say ${t}`); };
+    view.replaceChildren(
+      el('div', { className: 'stats' },
+        el('div', { className: 'card' }, el('div', { className: 'dim' }, 'Players'), el('div', { className: 'big' }, `${overview.players.length}/${overview.max_players}`)),
+        el('div', { className: 'card' }, el('div', { className: 'dim' }, 'Uptime'), el('div', { className: 'big' }, fmtUptime(overview.uptime))),
+        el('div', { className: 'card' }, el('div', { className: 'dim' }, 'Open reports'), el('div', { className: 'big' }, (moderation?.reports || []).filter((r) => r.open).length))),
+      el('div', { className: 'card' }, el('p', {}, overview.restart ? `Restart in ${Math.ceil(overview.restart.seconds / 60)} min: ${overview.restart.reason}` : 'No restart planned.'), restart, cancel, say));
+  }
+}
+
+async function refresh() {
+  try {
+    [overview, moderation] = await Promise.all([call('/api/overview'), call('/api/moderation')]);
+    const log = await call('/api/console?after=' + consoleNext);
+    if (log.lines.length) {
+      consoleText = (consoleText + log.lines.map((l) => l[1]).join('\n') + '\n').slice(-200000);
+      consoleNext = log.next;
+    }
+    showApp();
+    const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    if (!typing) draw(); else if (tab === 'Console') { const out = $('consoleOut'); if (out) { out.textContent = consoleText; out.scrollTop = out.scrollHeight; } }
+  } catch (err) { /* showLogin already ran for 401 */ }
+}
+refresh();
+setInterval(() => { if (!$('app').classList.contains('hidden')) refresh(); }, 3000);
+</script>
+</body>
+</html>

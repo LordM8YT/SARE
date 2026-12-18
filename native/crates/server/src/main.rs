@@ -10,6 +10,7 @@ mod entities;
 mod kvp;
 mod manifest;
 mod natives;
+mod panel;
 mod script;
 mod template;
 mod update;
@@ -106,6 +107,7 @@ fn main() -> Result<()> {
         }
         // EOF is normal under systemd/hosting panels; it must not stop a server.
     });
+    let panel = panel::Panel::start(&shared);
     out(&shared, "Server started. Type help for commands.");
     let mut updater = update::install_root()
         .filter(|_| {
@@ -153,6 +155,18 @@ fn main() -> Result<()> {
         }
         if let Some(socket) = &rcon {
             serve_rcon(socket, &mut console, &mut rcon_failures);
+        }
+        if let Some(panel) = &panel {
+            panel.poll(&mut console);
+        }
+        if let Some(reason) = console::restart_due(&shared) {
+            // The packaged start scripts start the server again on this
+            // exit code; run by hand, the server just stops.
+            restart = std::env::var_os(update::SUPERVISED).is_some();
+            if !restart {
+                out(&shared, "Not started by start-server.cmd/.sh, so the server stops instead of restarting.");
+            }
+            console.quit = Some(reason);
         }
         if let Some(updater) = &mut updater {
             let mut log = Vec::new();
