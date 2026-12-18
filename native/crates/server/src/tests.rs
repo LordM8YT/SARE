@@ -1296,3 +1296,51 @@ fn speed_hacks_are_reported_to_staff_and_kicked_in_kick_mode() {
     drop(shared);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn whitelist_commands_save_and_reach_the_session() {
+    let root = temp_root();
+    let commands = ["endpoint_add_tcp 127.0.0.1:0", "set sv_whitelist true"]
+        .iter()
+        .map(|l| words(l))
+        .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    // Whitelisted but empty: this player (the test identity) is refused.
+    let refused = sa_net::Session::join(session.address, "Guest").unwrap();
+    let mut known = BTreeMap::new();
+    let start = Instant::now();
+    let license = loop {
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        let status = refused
+            .update(sa_net::Pose::default())
+            .map(|r| r.status)
+            .unwrap_or_default();
+        if let Some(license) = status.split("license:").nth(1) {
+            break license.trim().to_string();
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "{status}");
+        thread::sleep(Duration::from_millis(5));
+    };
+    console.execute_line(0, &format!("whitelist_add license:{license} Friend"));
+    assert!(std::fs::read_to_string(root.join("whitelist.json"))
+        .unwrap()
+        .contains("Friend"));
+    let admitted = sa_net::Session::join(session.address, "Guest").unwrap();
+    let start = Instant::now();
+    while shared.borrow().peers.is_empty() {
+        admitted.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(30));
+        thread::sleep(Duration::from_millis(5));
+    }
+    console.execute_line(0, &format!("whitelist_remove {license}"));
+    assert!(shared.borrow().whitelist.entries.is_empty());
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}

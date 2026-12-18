@@ -75,6 +75,9 @@ pub struct State {
     pub world: Option<crate::world::Game>,
     /// Banned licenses, saved in `bans.json` next to server.cfg.
     pub bans: crate::bans::BanList,
+    /// Licenses allowed when `sv_whitelist` is on, in `whitelist.json`
+    /// (same format as bans.json; the reason is a note).
+    pub whitelist: crate::bans::BanList,
     /// The last console lines with their sequence number, for the admin panel.
     pub console_log: std::collections::VecDeque<(u64, String)>,
     pub console_seq: u64,
@@ -97,8 +100,10 @@ impl State {
             .to_path_buf();
         let kvp = crate::kvp::Store::new(root.join("kvp"));
         let bans = crate::bans::BanList::empty(root.join("bans.json"));
+        let whitelist = crate::bans::BanList::empty(root.join("whitelist.json"));
         Self {
             bans,
+            whitelist,
             console_log: std::collections::VecDeque::new(),
             console_seq: 0,
             restart: None,

@@ -67,6 +67,8 @@ shared world.
 10. **Join queue, whitelist and Discord.** A queue when the server is full
     with priority for staff and supporters, whitelist by license or Discord
     role, `discord:` identifiers and "Playing on <server>" status.
+    *Done:* `sv_queueSize` (first come, first served) and `sv_whitelist`
+    with `whitelist.json`. *Later:* queue priority, Discord roles and status.
 11. **Finish world sync.** State bags replicated to clients, server objects
     drawn, and entity ownership (the server picks who simulates each car or
     NPC and moves it when they leave).

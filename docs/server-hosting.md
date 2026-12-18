@@ -63,6 +63,8 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `sv_hostname "Name"` | Server name (1–24 characters) in the browser. |
 | `sv_maxclients 20` | Player slots, 1–64 (default 20). Can be changed live. Relayed games stay at 20. |
 | `set sv_movementChecks warn` | Catch speed hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 strikes in 2 minutes, `off`. |
+| `set sv_queueSize 16` | Players who may wait in line while the server is full, 0–64 (default 16, 0 = no queue). They join in order when a slot frees. |
+| `set sv_whitelist true` | Only licenses in `whitelist.json` may join (add them with `whitelist_add`). Can be changed live. |
 | `set sv_requireIdentity true` | Only players who pass the signed identity check can join (default). Can be changed live. |
 | `ensure name` / `ensure [category]` | Start a resource, or every resource in a bracket folder. |
 | `set` / `sets` / `setr` | Convars; `sets` marks server information (`sv_projectName`, `tags`, `locale`). |
@@ -80,7 +82,8 @@ for rcon) on the port for internet hosting.
 
 `status`, `resources`, `ensure|start|stop|restart <resource>`, `refresh`,
 `world_reset [instance]`,
-`clientkick <id> <reason>`, `ban`, `unban`, `banlist`, `say <text>`, `add_principal player.<id> group.admin`,
+`clientkick <id> <reason>`, `ban`, `unban`, `banlist`,
+`whitelist_add <id|license> [name]`, `whitelist_remove <license>`, `whitelist_list`, `say <text>`, `add_principal player.<id> group.admin`,
 `test_ace`, `list_aces`, `cmdlist`, `quit`. Any `RegisterCommand` command can be
 run from the console. Players run commands from chat (`/respawn`); built-in and
 restricted commands need `command.<name>` in the ACL.

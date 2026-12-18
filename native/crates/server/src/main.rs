@@ -354,6 +354,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         .filter(|n| (1..=sa_net::MAX_PLAYERS).contains(n))
         .unwrap_or(sa_net::DEFAULT_MAX_CLIENTS);
     session.set_max_clients(max);
+    session.set_join_queue(queue_size(&shared));
     let key = server_key(&resources_dir)?;
     out(
         &shared,
@@ -387,6 +388,12 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
     session.set_bans(bans.for_session());
     session.set_movement_checks(movement_mode(&shared) != "off");
     shared.borrow_mut().bans = bans;
+    let whitelist_path = resources_dir
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("whitelist.json");
+    shared.borrow_mut().whitelist =
+        bans::BanList::load(whitelist_path).map_err(anyhow::Error::msg)?;
     let salt = legacy_salt(&shared, &resources_dir);
     if !salt.is_empty() {
         out(
@@ -396,6 +403,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         session.set_identity_salt(&salt);
     }
     shared.borrow_mut().session = Some(session.clone());
+    apply_whitelist(&shared);
 
     for name in boot_order(&shared, &console.boot_resources) {
         if let Err(error) = script::start(&shared, &name) {
@@ -576,6 +584,27 @@ fn movement_strikes(shared: &Shared, session: &sa_net::Session) {
             session.drop_player(id, "Kicked: moving faster than the game allows.");
             shared.borrow_mut().movement_strikes.remove(&id);
         }
+    }
+}
+/// Players who may wait in line while the server is full
+/// (`sv_queueSize`, 0-64, default 16; 0 turns the queue off).
+pub fn queue_size(shared: &Shared) -> usize {
+    shared
+        .borrow()
+        .convar("sv_queueSize")
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(16, |n| n.min(64))
+}
+
+/// Gives the network layer the whitelist when `sv_whitelist` is on.
+pub fn apply_whitelist(shared: &Shared) {
+    let state = shared.borrow();
+    let on = state.convar("sv_whitelist").is_some_and(|v| {
+        ["true", "on", "yes", "1"].contains(&v.trim().to_ascii_lowercase().as_str())
+    });
+    let list = on.then(|| state.whitelist.entries.keys().cloned().collect());
+    if let Some(session) = &state.session {
+        session.set_whitelist(list);
     }
 }
 /// `sv_requireIdentity`: on unless set to false, off, no or 0.

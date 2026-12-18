@@ -46,6 +46,8 @@ const MAX_INBOX: usize = 256;
 const EVENT_BUDGET: u32 = 30;
 const TICK: Duration = Duration::from_millis(50);
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// How often a waiting player hears their place in the join queue.
+const QUEUE_TELL: Duration = Duration::from_secs(2);
 /// A server that requires identities drops players who have not signed by then.
 pub const AUTH_DEADLINE: Duration = Duration::from_secs(5);
 const UNVERIFIED: &str = "This server only accepts verified SARE players. Update SARE, or check that your identity.key can be read.";
@@ -340,6 +342,11 @@ enum Message {
     WorldQuery {
         version: u32,
     },
+    /// Host -> client while the server is full: the place in its join
+    /// queue (1 = next). Sent every couple of seconds until there is room.
+    Queued {
+        position: usize,
+    },
     WorldOffer {
         sha256: String,
         bytes: usize,
@@ -588,6 +595,11 @@ struct Mailbox {
     /// Hosts: check players' sustained speed (movement.rs), and the players
     /// caught since the server last asked.
     movement_checks: AtomicBool,
+    /// Hosts: players that may wait for a slot when the server is full
+    /// (0 = no queue: full servers refuse at once).
+    queue_limit: std::sync::atomic::AtomicUsize,
+    /// Hosts: when set, only these licenses may join.
+    whitelist: Mutex<Option<HashSet<String>>>,
     strikes: Mutex<Vec<(u32, movement::Strike)>>,
 }
 impl Mailbox {
@@ -819,6 +831,20 @@ impl Session {
             .require_identity
             .store(required, Ordering::Relaxed);
     }
+    /// Hosts only: let up to `limit` players wait in a join queue when the
+    /// server is full, first come first served (0 turns it off).
+    pub fn set_join_queue(&self, limit: usize) {
+        self.mail
+            .queue_limit
+            .store(limit.min(256), Ordering::Relaxed);
+    }
+    /// Hosts only: `Some` lets only these licenses (64 hex digits) join and
+    /// requires the identity check; `None` turns the whitelist off. Players
+    /// already in the session stay.
+    pub fn set_whitelist(&self, licenses: Option<HashSet<String>>) {
+        *self.mail.whitelist.lock().unwrap() =
+            licenses.map(|set| set.into_iter().map(|l| l.to_ascii_lowercase()).collect());
+    }
     /// Hosts only: watch players' sustained speed; players moving faster
     /// than the game allows are reported by [`Session::take_movement_strikes`].
     pub fn set_movement_checks(&self, on: bool) {
@@ -929,6 +955,10 @@ struct Guest {
     /// When `Hello` arrived, for the identity deadline.
     hello_at: Instant,
     movement: movement::Tracker,
+    /// The `Hello` of a player waiting in the join queue, and since when.
+    waiting: Option<(Box<Message>, Instant)>,
+    /// When the queue position was last sent.
+    queue_told: Instant,
     identity: Option<PlayerIdentity>,
     /// Shares traffic, and the traffic it last sent.
     traffic_ok: bool,
@@ -984,6 +1014,8 @@ fn host_worker(
                 challenge: None,
                 hello_at: Instant::now(),
                 movement: movement::Tracker::default(),
+                waiting: None,
+                queue_told: Instant::now(),
                 identity: None,
                 traffic_ok: false,
                 traffic: Vec::new(),
@@ -1009,20 +1041,55 @@ fn host_worker(
         seats.reconcile(&source);
         seats.release_across(bucket);
         let mut admitted = guests.iter().filter(|g| g.hello).count();
-        let strict = mail.require_identity.load(Ordering::Relaxed)
+        // A whitelist needs signed licenses, so it always requires them.
+        let strict = (mail.require_identity.load(Ordering::Relaxed)
+            || mail.whitelist.lock().unwrap().is_some())
             && mail.server_key.lock().unwrap().is_some();
+        // The join queue, oldest first; the head joins when a slot opens.
+        let mut queue: Vec<(Instant, u32)> = guests
+            .iter()
+            .filter_map(|g| g.waiting.as_ref().map(|(_, at)| (*at, g.peer.id)))
+            .collect();
+        queue.sort();
+        let queue_ids: Vec<u32> = queue.into_iter().map(|(_, id)| id).collect();
+        let queue_limit = mail.queue_limit.load(Ordering::Relaxed);
+        let guests_waiting = std::cell::Cell::new(queue_ids.len());
         guests.retain_mut(|guest| {
             if guest.wire.last.elapsed() > TIMEOUT {
                 return false;
+            }
+            // A waiting player: join when first in line and a slot is free,
+            // otherwise hear the place in line now and then.
+            let mut rejoin = None;
+            if guest.waiting.is_some() {
+                let position = queue_ids.iter().position(|id| *id == guest.peer.id).unwrap_or(0) + 1;
+                let room = admitted < mail.capacity().saturating_sub(usize::from(host_player));
+                if position == 1 && room {
+                    rejoin = guest.waiting.take().map(|(hello, _)| *hello);
+                } else if guest.queue_told.elapsed() >= QUEUE_TELL {
+                    guest.queue_told = Instant::now();
+                    if guest.wire.queue(&Message::Queued { position }).is_err() {
+                        return false;
+                    }
+                    guest.wire.last = Instant::now();
+                }
             }
             if strict && guest.hello && guest.identity.is_none() && guest.hello_at.elapsed() > AUTH_DEADLINE {
                 let _ = guest.wire.queue(&Message::Reject("Player identity check timed out.".into()));
                 let _ = guest.wire.flush();
                 return false;
             }
-            let Ok(messages) = guest.wire.read() else {
+            let Ok(mut messages) = guest.wire.read() else {
                 return false;
             };
+            let rejoining = rejoin.is_some();
+            if let Some(hello) = rejoin {
+                messages.insert(0, hello);
+            }
+            // Nothing is accepted from a waiting player.
+            if guest.waiting.is_some() && !messages.is_empty() {
+                return false;
+            }
             // With a required identity, gameplay (poses, events, traffic,
             // scripts) waits for a valid `Auth`; anything earlier drops the
             // connection.
@@ -1080,7 +1147,19 @@ fn host_worker(
                             return false;
                         }
                         let capacity = mail.capacity();
-                        if admitted >= capacity.saturating_sub(usize::from(host_player)) {
+                        // Newcomers do not jump the queue.
+                        let full = admitted >= capacity.saturating_sub(usize::from(host_player))
+                            || (!queue_ids.is_empty() && !rejoining);
+                        let waiting = guests_waiting.get();
+                        if full && waiting < queue_limit && !(strict && !nonce.as_deref().is_some_and(identity::valid_hex32)) {
+                            guests_waiting.set(waiting + 1);
+                            let position = waiting + 1;
+                            guest.waiting = Some((Box::new(Message::Hello { version, name, resources, nonce, traffic }), Instant::now()));
+                            guest.queue_told = Instant::now();
+                            if guest.wire.queue(&Message::Queued { position }).is_err() { return false; }
+                            continue;
+                        }
+                        if full {
                             let _ = guest
                                 .wire
                                 .queue(&Message::Reject(format!("Session full ({capacity} players)")));
@@ -1144,6 +1223,14 @@ fn host_worker(
                         let banned = mail.bans.lock().unwrap().get(&key).cloned();
                         if let Some(reason) = banned {
                             let text = if reason.is_empty() { "You are banned from this server.".to_string() } else { format!("You are banned from this server: {reason}") };
+                            let _ = guest.wire.queue(&Message::Reject(text));
+                            let _ = guest.wire.flush();
+                            return false;
+                        }
+                        let listed = mail.whitelist.lock().unwrap().as_ref().is_none_or(|list| list.contains(&key));
+                        if !listed {
+                            // The player needs their license to ask staff to add them.
+                            let text = format!("This server is whitelisted. Ask its staff to add you: license:{key}");
                             let _ = guest.wire.queue(&Message::Reject(text));
                             let _ = guest.wire.flush();
                             return false;
@@ -1523,6 +1610,15 @@ fn client_stream(
                             mail.script_files.lock().unwrap().push((sha256, bytes));
                         }
                     }
+                }
+                Message::Queued { position } if id.is_none() && position > 0 => {
+                    publish(
+                        report,
+                        &format!("Server full: in queue, position {position}"),
+                        false,
+                        0,
+                        Vec::new(),
+                    );
                 }
                 Message::Reject(reason) => return Err(io::Error::other(reason)),
                 _ => return Err(invalid()),
@@ -2006,6 +2102,48 @@ mod tests {
         // The honest player is still there.
         assert!(report(&host).peers.iter().any(|p| p.id == id));
         drop(honest);
+    }
+    #[test]
+    fn whitelisted_servers_admit_only_listed_licenses() {
+        let host =
+            Session::dedicated_resources(address(), "Club", resources::Share::default()).unwrap();
+        host.set_server_key(identity::ServerKey::generate());
+        // No set_require_identity: the whitelist alone requires signing.
+        let client = identity::nonce();
+        let (probe, id, challenge) = handshake(&host, Some(client.clone()));
+        let challenge = challenge.unwrap();
+        let (friend, _) = identity::sign_auth(
+            "friend",
+            &challenge.server_key,
+            &client,
+            &challenge.nonce,
+            id,
+            None,
+        );
+        drop(probe);
+        host.set_whitelist(Some(HashSet::from([friend.to_ascii_uppercase()])));
+
+        let (mut unsigned, _, _) = handshake_raw(&host, None);
+        assert_eq!(rejection(&host, &mut unsigned).as_deref(), Some(UNVERIFIED));
+
+        let client = identity::nonce();
+        let (mut stranger, sid, challenge) = handshake(&host, Some(client.clone()));
+        let key = honest_auth(&mut stranger, "stranger", &client, sid, &challenge.unwrap());
+        let reason = rejection(&host, &mut stranger).unwrap();
+        assert_eq!(
+            reason,
+            format!("This server is whitelisted. Ask its staff to add you: license:{key}")
+        );
+
+        let client = identity::nonce();
+        let (mut ok, fid, challenge) = handshake(&host, Some(client.clone()));
+        honest_auth(&mut ok, "friend", &client, fid, &challenge.unwrap());
+        wait(|| {
+            host.update(Pose::default());
+            let _ = ok.read();
+            host.identity(fid).is_some()
+        });
+        assert_eq!(host.identity(fid), Some(friend));
     }
     fn address() -> SocketAddr {
         "127.0.0.1:0".parse().unwrap()
@@ -2526,6 +2664,31 @@ mod tests {
         server.drop_player(id, "Kicked by admin");
         wait(|| report(&guest).status.contains("Kicked by admin"));
         wait(|| report(&server).peers.is_empty());
+    }
+    #[test]
+    fn full_servers_queue_players_in_order_and_let_them_in() {
+        let server =
+            Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
+        server.set_max_clients(1);
+        server.set_join_queue(2);
+        let first = Session::join(server.address, "First").unwrap();
+        wait(|| report(&first).connected && report(&server).peers.len() == 1);
+        let second = Session::join(server.address, "Second").unwrap();
+        wait(|| report(&second).status.contains("in queue, position 1"));
+        let third = Session::join(server.address, "Third").unwrap();
+        wait(|| report(&third).status.contains("in queue, position 2"));
+        // The queue is full too: the next player is turned away.
+        let fourth = Session::join(server.address, "Fourth").unwrap();
+        wait(|| report(&fourth).status.contains("Session full (1 players)"));
+        assert!(!report(&second).connected);
+
+        drop(first);
+        wait(|| report(&second).connected);
+        wait(|| report(&third).status.contains("in queue, position 1"));
+        assert_eq!(report(&server).peers.len(), 1);
+        assert_eq!(report(&server).peers[0].name, "Second");
+        drop(second);
+        wait(|| report(&third).connected);
     }
     #[test]
     fn dedicated_server_has_twenty_real_slots_and_no_phantom_host() {
