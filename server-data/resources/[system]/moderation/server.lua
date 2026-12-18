@@ -1,8 +1,9 @@
 -- Moderation tools every SARE server gets, whatever framework it runs.
 --
 -- Players:  /report <id> <what happened>
--- Staff:    /reports, /closereport <number>, /mute <id> <minutes> [reason],
---           /unmute <id>, /warn <id> <reason>, /warnings <id>, /modlog
+-- Staff:    /staff (Home) menu, /reports, /closereport <number>,
+--           /mute <id> <minutes> [reason], /unmute <id>, /warn <id> <reason>,
+--           /warnings <id>, /modlog
 --
 -- Staff commands are restricted: a player needs `command.<name>` in the ACL
 -- (server.cfg gives group.admin every command). Staff online get each new
@@ -19,6 +20,8 @@ local MAX_LOG = 200
 local MAX_MUTE_MINUTES = 60 * 24 * 30
 
 local LastReport = {}
+-- Staff actions, as commands and from the /staff menu.
+local Actions = {}
 
 local function load(key, default)
   local text = GetResourceKvpString(key)
@@ -110,7 +113,7 @@ end
 -- replacements (local RP chat) are covered; their own commands such as
 -- /ooc should ask too.
 
-RegisterCommand('mute', function(src, args)
+function Actions.mute(src, args)
   local id = online(args[1])
   local minutes = tonumber(args[2])
   if not id or not minutes or minutes < 0 then
@@ -126,20 +129,20 @@ RegisterCommand('mute', function(src, args)
     minutes == 0 and 'ever' or (minutes .. ' min'), reason))
   say(id, muteText(muteOf(id)), { 255, 80, 80 })
   say(src, ('Muted %s.'):format(name(id)))
-end, true)
+end
 
-RegisterCommand('unmute', function(src, args)
+function Actions.unmute(src, args)
   local id = online(args[1])
   if not id then return say(src, 'Usage: /unmute <id>') end
   DeleteResourceKvp('mute:' .. license(id))
   log(('%s unmuted %s (%s)'):format(name(src), name(id), license(id)))
   say(id, 'You can chat again.')
   say(src, ('Unmuted %s.'):format(name(id)))
-end, true)
+end
 
 -- Warnings --------------------------------------------------------------
 
-RegisterCommand('warn', function(src, args)
+function Actions.warn(src, args)
   local id = online(args[1])
   local reason = clean(table.concat(args, ' ', 2), 120)
   if not id or reason == '' then return say(src, 'Usage: /warn <id> <reason>') end
@@ -150,7 +153,7 @@ RegisterCommand('warn', function(src, args)
   log(('%s warned %s (%s): %s'):format(name(src), name(id), license(id), reason))
   say(id, ('Warning from staff: %s (warning %d)'):format(reason, #warns), { 255, 80, 80 })
   say(src, ('Warned %s (%d warnings).'):format(name(id), #warns))
-end, true)
+end
 
 RegisterCommand('warnings', function(src, args)
   local id = online(args[1])
@@ -212,7 +215,7 @@ RegisterCommand('reports', function(src)
   say(src, ('%d open. Close one with /closereport <number>.'):format(#open))
 end, true)
 
-RegisterCommand('closereport', function(src, args)
+function Actions.closereport(src, args)
   local number = tonumber(args[1])
   local reports = load('reports', {})
   for _, r in ipairs(reports) do
@@ -225,13 +228,71 @@ RegisterCommand('closereport', function(src, args)
     end
   end
   say(src, 'Usage: /closereport <number of an open report>')
-end, true)
+end
 
 RegisterCommand('modlog', function(src)
   local entries = load('log', {})
   if #entries == 0 then return say(src, 'The moderation log is empty.') end
   for i = math.max(1, #entries - 14), #entries do say(src, entries[i]) end
 end, true)
+
+-- Kick and ban use the server's own commands, so the same ACL applies.
+function Actions.kick(src, args)
+  local id = online(args[1])
+  if not id then return say(src, 'Usage: kick <id> [reason]') end
+  local reason = clean(table.concat(args, ' ', 2), 120)
+  if reason == '' then reason = 'Kicked by staff.' end
+  log(('%s kicked %s (%s): %s'):format(name(src), name(id), license(id), reason))
+  DropPlayer(id, reason)
+end
+function Actions.ban(src, args)
+  local id = online(args[1])
+  if not id then return say(src, 'Usage: ban <id> [reason]') end
+  local reason = clean(table.concat(args, ' ', 2), 120):gsub('[;"]', ' ')
+  log(('%s banned %s (%s): %s'):format(name(src), name(id), license(id), reason))
+  ExecuteCommand(('ban %d %s'):format(id, reason))
+end
+
+for command in pairs({ mute = true, unmute = true, warn = true, closereport = true }) do
+  RegisterCommand(command, Actions[command], true)
+end
+
+-- The ACL entry each menu action needs.
+local Needs = { kick = 'command.clientkick', ban = 'command.ban', mute = 'command.mute',
+  unmute = 'command.unmute', warn = 'command.warn', closereport = 'command.closereport' }
+
+-- /staff (Home): a menu with players and open reports. The client only
+-- shows it; every action is checked again here.
+RegisterCommand('staff', function(src)
+  if src == 0 then return say(src, 'Use the admin panel or the commands on the console.') end
+  local players = {}
+  for _, id in ipairs(GetPlayers()) do
+    id = tonumber(id)
+    players[#players + 1] = {
+      id = id, name = name(id),
+      warnings = #load('warns:' .. license(id), {}),
+      muted = muteOf(id) ~= nil,
+    }
+  end
+  local open = {}
+  for _, r in ipairs(load('reports', {})) do
+    if r.open then open[#open + 1] = { n = r.n, from = r.from, target = r.target, reason = r.reason } end
+  end
+  TriggerClientEvent('moderation:menu', src, players, open)
+end, true)
+
+RegisterNetEvent('moderation:action')
+AddEventHandler('moderation:action', function(action, args)
+  local src = source
+  local need = Needs[action]
+  if not need or not IsPlayerAceAllowed(src, need) or not IsPlayerAceAllowed(src, 'command.staff') then
+    return say(src, 'Access denied.', { 255, 80, 80 })
+  end
+  if type(args) ~= 'table' then args = {} end
+  local list = {}
+  for i = 1, math.min(#args, 8) do list[i] = clean(args[i], 200) end
+  Actions[action](src, list)
+end)
 
 AddEventHandler('playerDropped', function() LastReport[source] = nil end)
 

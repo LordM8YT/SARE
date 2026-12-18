@@ -1169,7 +1169,56 @@ fn moderation_reports_reach_staff_and_mutes_silence_chat() {
     for action in ["Report #1", "muted Bob", "unmuted Bob", "warned Bob"] {
         assert!(log.contains(action), "{action} missing from {log}");
     }
+
+    // The staff menu: only staff get it, and the server checks every action.
+    command(&a, "/staff");
+    run(&mut console, &mut |a, _| {
+        a.iter().any(|e| e.name == "moderation:menu")
+    });
+    let menu: Json = inbox
+        .borrow()
+        .0
+        .iter()
+        .find(|e| e.name == "moderation:menu")
+        .map(|e| serde_json::from_str(&e.payload).unwrap())
+        .unwrap();
+    assert_eq!(menu[0].as_array().unwrap().len(), 2, "{menu}");
+    assert_eq!(menu[1][0]["n"], 1, "the open report is listed");
+    let act = |client: &sa_net::Session, payload: Json| {
+        client
+            .trigger(None, "moderation:action", &payload.to_string())
+            .unwrap()
+    };
+    act(
+        &b,
+        serde_json::json!(["warn", [alice.to_string(), "revenge"]]),
+    );
+    run(&mut console, &mut |_, b| has(b, "Access denied."));
+    act(&a, serde_json::json!(["closereport", ["1"]]));
+    let check = shared.clone();
+    run(&mut console, &mut |_, _| {
+        check
+            .borrow_mut()
+            .kvp
+            .get("moderation", "log")
+            .is_some_and(|l| l.as_str().unwrap_or("").contains("closed report #1"))
+    });
+    assert!(!lua
+        .load("return GetResourceKvpString('log')")
+        .eval::<String>()
+        .unwrap()
+        .contains("revenge"));
     drop(session);
     drop(shared);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn moderation_client_script_compiles() {
+    let source = template::FILES
+        .iter()
+        .find(|(path, _)| path.ends_with("moderation/client.lua"))
+        .unwrap()
+        .1;
+    mlua::Lua::new().load(source).into_function().unwrap();
 }

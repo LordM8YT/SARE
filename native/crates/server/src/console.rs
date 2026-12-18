@@ -20,6 +20,7 @@ add_principal|remove_principal <child> <parent>
 test_ace <principal> <object>, list_aces
 status, clientkick <id> <reason>, cmdlist, quit [reason]
 ban <id|license> [reason], unban <license>, banlist
+restart_in <minutes> [reason], restart_cancel
 sv_requireIdentity <true|false>  only signed players may join (default true)";
 
 pub struct Console {
@@ -201,6 +202,36 @@ impl Console {
             "unban" if args.len() == 1 => {
                 let message = self.unban(arg(0));
                 self.say(message);
+            }
+            "restart_in" if !args.is_empty() => {
+                match arg(0).parse::<u64>() {
+                    Ok(minutes @ 0..=1440) => {
+                        let reason = if args.len() > 1 {
+                            args[1..].join(" ")
+                        } else {
+                            "Scheduled restart".into()
+                        };
+                        self.shared.borrow_mut().restart = Some(script::Restart {
+                            at: std::time::Instant::now()
+                                + std::time::Duration::from_secs(minutes * 60),
+                            reason: reason.clone(),
+                            announced: Vec::new(),
+                        });
+                        self.say(format!("Server restart in {minutes} min: {reason}. Cancel with restart_cancel."));
+                    }
+                    _ => self.say("Usage: restart_in <minutes 0-1440> [reason]"),
+                }
+            }
+            "restart_cancel" => {
+                let had = self.shared.borrow_mut().restart.take().is_some();
+                if had {
+                    announce(&self.shared, "The server restart was cancelled.");
+                }
+                self.say(if had {
+                    "Restart cancelled."
+                } else {
+                    "No restart is planned."
+                });
             }
             "banlist" => {
                 let lines: Vec<String> = self
@@ -449,4 +480,54 @@ impl Console {
             self.say(line);
         }
     }
+}
+
+/// A red server message in every player's chat.
+pub fn announce(shared: &Shared, text: &str) {
+    let session = shared.borrow().session.clone();
+    if let Some(session) = session {
+        let payload = serde_json::json!([{ "color": [255, 80, 80], "multiline": true, "args": ["Server", text] }]);
+        let _ = session.trigger(None, "chat:addMessage", &payload.to_string());
+    }
+}
+/// Warns players before a `restart_in` restart; returns its reason once due.
+pub fn restart_due(shared: &Shared) -> Option<String> {
+    const MARKS: [u64; 6] = [900, 600, 300, 60, 30, 10];
+    let (left, reason, mark) = {
+        let mut state = shared.borrow_mut();
+        let restart = state.restart.as_mut()?;
+        let left = restart
+            .at
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs();
+        if left == 0 {
+            let reason = restart.reason.clone();
+            state.restart = None;
+            return Some(reason);
+        }
+        // The closest mark not yet passed, announced once.
+        let mark = MARKS
+            .iter()
+            .rev()
+            .copied()
+            .find(|m| left <= *m)
+            .filter(|m| !restart.announced.contains(m));
+        if let Some(mark) = mark {
+            // Skip the larger marks already passed too.
+            restart
+                .announced
+                .extend(MARKS.iter().filter(|m| **m >= mark));
+        }
+        (left, restart.reason.clone(), mark)
+    };
+    if mark.is_some() {
+        let when = if left >= 60 {
+            format!("{} minutes", left.div_ceil(60))
+        } else {
+            format!("{left} seconds")
+        };
+        announce(shared, &format!("Server restart in {when}: {reason}"));
+        out(shared, format!("Restart in {when}."));
+    }
+    None
 }

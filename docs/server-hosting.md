@@ -151,6 +151,36 @@ the server from starting rather than unbanning everyone. In game, admins
 need `command.ban` in the ACL, for example
 `add_ace group.admin command.ban allow`.
 
+## Admin panel
+
+A web panel like txAdmin, built into `sa-server`. Turn it on in server.cfg:
+
+```
+set adminpanel_password "choose-a-long-password"
+set adminpanel_endpoint "127.0.0.1:40120"
+```
+
+Then open `http://127.0.0.1:40120/` on the server PC and sign in. Tabs:
+Players (kick, warn, mute, unmute, ban), Reports (close them), Bans (ban a
+license, unban), Log (moderation log), Console (live output, run any command),
+Resources (start, stop, restart, rescan) and Server (announce, restart in N
+minutes with chat warnings, cancel).
+
+- The password needs at least 8 characters; without one the panel is off.
+  Both settings are read at start.
+- Every action runs as a console line and shows in the console as
+  `Admin panel (<ip>): <command>`.
+- Five wrong passwords lock that address out for 5 minutes. Sessions last
+  12 hours.
+- The panel is plain HTTP. Keep it on 127.0.0.1, or use `0.0.0.0:40120`
+  only on a trusted network; from the internet, put it behind an HTTPS
+  reverse proxy or an SSH tunnel.
+
+`restart_in <minutes> [reason]` warns players at 15, 10, 5 and 1 minutes and
+30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the
+server comes back by itself; run by hand it just stops. `restart_cancel`
+calls it off.
+
 ## Moderation
 
 `ensure moderation` (in every template since 0.62; add it after
@@ -164,6 +194,9 @@ need `command.ban` in the ACL, for example
   the RP chat. Mutes follow the license, so rejoining does not clear them.
 - `/warn <id> <reason>` and `/warnings <id>`.
 - `/modlog`: the last moderation actions (also printed on the console).
+- `/staff` (Home key): an in-game menu with open reports and every player,
+  to warn, mute, kick or ban. The server checks each action against the ACL
+  (`command.staff` plus the action's own command).
 
 Staff are players with `command.reports` and the other commands in the ACL;
 `add_ace group.admin command allow` in the templates covers them. Data is in

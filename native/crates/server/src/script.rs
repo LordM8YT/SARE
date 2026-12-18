@@ -75,6 +75,17 @@ pub struct State {
     pub world: Option<crate::world::Game>,
     /// Banned licenses, saved in `bans.json` next to server.cfg.
     pub bans: crate::bans::BanList,
+    /// The last console lines with their sequence number, for the admin panel.
+    pub console_log: std::collections::VecDeque<(u64, String)>,
+    pub console_seq: u64,
+    /// A server restart announced with `restart_in`.
+    pub restart: Option<Restart>,
+}
+pub struct Restart {
+    pub at: Instant,
+    pub reason: String,
+    /// Seconds-before marks already announced in chat.
+    pub announced: Vec<u64>,
 }
 impl State {
     pub fn new(resources_dir: PathBuf) -> Self {
@@ -86,6 +97,9 @@ impl State {
         let bans = crate::bans::BanList::empty(root.join("bans.json"));
         Self {
             bans,
+            console_log: std::collections::VecDeque::new(),
+            console_seq: 0,
+            restart: None,
             session: None,
             peers: Vec::new(),
             convars: BTreeMap::new(),
@@ -119,10 +133,21 @@ impl State {
     }
 }
 
+/// Console lines the admin panel can scroll back through.
+pub const CONSOLE_LOG: usize = 1000;
 pub fn out(shared: &Shared, text: impl AsRef<str>) {
     let text = text.as_ref();
     println!("{text}");
-    if let Some(capture) = &mut shared.borrow_mut().capture {
+    let mut state = shared.borrow_mut();
+    state.console_seq += 1;
+    let seq = state.console_seq;
+    state
+        .console_log
+        .push_back((seq, text.chars().take(2000).collect()));
+    if state.console_log.len() > CONSOLE_LOG {
+        state.console_log.pop_front();
+    }
+    if let Some(capture) = &mut state.capture {
         if capture.len() < 64 * 1024 {
             capture.push_str(text);
             capture.push('\n');
