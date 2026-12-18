@@ -63,6 +63,7 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `sv_hostname "Name"` | Server name (1–24 characters) in the browser. |
 | `sv_maxclients 20` | Player slots, 1–64 (default 20). Can be changed live. Relayed games stay at 20. |
 | `set sv_movementChecks warn` | Catch speed and teleport hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 speed strikes in 2 minutes, `off`. Server `SetEntityCoords` teleports are allowed. |
+| `sets sv_projectDesc "..."`, `sets tags "rp, english"`, `sets locale en`, `set sv_rules "No RDM\|Be nice"`, `set sv_discord https://discord.gg/...` | The server's card in the server list: description (200 characters), up to 8 tags, language, up to 10 rules split by `\|`, and a Discord invite (only discord.gg/discord.com invites are shown). Players can search by tag. |
 | `set sv_respawnTime 5` | Seconds a dead player waits before the server revives them at their spawn (default 5). `0`: scripts decide with `RespawnPlayer(src)` (hospitals, last stand). |
 | `set sv_entityLockdown strict` | Clients stop sharing their traffic cars; only server entities are networked. Default `inactive`. |
 | `set sv_queueSize 16` | Players who may wait in line while the server is full, 0–64 (default 16, 0 = no queue). They join in order when a slot frees. |

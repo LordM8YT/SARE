@@ -357,6 +357,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
     session.set_max_clients(max);
     session.set_join_queue(queue_size(&shared));
     session.set_entity_lockdown(entity_lockdown(&shared));
+    apply_card(&shared, &session);
     let key = server_key(&resources_dir)?;
     out(
         &shared,
@@ -622,6 +623,25 @@ pub fn entity_lockdown(shared: &Shared) -> bool {
         .borrow()
         .convar("sv_entityLockdown")
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("strict"))
+}
+
+/// Convars that make up the server list card.
+pub const CARD_CONVARS: [&str; 5] = ["sv_projectDesc", "tags", "locale", "sv_rules", "sv_discord"];
+/// The server list card from `sv_projectDesc`, `tags`, `locale`,
+/// `sv_rules` (rules split by `|`) and `sv_discord` (an invite link).
+pub fn apply_card(shared: &Shared, session: &sa_net::Session) {
+    let card = {
+        let state = shared.borrow();
+        let get = |name: &str| state.convar(name).unwrap_or_default();
+        sa_net::ServerCard::new(
+            &get("sv_projectDesc"),
+            &get("tags"),
+            &get("locale"),
+            &get("sv_rules"),
+            &get("sv_discord"),
+        )
+    };
+    session.set_card(Some(card));
 }
 
 /// Players who may wait in line while the server is full

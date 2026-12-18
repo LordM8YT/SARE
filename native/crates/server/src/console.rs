@@ -408,6 +408,15 @@ impl Console {
         if name.eq_ignore_ascii_case("sv_whitelist") {
             crate::apply_whitelist(&self.shared);
         }
+        if crate::CARD_CONVARS
+            .iter()
+            .any(|c| name.eq_ignore_ascii_case(c))
+        {
+            let session = self.shared.borrow().session.clone();
+            if let Some(session) = session {
+                crate::apply_card(&self.shared, &session);
+            }
+        }
         if name.eq_ignore_ascii_case("sv_entityLockdown") {
             let on = crate::entity_lockdown(&self.shared);
             if let Some(session) = &self.shared.borrow().session {

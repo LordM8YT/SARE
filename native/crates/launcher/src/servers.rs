@@ -29,6 +29,8 @@ struct Row {
     offline: Option<String>,
     /// The content pack the server plays on, when it said so.
     world: Option<String>,
+    /// Description, tags, language, rules and Discord the server shares.
+    card: Option<sa_net::ServerCard>,
     session: Session,
     saved: Option<usize>,
 }
@@ -149,6 +151,7 @@ impl Launcher {
                 ping,
             } => {
                 let world = info.content_pack.clone();
+                let card = info.card.clone();
                 let detail = format!(
                     "{about} · {} · {} ms",
                     world.as_deref().unwrap_or("San Andreas"),
@@ -163,6 +166,7 @@ impl Launcher {
                     compatible: info.version == sa_net::VERSION,
                     offline: None,
                     world,
+                    card,
                     saved: self
                         .config
                         .favorites
@@ -179,6 +183,7 @@ impl Launcher {
                 compatible: true,
                 offline: Some(reason.clone()),
                 world: None,
+                card: None,
                 saved: None,
                 session: Session::Offline,
             },
@@ -206,6 +211,7 @@ impl Launcher {
                     compatible: server.version == sa_net::VERSION,
                     offline: None,
                     world: None,
+                    card: None,
                     session: Session::Relay {
                         address: self.config.relay.clone(),
                         code: server.code.clone(),
@@ -229,7 +235,13 @@ impl Launcher {
                 .map(|f| saved_row(f, None))
                 .collect(),
         };
-        rows.retain(|r| r.name.to_lowercase().contains(&search));
+        rows.retain(|r| {
+            r.name.to_lowercase().contains(&search)
+                || r.card.as_ref().is_some_and(|c| {
+                    c.tags.iter().any(|t| t.to_lowercase().contains(&search))
+                        || c.description.to_lowercase().contains(&search)
+                })
+        });
         rows
     }
 
@@ -488,6 +500,9 @@ impl Launcher {
                             .desired_height(6.),
                     );
                 }
+                if let Some(card) = &row.card {
+                    server_card(ui, card);
+                }
                 if let Some(reason) = &row.offline {
                     ui.colored_label(
                         Color32::from_rgb(230, 120, 90),
@@ -716,6 +731,42 @@ impl Launcher {
     }
 }
 
+/// What a server says about itself: description, tags, language, rules
+/// and its Discord invite.
+fn server_card(ui: &mut egui::Ui, card: &sa_net::ServerCard) {
+    ui.add_space(8.);
+    if !card.description.is_empty() {
+        ui.label(&card.description);
+    }
+    if !card.tags.is_empty() || !card.locale.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            if !card.locale.is_empty() {
+                ui.label(
+                    RichText::new(format!("🌐 {}", card.locale))
+                        .small()
+                        .color(MUTED),
+                );
+            }
+            for tag in &card.tags {
+                egui::Frame::new()
+                    .fill(Color32::from_white_alpha(18))
+                    .corner_radius(4)
+                    .inner_margin(egui::Margin::symmetric(6, 2))
+                    .show(ui, |ui| ui.label(RichText::new(tag).small()));
+            }
+        });
+    }
+    if !card.rules.is_empty() {
+        ui.label(RichText::new("Rules").strong());
+        for (n, rule) in card.rules.iter().enumerate() {
+            ui.label(RichText::new(format!("{}. {rule}", n + 1)).small());
+        }
+    }
+    if !card.discord.is_empty() {
+        ui.hyperlink_to("Join the server's Discord", &card.discord);
+    }
+}
+
 fn saved_row(f: &sa_client::Favorite, saved: Option<usize>) -> Row {
     Row {
         key: format!("saved:{}:{}:{}", f.relay, f.address, f.code),
@@ -729,6 +780,7 @@ fn saved_row(f: &sa_client::Favorite, saved: Option<usize>) -> Row {
         compatible: true,
         offline: None,
         world: None,
+        card: None,
         session: if f.relay {
             Session::Relay {
                 address: f.address.clone(),

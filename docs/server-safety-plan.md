@@ -90,6 +90,8 @@ shared world.
     outside packs.
 12. **Server cards.** Banner, tags, language and rules shown in the server
     list, so good servers stand out.
+    *Done:* description, tags (searchable), language, rules and a Discord
+    invite from convars, shown in the launcher. *Later:* banner images.
 13. **UDP transport.** Movement over an unreliable, encrypted channel (for
     example QUIC) with interest management, for lower lag.
 14. **Player-hosted games like servers.** "Host" in the game starts an

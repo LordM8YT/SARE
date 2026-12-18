@@ -1549,3 +1549,35 @@ fn replicated_state_bags_reach_games_and_late_joiners() {
     drop(shared);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn server_card_convars_reach_the_server_list() {
+    let root = temp_root();
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "sets sv_projectDesc \"Friendly city RP\"",
+        "sets tags \"rp, norsk\"",
+        "sets locale nb-NO",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server {
+        shared: _shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let card = sa_net::query(session.address).unwrap().card.unwrap();
+    assert_eq!(card.description, "Friendly city RP");
+    assert_eq!(card.tags, ["rp", "norsk"]);
+    assert_eq!(card.locale, "nb-NO");
+    // Changed live from the console.
+    console.execute_line(0, "set sv_rules \"Be nice|No cheating\"");
+    console.execute_line(0, "set sv_discord https://discord.gg/sare");
+    let card = sa_net::query(session.address).unwrap().card.unwrap();
+    assert_eq!(card.rules, ["Be nice", "No cheating"]);
+    assert_eq!(card.discord, "https://discord.gg/sare");
+    drop(session);
+    let _ = std::fs::remove_dir_all(root);
+}

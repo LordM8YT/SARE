@@ -372,6 +372,93 @@ pub struct ServerInfo {
     /// The content pack the server plays on; `None`: the San Andreas map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_pack: Option<String>,
+    /// What the server tells the server list about itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<ServerCard>,
+}
+/// A server's card in the server list (`sv_projectDesc`, `tags`, `locale`,
+/// `sv_rules`, `sv_discord`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ServerCard {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Language, such as `en` or `nb-NO`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub locale: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// A `https://discord.gg/...` invite.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub discord: String,
+}
+impl ServerCard {
+    pub const MAX_DESCRIPTION: usize = 200;
+    pub const MAX_TAGS: usize = 8;
+    pub const MAX_RULES: usize = 10;
+    /// A card from free text: overlong parts are cut, control characters
+    /// dropped, and a Discord link kept only when it is a discord.gg or
+    /// discord.com invite.
+    pub fn new(description: &str, tags: &str, locale: &str, rules: &str, discord: &str) -> Self {
+        fn clean(text: &str, max: usize) -> String {
+            text.chars()
+                .filter(|c| !c.is_control())
+                .take(max)
+                .collect::<String>()
+                .trim()
+                .to_string()
+        }
+        let discord = discord.trim();
+        let invite = ["https://discord.gg/", "https://discord.com/invite/"]
+            .iter()
+            .find_map(|prefix| discord.strip_prefix(prefix))
+            .filter(|code| {
+                !code.is_empty()
+                    && code.len() <= 32
+                    && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            .map_or(String::new(), |_| discord.to_string());
+        Self {
+            description: clean(description, Self::MAX_DESCRIPTION),
+            tags: tags
+                .split(',')
+                .map(|t| clean(t, 24))
+                .filter(|t| !t.is_empty())
+                .take(Self::MAX_TAGS)
+                .collect(),
+            locale: clean(locale, 8),
+            rules: rules
+                .split('|')
+                .map(|r| clean(r, 120))
+                .filter(|r| !r.is_empty())
+                .take(Self::MAX_RULES)
+                .collect(),
+            discord: invite,
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+    fn valid(&self) -> bool {
+        let short = |text: &str, max: usize| {
+            text.chars().count() <= max && !text.chars().any(char::is_control)
+        };
+        short(&self.description, Self::MAX_DESCRIPTION)
+            && self.tags.len() <= Self::MAX_TAGS
+            && self.tags.iter().all(|t| short(t, 24))
+            && short(&self.locale, 8)
+            && self.rules.len() <= Self::MAX_RULES
+            && self.rules.iter().all(|r| short(r, 120))
+            && *self
+                == Self::new(
+                    &self.description,
+                    &self.tags.join(","),
+                    &self.locale,
+                    &self.rules.join("|"),
+                    &self.discord,
+                )
+    }
 }
 impl ServerInfo {
     fn valid(&self) -> bool {
@@ -384,6 +471,7 @@ impl ServerInfo {
                 .content_pack
                 .as_deref()
                 .is_none_or(resources::valid_pack_id)
+            && self.card.as_ref().is_none_or(ServerCard::valid)
     }
 }
 const QUERY_TIMEOUT: Duration = Duration::from_secs(3);
@@ -647,6 +735,8 @@ struct Mailbox {
     teleports: Mutex<HashMap<u32, Instant>>,
     /// Hosts: clients may not share their ambient traffic (`sv_entityLockdown`).
     lockdown: AtomicBool,
+    /// Hosts: the server list card.
+    card: Mutex<Option<ServerCard>>,
 }
 impl Mailbox {
     fn receive(&self, event: NetEvent) {
@@ -902,6 +992,11 @@ impl Session {
         let mut teleports = self.mail.teleports.lock().unwrap();
         teleports.retain(|_, at| at.elapsed() < TELEPORT_GRACE);
         teleports.insert(id, Instant::now());
+    }
+    /// Hosts only: what the server list shows about this server (`None` or
+    /// an empty card: nothing beyond the name).
+    pub fn set_card(&self, card: Option<ServerCard>) {
+        *self.mail.card.lock().unwrap() = card.filter(|c| !c.is_empty());
     }
     /// Hosts only: clients stop sharing their ambient traffic cars; only the
     /// server's own entities are networked (FiveM's `sv_entityLockdown`).
@@ -1161,6 +1256,7 @@ fn host_worker(
                             capacity,
                             version: VERSION,
                             content_pack: share.manifest.content_pack.clone(),
+                            card: mail.card.lock().unwrap().clone(),
                         };
                         let _ = guest.wire.queue(&Message::InfoReply(info));
                         let _ = guest.wire.flush();
@@ -2312,7 +2408,26 @@ mod tests {
                 capacity: 8,
                 version: VERSION,
                 content_pack: Some("sare-rp-town".into()),
+                card: None,
             }
+        );
+        host.set_card(Some(ServerCard::new(
+            "Serious RP\u{7}, Norwegian city",
+            "rp, norsk, , whitelist",
+            "nb-NO",
+            "No RDM|No VDM| ",
+            "https://discord.gg/abc-123",
+        )));
+        let card = query(host.address).unwrap().card.unwrap();
+        assert_eq!(card.description, "Serious RP, Norwegian city");
+        assert_eq!(card.tags, ["rp", "norsk", "whitelist"]);
+        assert_eq!(card.rules, ["No RDM", "No VDM"]);
+        assert_eq!(card.discord, "https://discord.gg/abc-123");
+        // Anything that is not a Discord invite is dropped.
+        assert!(
+            ServerCard::new("", "", "", "", "https://evil.example/discord.gg/x")
+                .discord
+                .is_empty()
         );
         let guest = Session::join(host.address, "Guest").unwrap();
         wait(|| report(&guest).connected);
