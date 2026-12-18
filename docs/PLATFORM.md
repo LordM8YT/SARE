@@ -88,7 +88,7 @@ Delivered:
   players' parked cars and avatars, resolving models by file name
   (`infernus`), catalog name, original model ID (`411`) or hash
   (`` `infernus` ``). Server cars are solid for the local player's car and
-  ignored for passenger seats. Objects are replicated but not drawn yet.
+  ignored for passenger seats. Objects are drawn in content-pack worlds as copies of the world object with that name.
 - Example resource `[examples]/sare_vehicles`: `/car [model]` spawns a server
   vehicle in front of you, in your instance, and `/dv` deletes it; vehicles
   follow their owner between `/instance` buckets.

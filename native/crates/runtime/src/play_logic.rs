@@ -54,6 +54,37 @@ pub struct PlayLogic {
     copies: std::collections::BTreeMap<NodeId, NodeId>,
     /// Scripts' on-screen text for this player alone, by name.
     hud: std::collections::BTreeMap<String, String>,
+    /// Server objects (`CreateObject`) drawn as copies of the world object
+    /// with that name: drawn id -> (source object, where it is).
+    server_objects: std::collections::BTreeMap<NodeId, (NodeId, Transform)>,
+    server_objects_revision: Option<u64>,
+}
+/// Drawn ids of server objects: far above any world or script copy id.
+const SERVER_OBJECTS: NodeId = 1 << 48;
+/// Where each server object is drawn: drawn id -> (the world object with
+/// its name or name hash, its transform at the server's position).
+fn server_object_nodes<'a>(
+    layout: &Layout,
+    entities: impl Iterator<Item = &'a sa_net::entities::EntityState>,
+) -> std::collections::BTreeMap<NodeId, (NodeId, Transform)> {
+    use sa_net::entities::{EntityKind, ModelRef};
+    entities
+        .filter(|e| e.kind == EntityKind::Object)
+        .filter_map(|e| {
+            let source = layout.nodes.iter().find(|n| {
+                n.asset.is_some()
+                    && match &e.model {
+                        ModelRef::Name(name) => n.name.eq_ignore_ascii_case(name),
+                        ModelRef::Hash(hash) => sa_lua::cfxlua::joaat(&n.name) == *hash as i32,
+                    }
+            })?;
+            let mut at = source.transform;
+            // World coordinates are pack coordinates (east, north, up).
+            at.position = e.position;
+            at.rotation[2] = e.heading;
+            Some((SERVER_OBJECTS + u64::from(e.handle), (source.id, at)))
+        })
+        .collect()
 }
 
 /// The pack's merged scene leaves out objects gameplay can show or hide
@@ -127,6 +158,8 @@ impl PlayLogic {
             joined: false,
             placed: HashMap::new(),
             hud: Default::default(),
+            server_objects: Default::default(),
+            server_objects_revision: None,
             colors_drawn: None,
             copies: Default::default(),
             layout: layout.clone(),
@@ -302,6 +335,7 @@ impl State {
         play.logic.advance(dt);
         self.sync_copies();
         self.sync_moved_objects();
+        self.sync_server_objects();
         self.sync_object_colors();
         let Some(play) = &mut self.play_logic else {
             return;
@@ -543,6 +577,85 @@ impl State {
         play.copies = now;
         if let Some(collision) = &mut self.collision {
             collision.set_hidden(play.logic.hidden_by_actions());
+        }
+    }
+
+    /// Server objects (`CreateObject` with a world object's name or its
+    /// hash) in a played pack: drawn and solid where the server put them.
+    pub(crate) fn sync_server_objects(&mut self) {
+        let Some(play) = &mut self.play_logic else {
+            return;
+        };
+        let Some(objects) = &mut play.objects else {
+            return;
+        };
+        let revision = self.server_entities.revision;
+        if play.server_objects_revision != Some(revision) {
+            play.server_objects_revision = Some(revision);
+            let wanted = server_object_nodes(&play.layout, self.server_entities.entities.values());
+            let gone: Vec<NodeId> = play
+                .server_objects
+                .keys()
+                .filter(|id| !wanted.contains_key(id))
+                .copied()
+                .collect();
+            for id in gone {
+                objects.layout.nodes.retain(|n| n.id != id);
+                if let Some(collision) = &mut self.collision {
+                    collision.remove_switchable(id);
+                }
+                play.server_objects.remove(&id);
+            }
+            for (id, (source, at)) in wanted {
+                match play.server_objects.get(&id) {
+                    Some((_, old)) if *old == at => continue,
+                    Some(_) => {
+                        if let Some(node) = objects.layout.node_mut(id) {
+                            node.transform = at;
+                        }
+                    }
+                    None => {
+                        let Some(node) = play.layout.node(source) else {
+                            continue;
+                        };
+                        let mut node = node.clone();
+                        node.id = id;
+                        node.parent = None;
+                        node.scripts.clear();
+                        node.gameplay = None;
+                        node.light = None;
+                        node.transform = at;
+                        objects.layout.nodes.push(node);
+                    }
+                }
+                // Solid where it is now: rebuilt on every move.
+                if let Some(collision) = &mut self.collision {
+                    collision.remove_switchable(id);
+                }
+                play.server_objects.insert(id, (source, at));
+            }
+        }
+        // A newly loaded collision world has none of them yet.
+        let Some(collision) = &mut self.collision else {
+            return;
+        };
+        for (id, (source, at)) in &play.server_objects {
+            if collision.has_switchable(*id) {
+                continue;
+            }
+            let Some(node) = play.layout.node(*source) else {
+                continue;
+            };
+            let mut node = node.clone();
+            node.transform = *at;
+            match sa_scene::content_pack::node_model(&node, &mut objects.resolver) {
+                Ok(model) => {
+                    let (_, batches) = model.transformed(render_matrix(at));
+                    collision.add_switchable(*id, &batches);
+                }
+                // Not solid, and not tried again every frame.
+                Err(_) => collision.add_switchable(*id, &[]),
+            }
         }
     }
 
@@ -1227,6 +1340,50 @@ impl State {
 
 #[cfg(test)]
 mod heading_tests {
+    #[test]
+    fn server_objects_copy_the_world_object_with_that_name() {
+        use sa_net::entities::{EntityKind, EntityState, ModelRef};
+        use sa_scene::world_layout::{Layout, Node, Transform};
+        let mut layout = Layout::default();
+        let size = Transform {
+            scale: [2.0; 3],
+            ..Default::default()
+        };
+        layout.nodes.push(Node::object(
+            7,
+            "Crate",
+            sa_scene::world_layout::AssetRef::Builtin("cube".into()),
+            size,
+        ));
+        layout.nodes.push(Node::group(8, "Empty"));
+        let entity = |handle, kind, model: ModelRef| EntityState {
+            handle,
+            kind,
+            model,
+            position: [10.0, 20.0, 3.0],
+            heading: 90.0,
+            color: None,
+        };
+        let entities = [
+            entity(1, EntityKind::Object, ModelRef::Name("crate".into())),
+            entity(
+                2,
+                EntityKind::Object,
+                ModelRef::Hash(i64::from(sa_lua::cfxlua::joaat("Crate"))),
+            ),
+            entity(3, EntityKind::Object, ModelRef::Name("Empty".into())),
+            entity(4, EntityKind::Object, ModelRef::Name("missing".into())),
+            entity(5, EntityKind::Vehicle, ModelRef::Name("Crate".into())),
+        ];
+        let nodes = super::server_object_nodes(&layout, entities.iter());
+        assert_eq!(nodes.len(), 2, "{nodes:?}");
+        let (source, at) = nodes[&(super::SERVER_OBJECTS + 1)];
+        assert_eq!(source, 7);
+        assert_eq!(at.position, [10.0, 20.0, 3.0]);
+        assert_eq!(at.rotation[2], 90.0);
+        assert_eq!(at.scale, [2.0; 3], "keeps the world object's size");
+        assert!(nodes.contains_key(&(super::SERVER_OBJECTS + 2)));
+    }
     #[test]
     fn heading_and_yaw_round_trip() {
         for heading in [-170.0f32, -90.0, 0.0, 45.0, 90.0, 179.0] {

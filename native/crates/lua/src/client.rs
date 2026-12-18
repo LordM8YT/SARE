@@ -103,6 +103,8 @@ struct Shared {
     next_blip: i64,
     /// Name collected by Begin/AddTextComponent for EndTextCommandSetBlipName.
     blip_text: String,
+    /// Replicated state bags from the server: bag -> key -> value.
+    bags: BTreeMap<String, BTreeMap<String, Json>>,
 }
 type SharedRef = Rc<RefCell<Shared>>;
 
@@ -227,6 +229,24 @@ impl Host {
         let arg = |i: usize| args.get(i).cloned().unwrap_or(Json::Null);
         let now = self.shared.borrow().now_ms;
         match name {
+            // Replicated state bags: [bag, key, value] or a list of them.
+            "__sare:bag" => {
+                if let (Some(bag), Some(key)) = (arg(0).as_str(), arg(1).as_str()) {
+                    self.bag_changed(bag, key, arg(2));
+                }
+                return true;
+            }
+            "__sare:bags" => {
+                for entry in args.iter().filter_map(Json::as_array).take(4096) {
+                    if let (Some(bag), Some(key)) = (
+                        entry.first().and_then(Json::as_str),
+                        entry.get(1).and_then(Json::as_str),
+                    ) {
+                        self.bag_changed(bag, key, entry.get(2).cloned().unwrap_or(Json::Null));
+                    }
+                }
+                return true;
+            }
             "__sare:resource" => {
                 let (Some(resource), Some(sha)) = (
                     arg(0).as_str().map(str::to_string),
@@ -443,6 +463,41 @@ impl Host {
         let mut state = self.shared.borrow_mut();
         state.ui = Ui::default();
         state.blips.clear();
+        state.bags.clear();
+    }
+    /// Store a replicated state bag value and tell every resource's
+    /// change handlers, as FiveM does on the client.
+    fn bag_changed(&self, bag: &str, key: &str, value: Json) {
+        {
+            let mut state = self.shared.borrow_mut();
+            let entries = state.bags.entry(bag.to_string()).or_default();
+            if entries.get(key) == Some(&value) || (value.is_null() && !entries.contains_key(key)) {
+                return;
+            }
+            if value.is_null() {
+                entries.remove(key);
+            } else {
+                entries.insert(key.to_string(), value.clone());
+            }
+            if entries.is_empty() {
+                state.bags.remove(bag);
+            }
+        }
+        let states = states(&self.shared);
+        self.guarded(|| {
+            for (resource, lua) in &states {
+                let result = (|| -> mlua::Result<()> {
+                    let Ok(handler) = lua.globals().get::<Function>("__sare_bag_change") else {
+                        return Ok(());
+                    };
+                    let value = lua.to_value_with(&value, serialize())?;
+                    handler.call::<()>((bag, key, value, true))
+                })();
+                if let Err(error) = result {
+                    console(&self.shared, format!("SCRIPT ERROR in {resource}: {error}"));
+                }
+            }
+        });
     }
 
     fn dispatch_local(&self, names: &[&str], args: &[Json]) {
@@ -1061,6 +1116,22 @@ fn create_state(
             Ok(())
         }
     );
+    func!(native, "bag_get", shared, name, deadline, |lua,
+                                                      (bag, key): (
+        String,
+        String
+    )| {
+        let value = shared
+            .borrow()
+            .bags
+            .get(&bag)
+            .and_then(|b| b.get(&key))
+            .cloned();
+        match value {
+            Some(value) => lua.to_value_with(&value, serialize()),
+            None => Ok(Value::Nil),
+        }
+    });
     func!(native, "ui_hide_context", shared, name, deadline, |_lua,
                                                               (): (
     )| {
@@ -1773,6 +1844,55 @@ mod tests {
         host.handle_event("__sare:resourceStop", "[\"app\"]");
         assert!(!host.command("/hello"));
         assert_eq!(host.resources(), vec!["lib".to_string()]);
+    }
+
+    #[test]
+    fn replicated_state_bags_reach_client_scripts() {
+        let mut host = Host::new();
+        // Values that arrived before any resource started are kept.
+        assert!(host.handle_event("__sare:bags", r#"[["global","weather","rain"]]"#));
+        start(
+            &mut host,
+            1,
+            "bags",
+            &[(
+                "client.lua",
+                "AddStateBagChangeHandler('job', nil, function(bag, key, value)\n\
+                   print('changed', bag, key, value)\n\
+                 end)\n\
+                 RegisterCommand('show', function()\n\
+                   print(GlobalState.weather, LocalPlayer.state.job, Player(4).state.job)\n\
+                   print(pcall(function() GlobalState.weather = 'sun' end))\n\
+                 end)",
+            )],
+        );
+        host.tick(view());
+        host.take_outputs();
+        assert!(host.handle_event("__sare:bag", r#"["player:3","job","police"]"#));
+        // The same value again changes nothing.
+        assert!(host.handle_event("__sare:bag", r#"["player:3","job","police"]"#));
+        host.tick(view());
+        assert!(host.command("/show"));
+        let lines = consoles(&mut host);
+        assert_eq!(
+            lines[0], "[bags] changed\tplayer:3\tjob\tpolice",
+            "{lines:?}"
+        );
+        assert_eq!(lines[1], "[bags] rain\tpolice\tnil", "{lines:?}");
+        assert!(
+            lines[2].contains("false") && lines[2].contains("set by the server"),
+            "{lines:?}"
+        );
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        // Clearing removes it.
+        assert!(host.handle_event("__sare:bag", r#"["player:3","job",null]"#));
+        host.tick(view());
+        assert!(host.command("/show"));
+        let lines = consoles(&mut host);
+        assert!(
+            lines.iter().any(|l| l == "[bags] rain\tnil\tnil"),
+            "{lines:?}"
+        );
     }
 
     #[test]

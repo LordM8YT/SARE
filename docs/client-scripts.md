@@ -35,6 +35,11 @@ sandbox:
 
 ## Client API
 
+State bags the server replicates are readable here: `GlobalState.key`,
+`LocalPlayer.state.key`, `Player(id).state.key`, `Entity(handle).state.key`,
+and `AddStateBagChangeHandler` sees changes. Games can't set them (only the
+server can).
+
 Same as the server where it applies: `AddEventHandler`, `RegisterNetEvent`,
 `TriggerEvent`, `TriggerServerEvent`, `RegisterCommand`, `ExecuteCommand`,
 `RegisterKeyMapping`, `CreateThread`/`Wait`/`SetTimeout`, exports between client

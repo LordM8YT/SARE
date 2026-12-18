@@ -83,6 +83,11 @@ shared world.
 11. **Finish world sync.** State bags replicated to clients, server objects
     drawn, and entity ownership (the server picks who simulates each car or
     NPC and moves it when they leave).
+    *Done:* replicated bags reach games (`GlobalState`, `LocalPlayer.state`,
+    `Player(id).state`, `Entity(h).state`, change handlers; late joiners get
+    a snapshot), and server objects are drawn and solid in content-pack
+    worlds. *Later:* entity ownership/migration, and objects by model file
+    outside packs.
 12. **Server cards.** Banner, tags, language and rules shown in the server
     list, so good servers stand out.
 13. **UDP transport.** Movement over an unreliable, encrypted channel (for

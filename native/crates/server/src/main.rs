@@ -460,9 +460,19 @@ fn pump(
                 if forgot {
                     natives::broadcast_appearance(shared, *id, None);
                 }
+                let bag = format!("player:{id}");
+                let keys: Vec<String> = shared
+                    .borrow()
+                    .bags
+                    .get(&bag)
+                    .map(|b| b.keys().cloned().collect())
+                    .unwrap_or_default();
+                for key in keys {
+                    script::set_bag(shared, &bag, &key, Json::Null, false);
+                }
                 let mut state = shared.borrow_mut();
                 state.peers.retain(|p| p.id != *id);
-                state.bags.remove(&format!("player:{id}"));
+                state.bags.remove(&bag);
             }
         }
         shared.borrow_mut().peers = report.peers.clone();
@@ -473,6 +483,7 @@ fn pump(
                     .map_or("no license".into(), |l| format!("license:{l}"));
                 out(shared, format!("Player {name} ({id}) joined, {license}."));
                 script::announce_client_bundles(shared, *id);
+                script::send_bags(shared, *id);
                 natives::send_appearances(shared, *id);
                 // Already connected: a rejecting handler drops the player.
                 let rejected = script::dispatch(

@@ -1475,3 +1475,77 @@ fn server_owns_health_checks_hits_and_respawns_the_dead() {
     drop(shared);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn replicated_state_bags_reach_games_and_late_joiners() {
+    let root = temp_root();
+    let commands = ["endpoint_add_tcp 127.0.0.1:0", "ensure chat"]
+        .iter()
+        .map(|l| words(l))
+        .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let lua = shared.borrow().resources["chat"].lua.clone().unwrap();
+    let first = sa_net::Session::join(session.address, "First").unwrap();
+    let mut known = BTreeMap::new();
+    let mut heard: Vec<sa_net::NetEvent> = Vec::new();
+    let start = Instant::now();
+    while shared.borrow().peers.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        first.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    lua.load(
+        "GlobalState.weather = 'rain'
+         GlobalState:set('secret', 'server only', false)
+         Player(1).state:set('job', 'police', true)",
+    )
+    .exec()
+    .unwrap();
+    let start = Instant::now();
+    while !heard.iter().any(|e| e.payload.contains("police")) {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        first.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        heard.extend(
+            first
+                .events()
+                .into_iter()
+                .filter(|e| e.name.starts_with("__sare:bag")),
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        heard
+            .iter()
+            .any(|e| e.payload == r#"["global","weather","rain"]"#),
+        "{heard:?}"
+    );
+    assert!(!heard.iter().any(|e| e.payload.contains("server only")));
+    // A player joining later gets everything replicated so far at once.
+    let late = sa_net::Session::join(session.address, "Late").unwrap();
+    let mut snapshot = None;
+    let start = Instant::now();
+    while snapshot.is_none() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        first.update(sa_net::Pose::default());
+        late.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        snapshot = late.events().into_iter().find(|e| e.name == "__sare:bags");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let snapshot = snapshot.unwrap().payload;
+    assert!(
+        snapshot.contains("rain") && snapshot.contains("police"),
+        "{snapshot}"
+    );
+    assert!(!snapshot.contains("server only"), "{snapshot}");
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
