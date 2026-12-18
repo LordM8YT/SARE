@@ -561,6 +561,14 @@ impl State {
         ))
     }
     pub(super) fn update_network(&mut self) {
+        let session = self.network_session.as_ref();
+        self.presence.update(crate::discord::Doing {
+            enabled: self.menu.settings.discord_presence,
+            server: session.filter(|_| !self.network_host).map(|s| s.address),
+            hosting: session.is_some() && self.network_host,
+            players: self.menu.network_players.len(),
+            world: None,
+        });
         self.update_session_resources();
         self.handle_server_events();
         self.update_client_scripts();

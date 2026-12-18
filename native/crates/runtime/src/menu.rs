@@ -463,6 +463,7 @@ impl Menu {
                 ("Speedometer", on(s.show_speedometer), "Shows vehicle speed in km/h while driving. Requires HUD to be enabled."),
                 ("Radar zoom", format!("{:.1}x", s.minimap_zoom), "Adjusts the area visible around the player."),
                 ("FPS counter", on(s.show_fps), "Shows the current smoothed frame rate in the gameplay HUD."),
+                ("Discord status", on(s.discord_presence), "Shows \"Playing on <server>\" and the player count in your Discord profile while Discord runs on this PC. Off hides it."),
             ],
             SettingsTab::Audio => vec![
                 ("Master volume", format!("{:.0}%", s.master_volume * 100.0), "Overall output level. Zero mutes all audio."),
@@ -604,6 +605,7 @@ impl Menu {
             (SettingsTab::Interface, 3) => s.show_speedometer = !s.show_speedometer,
             (SettingsTab::Interface, 4) => s.minimap_zoom += delta * 0.1,
             (SettingsTab::Interface, 5) => s.show_fps = !s.show_fps,
+            (SettingsTab::Interface, 6) => s.discord_presence = !s.discord_presence,
             _ => {}
         }
         self.settings.sanitize();

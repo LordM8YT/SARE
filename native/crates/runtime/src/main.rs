@@ -16,6 +16,7 @@ mod controller;
 mod crowd;
 mod culling;
 mod daycycle;
+mod discord;
 mod gameplay_audio;
 mod gps;
 mod locomotion;
@@ -304,6 +305,8 @@ struct State {
     health: Option<(f32, f32)>,
     /// Dead on a server: no moving or shooting until it respawns us.
     dead: bool,
+    /// Discord "Playing on ..." status.
+    presence: discord::Presence,
     /// MTA map spawn points from the loaded resources, for `/spawns`.
     map_spawns: Vec<(String, [f32; 3])>,
     /// MTA map race pickups (nitro, repair, vehicle change) and the nitro tank.
@@ -1240,6 +1243,7 @@ impl State {
             pending_coords: None,
             health: None,
             dead: false,
+            presence: discord::Presence::new(),
             map_spawns: Vec::new(),
             pickups: pickups::Pickups::default(),
             car_ids: std::collections::HashMap::new(),

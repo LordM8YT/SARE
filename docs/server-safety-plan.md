@@ -82,7 +82,9 @@ shared world.
     with priority for staff and supporters, whitelist by license or Discord
     role, `discord:` identifiers and "Playing on <server>" status.
     *Done:* `sv_queueSize` (first come, first served) and `sv_whitelist`
-    with `whitelist.json`. *Later:* queue priority, Discord roles and status.
+    with `whitelist.json`, and Discord "Playing on <server>" status (the
+    game talks to the local Discord app; Settings > Interface > Discord
+    status). *Later:* queue priority, `discord:` identifiers and roles.
 11. **Finish world sync.** State bags replicated to clients, server objects
     drawn, and entity ownership (the server picks who simulates each car or
     NPC and moves it when they leave).
