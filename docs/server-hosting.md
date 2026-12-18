@@ -194,6 +194,9 @@ calls it off.
   the RP chat. Mutes follow the license, so rejoining does not clear them.
 - `/warn <id> <reason>` and `/warnings <id>`.
 - `/modlog`: the last moderation actions (also printed on the console).
+- `/staff` (Home key): an in-game menu with open reports and every player,
+  to warn, mute, kick or ban. The server checks each action against the ACL
+  (`command.staff` plus the action's own command).
 
 Staff are players with `command.reports` and the other commands in the ACL;
 `add_ace group.admin command allow` in the templates covers them. Data is in

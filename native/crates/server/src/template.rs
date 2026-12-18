@@ -40,11 +40,12 @@ pub const TEMPLATES: [(&str, &str, &str, &str); 4] = [
 ];
 
 /// Resources every template gets; server.cfg decides which ones start.
-pub const FILES: [(&str, &str); 88] = [
+pub const FILES: [(&str, &str); 89] = [
     data!("resources/[system]/chat/fxmanifest.lua"),
     data!("resources/[system]/chat/sv_chat.lua"),
     data!("resources/[system]/moderation/fxmanifest.lua"),
     data!("resources/[system]/moderation/server.lua"),
+    data!("resources/[system]/moderation/client.lua"),
     data!("resources/[system]/oxmysql/fxmanifest.lua"),
     data!("resources/[system]/oxmysql/lib/MySQL.lua"),
     data!("resources/[system]/oxmysql/server.lua"),

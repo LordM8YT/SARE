@@ -31,11 +31,11 @@ shared world.
    `/report` for players with staff notified at once, `/reports`,
    `/closereport`, `/mute` and `/unmute` by license, `/warn`, `/warnings`
    and `/modlog`.
-3. **Admin panel, txAdmin-style but built in** (web panel done; in-game menu next). A web panel served by
+3. **Admin panel, txAdmin-style but built in** (done). A web panel served by
    `sa-server` (local or behind a password): live player list with kick,
    ban, mute and warn, reports, the moderation log, the console, resource
-   restarts, and scheduled restarts with chat warnings. The in-game
-   `/admin` menu moves to every server and gets the same moderation actions.
+   restarts, and restarts with chat warnings (`restart_in`). Every server
+   also gets an in-game `/staff` menu (Home) with reports and moderation.
 4. **Player-side safety in the client.** Block or mute a player just for
    yourself, report from the player list (no ID typing), and an optional
    chat filter.
