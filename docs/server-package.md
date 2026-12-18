@@ -64,4 +64,4 @@ example SARE Box), copy those folders from the new ZIP's `server-data/resources/
 Full reference: <https://github.com/LordM8YT/SARE/blob/main/docs/server-hosting.md>
 Help and people to play with: <https://discord.gg/F8KwXJqw6D>
 
-These are experimental community builds; the prototype uses unencrypted TCP.
+These are experimental community builds. Connections are encrypted (protocol 9).
