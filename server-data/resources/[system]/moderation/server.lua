@@ -294,7 +294,31 @@ AddEventHandler('moderation:action', function(action, args)
   Actions[action](src, list)
 end)
 
-AddEventHandler('playerDropped', function() LastReport[source] = nil end)
+-- The server's movement check caught someone moving faster than the game
+-- allows (sv_movementChecks). Log it and tell staff, at most once a minute
+-- per player.
+local LastStrike = {}
+AddEventHandler('sareMovementStrike', function(id, speed, limit, kind)
+  id = tonumber(id)
+  if not id then return end
+  local teleport = kind == 'teleport'
+  if teleport then
+    log(('Movement check: %s (%s) jumped %d m without a server teleport'):format(name(id), license(id), speed or 0))
+  else
+    log(('Movement check: %s (%s) moved at %d m/s (limit %d)'):format(name(id), license(id), speed or 0, limit or 0))
+  end
+  local now = os.time()
+  if LastStrike[id] and now - LastStrike[id] < 60 then return end
+  LastStrike[id] = now
+  local text = teleport
+    and ('Possible teleport hack: %s (id %d) jumped %d m.'):format(name(id), id, speed or 0)
+    or ('Possible speed hack: %s (id %d) moved at %d m/s.'):format(name(id), id, speed or 0)
+  for _, admin in ipairs(staff()) do
+    say(admin, text, { 255, 80, 80 })
+  end
+end)
+
+AddEventHandler('playerDropped', function() LastReport[source] = nil; LastStrike[source] = nil end)
 
 AddEventHandler('playerJoining', function()
   local src = source

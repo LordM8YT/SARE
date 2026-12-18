@@ -28,6 +28,24 @@ impl State {
                         self.pending_coords = Some([x, y, z]);
                     }
                 }
+                "__sare:health" => {
+                    if let (Some(health), Some(max)) = (number(0), number(1)) {
+                        self.health = Some((health.max(0.0), max.max(1.0)));
+                        if health <= 0.0 && !self.dead {
+                            self.dead = true;
+                            self.chat.add_message(
+                                "",
+                                "You died.",
+                                egui::Color32::from_rgb(220, 60, 60),
+                            );
+                        }
+                    }
+                }
+                "__sare:respawn" => {
+                    self.dead = false;
+                    self.driving = false;
+                    self.respawn();
+                }
                 "__sare:setHeading" => {
                     if let Some(heading) = number(0) {
                         self.yaw = heading.to_radians();
@@ -62,11 +80,13 @@ impl State {
             .find(|(_, id)| **id == source)
             .map(|(name, _)| name.clone())
             .unwrap_or_else(|| format!("player {source}"));
-        self.broadcast_chat(&author, text);
+        self.broadcast_chat(&author, text, source);
     }
-    fn broadcast_chat(&mut self, author: &str, text: &str) {
+    /// `sender` lets players who blocked that player hide the message.
+    fn broadcast_chat(&mut self, author: &str, text: &str, sender: u32) {
         let text: String = text.chars().filter(|c| !c.is_control()).take(256).collect();
-        let message = json!([{ "color": [255, 255, 255], "args": [author, text] }]);
+        let message =
+            json!([{ "color": [255, 255, 255], "sender": sender, "args": [author, text] }]);
         if let Some(session) = &self.network_session {
             let _ = session.trigger(None, "chat:addMessage", &message.to_string());
         }
@@ -86,7 +106,7 @@ impl State {
                         );
                     } else if self.network_host {
                         let name = self.menu.player_name.clone();
-                        self.broadcast_chat(&name, &text);
+                        self.broadcast_chat(&name, &text, 0);
                     } else if let Some(session) = &self.network_session {
                         let payload =
                             json!([self.menu.player_name, [255, 255, 255], text]).to_string();
@@ -157,8 +177,51 @@ impl State {
                         .log(format!("MTA map spawns (/spawns N): {}", list.join(", ")));
                 }
             },
+            // Personal safety, only on this player's game.
+            "block" | "unblock" => match rest.first().and_then(|id| id.parse::<u32>().ok()) {
+                Some(id) => {
+                    let name = self
+                        .script_peers
+                        .iter()
+                        .find(|p| p.id == id)
+                        .map_or_else(|| format!("player {id}"), |p| p.name.clone());
+                    let text = if command == "block" {
+                        self.chat.blocked.insert(id);
+                        format!("You no longer see chat from {name} this session. /unblock {id} to undo, /report {id} <what happened> to tell staff.")
+                    } else {
+                        self.chat.blocked.remove(&id);
+                        format!("You see chat from {name} again.")
+                    };
+                    self.chat.add_message("", &text, egui::Color32::GRAY);
+                }
+                None => self.chat.add_message("", &format!("Usage: /{command} <player id> (see /players)"), egui::Color32::GRAY),
+            },
+            "players" => {
+                let list: Vec<String> = self
+                    .script_peers
+                    .iter()
+                    .map(|p| {
+                        let blocked = if self.chat.blocked.contains(&p.id) { " (blocked)" } else { "" };
+                        format!("{} {}{blocked}", p.id, p.name)
+                    })
+                    .collect();
+                let text = if list.is_empty() { "Not in a multiplayer session.".to_string() } else { list.join(", ") };
+                self.chat.add_message("Players", &text, egui::Color32::GRAY);
+            }
+            "chatfilter" => {
+                let on = match rest.first().copied() {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => !self.menu.settings.chat_filter,
+                };
+                self.menu.settings.chat_filter = on;
+                self.chat.filter = on;
+                let _ = self.menu.settings.save();
+                let text = if on { "Chat filter on: swear words are hidden." } else { "Chat filter off." };
+                self.chat.add_message("", text, egui::Color32::GRAY);
+            }
             "help" | "cmdlist" => self.chat.log(
-                "Local: /cars /peds /mp /mods /spawns, connect <ip:port>, disconnect, quit. Other /commands go to the server.",
+                "Local: /cars /peds /mp /mods /spawns, /players, /block <id>, /unblock <id>, /chatfilter, connect <ip:port>, disconnect, quit. Other /commands go to the server.",
             ),
             _ if self.scripts.command(line) => {}
             _ => match &self.network_session {

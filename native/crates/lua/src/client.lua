@@ -61,3 +61,32 @@ function __sare_ui_reply(token, value)
   replies[token] = nil
   if p then p:resolve(value) end
 end
+
+-- State bags the server replicates (read-only here, like FiveM for state
+-- the client does not own): GlobalState, LocalPlayer.state,
+-- Player(id).state and Entity(handle).state, with change handlers.
+local bag_handlers, next_bag_handler = {}, 0
+function AddStateBagChangeHandler(key, bag, handler)
+  next_bag_handler = next_bag_handler + 1
+  bag_handlers[next_bag_handler] = { key = key, bag = bag, fn = handler }
+  return next_bag_handler
+end
+function RemoveStateBagChangeHandler(cookie) bag_handlers[cookie] = nil end
+function __sare_bag_change(bag, key, value, replicated)
+  for _, h in pairs(bag_handlers) do
+    if (h.key == nil or h.key == '' or h.key == key) and (h.bag == nil or h.bag == '' or h.bag == bag) then
+      resume(coroutine.create(function() h.fn(bag, key, value, 0, replicated) end))
+    end
+  end
+end
+local function state_bag(name)
+  local function resolve() return type(name) == 'function' and name() or name end
+  return setmetatable({}, {
+    __index = function(_, key) return native.bag_get(resolve(), key) end,
+    __newindex = function() error('state bags are set by the server', 2) end,
+  })
+end
+GlobalState = state_bag('global')
+function Player(id) return { state = state_bag(('player:%s'):format(tonumber(id) or id)) } end
+function Entity(handle) return { state = state_bag(('entity:%s'):format(handle)) } end
+LocalPlayer = { state = state_bag(function() return ('player:%s'):format(GetPlayerServerId(PlayerId())) end) }

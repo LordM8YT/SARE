@@ -2,15 +2,18 @@
 //! Host assigns identities and relays poses; movement is client-authoritative.
 use serde::{Deserialize, Serialize};
 pub mod appearance;
+pub mod check;
 pub mod conditioner;
 pub mod directory;
 pub mod entities;
 pub mod identity;
 pub mod market;
+pub mod movement;
 pub mod passengers;
 pub mod relay;
 pub mod resources;
 pub mod s3;
+mod secure;
 pub mod stripe;
 pub mod worlds;
 pub use passengers::{PassengerSeat, RideReply, RideRequest, RideResult};
@@ -35,7 +38,9 @@ pub const DEFAULT_MAX_CLIENTS: usize = 20;
 /// and stays readable by clients built when the player cap was 20.
 pub const SNAPSHOT_PEERS: usize = 20;
 pub const DEFAULT_PORT: u16 = 7777;
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
+/// How long after a server teleport a player's jump is allowed.
+const TELEPORT_GRACE: Duration = Duration::from_secs(10);
 /// Script events: FiveM-style `TriggerServerEvent` / `TriggerClientEvent`.
 /// Names are ASCII identifiers; payloads are JSON arrays of arguments.
 pub const MAX_EVENT_NAME: usize = 64;
@@ -45,6 +50,8 @@ const MAX_INBOX: usize = 256;
 const EVENT_BUDGET: u32 = 30;
 const TICK: Duration = Duration::from_millis(50);
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// How often a waiting player hears their place in the join queue.
+const QUEUE_TELL: Duration = Duration::from_secs(2);
 /// A server that requires identities drops players who have not signed by then.
 pub const AUTH_DEADLINE: Duration = Duration::from_secs(5);
 const UNVERIFIED: &str = "This server only accepts verified SARE players. Update SARE, or check that your identity.key can be read.";
@@ -276,6 +283,9 @@ enum Message {
         /// receive traffic messages.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         traffic: bool,
+        /// The game's X25519 key for this connection (secure.rs).
+        #[serde(default)]
+        kx: String,
     },
     Welcome {
         id: u32,
@@ -288,6 +298,9 @@ enum Message {
         /// The host relays traffic; games only send theirs when it does.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         traffic: bool,
+        /// The host's X25519 key; every later frame is sealed.
+        #[serde(default)]
+        kx: String,
     },
     /// Older games: an unsigned identity hash. Ignored.
     Identity(String),
@@ -339,6 +352,11 @@ enum Message {
     WorldQuery {
         version: u32,
     },
+    /// Host -> client while the server is full: the place in its join
+    /// queue (1 = next). Sent every couple of seconds until there is room.
+    Queued {
+        position: usize,
+    },
     WorldOffer {
         sha256: String,
         bytes: usize,
@@ -355,6 +373,93 @@ pub struct ServerInfo {
     /// The content pack the server plays on; `None`: the San Andreas map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_pack: Option<String>,
+    /// What the server tells the server list about itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<ServerCard>,
+}
+/// A server's card in the server list (`sv_projectDesc`, `tags`, `locale`,
+/// `sv_rules`, `sv_discord`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ServerCard {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Language, such as `en` or `nb-NO`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub locale: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// A `https://discord.gg/...` invite.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub discord: String,
+}
+impl ServerCard {
+    pub const MAX_DESCRIPTION: usize = 200;
+    pub const MAX_TAGS: usize = 8;
+    pub const MAX_RULES: usize = 10;
+    /// A card from free text: overlong parts are cut, control characters
+    /// dropped, and a Discord link kept only when it is a discord.gg or
+    /// discord.com invite.
+    pub fn new(description: &str, tags: &str, locale: &str, rules: &str, discord: &str) -> Self {
+        fn clean(text: &str, max: usize) -> String {
+            text.chars()
+                .filter(|c| !c.is_control())
+                .take(max)
+                .collect::<String>()
+                .trim()
+                .to_string()
+        }
+        let discord = discord.trim();
+        let invite = ["https://discord.gg/", "https://discord.com/invite/"]
+            .iter()
+            .find_map(|prefix| discord.strip_prefix(prefix))
+            .filter(|code| {
+                !code.is_empty()
+                    && code.len() <= 32
+                    && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            .map_or(String::new(), |_| discord.to_string());
+        Self {
+            description: clean(description, Self::MAX_DESCRIPTION),
+            tags: tags
+                .split(',')
+                .map(|t| clean(t, 24))
+                .filter(|t| !t.is_empty())
+                .take(Self::MAX_TAGS)
+                .collect(),
+            locale: clean(locale, 8),
+            rules: rules
+                .split('|')
+                .map(|r| clean(r, 120))
+                .filter(|r| !r.is_empty())
+                .take(Self::MAX_RULES)
+                .collect(),
+            discord: invite,
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+    fn valid(&self) -> bool {
+        let short = |text: &str, max: usize| {
+            text.chars().count() <= max && !text.chars().any(char::is_control)
+        };
+        short(&self.description, Self::MAX_DESCRIPTION)
+            && self.tags.len() <= Self::MAX_TAGS
+            && self.tags.iter().all(|t| short(t, 24))
+            && short(&self.locale, 8)
+            && self.rules.len() <= Self::MAX_RULES
+            && self.rules.iter().all(|r| short(r, 120))
+            && *self
+                == Self::new(
+                    &self.description,
+                    &self.tags.join(","),
+                    &self.locale,
+                    &self.rules.join("|"),
+                    &self.discord,
+                )
+    }
 }
 impl ServerInfo {
     fn valid(&self) -> bool {
@@ -367,6 +472,7 @@ impl ServerInfo {
                 .content_pack
                 .as_deref()
                 .is_none_or(resources::valid_pack_id)
+            && self.card.as_ref().is_none_or(ServerCard::valid)
     }
 }
 const QUERY_TIMEOUT: Duration = Duration::from_secs(3);
@@ -436,7 +542,13 @@ struct Wire {
     sent: usize,
     last: Instant,
     closed: bool,
+    /// Set once `Hello`/`Welcome` agreed keys: later frames are sealed.
+    keys: Option<secure::Keys>,
+    /// The peer has sent a sealed frame, so plain ones are refused.
+    sealed_in: bool,
 }
+/// Length-prefix bit that marks a sealed frame.
+const SEALED: u32 = 1 << 31;
 impl Drop for Wire {
     // Closing a socket with unread input makes Windows send a reset, which
     // can discard a Reject the peer has not read yet. Close the sending side
@@ -481,18 +593,25 @@ impl Wire {
             sent: 0,
             last: Instant::now(),
             closed: false,
+            keys: None,
+            sealed_in: false,
         })
     }
     fn queue(&mut self, message: &Message) -> io::Result<()> {
         let data = serde_json::to_vec(message).map_err(|_| invalid())?;
         if data.len() > MAX_FRAME
-            || self.outgoing.len() - self.sent + data.len() + 4 > MAX_FRAME * 4
+            || self.outgoing.len() - self.sent + data.len() + secure::TAG + 4 > MAX_FRAME * 4
         {
             return Err(invalid());
         }
+        let (data, flag) = match &mut self.keys {
+            Some(keys) => (keys.seal(&data), SEALED),
+            None => (data, 0),
+        };
         self.outgoing.drain(..self.sent);
         self.sent = 0;
-        self.outgoing.extend((data.len() as u32).to_le_bytes());
+        self.outgoing
+            .extend((data.len() as u32 | flag).to_le_bytes());
         self.outgoing.extend(data);
         Ok(())
     }
@@ -529,19 +648,39 @@ impl Wire {
             }
         }
         while self.incoming.len() >= 4 && messages.len() < 32 {
-            let len = u32::from_le_bytes(self.incoming[..4].try_into().unwrap()) as usize;
-            if len == 0 || len > MAX_FRAME {
+            let prefix = u32::from_le_bytes(self.incoming[..4].try_into().unwrap());
+            let sealed = prefix & SEALED != 0;
+            let len = (prefix & !SEALED) as usize;
+            let limit = if sealed {
+                MAX_FRAME + secure::TAG
+            } else {
+                MAX_FRAME
+            };
+            if len == 0 || len > limit || (!sealed && self.sealed_in) {
                 return Err(invalid());
+            }
+            // Sealed frames right behind `Welcome`: the caller sets the
+            // keys from it first, then the next read opens them.
+            if sealed && self.keys.is_none() {
+                break;
             }
             if self.incoming.len() < len + 4 {
                 break;
             }
-            messages
-                .push(serde_json::from_slice(&self.incoming[4..len + 4]).map_err(|_| invalid())?);
+            let frame = &self.incoming[4..len + 4];
+            let message = match &mut self.keys {
+                Some(keys) if sealed => {
+                    self.sealed_in = true;
+                    let opened = keys.open(frame).ok_or_else(invalid)?;
+                    serde_json::from_slice(&opened)
+                }
+                _ => serde_json::from_slice(frame),
+            };
+            messages.push(message.map_err(|_| invalid())?);
             self.incoming.drain(..len + 4);
             self.last = Instant::now();
         }
-        if self.incoming.len() > MAX_FRAME + 4 {
+        if self.incoming.len() > MAX_FRAME + secure::TAG + 4 {
             return Err(invalid());
         }
         Ok(messages)
@@ -584,6 +723,21 @@ struct Mailbox {
     require_identity: AtomicBool,
     /// Hosts: banned licenses and the reason shown to the player.
     bans: Mutex<HashMap<String, String>>,
+    /// Hosts: check players' sustained speed (movement.rs), and the players
+    /// caught since the server last asked.
+    movement_checks: AtomicBool,
+    /// Hosts: players that may wait for a slot when the server is full
+    /// (0 = no queue: full servers refuse at once).
+    queue_limit: std::sync::atomic::AtomicUsize,
+    /// Hosts: when set, only these licenses may join.
+    whitelist: Mutex<Option<HashSet<String>>>,
+    strikes: Mutex<Vec<(u32, movement::Strike)>>,
+    /// Hosts: players the server just moved, and when (allowed jumps).
+    teleports: Mutex<HashMap<u32, Instant>>,
+    /// Hosts: clients may not share their ambient traffic (`sv_entityLockdown`).
+    lockdown: AtomicBool,
+    /// Hosts: the server list card.
+    card: Mutex<Option<ServerCard>>,
 }
 impl Mailbox {
     fn receive(&self, event: NetEvent) {
@@ -814,6 +968,46 @@ impl Session {
             .require_identity
             .store(required, Ordering::Relaxed);
     }
+    /// Hosts only: let up to `limit` players wait in a join queue when the
+    /// server is full, first come first served (0 turns it off).
+    pub fn set_join_queue(&self, limit: usize) {
+        self.mail
+            .queue_limit
+            .store(limit.min(256), Ordering::Relaxed);
+    }
+    /// Hosts only: `Some` lets only these licenses (64 hex digits) join and
+    /// requires the identity check; `None` turns the whitelist off. Players
+    /// already in the session stay.
+    pub fn set_whitelist(&self, licenses: Option<HashSet<String>>) {
+        *self.mail.whitelist.lock().unwrap() =
+            licenses.map(|set| set.into_iter().map(|l| l.to_ascii_lowercase()).collect());
+    }
+    /// Hosts only: watch players' sustained speed; players moving faster
+    /// than the game allows are reported by [`Session::take_movement_strikes`].
+    pub fn set_movement_checks(&self, on: bool) {
+        self.mail.movement_checks.store(on, Ordering::Relaxed);
+    }
+    /// Hosts only: the server is moving this player (`SetEntityCoords`), so
+    /// the jump is not a teleport hack.
+    pub fn approve_teleport(&self, id: u32) {
+        let mut teleports = self.mail.teleports.lock().unwrap();
+        teleports.retain(|_, at| at.elapsed() < TELEPORT_GRACE);
+        teleports.insert(id, Instant::now());
+    }
+    /// Hosts only: what the server list shows about this server (`None` or
+    /// an empty card: nothing beyond the name).
+    pub fn set_card(&self, card: Option<ServerCard>) {
+        *self.mail.card.lock().unwrap() = card.filter(|c| !c.is_empty());
+    }
+    /// Hosts only: clients stop sharing their ambient traffic cars; only the
+    /// server's own entities are networked (FiveM's `sv_entityLockdown`).
+    pub fn set_entity_lockdown(&self, on: bool) {
+        self.mail.lockdown.store(on, Ordering::Relaxed);
+    }
+    /// Hosts only: players caught moving too fast since the last call.
+    pub fn take_movement_strikes(&self) -> Vec<(u32, movement::Strike)> {
+        std::mem::take(&mut *self.mail.strikes.lock().unwrap())
+    }
     /// Hosts only: licenses (64 hex digits) that may not join, with the
     /// reason the player sees. Replaces the whole list. Players already in
     /// the session are not dropped; use [`Session::drop_player`] for that.
@@ -914,6 +1108,11 @@ struct Guest {
     challenge: Option<(String, String)>,
     /// When `Hello` arrived, for the identity deadline.
     hello_at: Instant,
+    movement: movement::Tracker,
+    /// The `Hello` of a player waiting in the join queue, and since when.
+    waiting: Option<(Box<Message>, Instant)>,
+    /// When the queue position was last sent.
+    queue_told: Instant,
     identity: Option<PlayerIdentity>,
     /// Shares traffic, and the traffic it last sent.
     traffic_ok: bool,
@@ -968,6 +1167,9 @@ fn host_worker(
                 budget: (Instant::now(), 0),
                 challenge: None,
                 hello_at: Instant::now(),
+                movement: movement::Tracker::default(),
+                waiting: None,
+                queue_told: Instant::now(),
                 identity: None,
                 traffic_ok: false,
                 traffic: Vec::new(),
@@ -993,20 +1195,55 @@ fn host_worker(
         seats.reconcile(&source);
         seats.release_across(bucket);
         let mut admitted = guests.iter().filter(|g| g.hello).count();
-        let strict = mail.require_identity.load(Ordering::Relaxed)
+        // A whitelist needs signed licenses, so it always requires them.
+        let strict = (mail.require_identity.load(Ordering::Relaxed)
+            || mail.whitelist.lock().unwrap().is_some())
             && mail.server_key.lock().unwrap().is_some();
+        // The join queue, oldest first; the head joins when a slot opens.
+        let mut queue: Vec<(Instant, u32)> = guests
+            .iter()
+            .filter_map(|g| g.waiting.as_ref().map(|(_, at)| (*at, g.peer.id)))
+            .collect();
+        queue.sort();
+        let queue_ids: Vec<u32> = queue.into_iter().map(|(_, id)| id).collect();
+        let queue_limit = mail.queue_limit.load(Ordering::Relaxed);
+        let guests_waiting = std::cell::Cell::new(queue_ids.len());
         guests.retain_mut(|guest| {
             if guest.wire.last.elapsed() > TIMEOUT {
                 return false;
+            }
+            // A waiting player: join when first in line and a slot is free,
+            // otherwise hear the place in line now and then.
+            let mut rejoin = None;
+            if guest.waiting.is_some() {
+                let position = queue_ids.iter().position(|id| *id == guest.peer.id).unwrap_or(0) + 1;
+                let room = admitted < mail.capacity().saturating_sub(usize::from(host_player));
+                if position == 1 && room {
+                    rejoin = guest.waiting.take().map(|(hello, _)| *hello);
+                } else if guest.queue_told.elapsed() >= QUEUE_TELL {
+                    guest.queue_told = Instant::now();
+                    if guest.wire.queue(&Message::Queued { position }).is_err() {
+                        return false;
+                    }
+                    guest.wire.last = Instant::now();
+                }
             }
             if strict && guest.hello && guest.identity.is_none() && guest.hello_at.elapsed() > AUTH_DEADLINE {
                 let _ = guest.wire.queue(&Message::Reject("Player identity check timed out.".into()));
                 let _ = guest.wire.flush();
                 return false;
             }
-            let Ok(messages) = guest.wire.read() else {
+            let Ok(mut messages) = guest.wire.read() else {
                 return false;
             };
+            let rejoining = rejoin.is_some();
+            if let Some(hello) = rejoin {
+                messages.insert(0, hello);
+            }
+            // Nothing is accepted from a waiting player.
+            if guest.waiting.is_some() && !messages.is_empty() {
+                return false;
+            }
             // With a required identity, gameplay (poses, events, traffic,
             // scripts) waits for a valid `Auth`; anything earlier drops the
             // connection.
@@ -1020,6 +1257,7 @@ fn host_worker(
                             capacity,
                             version: VERSION,
                             content_pack: share.manifest.content_pack.clone(),
+                            card: mail.card.lock().unwrap().clone(),
                         };
                         let _ = guest.wire.queue(&Message::InfoReply(info));
                         let _ = guest.wire.flush();
@@ -1049,7 +1287,7 @@ fn host_worker(
                         let Some(data) = share.blob(&sha256) else { return false; };
                         guest.transfer = Some((sha256, data, 0));
                     }
-                    Message::Hello { version, name, resources, nonce, traffic } if !guest.hello && !guest.assets => {
+                    Message::Hello { version, name, resources, nonce, traffic, kx } if !guest.hello && !guest.assets => {
                         if resources.as_ref().is_some_and(|value| value != &fingerprint)
                             || (!share.manifest.resources.is_empty() && resources.as_ref() != Some(&fingerprint)) {
                             let _ = guest.wire.queue(&Message::Reject("Server resource versions do not match. Prepare server mods before joining.".into()));
@@ -1064,7 +1302,19 @@ fn host_worker(
                             return false;
                         }
                         let capacity = mail.capacity();
-                        if admitted >= capacity.saturating_sub(usize::from(host_player)) {
+                        // Newcomers do not jump the queue.
+                        let full = admitted >= capacity.saturating_sub(usize::from(host_player))
+                            || (!queue_ids.is_empty() && !rejoining);
+                        let waiting = guests_waiting.get();
+                        if full && waiting < queue_limit && !(strict && !nonce.as_deref().is_some_and(identity::valid_hex32)) {
+                            guests_waiting.set(waiting + 1);
+                            let position = waiting + 1;
+                            guest.waiting = Some((Box::new(Message::Hello { version, name, resources, nonce, traffic, kx }), Instant::now()));
+                            guest.queue_told = Instant::now();
+                            if guest.wire.queue(&Message::Queued { position }).is_err() { return false; }
+                            continue;
+                        }
+                        if full {
                             let _ = guest
                                 .wire
                                 .queue(&Message::Reject(format!("Session full ({capacity} players)")));
@@ -1076,6 +1326,13 @@ fn host_worker(
                             let _ = guest.wire.flush();
                             return false;
                         }
+                        let exchange = secure::Exchange::generate();
+                        let server_kx = exchange.public_hex();
+                        let Some(keys) = exchange.finish(&kx, false) else {
+                            let _ = guest.wire.queue(&Message::Reject("Update SARE: this server needs an encrypted connection.".into()));
+                            let _ = guest.wire.flush();
+                            return false;
+                        };
                         admitted += 1;
                         guest.peer.name = safe_name(&name);
                         guest.hello = true;
@@ -1086,7 +1343,7 @@ fn host_worker(
                             (Some(key), Some(client)) if identity::valid_hex32(&client) => {
                                 let client = client.to_ascii_lowercase();
                                 let server = identity::nonce();
-                                let proof = identity::sign_welcome(&key, &client, &server, guest.peer.id);
+                                let proof = identity::sign_welcome(&key, &client, &server, guest.peer.id, &kx.to_ascii_lowercase(), &server_kx);
                                 let salt = mail.identity_salt.lock().unwrap().clone();
                                 guest.challenge = Some((client, server.clone()));
                                 Some(Challenge {
@@ -1104,12 +1361,14 @@ fn host_worker(
                                 id: guest.peer.id,
                                 salt: String::new(),
                                 challenge,
-                                traffic: true,
+                                traffic: !mail.lockdown.load(Ordering::Relaxed),
+                                kx: server_kx,
                             })
                             .is_err()
                         {
                             return false;
                         }
+                        guest.wire.keys = Some(keys);
                     }
                     // Older games' unsigned identity: no license.
                     Message::Identity(_) if guest.hello => {}
@@ -1132,12 +1391,20 @@ fn host_worker(
                             let _ = guest.wire.flush();
                             return false;
                         }
+                        let listed = mail.whitelist.lock().unwrap().as_ref().is_none_or(|list| list.contains(&key));
+                        if !listed {
+                            // The player needs their license to ask staff to add them.
+                            let text = format!("This server is whitelisted. Ask its staff to add you: license:{key}");
+                            let _ = guest.wire.queue(&Message::Reject(text));
+                            let _ = guest.wire.flush();
+                            return false;
+                        }
                         guest.identity = Some(PlayerIdentity { license: key, legacy });
                     }
                     Message::Ping(nonce) if guest.hello => {
                         if guest.wire.queue(&Message::Pong(nonce)).is_err(){return false;}
                     }
-                    Message::Traffic(cars) if guest.hello && (!strict || guest.identity.is_some()) && guest.traffic_ok && valid_traffic(&cars) => {
+                    Message::Traffic(cars) if guest.hello && (!strict || guest.identity.is_some()) && guest.traffic_ok && !mail.lockdown.load(Ordering::Relaxed) && valid_traffic(&cars) => {
                         guest.traffic = cars;
                     }
                     Message::Pose(pose) if guest.hello && (!strict || guest.identity.is_some()) && pose.valid() => {
@@ -1147,6 +1414,18 @@ fn host_worker(
                             source.iter().filter(|p| bucket(p.id) == own).cloned().collect();
                         guest.peer.pose = seats.apply(guest.peer.id, pose, &visible);
                         guest.ready = true;
+                        if mail.movement_checks.load(Ordering::Relaxed) {
+                            let id = guest.peer.id;
+                            let approved = || {
+                                mail.teleports.lock().unwrap().get(&id).is_some_and(|at| at.elapsed() < TELEPORT_GRACE)
+                            };
+                            if let Some(strike) = guest.movement.observe(Instant::now(), &pose, approved) {
+                                let mut strikes = mail.strikes.lock().unwrap();
+                                if strikes.len() < 256 {
+                                    strikes.push((guest.peer.id, strike));
+                                }
+                            }
+                        }
                     }
                     Message::Event { name, payload } if guest.hello && (!strict || guest.identity.is_some()) && valid_event(&name, &payload) => {
                         if guest.budget.0.elapsed() >= Duration::from_secs(1) {
@@ -1362,12 +1641,16 @@ fn client_stream(
     let mut wire = Wire::new(stream)?;
     // Without a player secret there is nothing to sign: no identity check.
     let client_nonce = IDENTITY_SECRET.get().map(|_| identity::nonce());
+    let exchange = secure::Exchange::generate();
+    let client_kx = exchange.public_hex();
+    let mut exchange = Some(exchange);
     wire.queue(&Message::Hello {
         version: VERSION,
         name,
         resources: fingerprint,
         nonce: client_nonce.clone(),
         traffic: true,
+        kx: client_kx.clone(),
     })?;
     let mut id = None;
     let mut host_traffic = false;
@@ -1389,8 +1672,15 @@ fn client_stream(
                     id: assigned,
                     challenge,
                     traffic,
+                    kx,
                     ..
                 } if id.is_none() && assigned != 0 => {
+                    let Some(keys) = exchange.take().and_then(|e| e.finish(&kx, true)) else {
+                        return Err(io::Error::other(
+                            "The server did not set up an encrypted connection.",
+                        ));
+                    };
+                    wire.keys = Some(keys);
                     id = Some(assigned);
                     host_traffic = traffic;
                     if let (Some(secret), Some(client), Some(challenge)) =
@@ -1403,6 +1693,8 @@ fn client_stream(
                             client,
                             &challenge.nonce,
                             assigned,
+                            &client_kx,
+                            &kx.to_ascii_lowercase(),
                             &challenge.proof,
                         ) {
                             return Err(io::Error::other("The server failed its identity check."));
@@ -1499,6 +1791,15 @@ fn client_stream(
                             mail.script_files.lock().unwrap().push((sha256, bytes));
                         }
                     }
+                }
+                Message::Queued { position } if id.is_none() && position > 0 => {
+                    publish(
+                        report,
+                        &format!("Server full: in queue, position {position}"),
+                        false,
+                        0,
+                        Vec::new(),
+                    );
                 }
                 Message::Reject(reason) => return Err(io::Error::other(reason)),
                 _ => return Err(invalid()),
@@ -1745,6 +2046,7 @@ mod tests {
             resources: None,
             nonce,
             traffic: false,
+            kx: secure::Exchange::generate().public_hex(),
         })
         .unwrap();
         wire.flush().unwrap();
@@ -1752,13 +2054,23 @@ mod tests {
     }
     /// A raw client speaking the protocol by hand.
     fn handshake(host: &Session, nonce: Option<String>) -> (Wire, u32, Option<Challenge>) {
+        let (wire, id, challenge, _) = handshake_kx(host, nonce);
+        (wire, id, challenge)
+    }
+    /// Like `handshake`, and also the connection's two X25519 keys.
+    fn handshake_kx(
+        host: &Session,
+        nonce: Option<String>,
+    ) -> (Wire, u32, Option<Challenge>, (String, String)) {
         let mut wire = Wire::new(TcpStream::connect(host.address).unwrap()).unwrap();
+        let mut exchange = Some(secure::Exchange::generate());
         wire.queue(&Message::Hello {
             version: VERSION,
             name: "Raw".into(),
             resources: None,
             nonce,
             traffic: false,
+            kx: exchange.as_ref().unwrap().public_hex(),
         })
         .unwrap();
         wire.flush().unwrap();
@@ -1766,14 +2078,20 @@ mod tests {
         wait(|| {
             host.update(Pose::default());
             for message in wire.read().unwrap() {
-                if let Message::Welcome { id, challenge, .. } = message {
-                    welcome = Some((id, challenge));
+                if let Message::Welcome {
+                    id, challenge, kx, ..
+                } = message
+                {
+                    let exchange = exchange.take().unwrap();
+                    let client_kx = exchange.public_hex();
+                    wire.keys = exchange.finish(&kx, true);
+                    welcome = Some((id, challenge, (client_kx, kx)));
                 }
             }
             welcome.is_some()
         });
-        let (id, challenge) = welcome.unwrap();
-        (wire, id, challenge)
+        let (id, challenge, kx) = welcome.unwrap();
+        (wire, id, challenge, kx)
     }
     fn closed(host: &Session, wire: &mut Wire) {
         wait(|| {
@@ -1791,13 +2109,26 @@ mod tests {
 
         // An honest answer, recorded by an eavesdropper.
         let client = identity::nonce();
-        let (mut wire, id, challenge) = handshake(&host, Some(client.clone()));
+        let (mut wire, id, challenge, (client_kx, server_kx)) =
+            handshake_kx(&host, Some(client.clone()));
         let challenge = challenge.expect("signed challenge");
         assert!(identity::verify_welcome(
             &challenge.server_key,
             &client,
             &challenge.nonce,
             id,
+            &client_kx,
+            &server_kx,
+            &challenge.proof
+        ));
+        // A middleman who swaps in their own key breaks the signature.
+        assert!(!identity::verify_welcome(
+            &challenge.server_key,
+            &client,
+            &challenge.nonce,
+            id,
+            &secure::Exchange::generate().public_hex(),
+            &server_kx,
             &challenge.proof
         ));
         let (key, signature) = identity::sign_auth(
@@ -1983,6 +2314,48 @@ mod tests {
         assert!(report(&host).peers.iter().any(|p| p.id == id));
         drop(honest);
     }
+    #[test]
+    fn whitelisted_servers_admit_only_listed_licenses() {
+        let host =
+            Session::dedicated_resources(address(), "Club", resources::Share::default()).unwrap();
+        host.set_server_key(identity::ServerKey::generate());
+        // No set_require_identity: the whitelist alone requires signing.
+        let client = identity::nonce();
+        let (probe, id, challenge) = handshake(&host, Some(client.clone()));
+        let challenge = challenge.unwrap();
+        let (friend, _) = identity::sign_auth(
+            "friend",
+            &challenge.server_key,
+            &client,
+            &challenge.nonce,
+            id,
+            None,
+        );
+        drop(probe);
+        host.set_whitelist(Some(HashSet::from([friend.to_ascii_uppercase()])));
+
+        let (mut unsigned, _, _) = handshake_raw(&host, None);
+        assert_eq!(rejection(&host, &mut unsigned).as_deref(), Some(UNVERIFIED));
+
+        let client = identity::nonce();
+        let (mut stranger, sid, challenge) = handshake(&host, Some(client.clone()));
+        let key = honest_auth(&mut stranger, "stranger", &client, sid, &challenge.unwrap());
+        let reason = rejection(&host, &mut stranger).unwrap();
+        assert_eq!(
+            reason,
+            format!("This server is whitelisted. Ask its staff to add you: license:{key}")
+        );
+
+        let client = identity::nonce();
+        let (mut ok, fid, challenge) = handshake(&host, Some(client.clone()));
+        honest_auth(&mut ok, "friend", &client, fid, &challenge.unwrap());
+        wait(|| {
+            host.update(Pose::default());
+            let _ = ok.read();
+            host.identity(fid).is_some()
+        });
+        assert_eq!(host.identity(fid), Some(friend));
+    }
     fn address() -> SocketAddr {
         "127.0.0.1:0".parse().unwrap()
     }
@@ -2036,7 +2409,26 @@ mod tests {
                 capacity: 8,
                 version: VERSION,
                 content_pack: Some("sare-rp-town".into()),
+                card: None,
             }
+        );
+        host.set_card(Some(ServerCard::new(
+            "Serious RP\u{7}, Norwegian city",
+            "rp, norsk, , whitelist",
+            "nb-NO",
+            "No RDM|No VDM| ",
+            "https://discord.gg/abc-123",
+        )));
+        let card = query(host.address).unwrap().card.unwrap();
+        assert_eq!(card.description, "Serious RP, Norwegian city");
+        assert_eq!(card.tags, ["rp", "norsk", "whitelist"]);
+        assert_eq!(card.rules, ["No RDM", "No VDM"]);
+        assert_eq!(card.discord, "https://discord.gg/abc-123");
+        // Anything that is not a Discord invite is dropped.
+        assert!(
+            ServerCard::new("", "", "", "", "https://evil.example/discord.gg/x")
+                .discord
+                .is_empty()
         );
         let guest = Session::join(host.address, "Guest").unwrap();
         wait(|| report(&guest).connected);
@@ -2058,6 +2450,7 @@ mod tests {
             salt: String::new(),
             challenge: None,
             traffic: false,
+            kx: String::new(),
         })
         .unwrap();
         let mut frame = (data.len() as u32).to_le_bytes().to_vec();
@@ -2444,6 +2837,7 @@ mod tests {
                 resources: None,
                 nonce: None,
                 traffic: false,
+                kx: String::new(),
             })
             .unwrap();
         intruder.flush().unwrap();
@@ -2502,6 +2896,129 @@ mod tests {
         server.drop_player(id, "Kicked by admin");
         wait(|| report(&guest).status.contains("Kicked by admin"));
         wait(|| report(&server).peers.is_empty());
+    }
+    #[test]
+    fn game_traffic_is_encrypted_on_the_wire() {
+        let server =
+            Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
+        // A middle box that records every byte in both directions.
+        let proxy = TcpListener::bind(address()).unwrap();
+        let proxy_address = proxy.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let target = server.address;
+        let record = seen.clone();
+        thread::spawn(move || {
+            let (game, _) = proxy.accept().unwrap();
+            let host = TcpStream::connect(target).unwrap();
+            for (mut from, mut to) in [
+                (game.try_clone().unwrap(), host.try_clone().unwrap()),
+                (host, game),
+            ] {
+                let record = record.clone();
+                thread::spawn(move || {
+                    let mut buffer = [0_u8; 4096];
+                    while let Ok(n @ 1..) = from.read(&mut buffer) {
+                        record.lock().unwrap().extend(&buffer[..n]);
+                        if to.write_all(&buffer[..n]).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        let guest = Session::join(proxy_address, "Sniffed").unwrap();
+        wait(|| report(&guest).connected && report(&server).peers.len() == 1);
+        guest
+            .trigger(
+                None,
+                "chat:messageEntered",
+                r#"["Sniffed","my-secret-words"]"#,
+            )
+            .unwrap();
+        let mut received = Vec::new();
+        wait(|| {
+            report(&guest);
+            received.extend(server.events());
+            !received.is_empty()
+        });
+        assert!(received[0].payload.contains("my-secret-words"));
+        let id = report(&server).peers[0].id;
+        server
+            .trigger(Some(id), "chat:addMessage", r#"["server-reply-words"]"#)
+            .unwrap();
+        let mut delivered = Vec::new();
+        wait(|| {
+            report(&server);
+            report(&guest);
+            delivered.extend(guest.events());
+            !delivered.is_empty()
+        });
+        let bytes = String::from_utf8_lossy(&seen.lock().unwrap()).into_owned();
+        // The handshake is readable; nothing after it is.
+        assert!(bytes.contains("Welcome"));
+        for secret in ["my-secret-words", "server-reply-words", "Snapshot", "Pose"] {
+            assert!(
+                !bytes.contains(secret),
+                "{secret} crossed the wire in the clear"
+            );
+        }
+    }
+    #[test]
+    fn entity_lockdown_tells_games_not_to_share_traffic() {
+        let server =
+            Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
+        let welcome_traffic = |server: &Session| {
+            let mut wire = Wire::new(TcpStream::connect(server.address).unwrap()).unwrap();
+            wire.queue(&Message::Hello {
+                version: VERSION,
+                name: "Raw".into(),
+                resources: None,
+                nonce: None,
+                traffic: true,
+                kx: secure::Exchange::generate().public_hex(),
+            })
+            .unwrap();
+            wire.flush().unwrap();
+            let mut traffic = None;
+            wait(|| {
+                server.update(Pose::default());
+                for message in wire.read().unwrap_or_default() {
+                    if let Message::Welcome { traffic: t, .. } = message {
+                        traffic = Some(t);
+                    }
+                }
+                traffic.is_some()
+            });
+            traffic.unwrap()
+        };
+        assert!(welcome_traffic(&server));
+        server.set_entity_lockdown(true);
+        assert!(!welcome_traffic(&server));
+    }
+    #[test]
+    fn full_servers_queue_players_in_order_and_let_them_in() {
+        let server =
+            Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
+        server.set_max_clients(1);
+        server.set_join_queue(2);
+        let first = Session::join(server.address, "First").unwrap();
+        wait(|| report(&first).connected && report(&server).peers.len() == 1);
+        let second = Session::join(server.address, "Second").unwrap();
+        wait(|| report(&second).status.contains("in queue, position 1"));
+        let third = Session::join(server.address, "Third").unwrap();
+        wait(|| report(&third).status.contains("in queue, position 2"));
+        // The queue is full too: the next player is turned away.
+        let fourth = Session::join(server.address, "Fourth").unwrap();
+        wait(|| report(&fourth).status.contains("Session full (1 players)"));
+        assert!(!report(&second).connected);
+
+        drop(first);
+        wait(|| report(&second).connected);
+        wait(|| report(&third).status.contains("in queue, position 1"));
+        assert_eq!(report(&server).peers.len(), 1);
+        assert_eq!(report(&server).peers[0].name, "Second");
+        drop(second);
+        wait(|| report(&third).connected);
     }
     #[test]
     fn dedicated_server_has_twenty_real_slots_and_no_phantom_host() {

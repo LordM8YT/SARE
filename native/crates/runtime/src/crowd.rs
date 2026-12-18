@@ -332,6 +332,10 @@ impl Crowd {
 
 /// Distance along a ray (unit `direction`) to a vertical capsule standing on
 /// `feet`, if it hits.
+/// Where a shot meets a standing person at `feet`, metres along the ray.
+pub fn body_hit(origin: Vec3, direction: Vec3, feet: Vec3) -> Option<f32> {
+    ray_capsule(origin, direction, feet, BODY_HEIGHT, BODY_RADIUS)
+}
 fn ray_capsule(origin: Vec3, direction: Vec3, feet: Vec3, height: f32, radius: f32) -> Option<f32> {
     let a = feet + Vec3::Y * radius;
     let b = feet + Vec3::Y * (height - radius);

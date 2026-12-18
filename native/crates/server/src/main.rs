@@ -4,6 +4,7 @@
 mod acl;
 mod bans;
 mod cfg;
+mod combat;
 mod console;
 mod db;
 mod entities;
@@ -354,6 +355,9 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         .filter(|n| (1..=sa_net::MAX_PLAYERS).contains(n))
         .unwrap_or(sa_net::DEFAULT_MAX_CLIENTS);
     session.set_max_clients(max);
+    session.set_join_queue(queue_size(&shared));
+    session.set_entity_lockdown(entity_lockdown(&shared));
+    apply_card(&shared, &session);
     let key = server_key(&resources_dir)?;
     out(
         &shared,
@@ -385,7 +389,14 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         );
     }
     session.set_bans(bans.for_session());
+    session.set_movement_checks(movement_mode(&shared) != "off");
     shared.borrow_mut().bans = bans;
+    let whitelist_path = resources_dir
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("whitelist.json");
+    shared.borrow_mut().whitelist =
+        bans::BanList::load(whitelist_path).map_err(anyhow::Error::msg)?;
     let salt = legacy_salt(&shared, &resources_dir);
     if !salt.is_empty() {
         out(
@@ -395,6 +406,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         session.set_identity_salt(&salt);
     }
     shared.borrow_mut().session = Some(session.clone());
+    apply_whitelist(&shared);
 
     for name in boot_order(&shared, &console.boot_resources) {
         if let Err(error) = script::start(&shared, &name) {
@@ -449,9 +461,19 @@ fn pump(
                 if forgot {
                     natives::broadcast_appearance(shared, *id, None);
                 }
+                let bag = format!("player:{id}");
+                let keys: Vec<String> = shared
+                    .borrow()
+                    .bags
+                    .get(&bag)
+                    .map(|b| b.keys().cloned().collect())
+                    .unwrap_or_default();
+                for key in keys {
+                    script::set_bag(shared, &bag, &key, Json::Null, false);
+                }
                 let mut state = shared.borrow_mut();
                 state.peers.retain(|p| p.id != *id);
-                state.bags.remove(&format!("player:{id}"));
+                state.bags.remove(&bag);
             }
         }
         shared.borrow_mut().peers = report.peers.clone();
@@ -462,6 +484,7 @@ fn pump(
                     .map_or("no license".into(), |l| format!("license:{l}"));
                 out(shared, format!("Player {name} ({id}) joined, {license}."));
                 script::announce_client_bundles(shared, *id);
+                script::send_bags(shared, *id);
                 natives::send_appearances(shared, *id);
                 // Already connected: a rejecting handler drops the player.
                 let rejected = script::dispatch(
@@ -478,6 +501,7 @@ fn pump(
         }
         *known = current;
     }
+    movement_strikes(shared, session);
     for event in session.events() {
         let Ok(args) = serde_json::from_str::<Vec<Json>>(&event.payload) else {
             continue;
@@ -486,6 +510,9 @@ fn pump(
             if let Some(line) = args.first().and_then(Json::as_str) {
                 console.execute_line(event.source, line.trim_start_matches('/'));
             }
+            continue;
+        }
+        if combat::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
         if vehicles::handle_event(shared, event.source, &event.name, &args) {
@@ -497,6 +524,7 @@ fn pump(
         script::dispatch(shared, &event.name, event.source, &args, true);
     }
     script::tick(shared);
+    combat::tick(shared);
     world::tick(shared);
     vehicles::track(shared);
     script::replicate_entities(shared);
@@ -512,6 +540,131 @@ fn pump(
     Ok(())
 }
 
+/// `sv_movementChecks`: `off`, `warn` (default: log and tell scripts) or
+/// `kick` (also drop a player after 3 strikes in 2 minutes).
+pub fn movement_mode(shared: &Shared) -> &'static str {
+    match shared
+        .borrow()
+        .convar("sv_movementChecks")
+        .map(|v| v.trim().to_ascii_lowercase())
+    {
+        Some(v) if ["off", "false", "0", "no"].contains(&v.as_str()) => "off",
+        Some(v) if v == "kick" => "kick",
+        _ => "warn",
+    }
+}
+/// Reports players the network layer caught moving too fast: a console
+/// line, the `sareMovementStrike` server event (the moderation resource logs
+/// it and tells staff), and in `kick` mode a kick after repeated strikes.
+fn movement_strikes(shared: &Shared, session: &sa_net::Session) {
+    let strikes = session.take_movement_strikes();
+    if strikes.is_empty() {
+        return;
+    }
+    let kick = movement_mode(shared) == "kick";
+    for (id, strike) in strikes {
+        let name = shared
+            .borrow()
+            .peers
+            .iter()
+            .find(|p| p.id == id)
+            .map_or_else(|| format!("player {id}"), |p| p.name.clone());
+        let line = if strike.teleport {
+            format!(
+                "Movement check: {name} ({id}) jumped {:.0} m without a server teleport.",
+                strike.speed
+            )
+        } else {
+            format!(
+                "Movement check: {name} ({id}) moved at {:.0} m/s for seconds (limit {:.0}).",
+                strike.speed, strike.limit
+            )
+        };
+        out(shared, line);
+        script::dispatch(
+            shared,
+            "sareMovementStrike",
+            id,
+            &[
+                Json::from(id),
+                Json::from(strike.speed.round()),
+                Json::from(strike.limit.round()),
+                Json::from(if strike.teleport { "teleport" } else { "speed" }),
+            ],
+            false,
+        );
+        // Respawns after death also move the player without the server
+        // (until health is synced), so teleports are reported, not kicked.
+        if strike.teleport {
+            continue;
+        }
+        let recent = {
+            let mut state = shared.borrow_mut();
+            let list = state.movement_strikes.entry(id).or_default();
+            list.retain(|at| at.elapsed() < Duration::from_secs(120));
+            list.push(Instant::now());
+            list.len()
+        };
+        if kick && recent >= 3 {
+            out(
+                shared,
+                format!("Movement check: kicked {name} ({id}) after {recent} strikes."),
+            );
+            session.drop_player(id, "Kicked: moving faster than the game allows.");
+            shared.borrow_mut().movement_strikes.remove(&id);
+        }
+    }
+}
+/// `sv_entityLockdown strict`: clients stop sharing ambient traffic cars,
+/// so only server entities are networked. `inactive` (default) or
+/// `relaxed` keep client traffic.
+pub fn entity_lockdown(shared: &Shared) -> bool {
+    shared
+        .borrow()
+        .convar("sv_entityLockdown")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("strict"))
+}
+
+/// Convars that make up the server list card.
+pub const CARD_CONVARS: [&str; 5] = ["sv_projectDesc", "tags", "locale", "sv_rules", "sv_discord"];
+/// The server list card from `sv_projectDesc`, `tags`, `locale`,
+/// `sv_rules` (rules split by `|`) and `sv_discord` (an invite link).
+pub fn apply_card(shared: &Shared, session: &sa_net::Session) {
+    let card = {
+        let state = shared.borrow();
+        let get = |name: &str| state.convar(name).unwrap_or_default();
+        sa_net::ServerCard::new(
+            get("sv_projectDesc"),
+            get("tags"),
+            get("locale"),
+            get("sv_rules"),
+            get("sv_discord"),
+        )
+    };
+    session.set_card(Some(card));
+}
+
+/// Players who may wait in line while the server is full
+/// (`sv_queueSize`, 0-64, default 16; 0 turns the queue off).
+pub fn queue_size(shared: &Shared) -> usize {
+    shared
+        .borrow()
+        .convar("sv_queueSize")
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(16, |n| n.min(64))
+}
+
+/// Gives the network layer the whitelist when `sv_whitelist` is on.
+pub fn apply_whitelist(shared: &Shared) {
+    let state = shared.borrow();
+    let on = state.convar("sv_whitelist").is_some_and(|v| {
+        ["true", "on", "yes", "1"].contains(&v.trim().to_ascii_lowercase().as_str())
+    });
+    let list = on.then(|| state.whitelist.entries.keys().cloned().collect());
+    if let Some(session) = &state.session {
+        session.set_whitelist(list);
+    }
+}
 /// `sv_requireIdentity`: on unless set to false, off, no or 0.
 pub fn require_identity(shared: &Shared) -> bool {
     !shared

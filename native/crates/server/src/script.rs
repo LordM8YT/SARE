@@ -58,6 +58,8 @@ pub struct State {
     pub ref_checks: Vec<String>,
     /// Server-side state bags: `global`, `player:<id>`, `entity:<handle>`.
     pub bags: BTreeMap<String, BTreeMap<String, Json>>,
+    /// Bag keys set with replication on: games get them too.
+    pub replicated: std::collections::BTreeSet<(String, String)>,
     /// Published client script bundles (resource, SHA-256) in start order,
     /// announced to each joining player.
     pub client_bundles: Vec<(String, String)>,
@@ -75,11 +77,18 @@ pub struct State {
     pub world: Option<crate::world::Game>,
     /// Banned licenses, saved in `bans.json` next to server.cfg.
     pub bans: crate::bans::BanList,
+    /// Licenses allowed when `sv_whitelist` is on, in `whitelist.json`
+    /// (same format as bans.json; the reason is a note).
+    pub whitelist: crate::bans::BanList,
     /// The last console lines with their sequence number, for the admin panel.
     pub console_log: std::collections::VecDeque<(u64, String)>,
     pub console_seq: u64,
     /// A server restart announced with `restart_in`.
     pub restart: Option<Restart>,
+    /// Recent speed strikes per player, for `sv_movementChecks kick`.
+    pub movement_strikes: BTreeMap<u32, Vec<Instant>>,
+    /// Players' health and deaths (combat.rs).
+    pub lives: crate::combat::Lives,
 }
 pub struct Restart {
     pub at: Instant,
@@ -95,11 +104,15 @@ impl State {
             .to_path_buf();
         let kvp = crate::kvp::Store::new(root.join("kvp"));
         let bans = crate::bans::BanList::empty(root.join("bans.json"));
+        let whitelist = crate::bans::BanList::empty(root.join("whitelist.json"));
         Self {
             bans,
+            whitelist,
             console_log: std::collections::VecDeque::new(),
             console_seq: 0,
             restart: None,
+            movement_strikes: BTreeMap::new(),
+            lives: Default::default(),
             session: None,
             peers: Vec::new(),
             convars: BTreeMap::new(),
@@ -119,6 +132,7 @@ impl State {
             next_ref: 0,
             ref_checks: Vec::new(),
             bags: BTreeMap::new(),
+            replicated: Default::default(),
             client_bundles: Vec::new(),
             kvp,
             db: crate::db::Db::new(root),
@@ -226,12 +240,60 @@ pub fn set_bag(shared: &Shared, bag: &str, key: &str, value: Json, replicated: b
             report_error(shared, &resource, error);
         }
     }
-    let mut state = shared.borrow_mut();
-    let entries = state.bags.entry(bag.to_string()).or_default();
-    if value.is_null() {
-        entries.remove(key);
-    } else {
-        entries.insert(key.to_string(), value);
+    let pair = (bag.to_string(), key.to_string());
+    // Replicated keys (and keys that were, when they are cleared) reach games.
+    let tell = {
+        let mut state = shared.borrow_mut();
+        let was = state.replicated.contains(&pair);
+        if replicated && !value.is_null() {
+            state.replicated.insert(pair.clone());
+        } else if value.is_null() || !replicated {
+            state.replicated.remove(&pair);
+        }
+        let entries = state.bags.entry(bag.to_string()).or_default();
+        if value.is_null() {
+            entries.remove(key);
+        } else {
+            entries.insert(key.to_string(), value.clone());
+        }
+        if entries.is_empty() {
+            state.bags.remove(bag);
+        }
+        if replicated || was {
+            Some(if replicated { value } else { Json::Null })
+        } else {
+            None
+        }
+    };
+    if let Some(value) = tell {
+        crate::natives::send_client(
+            shared,
+            None,
+            "__sare:bag",
+            &[Json::from(bag), Json::from(key), value],
+        );
+    }
+}
+
+/// Every replicated bag value, for a game that just joined.
+pub fn send_bags(shared: &Shared, id: u32) {
+    let entries: Vec<Json> = {
+        let state = shared.borrow();
+        state
+            .replicated
+            .iter()
+            .filter_map(|(bag, key)| {
+                let value = state.bags.get(bag)?.get(key)?;
+                Some(Json::Array(vec![
+                    bag.as_str().into(),
+                    key.as_str().into(),
+                    value.clone(),
+                ]))
+            })
+            .collect()
+    };
+    if !entries.is_empty() {
+        crate::natives::send_client(shared, Some(id), "__sare:bags", &entries);
     }
 }
 

@@ -21,7 +21,11 @@ test_ace <principal> <object>, list_aces
 status, clientkick <id> <reason>, cmdlist, quit [reason]
 ban <id|license> [reason], unban <license>, banlist
 restart_in <minutes> [reason], restart_cancel
-sv_requireIdentity <true|false>  only signed players may join (default true)";
+sv_requireIdentity <true|false>  only signed players may join (default true)
+sv_movementChecks <off|warn|kick>  catch speed hacks (default warn)
+sv_queueSize <0-64>         players who may wait while full (default 16)
+sv_entityLockdown <inactive|strict>  strict: clients share no traffic cars
+sv_whitelist <true|false>, whitelist_add <id|license> [name], whitelist_remove <license>, whitelist_list";
 
 pub struct Console {
     pub shared: Shared,
@@ -233,6 +237,61 @@ impl Console {
                     "No restart is planned."
                 });
             }
+            "whitelist_add" if !args.is_empty() => {
+                let session = self.shared.borrow().session.clone();
+                let (license, name) = match arg(0).parse::<u32>() {
+                    Ok(id) => {
+                        let name = self
+                            .shared
+                            .borrow()
+                            .peers
+                            .iter()
+                            .find(|p| p.id == id)
+                            .map(|p| p.name.clone())
+                            .unwrap_or_default();
+                        (
+                            session.and_then(|s| s.identity(id)).unwrap_or_default(),
+                            name,
+                        )
+                    }
+                    Err(_) => (arg(0).to_string(), args[1..].join(" ")),
+                };
+                let added = self.shared.borrow_mut().whitelist.add(&license, &name, "");
+                match added {
+                    Ok(license) => {
+                        crate::apply_whitelist(&self.shared);
+                        self.say(format!("Whitelisted license:{license}."));
+                    }
+                    Err(error) => self.say(format!(
+                        "{error} Usage: whitelist_add <player id | license:...> [name]"
+                    )),
+                }
+            }
+            "whitelist_remove" if args.len() == 1 => {
+                let removed = self.shared.borrow_mut().whitelist.remove(arg(0));
+                crate::apply_whitelist(&self.shared);
+                self.say(match removed {
+                    Ok(true) => "Removed from the whitelist.".to_string(),
+                    Ok(false) => "That license is not on the whitelist.".to_string(),
+                    Err(error) => error,
+                });
+            }
+            "whitelist_list" => {
+                let lines: Vec<String> = self
+                    .shared
+                    .borrow()
+                    .whitelist
+                    .entries
+                    .iter()
+                    .map(|(license, entry)| format!("license:{license}  {}", entry.name))
+                    .collect();
+                if lines.is_empty() {
+                    self.say("The whitelist is empty.");
+                }
+                for line in lines {
+                    self.say(line);
+                }
+            }
             "banlist" => {
                 let lines: Vec<String> = self
                     .shared
@@ -346,6 +405,36 @@ impl Console {
         }
     }
     fn convar_changed(&self, name: &str) {
+        if name.eq_ignore_ascii_case("sv_whitelist") {
+            crate::apply_whitelist(&self.shared);
+        }
+        if crate::CARD_CONVARS
+            .iter()
+            .any(|c| name.eq_ignore_ascii_case(c))
+        {
+            let session = self.shared.borrow().session.clone();
+            if let Some(session) = session {
+                crate::apply_card(&self.shared, &session);
+            }
+        }
+        if name.eq_ignore_ascii_case("sv_entityLockdown") {
+            let on = crate::entity_lockdown(&self.shared);
+            if let Some(session) = &self.shared.borrow().session {
+                session.set_entity_lockdown(on);
+            }
+        }
+        if name.eq_ignore_ascii_case("sv_queueSize") {
+            let size = crate::queue_size(&self.shared);
+            if let Some(session) = &self.shared.borrow().session {
+                session.set_join_queue(size);
+            }
+        }
+        if name.eq_ignore_ascii_case("sv_movementChecks") {
+            let on = crate::movement_mode(&self.shared) != "off";
+            if let Some(session) = &self.shared.borrow().session {
+                session.set_movement_checks(on);
+            }
+        }
         if name.eq_ignore_ascii_case("sv_requireIdentity") {
             let required = crate::require_identity(&self.shared);
             if let Some(session) = &self.shared.borrow().session {

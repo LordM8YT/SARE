@@ -62,6 +62,12 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `endpoint_add_tcp "0.0.0.0:7777"` | Game endpoint. rcon answers over UDP on the same port. |
 | `sv_hostname "Name"` | Server name (1–24 characters) in the browser. |
 | `sv_maxclients 20` | Player slots, 1–64 (default 20). Can be changed live. Relayed games stay at 20. |
+| `set sv_movementChecks warn` | Catch speed and teleport hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 speed strikes in 2 minutes, `off`. Server `SetEntityCoords` teleports are allowed. |
+| `sets sv_projectDesc "..."`, `sets tags "rp, english"`, `sets locale en`, `set sv_rules "No RDM\|Be nice"`, `set sv_discord https://discord.gg/...` | The server's card in the server list: description (200 characters), up to 8 tags, language, up to 10 rules split by `\|`, and a Discord invite (only discord.gg/discord.com invites are shown). Players can search by tag. |
+| `set sv_respawnTime 5` | Seconds a dead player waits before the server revives them at their spawn (default 5). `0`: scripts decide with `RespawnPlayer(src)` (hospitals, last stand). |
+| `set sv_entityLockdown strict` | Clients stop sharing their traffic cars; only server entities are networked. Default `inactive`. |
+| `set sv_queueSize 16` | Players who may wait in line while the server is full, 0–64 (default 16, 0 = no queue). They join in order when a slot frees. |
+| `set sv_whitelist true` | Only licenses in `whitelist.json` may join (add them with `whitelist_add`). Can be changed live. |
 | `set sv_requireIdentity true` | Only players who pass the signed identity check can join (default). Can be changed live. |
 | `ensure name` / `ensure [category]` | Start a resource, or every resource in a bracket folder. |
 | `set` / `sets` / `setr` | Convars; `sets` marks server information (`sv_projectName`, `tags`, `locale`). |
@@ -79,7 +85,8 @@ for rcon) on the port for internet hosting.
 
 `status`, `resources`, `ensure|start|stop|restart <resource>`, `refresh`,
 `world_reset [instance]`,
-`clientkick <id> <reason>`, `ban`, `unban`, `banlist`, `say <text>`, `add_principal player.<id> group.admin`,
+`clientkick <id> <reason>`, `ban`, `unban`, `banlist`,
+`whitelist_add <id|license> [name]`, `whitelist_remove <license>`, `whitelist_list`, `say <text>`, `add_principal player.<id> group.admin`,
 `test_ace`, `list_aces`, `cmdlist`, `quit`. Any `RegisterCommand` command can be
 run from the console. Players run commands from chat (`/respawn`); built-in and
 restricted commands need `command.<name>` in the ACL.
@@ -112,14 +119,20 @@ Server scripts run in one Lua 5.4 state per resource, like FiveM. Supported:
 `exports.resource:fn(...)`, `GetPlayers`, `GetPlayerName`, `GetPlayerPed`,
 `GetEntityCoords`, `GetEntityHeading`, `SetEntityCoords`, `SetEntityHeading`,
 `DropPlayer`, `IsPlayerAceAllowed`, convars, resource metadata,
+player health (`GetEntityHealth`, `SetEntityHealth`, `GetEntityMaxHealth`,
+`SetEntityMaxHealth`, `ApplyDamageToPed`, `IsPedDeadOrDying`, and SARE's
+`RespawnPlayer(src)`),
 `LoadResourceFile`/`SaveResourceFile`, `json`, `msgpack`, `vector3` and `promise`.
 Events: `playerConnecting` (with deferrals), `playerJoining`, `playerDropped`,
-`onResourceStart`/`Stop`, `chatMessage`. Coordinates are San Andreas world
+`onResourceStart`/`Stop`, `chatMessage`, `weaponDamageEvent` (cancellable),
+`baseevents:onPlayerKilled`/`onPlayerDied`, `sare:playerRespawned`. Coordinates are San Andreas world
 coordinates.
 
 For frameworks: `shared_script '@other/file.lua'` includes, `provide`,
-functions passed through exports and local events, server-side state bags
-(`GlobalState`, `Player(src).state`, `AddStateBagChangeHandler`), CfxLua syntax
+functions passed through exports and local events, state bags
+(`GlobalState`, `Player(src).state`, `Entity(h).state`,
+`AddStateBagChangeHandler`; values set with replication on, the default for
+`state.key = v`, reach every game), CfxLua syntax
 (`` `hash` ``, `+=`, `a?.b`) and its `table`/`string` additions, and the `debug`
 library. ox_lib 3.40.0 starts on the server. See
 [framework compatibility](framework-compatibility.md) for what Qbox still needs,
@@ -151,57 +164,6 @@ the server from starting rather than unbanning everyone. In game, admins
 need `command.ban` in the ACL, for example
 `add_ace group.admin command.ban allow`.
 
-## Admin panel
-
-A web panel like txAdmin, built into `sa-server`. Turn it on in server.cfg:
-
-```
-set adminpanel_password "choose-a-long-password"
-set adminpanel_endpoint "127.0.0.1:40120"
-```
-
-Then open `http://127.0.0.1:40120/` on the server PC and sign in. Tabs:
-Players (kick, warn, mute, unmute, ban), Reports (close them), Bans (ban a
-license, unban), Log (moderation log), Console (live output, run any command),
-Resources (start, stop, restart, rescan) and Server (announce, restart in N
-minutes with chat warnings, cancel).
-
-- The password needs at least 8 characters; without one the panel is off.
-  Both settings are read at start.
-- Every action runs as a console line and shows in the console as
-  `Admin panel (<ip>): <command>`.
-- Five wrong passwords lock that address out for 5 minutes. Sessions last
-  12 hours.
-- The panel is plain HTTP. Keep it on 127.0.0.1, or use `0.0.0.0:40120`
-  only on a trusted network; from the internet, put it behind an HTTPS
-  reverse proxy or an SSH tunnel.
-
-`restart_in <minutes> [reason]` warns players at 15, 10, 5 and 1 minutes and
-30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the
-server comes back by itself; run by hand it just stops. `restart_cancel`
-calls it off.
-
-## Moderation
-
-`ensure moderation` (in every template since 0.62; add it after
-`ensure chat` in older server.cfg files) gives every server:
-
-- `/report <id> <what happened>` for players, at most one a minute. Staff
-  online see it in chat right away; it is also saved.
-- `/reports` and `/closereport <number>` for staff.
-- `/mute <id> <minutes> [reason]` (0 = until unmuted) and `/unmute <id>`.
-  A muted player's chat reaches nobody, also with chat replacements such as
-  the RP chat. Mutes follow the license, so rejoining does not clear them.
-- `/warn <id> <reason>` and `/warnings <id>`.
-- `/modlog`: the last moderation actions (also printed on the console).
-- `/staff` (Home key): an in-game menu with open reports and every player,
-  to warn, mute, kick or ban. The server checks each action against the ACL
-  (`command.staff` plus the action's own command).
-
-Staff are players with `command.reports` and the other commands in the ACL;
-`add_ace group.admin command allow` in the templates covers them. Data is in
-the resource's KVP (`kvp/moderation.json`). Other resources can call
-`exports.moderation:IsMuted(src)` and `exports.moderation:Log(text)`.
 Resource KVP (`SetResourceKvp`, `GetResourceKvpString` ...) saves to
 `kvp/<resource>.json` next to server.cfg, at most a second after a change.
 Saves are atomic, keep the previous file as `.json.bak`, and a damaged file is
@@ -245,7 +207,7 @@ bucket 0; players only receive the entities of their own bucket. An entity
 belongs to the resource that created it and is deleted when that resource
 stops. At most 2048 entities exist at a time; creation then returns 0.
 Players see server vehicles and peds whose models their game has (others are
-skipped); objects are not drawn yet. The example `[examples]/sare_vehicles`
+skipped); objects are drawn in content-pack worlds when the world has an object with that name (`CreateObject('Crate', ...)` copies the world's "Crate", size and look included; a name hash works too) and are solid. The example `[examples]/sare_vehicles`
 adds `/car [model]` and `/dv`.
 
 Players drive server vehicles with **F** (driver's seat only). The server
@@ -342,7 +304,7 @@ Run a reachable `sa-relay` on a trusted LAN/VPN, as described in
 [multiplayer setup](multiplayer.md), then add `set sv_relay "192.168.1.10:7778"`.
 Players enable **Use relay / join code** and refresh the server browser. The
 server prints its join code; a restart gets a new code. Relay failure currently
-stops hosting. Connections use the unencrypted prototype protocol.
+stops hosting. Game traffic is encrypted end to end, so the relay cannot read it.
 
 ## In the game
 
@@ -352,6 +314,14 @@ teleports come from the resources above. A player-hosted session (F5 → Host)
 has no Lua and relays plain chat itself.
 
 ## Verification
+
+**Can players reach my server?** In SARE Client, open **Servers → Direct
+connect → IP address**, type the server's public address and press **Test
+connection**. It checks the TCP port, the server's answer, an encrypted join
+(with a throwaway identity, never your own license) and the ping, and says
+what to fix (port forwarding, firewall, versions). Run it from another
+network (a friend's PC, or a phone hotspot) to see what players see.
+`sa-bots <address> --check` does the same from a terminal.
 
 `cargo test -p sa-server` runs the shipped resources against a real client
 socket: spawn, chat, cancelled messages, player commands, ACL, exports, threads,
@@ -373,3 +343,60 @@ forwarding:
    playit address works as is.
 
 rcon uses UDP; add a UDP tunnel on the same local port only if you need it.
+
+## Admin panel
+
+A web panel like txAdmin, built into `sa-server`. Turn it on in server.cfg:
+
+```
+set adminpanel_password "choose-a-long-password"
+set adminpanel_endpoint "127.0.0.1:40120"
+```
+
+Then open `http://127.0.0.1:40120/` on the server PC and sign in. Tabs:
+Players (kick, warn, mute, unmute, ban), Reports (close them), Bans (ban a
+license, unban), Log (moderation log), Console (live output, run any command),
+Resources (start, stop, restart, rescan) and Server (announce, restart in N
+minutes with chat warnings, cancel).
+
+- The password needs at least 8 characters; without one the panel is off.
+  Both settings are read at start.
+- Every action runs as a console line and shows in the console as
+  `Admin panel (<ip>): <command>`.
+- Five wrong passwords lock that address out for 5 minutes. Sessions last
+  12 hours.
+- The panel is plain HTTP. Keep it on 127.0.0.1, or use `0.0.0.0:40120`
+  only on a trusted network; from the internet, put it behind an HTTPS
+  reverse proxy or an SSH tunnel.
+
+`restart_in <minutes> [reason]` warns players at 15, 10, 5 and 1 minutes and
+30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the
+server comes back by itself; run by hand it just stops. `restart_cancel`
+calls it off.
+
+## Moderation
+
+`ensure moderation` (in every template since 0.62; add it after
+`ensure chat` in older server.cfg files) gives every server:
+
+- `/report <id> <what happened>` for players, at most one a minute. Staff
+  online see it in chat right away; it is also saved.
+- `/reports` and `/closereport <number>` for staff.
+- `/mute <id> <minutes> [reason]` (0 = until unmuted) and `/unmute <id>`.
+  A muted player's chat reaches nobody, also with chat replacements such as
+  the RP chat. Mutes follow the license, so rejoining does not clear them.
+- `/warn <id> <reason>` and `/warnings <id>`.
+- `/modlog`: the last moderation actions (also printed on the console).
+- `/staff` (Home key): an in-game menu with open reports and every player,
+  to warn, mute, kick or ban. The server checks each action against the ACL
+  (`command.staff` plus the action's own command).
+
+Staff are players with `command.reports` and the other commands in the ACL;
+`add_ace group.admin command allow` in the templates covers them. Data is in
+the resource's KVP (`kvp/moderation.json`). Other resources can call
+`exports.moderation:IsMuted(src)` and `exports.moderation:Log(text)`.
+
+Players also have tools on their own game: `/players` lists IDs, `/block
+<id>` hides that player's chat for them this session, and `/chatfilter`
+hides swear words. Chat messages carry `sender = <player id>` for this; add
+it in your own chat resources so blocking works there too.

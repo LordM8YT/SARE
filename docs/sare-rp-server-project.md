@@ -119,9 +119,11 @@ service.
 - The configured server limit is 20 players; this is not a guarantee of
   stable performance at 20 active players.
 - Players must install the RP Town content pack manually.
-- Network traffic is not encrypted and there is no complete anti-cheat.
+- Network traffic is encrypted (protocol 9); anti-cheat covers speed and
+  teleport reports and server-checked hits, not everything.
 - Movement is client-simulated; this is not a fully authoritative world.
-- Server-owned objects are not drawn yet, and server vehicles currently have
+- Server-owned objects are drawn only in content-pack worlds (as copies of a
+  world object with that name), and server vehicles currently have
   driver-seat limitations.
 - The mechanic resource does not yet provide a real vehicle repair/damage API.
 - SARE Box is SARE's own RP framework; Qbox is not supported.

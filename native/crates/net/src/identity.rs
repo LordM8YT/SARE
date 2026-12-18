@@ -21,7 +21,7 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-const SERVER_DOMAIN: &str = "sare-server-auth-v1";
+const SERVER_DOMAIN: &str = "sare-server-auth-v2";
 const PLAYER_DOMAIN: &str = "sare-player-auth-v1";
 const KEY_DOMAIN: &str = "sare-player-key-v1";
 
@@ -69,8 +69,18 @@ impl ServerKey {
     }
 }
 
-fn server_message(server_key: &str, client_nonce: &str, server_nonce: &str, id: u32) -> Vec<u8> {
-    format!("{SERVER_DOMAIN}\n{server_key}\n{client_nonce}\n{server_nonce}\n{id}").into_bytes()
+/// `client_kx`/`server_kx`: the connection's X25519 keys (secure.rs), so
+/// the signature also proves nobody swapped them in the middle.
+fn server_message(
+    server_key: &str,
+    client_nonce: &str,
+    server_nonce: &str,
+    id: u32,
+    client_kx: &str,
+    server_kx: &str,
+) -> Vec<u8> {
+    format!("{SERVER_DOMAIN}\n{server_key}\n{client_nonce}\n{server_nonce}\n{id}\n{client_kx}\n{server_kx}")
+        .into_bytes()
 }
 fn player_message(
     server_key: &str,
@@ -97,8 +107,22 @@ fn verify(key: &str, message: &[u8], signature: &str) -> bool {
 }
 
 /// Server side of step 2.
-pub fn sign_welcome(key: &ServerKey, client_nonce: &str, server_nonce: &str, id: u32) -> String {
-    let message = server_message(&key.public_hex(), client_nonce, server_nonce, id);
+pub fn sign_welcome(
+    key: &ServerKey,
+    client_nonce: &str,
+    server_nonce: &str,
+    id: u32,
+    client_kx: &str,
+    server_kx: &str,
+) -> String {
+    let message = server_message(
+        &key.public_hex(),
+        client_nonce,
+        server_nonce,
+        id,
+        client_kx,
+        server_kx,
+    );
     hex(&key.0.sign(&message).to_bytes())
 }
 /// Client side of step 2.
@@ -107,12 +131,21 @@ pub fn verify_welcome(
     client_nonce: &str,
     server_nonce: &str,
     id: u32,
+    client_kx: &str,
+    server_kx: &str,
     signature: &str,
 ) -> bool {
     valid_hex32(server_nonce)
         && verify(
             server_key,
-            &server_message(server_key, client_nonce, server_nonce, id),
+            &server_message(
+                server_key,
+                client_nonce,
+                server_nonce,
+                id,
+                client_kx,
+                server_kx,
+            ),
             signature,
         )
 }
@@ -171,18 +204,43 @@ mod tests {
         let other = ServerKey::generate();
         let public = server.public_hex();
         let (client, fresh) = (nonce(), nonce());
-        let proof = sign_welcome(&server, &client, &fresh, 3);
-        assert!(verify_welcome(&public, &client, &fresh, 3, &proof));
+        let (ckx, skx) = (nonce(), nonce());
+        let proof = sign_welcome(&server, &client, &fresh, 3, &ckx, &skx);
+        assert!(verify_welcome(
+            &public, &client, &fresh, 3, &ckx, &skx, &proof
+        ));
         // A server cannot present another server's key without its secret.
         assert!(!verify_welcome(
             &other.public_hex(),
             &client,
             &fresh,
             3,
+            &ckx,
+            &skx,
             &proof
         ));
-        assert!(!verify_welcome(&public, &nonce(), &fresh, 3, &proof));
-        assert!(!verify_welcome(&public, &client, &fresh, 4, &proof));
+        assert!(!verify_welcome(
+            &public,
+            &nonce(),
+            &fresh,
+            3,
+            &ckx,
+            &skx,
+            &proof
+        ));
+        assert!(!verify_welcome(
+            &public, &client, &fresh, 4, &ckx, &skx, &proof
+        ));
+        // Swapped connection keys (a middleman) fail too.
+        assert!(!verify_welcome(
+            &public,
+            &client,
+            &fresh,
+            3,
+            &ckx,
+            &nonce(),
+            &proof
+        ));
 
         let (key, signature) = sign_auth("secret", &public, &client, &fresh, 3, Some("ab"));
         assert_eq!(key, license("secret", &public));

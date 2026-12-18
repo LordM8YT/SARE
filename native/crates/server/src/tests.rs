@@ -1222,3 +1222,362 @@ fn moderation_client_script_compiles() {
         .1;
     mlua::Lua::new().load(source).into_function().unwrap();
 }
+
+#[test]
+fn speed_hacks_are_reported_to_staff_and_kicked_in_kick_mode() {
+    let root = temp_root();
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "ensure chat",
+        "ensure moderation",
+        "add_ace group.admin command allow",
+        "set sv_movementChecks kick",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let staff = sa_net::Session::join(session.address, "Staff").unwrap();
+    let cheat = sa_net::Session::join(session.address, "Cheater").unwrap();
+    let mut known = BTreeMap::new();
+    let start = Instant::now();
+    let mut heard = Vec::new();
+    let mut staff_id = 0;
+    let mut admin = false;
+    let mut kicked = false;
+    while !kicked {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "timed out: {heard:?}"
+        );
+        // The cheater runs at 60 m/s on foot (render space: X and Z are ground).
+        let t = start.elapsed().as_secs_f32();
+        let pose = sa_net::Pose {
+            position: [60.0 * t % 15000.0, 0.0, 0.0],
+            ..sa_net::Pose::default()
+        };
+        let report = cheat.update(pose);
+        kicked = report.is_some_and(|r| r.status.contains("moving faster"));
+        if let Some(r) = staff.update(sa_net::Pose::default()) {
+            staff_id = r.local_id;
+        }
+        if staff_id != 0 && !admin && shared.borrow().peers.len() == 2 {
+            console.execute_line(0, &format!("add_principal player.{staff_id} group.admin"));
+            admin = true;
+        }
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        heard.extend(
+            staff
+                .events()
+                .into_iter()
+                .filter(|e| e.name == "chat:addMessage")
+                .map(|e| e.payload),
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        heard
+            .iter()
+            .any(|m| m.contains("Possible speed hack: Cheater")),
+        "{heard:?}"
+    );
+    let lua = shared.borrow().resources["moderation"].lua.clone().unwrap();
+    let log: String = lua
+        .load("return GetResourceKvpString('log')")
+        .eval()
+        .unwrap();
+    assert!(log.contains("Movement check: Cheater"), "{log}");
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn whitelist_commands_save_and_reach_the_session() {
+    let root = temp_root();
+    let commands = ["endpoint_add_tcp 127.0.0.1:0", "set sv_whitelist true"]
+        .iter()
+        .map(|l| words(l))
+        .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    // Whitelisted but empty: this player (the test identity) is refused.
+    let refused = sa_net::Session::join(session.address, "Guest").unwrap();
+    let mut known = BTreeMap::new();
+    let start = Instant::now();
+    let license = loop {
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        let status = refused
+            .update(sa_net::Pose::default())
+            .map(|r| r.status)
+            .unwrap_or_default();
+        if let Some(license) = status.split("license:").nth(1) {
+            break license.trim().to_string();
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "{status}");
+        thread::sleep(Duration::from_millis(5));
+    };
+    console.execute_line(0, &format!("whitelist_add license:{license} Friend"));
+    assert!(std::fs::read_to_string(root.join("whitelist.json"))
+        .unwrap()
+        .contains("Friend"));
+    let admitted = sa_net::Session::join(session.address, "Guest").unwrap();
+    let start = Instant::now();
+    while shared.borrow().peers.is_empty() {
+        admitted.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(30));
+        thread::sleep(Duration::from_millis(5));
+    }
+    console.execute_line(0, &format!("whitelist_remove {license}"));
+    assert!(shared.borrow().whitelist.entries.is_empty());
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn server_owns_health_checks_hits_and_respawns_the_dead() {
+    let root = temp_root();
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "ensure chat",
+        "set sv_respawnTime 1",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let lua = shared.borrow().resources["chat"].lua.clone().unwrap();
+    lua.load(
+        "Killed = nil; Blocked = false
+         AddEventHandler('weaponDamageEvent', function(sender, data)
+           if Blocked then CancelEvent() end
+         end)
+         AddEventHandler('baseevents:onPlayerKilled', function(killer, data)
+           Killed = { source, killer, data.weaponhash }
+         end)",
+    )
+    .exec()
+    .unwrap();
+    let shooter = sa_net::Session::join(session.address, "Shooter").unwrap();
+    let target = sa_net::Session::join(session.address, "Target").unwrap();
+    let mut known = BTreeMap::new();
+    let mut events: Vec<sa_net::NetEvent> = Vec::new();
+    let mut target_x = 100.0;
+    let mut step = |target_x: f32, events: &mut Vec<sa_net::NetEvent>| {
+        let s = shooter.update(sa_net::Pose::default());
+        let t = target.update(sa_net::Pose {
+            position: [target_x, 0.0, 0.0],
+            ..sa_net::Pose::default()
+        });
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        events.extend(target.events());
+        thread::sleep(Duration::from_millis(10));
+        (s.map_or(0, |r| r.local_id), t.map_or(0, |r| r.local_id))
+    };
+    let start = Instant::now();
+    let (shooter_id, target_id) = loop {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        let ids = step(target_x, &mut events);
+        let placed = shared
+            .borrow()
+            .peers
+            .iter()
+            .any(|p| p.id == ids.1 && p.pose.position[0] == target_x);
+        if ids.0 != 0 && ids.1 != 0 && placed {
+            break ids;
+        }
+    };
+    let health = |shared: &Shared| -> i64 {
+        let lua = shared.borrow().resources["chat"].lua.clone().unwrap();
+        lua.load(format!("return GetEntityHealth(GetPlayerPed({target_id}))"))
+            .eval()
+            .unwrap()
+    };
+    let hit = |weapon: &str| {
+        shooter
+            .trigger(None, "__sare:hit", &format!("[{target_id},\"{weapon}\"]"))
+            .unwrap();
+    };
+    // 100 m away: a pistol can't reach.
+    hit("PISTOL");
+    for _ in 0..20 {
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 100);
+
+    target_x = 3.0;
+    let start = Instant::now();
+    while shared
+        .borrow()
+        .peers
+        .iter()
+        .all(|p| p.id != target_id || p.pose.position[0] != target_x)
+    {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        step(target_x, &mut events);
+    }
+    // In range: a pistol hit takes 25; a second one at once is too fast.
+    hit("PISTOL");
+    hit("PISTOL");
+    for _ in 0..20 {
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 75);
+    // Resources can cancel damage.
+    lua.load("Blocked = true").exec().unwrap();
+    thread::sleep(Duration::from_millis(300));
+    hit("PISTOL");
+    for _ in 0..20 {
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 75);
+    lua.load("Blocked = false").exec().unwrap();
+    for _ in 0..3 {
+        thread::sleep(Duration::from_millis(300));
+        hit("PISTOL");
+        for _ in 0..10 {
+            step(target_x, &mut events);
+        }
+    }
+    assert_eq!(health(&shared), 0);
+    let killed: String = lua
+        .load("return ('%s %s %s'):format(Killed[1], Killed[2], Killed[3])")
+        .eval()
+        .unwrap();
+    assert_eq!(killed, format!("{target_id} {shooter_id} PISTOL"));
+    assert!(events
+        .iter()
+        .any(|e| e.name == "__sare:health" && e.payload.starts_with("[0")));
+    // Dead players take no more hits, and come back after sv_respawnTime.
+    let start = Instant::now();
+    while !events.iter().any(|e| e.name == "__sare:respawn") {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 100);
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn replicated_state_bags_reach_games_and_late_joiners() {
+    let root = temp_root();
+    let commands = ["endpoint_add_tcp 127.0.0.1:0", "ensure chat"]
+        .iter()
+        .map(|l| words(l))
+        .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let lua = shared.borrow().resources["chat"].lua.clone().unwrap();
+    let first = sa_net::Session::join(session.address, "First").unwrap();
+    let mut known = BTreeMap::new();
+    let mut heard: Vec<sa_net::NetEvent> = Vec::new();
+    let start = Instant::now();
+    while shared.borrow().peers.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        first.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    lua.load(
+        "GlobalState.weather = 'rain'
+         GlobalState:set('secret', 'server only', false)
+         Player(1).state:set('job', 'police', true)",
+    )
+    .exec()
+    .unwrap();
+    let start = Instant::now();
+    while !heard.iter().any(|e| e.payload.contains("police")) {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        first.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        heard.extend(
+            first
+                .events()
+                .into_iter()
+                .filter(|e| e.name.starts_with("__sare:bag")),
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        heard
+            .iter()
+            .any(|e| e.payload == r#"["global","weather","rain"]"#),
+        "{heard:?}"
+    );
+    assert!(!heard.iter().any(|e| e.payload.contains("server only")));
+    // A player joining later gets everything replicated so far at once.
+    let late = sa_net::Session::join(session.address, "Late").unwrap();
+    let mut snapshot = None;
+    let start = Instant::now();
+    while snapshot.is_none() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        first.update(sa_net::Pose::default());
+        late.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        snapshot = late.events().into_iter().find(|e| e.name == "__sare:bags");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let snapshot = snapshot.unwrap().payload;
+    assert!(
+        snapshot.contains("rain") && snapshot.contains("police"),
+        "{snapshot}"
+    );
+    assert!(!snapshot.contains("server only"), "{snapshot}");
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn server_card_convars_reach_the_server_list() {
+    let root = temp_root();
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "sets sv_projectDesc \"Friendly city RP\"",
+        "sets tags \"rp, norsk\"",
+        "sets locale nb-NO",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server {
+        shared: _shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let card = sa_net::query(session.address).unwrap().card.unwrap();
+    assert_eq!(card.description, "Friendly city RP");
+    assert_eq!(card.tags, ["rp", "norsk"]);
+    assert_eq!(card.locale, "nb-NO");
+    // Changed live from the console.
+    console.execute_line(0, "set sv_rules \"Be nice|No cheating\"");
+    console.execute_line(0, "set sv_discord https://discord.gg/sare");
+    let card = sa_net::query(session.address).unwrap().card.unwrap();
+    assert_eq!(card.rules, ["Be nice", "No cheating"]);
+    assert_eq!(card.discord, "https://discord.gg/sare");
+    drop(session);
+    let _ = std::fs::remove_dir_all(root);
+}

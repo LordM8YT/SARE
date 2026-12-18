@@ -16,6 +16,7 @@ mod controller;
 mod crowd;
 mod culling;
 mod daycycle;
+mod discord;
 mod gameplay_audio;
 mod gps;
 mod locomotion;
@@ -299,6 +300,13 @@ struct State {
     network_peer_ids: Vec<u32>,
     /// Server-requested position (`SetEntityCoords`), SA world coordinates.
     pending_coords: Option<[f32; 3]>,
+    /// Health and max health from a SARE server (server-owned); `None`
+    /// offline and on servers that never sent any.
+    health: Option<(f32, f32)>,
+    /// Dead on a server: no moving or shooting until it respawns us.
+    dead: bool,
+    /// Discord "Playing on ..." status.
+    presence: discord::Presence,
     /// MTA map spawn points from the loaded resources, for `/spawns`.
     map_spawns: Vec<(String, [f32; 3])>,
     /// MTA map race pickups (nitro, repair, vehicle change) and the nitro tank.
@@ -1064,6 +1072,7 @@ impl State {
             .collect::<Vec<_>>();
         let mut menu = menu::Menu::new(&gui_context, Vec::new());
         menu.settings = startup_settings;
+        let chat_filter = menu.settings.chat_filter;
         let gpu = adapter.get_info();
         let integrated_gpu = matches!(
             gpu.device_type,
@@ -1232,10 +1241,13 @@ impl State {
             network_host: false,
             network_peer_ids: Vec::new(),
             pending_coords: None,
+            health: None,
+            dead: false,
+            presence: discord::Presence::new(),
             map_spawns: Vec::new(),
             pickups: pickups::Pickups::default(),
             car_ids: std::collections::HashMap::new(),
-            chat: chat::Chat::default(),
+            chat: chat::Chat::with_filter(chat_filter),
             scripts: sa_lua::client::Host::new(),
             script_peers: Vec::new(),
             script_local_id: 0,
@@ -1858,12 +1870,15 @@ impl State {
         );
         let right = Vec3::new(-self.yaw.cos(), 0.0, self.yaw.sin());
         let mut motion = Vec3::ZERO;
+        let alive = if self.dead { 0.0 } else { 1.0 };
         let forward_input = (self.gamepad.move_y + f32::from(self.keys.contains(&KeyCode::KeyW))
             - f32::from(self.keys.contains(&KeyCode::KeyS)))
-        .clamp(-1.0, 1.0);
+        .clamp(-1.0, 1.0)
+            * alive;
         let strafe_input = (self.gamepad.move_x + f32::from(self.keys.contains(&KeyCode::KeyD))
             - f32::from(self.keys.contains(&KeyCode::KeyA)))
-        .clamp(-1.0, 1.0);
+        .clamp(-1.0, 1.0)
+            * alive;
         motion += (forward * forward_input + right * strafe_input).clamp_length_max(1.0);
         motion.y += f32::from(self.keys.contains(&KeyCode::KeyE))
             - f32::from(self.keys.contains(&KeyCode::KeyQ));

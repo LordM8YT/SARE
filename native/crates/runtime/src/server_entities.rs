@@ -1,7 +1,8 @@
 //! Server-owned vehicles and peds from a SARE server (`CreateVehicle`,
 //! `CreatePed`). The server only sends the entities in this player's routing
 //! bucket; they are drawn through the remote-actor path, like other players'
-//! parked cars and avatars. Objects are kept but not drawn yet.
+//! parked cars and avatars. Objects are drawn in content-pack worlds by
+//! `PlayLogic` (play_logic.rs, `sync_server_objects`).
 use crate::ORIGIN;
 use sa_net::entities::{
     parse_deletes, parse_entities, EntityKind, EntityState, ModelRef, ENTITIES_EVENT,

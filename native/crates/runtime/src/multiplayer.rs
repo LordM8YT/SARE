@@ -336,6 +336,8 @@ impl State {
         }
     }
     pub(super) fn disconnect_network(&mut self) {
+        // Player IDs belong to one session.
+        self.chat.blocked.clear();
         self.leave_passenger();
         self.ride_request = None;
         self.ride_reply = None;
@@ -353,6 +355,8 @@ impl State {
         self.network_host = false;
         self.network_peer_ids.clear();
         self.pending_coords = None;
+        self.health = None;
+        self.dead = false;
         self.scripts.stop_all();
         self.script_peers.clear();
         self.server_entities = Default::default();
@@ -557,6 +561,14 @@ impl State {
         ))
     }
     pub(super) fn update_network(&mut self) {
+        let session = self.network_session.as_ref();
+        self.presence.update(crate::discord::Doing {
+            enabled: self.menu.settings.discord_presence,
+            server: session.filter(|_| !self.network_host).map(|s| s.address),
+            hosting: session.is_some() && self.network_host,
+            players: self.menu.network_players.len(),
+            world: None,
+        });
         self.update_session_resources();
         self.handle_server_events();
         self.update_client_scripts();

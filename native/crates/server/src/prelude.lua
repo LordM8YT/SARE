@@ -2,7 +2,8 @@
 function TriggerClientEvent(name, target, ...) native.trigger_client(name, tonumber(target) or -1, pack(...)) end
 function TriggerLatentClientEvent(name, target, _bps, ...) TriggerClientEvent(name, target, ...) end
 
--- State bags (server side only; not replicated to clients yet).
+-- State bags. Values set with replication on (`state.key = v` or
+-- `state:set(k, v, true)`) reach every game too.
 -- GlobalState.key, Player(src).state.key and Entity(handle).state:set(k, v, r).
 local bag_handlers, next_bag_handler = {}, 0
 function AddStateBagChangeHandler(key, bag, handler)
