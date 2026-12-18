@@ -31,6 +31,9 @@ SetConvar('tester_cfx', ('%d %d %s %d %s %s %s'):format(n, `adder`, tostring(non
 "#;
 
 fn temp_root() -> PathBuf {
+    // Servers only admit signed players (sv_requireIdentity), and the
+    // identity is per process: every test signs with the same secret.
+    sa_net::set_identity_secret(crate::sarebox_tests::SECRET);
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("sare-server-{}-{unique}", std::process::id()));
