@@ -2,254 +2,116 @@
   <img src="native/assets/icon.png" alt="SARE logo" width="128">
 </p>
 
-<h1 align="center">SARE - San Andreas Rust Edition</h1>
+<h1 align="center">SARE</h1>
 
-<p align="center"><b>Roblox meets FiveM, written from scratch in Rust.</b></p>
+<p align="center"><strong>An open-source creator platform for multiplayer worlds, built from scratch in Rust.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/LordM8YT/SARE/releases/latest/download/SARE-Setup.exe"><img src="https://img.shields.io/badge/Download-Windows%20installer-2ea44f?style=for-the-badge" alt="Download for Windows"></a>
-  <a href="https://github.com/LordM8YT/SARE/releases/latest"><img src="https://img.shields.io/badge/Download-all%20platforms-2ea44f?style=for-the-badge" alt="Latest client"></a>
-  <a href="https://discord.gg/F8KwXJqw6D"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the SARE Discord"></a>
-  <a href="https://github.com/LordM8YT/SARE/actions/workflows/native.yml"><img src="https://img.shields.io/github/actions/workflow/status/LordM8YT/SARE/native.yml?branch=main&style=for-the-badge&label=build" alt="Build status"></a>
+  <a href="https://github.com/LordM8YT/SARE/releases/latest"><img src="https://img.shields.io/github/v/release/LordM8YT/SARE?display_name=tag&label=latest%20release" alt="Latest release"></a>
+  <a href="https://github.com/LordM8YT/SARE/actions/workflows/native.yml"><img src="https://img.shields.io/github/actions/workflow/status/LordM8YT/SARE/native.yml?branch=main&style=flat&label=build" alt="Build status"></a>
+  <a href="https://discord.gg/F8KwXJqw6D"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
+  <a href="https://github.com/LordM8YT/SARE/releases/latest"><img src="https://img.shields.io/badge/Download-SARE-2ea44f" alt="Download SARE"></a>
 </p>
 
-SARE is a free, open-source game platform. Browse and play community worlds,
-join multiplayer servers in one click, and build your own worlds in **SARE Studio**,
-then script them with FiveM-style Lua servers. Everything runs on SARE's own engine,
-and you do not need any original game files to get started.
+SARE is a standalone game and creator platform. Players can discover and play community-made worlds, join multiplayer servers, and build their own experiences in **SARE Studio**. Creators can script gameplay, publish worlds, and run dedicated servers using the same platform.
 
-![SARE Gameplay Demo](docs/media/demo.gif)
+SARE includes its own Rust runtime, client, server infrastructure, world editor, scripting environment, and content distribution workflow. It is designed to be an extensible platform where communities can create very different kinds of experiences—not just one game mode.
 
-## Quick Start (30 seconds)
+## Get started
 
-> 1. **Download** [`SARE-Setup.exe`](https://github.com/LordM8YT/SARE/releases/latest/download/SARE-Setup.exe)
->    and run it. It installs per user (no admin) and adds desktop and Start menu shortcuts.
-> 2. **Open SARE** from the shortcut.
-> 3. On **Home**, under **Built in**, pick **SARE Testbed** and press **Play**.
->
-> That's it: a small built-in world where you can walk, jump and drive.
-> **No original game files needed.** Windows may show a SmartScreen warning because
-> the installer is not code-signed yet; choose *More info → Run anyway*.
-> Linux and macOS builds are on the [latest release](https://github.com/LordM8YT/SARE/releases/latest).
+**[Download the latest release](https://github.com/LordM8YT/SARE/releases/latest)**
 
-## Core features
+1. Download and install **SARE**. The Windows installer installs per user and does not require administrator access.
+2. Open SARE.
+3. Select **SARE Testbed** from Home and press **Play**, or open **Create** to start building a world from a template.
 
-| | Feature | What it means |
-|---|---|---|
-| 🧱 | **Built-in Build Mode** | Place objects, save and playtest your world inside SARE. No external editor needed. [Build Mode](docs/build-mode.md) |
-| 📜 | **FiveM-style Lua server** | `server.cfg`, `resources/[category]/` with `fxmanifest.lua`, events, commands, exports, ACL and rcon. [Server guide](docs/server-guide.md) |
-| 🌍 | **Standalone `.glb` worlds** | Export from Blender and drop into `content/` as a [content pack](docs/content-packs.md). Optional compatibility mode reads [San Andreas](#legal) from your own PC install. |
-| 🎨 | **Vulkan + FSR 1** | Vulkan and DirectX 12 renderers, FSR 1 upscaling (EASU/RCAS), FXAA and quality presets. [Graphics](docs/graphics.md) |
-| 🌐 | **20-player multiplayer + relay** | Up to 20 players including the host. A self-hosted relay adds a server browser and join codes without port forwarding. [Multiplayer](docs/multiplayer.md) |
+You can try SARE's standalone worlds without installing or supplying files from another game.
 
-> **💬 Join the community on Discord: <https://discord.gg/F8KwXJqw6D>**
-> Get help, report bugs, find people to play with and follow development.
+Windows may display a SmartScreen warning because the installer is not currently code-signed. Linux and macOS packages are available from the [latest release](https://github.com/LordM8YT/SARE/releases/latest).
 
-> **Legal:** SARE is an unofficial fan project. It is not affiliated with,
-> endorsed or sponsored by Rockstar Games or Take-Two Interactive. SARE ships
-> no game files; the optional San Andreas compatibility mode needs your own
-> legally purchased copy of the PC game. See [Legal](#legal).
+## What you can do with SARE
 
-## Guides for server owners and creators
+### Play and discover worlds
 
-SARE is growing into a free creator platform: see the [platform roadmap](docs/PLATFORM.md)
-for the plan and what each step delivers, and the [standalone plan](docs/STANDALONE.md)
-for running SARE without San Andreas game files.
+- Browse worlds in **Discover**, **Home**, and **Library**.
+- Install and launch community worlds directly from Discover.
+- See creator attribution and visit a creator's page to find their other worlds.
+- Browse featured worlds selected by the community.
+- Downloaded server worlds are cached separately from your own projects and can be managed from Mods.
 
-**Try it without the game:** open SARE and play **SARE Testbed** from Home → Built in, or run
-`sa-runtime --content testbed`. It opens a small built-in test world where you can walk,
-jump and drive a placeholder car. No San Andreas installation is needed.
+### Create with SARE Studio
 
-**Make your own world:** build it in Blender, export a `.glb`, and drop it into `content/`
-as a [content pack](docs/content-packs.md). It runs without San Andreas game files too;
-[`content/example-town`](content/example-town) is a ready example to copy.
-Or build it inside SARE with **[Build Mode](docs/build-mode.md)**: Home → Create world in the
-launcher, place objects, save and playtest, all without game files.
+- Build and edit 3D worlds inside SARE—no external editor is required for basic world creation.
+- Use building materials for apartments, offices, warehouses, houses, shops, and other structures.
+- Add water, import your own GLB vehicles, and configure their handling.
+- Playtest changes immediately, with support for restarting scripts without leaving the game.
+- Export worlds with creator details, version, licence, cover image, and the files needed to share them.
 
-**Want to make something?** The [creator handbook](docs/MODDING.md) walks you through your
-first prop, your own world and your first server script, step by step.
+### Script your worlds
 
-New to SARE development? Start with the practical [server guide](docs/server-guide.md)
-or learn how to [create resources and mods](docs/creating-resources.md).
-For the ongoing map streaming and MLO work, see the [contributor guide](docs/map-streaming-contributing.md).
-The deeper references remain available for the [dedicated server API](docs/server-hosting.md)
-and [native resource format](docs/native-mods.md).
+SARE supports both **Lua** and **JavaScript** world scripts.
 
-## Native interface refresh
+- Edit scripts in Visual Studio Code with SARE API autocomplete.
+- Use hot reload during Studio playtests.
+- Keep scripts as normal .lua and .js files inside your world.
+- Mix Lua and JavaScript scripts in the same world.
 
-Launcher, title screen, pause menus and HUD now share SARE styling, with a warm
-accent, original vector artwork, readable focus states and compact gameplay
-status. See [design, native previews and validation](docs/native-ui-refresh.md).
+### Host multiplayer experiences
 
-## Native launcher (local review build)
+- Host or join player-run sessions.
+- Connect directly over IP or use the experimental relay-based server browser and join-code flow.
+- Run a separate headless dedicated server for persistent community worlds.
+- Use server resources, permissions, player identities, moderation tools, queues, and whitelists.
+- Store roleplay data in the built-in SQLite database using an oxmysql-compatible API.
 
-Build developers: `cargo build --release --workspace --manifest-path native/Cargo.toml`.
-Run **start-sare.cmd**, or **native/target/release/sa-launcher.exe**. Packaged users
-run `sa-launcher.exe` (Linux: `./sa-launcher`); Cargo is not needed. Select and
-validate your original PC installation, then Play / Continue or join through
-Play together. Direct runtime startup remains supported.
+The current player-hosted session limit is 20 players. Dedicated servers default to 20 slots and can be configured for up to 64; actual capacity depends on the server, world, scripts, and network conditions.
 
-The launcher shares settings and launch contracts with the runtime, saves favorites,
-shows installation errors, previews unused cache cleanup and creates reviewable
-local diagnostic reports. Runtime joins prepare and verify server resources before
-automatically entering gameplay. All multiplayer binaries now need **protocol 8**;
-round-trip time is measured on the gameplay connection. F3 shows frame/CPU timings
-and resident memory. GPU timestamp profiling is not implemented.
+**Multiplayer is still evolving.** The relay and public hosting workflow are experimental, and broader testing across separate PCs and internet connections remains important. See the [multiplayer guide](docs/multiplayer.md) for the current architecture and limitations.
 
-See [launcher setup and limits](docs/launcher.md) and [package instructions](docs/client-package.md).
-Every successful main-branch CI build publishes a Windows installer
-(`SARE-Setup.exe`, see [Windows installer](docs/windows-installer.md)), Windows/Linux and separate
-Apple Silicon/Intel macOS client ZIPs. Packaged
-launchers automatically download tested updates and restart after the game closes.
-Source checkouts continue to use Git/Cargo. See [automatic updates](docs/client-updates.md).
+## Example world: SARE RP Fjordvik
 
-## Latest free-roam build — October 8, 2026
+SARE includes **SARE RP Fjordvik**, an original Norwegian harbour-town world built with SARE Studio. It features a town centre, harbour, shops, offices, homes, industrial areas, and locations connected to the roleplay jobs and server resources.
 
-Run **start-sare.cmd**, then choose **Play** to enter free roam in walk mode
-and streams nearby neighborhoods as you move. Use **1–9** to travel to Grove
-Street, downtown Los Santos, the beach, the airport, the countryside, San
-Fierro, Las Venturas, the desert, and Mount Chiliad. Press **P** to toggle
-free-fly mode and **R** to return to Grove Street.
+It is supplied as an editable world, so creators can use it as a starting point rather than treating it as a closed demo.
 
-Missions are not currently a priority. The Rust runtime supports native mods
-with custom DFF models, TXD/PNG textures, COL collision, map placements, and
-selected vehicle and player resources. See [free-roam status](docs/freeroam-status.md)
-and [native mod documentation](docs/native-mods.md) for current controls,
-capabilities, and compatibility details.
+## For server owners
 
-## Player-hosted multiplayer
+A dedicated SARE server runs separately from the game client and does not need a graphics card. Server packages for Windows and Linux are published with the [latest release](https://github.com/LordM8YT/SARE/releases/latest).
 
-Open **Multiplayer**, press **F5**, or use **/mp** to host/join a session with
-up to **20 players including the host**. Player and driving poses synchronize;
-selected cars, peds and clothing synchronize from the shared resource catalog. Direct IP/LAN
-connections are supported; direct internet hosting requires TCP port forwarding.
-The new relay mode adds a **server browser and join codes**, with outbound
-connections from host and guests. Run `start-relay.cmd` on a reachable trusted
-LAN/VPN machine, then configure its address in Multiplayer. The game host
-needs no port forwarding in relay mode. No public relay or Steam integration
-is configured; the prototype relay uses unencrypted TCP.
-For a server that stays running without a player's game, download
-**SARE-server-windows.zip** or **SARE-server-linux.zip** from the
-[latest release](https://github.com/LordM8YT/SARE/releases/latest)
-and run **start-server.cmd**, or run it from a source checkout.
-The headless server is set up like a FiveM server: `server-data/server.cfg`,
-`resources/[category]/` with `fxmanifest.lua`, server-side Lua (events,
-commands, exports, threads), sandboxed client Lua with menus and dialogs drawn
-by the game ([client scripts](docs/client-scripts.md)), ACL and rcon. The first start asks for a template: Freeroam, or
-[SARE Box](docs/sarebox.md), a small roleplay framework with saved characters,
-signed player licenses, money, jobs, a taxi job and an admin menu (SARE's own
-framework, not Qbox). Players chat with **T** and use the
-**F8** console. See [server setup](docs/server-hosting.md). Frameworks get
-`@resource` includes, `provide`, function references, server-side state bags
-and CfxLua syntax; ox_lib starts on the server, Qbox is not supported yet. See
-[framework compatibility](docs/framework-compatibility.md).
-Required native mods download and cache before joining; disconnect restores
-your offline world and local mods. Personal cars remain visible after their
-owner exits. Hosts also reserve up to three passenger seats so players can
-ride together. NPCs, shared vehicle collisions and exchanging cars are not
-yet replicated. See [multiplayer setup and limits](docs/multiplayer.md).
+- [Server setup guide](docs/server-guide.md)
+- [Dedicated server configuration and API](docs/server-hosting.md)
+- [Database and migrations](docs/database.md)
+- [Multiplayer modes and current limitations](docs/multiplayer.md)
+- [SARE Box roleplay framework](docs/sarebox.md)
 
-Personal cars and passenger rides are implemented; exchanging car ownership and
-shared collisions remain planned. See the [roadmap](docs/roadmap.md) for priorities.
+## For creators and developers
 
-## Menus, HUD, and settings
+- [Creator handbook](docs/MODDING.md)
+- [Build Mode / SARE Studio guide](docs/build-mode.md)
+- [World scripting](docs/world-scripts.md)
+- [Creating server resources](docs/creating-resources.md)
+- [Content packs](docs/content-packs.md)
+- [Framework compatibility](docs/framework-compatibility.md)
+- [Platform roadmap](docs/PLATFORM.md)
 
-The main and pause menus provide destination selection, controls, wardrobe,
-interiors, local-resource status, and settings. HUD options include a custom
-radar/minimap and an in-car speedometer. Display, mouse, movement, and vehicle
-handling settings are saved under `%LOCALAPPDATA%/SAFreeroam/settings.json`.
+## Development
 
-Offline free roam now remembers a safe outdoor position, camera, selected car,
-ped and clothing every 60 seconds at a safe offline position, when opening a menu,
-quitting normally or preparing multiplayer.
-The next launch offers **Continue free roam**. Removed models fall back to
-current defaults; unsafe locations fall back to Grove Street. Multiplayer
-progress remains separate. See [local checkpoints](docs/progress.md).
+SARE is primarily written in Rust. The native workspace contains the runtime, client, rendering, networking, server, and supporting crates.
 
-The radar and overview map use the original `radar00.txd`–`radar143.txd` tiles
-from `models/gta3.img` in the selected San Andreas
-installation, positioned from the game's world coordinates. It rotates with the
-player's heading, supports adjustable zoom, and overlays the runtime's travel
-markers. If the original radar texture dictionary is unavailable, the runtime
-does not substitute a fabricated map. The local-resource menu
-lists detected enabled and disabled resources; edit `enabled` in each `resource.json` or `mod.json`
-and restart to change their state.
+Build the native workspace:
 
-Original menu cues, basic spatial engine loops and local grounded footsteps
-now load directly from the installation. Nearby multiplayer cars emit engine
-sound too. Surface-specific steps, collision sounds and original radio
-archives are still pending; see
-[native audio](docs/native-audio.md). Press **I** to visit the three available
-interiors and **R** or a map destination to return outside.
+    cargo build --release --workspace --manifest-path native/Cargo.toml
 
-## Mod compatibility
+Run the local Windows development launcher with **start-sare.cmd**, or launch the built binary from **native/target/release/**. Packaged users do not need Cargo or a Rust toolchain.
 
-The native runtime loads documented `resource.json` / `mod.json` resources and supported assets;
-it is not a drop-in loader for arbitrary original San Andreas mods. SARE now includes an
-offline [classic GTA SA mod importer](docs/gta-sa-conversion.md) for loose DFF/TXD/COL/IFP
-assets, uncompressed VER2 IMG entries, selected IDE model declarations and text IPL placements, including interior IDs. It creates native resources that can also be managed through SARE's FiveM-style
-server resource workflow. Compressed IMG variants, binary IPL/interiors, ASI/DLL plugins and
-CLEO scripts are not supported. Read [native mod documentation](docs/native-mods.md)
-before preparing a resource. An experimental [GTA V / FiveM asset converter](docs/gta5-conversion.md)
-can prepare supported Legacy cars, props and explicitly mapped clothing as native resources.
-The new folder importer can inspect FiveM packages and batch-convert their cars
-or props, and preserve static placements from Legacy YMAP or CodeWalker XML. Unsupported
-scripts and metadata are listed in the import report. See
-[FiveM conversion](docs/gta5-conversion.md#import-a-resource-folder).
+Contributions, bug reports, and technical discussions are welcome. Please read the relevant guides and project instructions before changing shared systems such as networking, world formats, or server APIs.
 
+- [Open issues](https://github.com/LordM8YT/SARE/issues)
+- [Pull requests](https://github.com/LordM8YT/SARE/pulls)
+- [Discord community](https://discord.gg/F8KwXJqw6D)
 
+## Project status
 
-Graphics settings now include FSR 1 EASU/RCAS, FXAA, render scale, image controls,
-quality presets, renderer selection and frame limits. See [graphics](docs/graphics.md).
-Vulkan is available on Windows; Linux startup and CI build checks are included,
-with Linux gameplay validation still pending: [Linux](docs/linux.md).
-DLSS and temporal FSR are not integrated yet.
+SARE is actively developed. The client, Studio, scripting, world discovery, server runtime, and multiplayer systems are functional and continue to evolve. Some services and multiplayer workflows are still experimental, and not every planned platform feature is complete.
 
-An offline [texture-upscaling tool](docs/texture-upscaling.md) produces optional
-native PNG overrides. Generated textures stay local; original game files are
-not modified or included in this repository.
-
-## Versioning
-
-Current development version: **0.61.0**. The base version 0.33.0 was set from the
-33 published GitHub releases visible on 17 October 2026, including the first
-release. Small bugfix releases increment the last number: `0.33.1`, `0.33.2`,
-`0.33.3`, and so on. Larger feature updates increment the middle number and reset
-the patch number: `0.34.0`, `0.35.0`, and so on. Version numbers are assigned per
-release, not per commit. This is not a percentage complete.
-The shared version lives in
-`native/Cargo.toml` under `[workspace.package]`; the launcher also shows the Git
-build ID to distinguish builds. Existing commit-based release tags stay valid.
-
-## Legal
-
-**Purpose.** SARE is a modding platform for your own copy of San Andreas: an
-engine that makes mods easier to build and share and that can handle more
-(bigger mods, multiplayer, modern graphics). It is not a remake and does not
-replace the game: without the
-original PC files it has no world, characters, vehicles or sound, and it does
-not include the story, missions or cutscenes.
-
-SARE is an independent, non-commercial fan project. It is not affiliated with,
-endorsed or sponsored by Rockstar Games, Take-Two Interactive or Cfx.re.
-Grand Theft Auto, San Andreas and related names and logos are trademarks of
-their respective owners and are used here only to describe compatibility.
-
-- **No game content.** This repository and its releases contain no Rockstar
-  files: no models, textures, maps, audio, text or executables. SARE reads
-  them at runtime from the player's own legally purchased PC installation.
-  Converted, extracted or upscaled copies of original files must stay on your
-  own computer and must not be uploaded to this repository, releases or
-  servers.
-- **Original code.** The engine is written from scratch in Rust. It is not
-  based on, translated from or derived from the game's executable or from
-  decompiled or disassembled code (for example re3, reVC or gta-reversed).
-  See the clean-room rules in [AGENTS.md](AGENTS.md#clean-room-rules).
-- **Free.** SARE is free under the MIT license. The project accepts no
-  payments, donations or sponsorships, and nothing is sold.
-- **Third-party assets.** Only convert models you made yourself or have
-  permission to use. Do not convert content from GTA V or other Rockstar
-  games.
-
-Rights holders with a concern can open an issue or contact the maintainer on
-[Discord](https://discord.gg/F8KwXJqw6D), and we will respond quickly.
+For the latest changes, see [GitHub Releases](https://github.com/LordM8YT/SARE/releases) and the [project roadmap](docs/PLATFORM.md).
