@@ -40,7 +40,9 @@ LINUX_RELAY = '''#!/usr/bin/env bash
 set -euo pipefail
 exec "$(dirname -- "${BASH_SOURCE[0]}")/server/sa-relay" "$@"
 '''
-SERVER_DATA_SUFFIXES = ('.cfg', '.lua', '.gitkeep')
+# Resource files players and servers need: scripts, database migrations,
+# manifests, READMEs and addon models. Logs, databases and keys stay out.
+SERVER_DATA_SUFFIXES = ('.cfg', '.lua', '.gitkeep', '.sql', '.json', '.md', '.glb')
 
 def write(archive, name, data, executable=False):
     info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))

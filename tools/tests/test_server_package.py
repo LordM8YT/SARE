@@ -18,7 +18,9 @@ class ServerPackageTests(unittest.TestCase):
         root = Path(temporary.name)
         for path in ['server-data/server.cfg', 'server-data/templates/sarebox.cfg',
                      'server-data/resources/[managers]/mapmanager/fxmanifest.lua',
-                     'server-data/resources/[local]/.gitkeep', 'server-data/server.log', 'docs/server-package.md']:
+                     'server-data/resources/[local]/.gitkeep', 'server-data/server.log',
+                     'server-data/resources/[sarebox]/sarebox_core/migrations/001_players.sql',
+                     'server-data/db/sare.db', 'server-data/server.key', 'docs/server-package.md']:
             file = root / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text('owned test support file', encoding='utf-8')
@@ -39,10 +41,12 @@ class ServerPackageTests(unittest.TestCase):
             names = set(archive.namelist())
         self.assertEqual({n for n in names if n.endswith('.exe')}, {'server/sa-server.exe', 'server/sa-relay.exe'})
         for expected in ['server-data/resources/[managers]/mapmanager/fxmanifest.lua',
-                         'server-data/resources/[local]/.gitkeep', 'server/LICENSE', 'server/THIRD-PARTY-NOTICES.txt',
+                         'server-data/resources/[local]/.gitkeep',
+                         'server-data/resources/[sarebox]/sarebox_core/migrations/001_players.sql', 'server/LICENSE', 'server/THIRD-PARTY-NOTICES.txt',
                          'server/licenses/x-1.0/LICENSE', 'start-server.cmd', 'START-HERE.md']:
             self.assertIn(expected, names)
-        self.assertNotIn('server-data/server.log', names)
+        for private in ['server-data/server.log', 'server-data/db/sare.db', 'server-data/server.key']:
+            self.assertNotIn(private, names)
         # sa-server creates server.cfg from a template on the first start.
         self.assertNotIn('server-data/server.cfg', names)
         self.assertNotIn('server-data/templates/sarebox.cfg', names)
