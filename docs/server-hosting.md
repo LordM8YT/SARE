@@ -295,7 +295,7 @@ Run a reachable `sa-relay` on a trusted LAN/VPN, as described in
 [multiplayer setup](multiplayer.md), then add `set sv_relay "192.168.1.10:7778"`.
 Players enable **Use relay / join code** and refresh the server browser. The
 server prints its join code; a restart gets a new code. Relay failure currently
-stops hosting. Connections use the unencrypted prototype protocol.
+stops hosting. Game traffic is encrypted end to end, so the relay cannot read it.
 
 ## In the game
 

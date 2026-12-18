@@ -51,10 +51,11 @@ or service; for this prototype, use a trusted LAN/VPN.
 Private rooms are omitted from the browser. Their codes contain 48 random
 bits and act as bearer invitations: anyone given the code can join. A separate
 256-bit host credential protects tunnel attachment and is not exposed in the
-browser. Credentials and gameplay traffic currently travel over **unencrypted
-TCP**. This is not a hardened public service: TLS/authentication, IP rate limits,
-operational monitoring and production relay deployment are still pending.
-The relay is trusted and can see traffic. Steam lobby/relay integration is
+browser. Gameplay traffic is encrypted end to end between the game and the
+host (protocol 9, see below), so the relay only sees the handshake and sealed
+frames. Relay control messages (codes, tickets) are still plain TCP, and IP
+rate limits, operational monitoring and production relay deployment are
+still pending. Steam lobby/relay integration is
 not included; the project currently has no Steamworks App ID.
 
 The service bounds rooms (32), worker connections (256), guest tunnels
@@ -197,9 +198,19 @@ license.
 
 Dedicated servers watch each player's sustained speed (`sv_movementChecks`)
 and report speed hacks to staff; teleports and other movement are still
-trusted. Sessions currently have no password or encryption (see the
-[server safety plan](server-safety-plan.md)). Test
-with people you trust. Movement remains client-authoritative.
+trusted. Movement remains client-authoritative (see the
+[server safety plan](server-safety-plan.md)).
+
+**Encryption (protocol 9).** `Hello` and `Welcome` each carry a fresh X25519
+key; both sides derive one ChaCha20-Poly1305 key per direction (SHA-256 over
+the shared secret and both keys), and every frame after `Welcome` is sealed
+with a counter nonce, so changed, replayed or reordered frames close the
+connection. On dedicated servers the server's signed `Welcome` covers both
+keys, so a game that checks the server key also knows nobody swapped them in
+the middle. Player-hosted sessions have no server key: their traffic is
+encrypted against eavesdroppers but not protected from an active middleman.
+Server-list queries and resource/world downloads stay plain (public,
+hash-checked data).
 
 ## Launch options and verification
 

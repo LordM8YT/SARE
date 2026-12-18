@@ -12,6 +12,7 @@ pub mod passengers;
 pub mod relay;
 pub mod resources;
 pub mod s3;
+mod secure;
 pub mod stripe;
 pub mod worlds;
 pub use passengers::{PassengerSeat, RideReply, RideRequest, RideResult};
@@ -36,7 +37,7 @@ pub const DEFAULT_MAX_CLIENTS: usize = 20;
 /// and stays readable by clients built when the player cap was 20.
 pub const SNAPSHOT_PEERS: usize = 20;
 pub const DEFAULT_PORT: u16 = 7777;
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 /// Script events: FiveM-style `TriggerServerEvent` / `TriggerClientEvent`.
 /// Names are ASCII identifiers; payloads are JSON arrays of arguments.
 pub const MAX_EVENT_NAME: usize = 64;
@@ -279,6 +280,9 @@ enum Message {
         /// receive traffic messages.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         traffic: bool,
+        /// The game's X25519 key for this connection (secure.rs).
+        #[serde(default)]
+        kx: String,
     },
     Welcome {
         id: u32,
@@ -291,6 +295,9 @@ enum Message {
         /// The host relays traffic; games only send theirs when it does.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         traffic: bool,
+        /// The host's X25519 key; every later frame is sealed.
+        #[serde(default)]
+        kx: String,
     },
     /// Older games: an unsigned identity hash. Ignored.
     Identity(String),
@@ -444,7 +451,13 @@ struct Wire {
     sent: usize,
     last: Instant,
     closed: bool,
+    /// Set once `Hello`/`Welcome` agreed keys: later frames are sealed.
+    keys: Option<secure::Keys>,
+    /// The peer has sent a sealed frame, so plain ones are refused.
+    sealed_in: bool,
 }
+/// Length-prefix bit that marks a sealed frame.
+const SEALED: u32 = 1 << 31;
 impl Drop for Wire {
     // Closing a socket with unread input makes Windows send a reset, which
     // can discard a Reject the peer has not read yet. Close the sending side
@@ -489,18 +502,25 @@ impl Wire {
             sent: 0,
             last: Instant::now(),
             closed: false,
+            keys: None,
+            sealed_in: false,
         })
     }
     fn queue(&mut self, message: &Message) -> io::Result<()> {
         let data = serde_json::to_vec(message).map_err(|_| invalid())?;
         if data.len() > MAX_FRAME
-            || self.outgoing.len() - self.sent + data.len() + 4 > MAX_FRAME * 4
+            || self.outgoing.len() - self.sent + data.len() + secure::TAG + 4 > MAX_FRAME * 4
         {
             return Err(invalid());
         }
+        let (data, flag) = match &mut self.keys {
+            Some(keys) => (keys.seal(&data), SEALED),
+            None => (data, 0),
+        };
         self.outgoing.drain(..self.sent);
         self.sent = 0;
-        self.outgoing.extend((data.len() as u32).to_le_bytes());
+        self.outgoing
+            .extend((data.len() as u32 | flag).to_le_bytes());
         self.outgoing.extend(data);
         Ok(())
     }
@@ -537,19 +557,39 @@ impl Wire {
             }
         }
         while self.incoming.len() >= 4 && messages.len() < 32 {
-            let len = u32::from_le_bytes(self.incoming[..4].try_into().unwrap()) as usize;
-            if len == 0 || len > MAX_FRAME {
+            let prefix = u32::from_le_bytes(self.incoming[..4].try_into().unwrap());
+            let sealed = prefix & SEALED != 0;
+            let len = (prefix & !SEALED) as usize;
+            let limit = if sealed {
+                MAX_FRAME + secure::TAG
+            } else {
+                MAX_FRAME
+            };
+            if len == 0 || len > limit || (!sealed && self.sealed_in) {
                 return Err(invalid());
+            }
+            // Sealed frames right behind `Welcome`: the caller sets the
+            // keys from it first, then the next read opens them.
+            if sealed && self.keys.is_none() {
+                break;
             }
             if self.incoming.len() < len + 4 {
                 break;
             }
-            messages
-                .push(serde_json::from_slice(&self.incoming[4..len + 4]).map_err(|_| invalid())?);
+            let frame = &self.incoming[4..len + 4];
+            let message = match &mut self.keys {
+                Some(keys) if sealed => {
+                    self.sealed_in = true;
+                    let opened = keys.open(frame).ok_or_else(invalid)?;
+                    serde_json::from_slice(&opened)
+                }
+                _ => serde_json::from_slice(frame),
+            };
+            messages.push(message.map_err(|_| invalid())?);
             self.incoming.drain(..len + 4);
             self.last = Instant::now();
         }
-        if self.incoming.len() > MAX_FRAME + 4 {
+        if self.incoming.len() > MAX_FRAME + secure::TAG + 4 {
             return Err(invalid());
         }
         Ok(messages)
@@ -1132,7 +1172,7 @@ fn host_worker(
                         let Some(data) = share.blob(&sha256) else { return false; };
                         guest.transfer = Some((sha256, data, 0));
                     }
-                    Message::Hello { version, name, resources, nonce, traffic } if !guest.hello && !guest.assets => {
+                    Message::Hello { version, name, resources, nonce, traffic, kx } if !guest.hello && !guest.assets => {
                         if resources.as_ref().is_some_and(|value| value != &fingerprint)
                             || (!share.manifest.resources.is_empty() && resources.as_ref() != Some(&fingerprint)) {
                             let _ = guest.wire.queue(&Message::Reject("Server resource versions do not match. Prepare server mods before joining.".into()));
@@ -1154,7 +1194,7 @@ fn host_worker(
                         if full && waiting < queue_limit && !(strict && !nonce.as_deref().is_some_and(identity::valid_hex32)) {
                             guests_waiting.set(waiting + 1);
                             let position = waiting + 1;
-                            guest.waiting = Some((Box::new(Message::Hello { version, name, resources, nonce, traffic }), Instant::now()));
+                            guest.waiting = Some((Box::new(Message::Hello { version, name, resources, nonce, traffic, kx }), Instant::now()));
                             guest.queue_told = Instant::now();
                             if guest.wire.queue(&Message::Queued { position }).is_err() { return false; }
                             continue;
@@ -1171,6 +1211,13 @@ fn host_worker(
                             let _ = guest.wire.flush();
                             return false;
                         }
+                        let exchange = secure::Exchange::generate();
+                        let server_kx = exchange.public_hex();
+                        let Some(keys) = exchange.finish(&kx, false) else {
+                            let _ = guest.wire.queue(&Message::Reject("Update SARE: this server needs an encrypted connection.".into()));
+                            let _ = guest.wire.flush();
+                            return false;
+                        };
                         admitted += 1;
                         guest.peer.name = safe_name(&name);
                         guest.hello = true;
@@ -1181,7 +1228,7 @@ fn host_worker(
                             (Some(key), Some(client)) if identity::valid_hex32(&client) => {
                                 let client = client.to_ascii_lowercase();
                                 let server = identity::nonce();
-                                let proof = identity::sign_welcome(&key, &client, &server, guest.peer.id);
+                                let proof = identity::sign_welcome(&key, &client, &server, guest.peer.id, &kx.to_ascii_lowercase(), &server_kx);
                                 let salt = mail.identity_salt.lock().unwrap().clone();
                                 guest.challenge = Some((client, server.clone()));
                                 Some(Challenge {
@@ -1200,11 +1247,13 @@ fn host_worker(
                                 salt: String::new(),
                                 challenge,
                                 traffic: true,
+                                kx: server_kx,
                             })
                             .is_err()
                         {
                             return false;
                         }
+                        guest.wire.keys = Some(keys);
                     }
                     // Older games' unsigned identity: no license.
                     Message::Identity(_) if guest.hello => {}
@@ -1473,12 +1522,16 @@ fn client_stream(
     let mut wire = Wire::new(stream)?;
     // Without a player secret there is nothing to sign: no identity check.
     let client_nonce = IDENTITY_SECRET.get().map(|_| identity::nonce());
+    let exchange = secure::Exchange::generate();
+    let client_kx = exchange.public_hex();
+    let mut exchange = Some(exchange);
     wire.queue(&Message::Hello {
         version: VERSION,
         name,
         resources: fingerprint,
         nonce: client_nonce.clone(),
         traffic: true,
+        kx: client_kx.clone(),
     })?;
     let mut id = None;
     let mut host_traffic = false;
@@ -1500,8 +1553,15 @@ fn client_stream(
                     id: assigned,
                     challenge,
                     traffic,
+                    kx,
                     ..
                 } if id.is_none() && assigned != 0 => {
+                    let Some(keys) = exchange.take().and_then(|e| e.finish(&kx, true)) else {
+                        return Err(io::Error::other(
+                            "The server did not set up an encrypted connection.",
+                        ));
+                    };
+                    wire.keys = Some(keys);
                     id = Some(assigned);
                     host_traffic = traffic;
                     if let (Some(secret), Some(client), Some(challenge)) =
@@ -1514,6 +1574,8 @@ fn client_stream(
                             client,
                             &challenge.nonce,
                             assigned,
+                            &client_kx,
+                            &kx.to_ascii_lowercase(),
                             &challenge.proof,
                         ) {
                             return Err(io::Error::other("The server failed its identity check."));
@@ -1865,6 +1927,7 @@ mod tests {
             resources: None,
             nonce,
             traffic: false,
+            kx: secure::Exchange::generate().public_hex(),
         })
         .unwrap();
         wire.flush().unwrap();
@@ -1872,13 +1935,23 @@ mod tests {
     }
     /// A raw client speaking the protocol by hand.
     fn handshake(host: &Session, nonce: Option<String>) -> (Wire, u32, Option<Challenge>) {
+        let (wire, id, challenge, _) = handshake_kx(host, nonce);
+        (wire, id, challenge)
+    }
+    /// Like `handshake`, and also the connection's two X25519 keys.
+    fn handshake_kx(
+        host: &Session,
+        nonce: Option<String>,
+    ) -> (Wire, u32, Option<Challenge>, (String, String)) {
         let mut wire = Wire::new(TcpStream::connect(host.address).unwrap()).unwrap();
+        let mut exchange = Some(secure::Exchange::generate());
         wire.queue(&Message::Hello {
             version: VERSION,
             name: "Raw".into(),
             resources: None,
             nonce,
             traffic: false,
+            kx: exchange.as_ref().unwrap().public_hex(),
         })
         .unwrap();
         wire.flush().unwrap();
@@ -1886,14 +1959,20 @@ mod tests {
         wait(|| {
             host.update(Pose::default());
             for message in wire.read().unwrap() {
-                if let Message::Welcome { id, challenge, .. } = message {
-                    welcome = Some((id, challenge));
+                if let Message::Welcome {
+                    id, challenge, kx, ..
+                } = message
+                {
+                    let exchange = exchange.take().unwrap();
+                    let client_kx = exchange.public_hex();
+                    wire.keys = exchange.finish(&kx, true);
+                    welcome = Some((id, challenge, (client_kx, kx)));
                 }
             }
             welcome.is_some()
         });
-        let (id, challenge) = welcome.unwrap();
-        (wire, id, challenge)
+        let (id, challenge, kx) = welcome.unwrap();
+        (wire, id, challenge, kx)
     }
     fn closed(host: &Session, wire: &mut Wire) {
         wait(|| {
@@ -1911,13 +1990,26 @@ mod tests {
 
         // An honest answer, recorded by an eavesdropper.
         let client = identity::nonce();
-        let (mut wire, id, challenge) = handshake(&host, Some(client.clone()));
+        let (mut wire, id, challenge, (client_kx, server_kx)) =
+            handshake_kx(&host, Some(client.clone()));
         let challenge = challenge.expect("signed challenge");
         assert!(identity::verify_welcome(
             &challenge.server_key,
             &client,
             &challenge.nonce,
             id,
+            &client_kx,
+            &server_kx,
+            &challenge.proof
+        ));
+        // A middleman who swaps in their own key breaks the signature.
+        assert!(!identity::verify_welcome(
+            &challenge.server_key,
+            &client,
+            &challenge.nonce,
+            id,
+            &secure::Exchange::generate().public_hex(),
+            &server_kx,
             &challenge.proof
         ));
         let (key, signature) = identity::sign_auth(
@@ -2220,6 +2312,7 @@ mod tests {
             salt: String::new(),
             challenge: None,
             traffic: false,
+            kx: String::new(),
         })
         .unwrap();
         let mut frame = (data.len() as u32).to_le_bytes().to_vec();
@@ -2606,6 +2699,7 @@ mod tests {
                 resources: None,
                 nonce: None,
                 traffic: false,
+                kx: String::new(),
             })
             .unwrap();
         intruder.flush().unwrap();
@@ -2664,6 +2758,72 @@ mod tests {
         server.drop_player(id, "Kicked by admin");
         wait(|| report(&guest).status.contains("Kicked by admin"));
         wait(|| report(&server).peers.is_empty());
+    }
+    #[test]
+    fn game_traffic_is_encrypted_on_the_wire() {
+        let server =
+            Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
+        // A middle box that records every byte in both directions.
+        let proxy = TcpListener::bind(address()).unwrap();
+        let proxy_address = proxy.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let target = server.address;
+        let record = seen.clone();
+        thread::spawn(move || {
+            let (game, _) = proxy.accept().unwrap();
+            let host = TcpStream::connect(target).unwrap();
+            for (mut from, mut to) in [
+                (game.try_clone().unwrap(), host.try_clone().unwrap()),
+                (host, game),
+            ] {
+                let record = record.clone();
+                thread::spawn(move || {
+                    let mut buffer = [0_u8; 4096];
+                    while let Ok(n @ 1..) = from.read(&mut buffer) {
+                        record.lock().unwrap().extend(&buffer[..n]);
+                        if to.write_all(&buffer[..n]).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        let guest = Session::join(proxy_address, "Sniffed").unwrap();
+        wait(|| report(&guest).connected && report(&server).peers.len() == 1);
+        guest
+            .trigger(
+                None,
+                "chat:messageEntered",
+                r#"["Sniffed","my-secret-words"]"#,
+            )
+            .unwrap();
+        let mut received = Vec::new();
+        wait(|| {
+            report(&guest);
+            received.extend(server.events());
+            !received.is_empty()
+        });
+        assert!(received[0].payload.contains("my-secret-words"));
+        let id = report(&server).peers[0].id;
+        server
+            .trigger(Some(id), "chat:addMessage", r#"["server-reply-words"]"#)
+            .unwrap();
+        let mut delivered = Vec::new();
+        wait(|| {
+            report(&server);
+            report(&guest);
+            delivered.extend(guest.events());
+            !delivered.is_empty()
+        });
+        let bytes = String::from_utf8_lossy(&seen.lock().unwrap()).into_owned();
+        // The handshake is readable; nothing after it is.
+        assert!(bytes.contains("Welcome"));
+        for secret in ["my-secret-words", "server-reply-words", "Snapshot", "Pose"] {
+            assert!(
+                !bytes.contains(secret),
+                "{secret} crossed the wire in the clear"
+            );
+        }
     }
     #[test]
     fn full_servers_queue_players_in_order_and_let_them_in() {

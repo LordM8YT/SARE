@@ -49,6 +49,9 @@ shared world.
 6. **Encryption.** Encrypt every connection after the handshake with a
    standard protocol (Noise with X25519 and ChaCha20-Poly1305 via an audited
    crate), keyed to the server key players already verify.
+   *Done (protocol 9):* X25519 + ChaCha20-Poly1305 (dalek and RustCrypto
+   crates) per connection, both keys signed by the server key. Not full
+   Noise; worth an outside review before big public servers.
 7. **Server-only spawning and movement checks.** Speed checks done:
    `sv_movementChecks warn|kick|off` catches sustained speed above 25 m/s on
    foot or 110 m/s in a car, logs it, tells staff and (in `kick`) kicks after
