@@ -634,11 +634,11 @@ pub fn apply_card(shared: &Shared, session: &sa_net::Session) {
         let state = shared.borrow();
         let get = |name: &str| state.convar(name).unwrap_or_default();
         sa_net::ServerCard::new(
-            &get("sv_projectDesc"),
-            &get("tags"),
-            &get("locale"),
-            &get("sv_rules"),
-            &get("sv_discord"),
+            get("sv_projectDesc"),
+            get("tags"),
+            get("locale"),
+            get("sv_rules"),
+            get("sv_discord"),
         )
     };
     session.set_card(Some(card));

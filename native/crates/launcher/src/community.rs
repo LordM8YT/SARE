@@ -41,7 +41,7 @@ pub enum Status {
     Online {
         /// The resolved address the game connects to.
         address: SocketAddr,
-        info: sa_net::ServerInfo,
+        info: Box<sa_net::ServerInfo>,
         ping: Duration,
     },
     Offline(String),
@@ -121,8 +121,8 @@ pub fn probe(entry: &Entry) -> Status {
     let start = Instant::now();
     match sa_net::query(address) {
         Ok(info) => Status::Online {
+            info: Box::new(info),
             address,
-            info,
             ping: start.elapsed(),
         },
         Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
