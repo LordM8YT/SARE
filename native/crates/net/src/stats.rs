@@ -1,13 +1,23 @@
-//! Live SARE numbers for the community: how many players are online, how many
-//! play on a server and on how many different servers. The directory counts
-//! them from the heartbeats it already gets (`directory.rs`) and keeps only
-//! the totals: no names, codes or server addresses leave this module.
+//! Live SARE numbers for the community.
+//!
+//! Servers announce themselves to the directory about once a minute
+//! (`POST /v1/servers/announce`, sent by sa-server unless `sv_master1 ""`).
+//! The directory then asks the server itself for its name and players on
+//! the address the announcement came from (`crate::query`), so only real
+//! SARE servers are counted and the numbers come from the server. Players
+//! are counted from the heartbeats SARE Client already sends
+//! (`directory.rs`). Server addresses and player names never leave this
+//! module: only totals and the names of servers that answered.
 //!
 //! With a Discord webhook set (`SARE_DISCORD_STATS_WEBHOOK`), the official
 //! directory keeps one message in that channel up to date with these numbers
 //! and a 24-hour history (docs/sare-directory.md#discord-stats).
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::{
+    collections::{HashMap, VecDeque},
+    net::{IpAddr, SocketAddr},
+    time::{Duration, Instant},
+};
 
 /// One count of everyone online, taken by the directory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -20,6 +30,131 @@ pub struct Snapshot {
     pub on_servers: usize,
     /// Different server addresses those players are on.
     pub servers: usize,
+    /// Servers that announced themselves lately.
+    pub servers_online: usize,
+    /// Of those, servers the directory could reach (players can join them
+    /// from the internet).
+    pub servers_reachable: usize,
+    /// Players on the reachable servers, as the servers report it.
+    pub server_players: usize,
+}
+
+/// A server that announced itself.
+struct Listed {
+    /// What it answered; `None` when it could not be reached.
+    info: Option<crate::ServerInfo>,
+    seen: Instant,
+}
+/// One line of the top servers list.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ServerLine {
+    pub name: String,
+    pub players: usize,
+    pub capacity: usize,
+    /// The world it plays, if it says.
+    pub world: Option<String>,
+}
+
+/// Servers send an announcement about this often.
+pub const ANNOUNCE_EVERY: Duration = Duration::from_secs(60);
+/// A server counts this long after its last announcement.
+const LISTED_FOR: Duration = Duration::from_secs(150);
+/// Announcements closer together than this reuse the last check.
+const RECHECK_AFTER: Duration = Duration::from_secs(45);
+const MAX_PER_IP: usize = 8;
+const MAX_SERVERS: usize = 5000;
+
+/// The servers that announced themselves, in memory.
+#[derive(Default)]
+pub struct ServerBook {
+    servers: HashMap<SocketAddr, Listed>,
+}
+impl ServerBook {
+    fn sweep(&mut self) {
+        self.servers.retain(|_, s| s.seen.elapsed() < LISTED_FOR);
+    }
+    /// What the last check of `address` found, when it was recent enough to
+    /// reuse: `Some(reachable)`.
+    pub fn recent(&self, address: SocketAddr) -> Option<bool> {
+        let listed = self.servers.get(&address)?;
+        if listed.seen.elapsed() >= RECHECK_AFTER {
+            return None;
+        }
+        Some(listed.info.is_some())
+    }
+    /// Whether a new server at `address` may be added.
+    pub fn admit(&mut self, address: SocketAddr) -> Result<(), &'static str> {
+        self.sweep();
+        if self.servers.contains_key(&address) {
+            return Ok(());
+        }
+        let ip: IpAddr = address.ip();
+        if self.servers.keys().filter(|a| a.ip() == ip).count() >= MAX_PER_IP {
+            return Err("Too many servers on this address");
+        }
+        if self.servers.len() >= MAX_SERVERS {
+            return Err("The directory is full; try again later");
+        }
+        Ok(())
+    }
+    /// Record a check of `address`: what the server answered, if anything.
+    pub fn record(&mut self, address: SocketAddr, info: Option<crate::ServerInfo>) {
+        self.servers.insert(
+            address,
+            Listed {
+                info,
+                seen: Instant::now(),
+            },
+        );
+    }
+    fn live(&self) -> impl Iterator<Item = &Listed> {
+        self.servers
+            .values()
+            .filter(|s| s.seen.elapsed() < LISTED_FOR)
+    }
+    /// Add the server totals to `snapshot`.
+    pub fn count(&self, snapshot: &mut Snapshot) {
+        for listed in self.live() {
+            snapshot.servers_online += 1;
+            if let Some(info) = &listed.info {
+                snapshot.servers_reachable += 1;
+                snapshot.server_players += info.players;
+            }
+        }
+    }
+    /// The reachable servers with the most players, at most `n`.
+    pub fn top(&self, n: usize) -> Vec<ServerLine> {
+        let mut lines: Vec<ServerLine> = self
+            .live()
+            .filter_map(|s| s.info.as_ref())
+            .map(|info| ServerLine {
+                name: info.name.clone(),
+                players: info.players,
+                capacity: info.capacity,
+                world: info.content_pack.clone(),
+            })
+            .collect();
+        lines.sort_by(|a, b| b.players.cmp(&a.players).then_with(|| a.name.cmp(&b.name)));
+        lines.truncate(n);
+        lines
+    }
+}
+
+/// `text` safe to show in a Discord message: one line, no formatting or
+/// links, at most `max` characters.
+fn discord_text(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in text.chars().filter(|c| !c.is_control()).take(max) {
+        if "\\*_~`|>#[]()<@:-".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    if out.trim().is_empty() {
+        "SARE Server".into()
+    } else {
+        out
+    }
 }
 
 /// How often a sample is kept, and for how long.
@@ -43,22 +178,27 @@ impl History {
             self.samples.pop_front();
         }
     }
-    /// The most players online at once, and the most servers in use, over the
-    /// kept samples.
+    /// The most players online at once, and the most servers online, over
+    /// the kept samples.
     pub fn peak(&self) -> (usize, usize) {
         self.samples.iter().fold((0, 0), |(p, s), (_, snap)| {
-            (p.max(snap.online), s.max(snap.servers))
+            (p.max(snap.online), s.max(snap.servers_online))
         })
     }
-    /// Players online per hour for the last `hours` hours, oldest first:
-    /// the most seen in each hour, `None` for hours with no sample.
-    pub fn hourly(&self, now: u64, hours: usize) -> Vec<Option<usize>> {
+    /// `value` of the samples per hour for the last `hours` hours, oldest
+    /// first: the most seen in each hour, `None` for hours with no sample.
+    pub fn hourly(
+        &self,
+        now: u64,
+        hours: usize,
+        value: impl Fn(&Snapshot) -> usize,
+    ) -> Vec<Option<usize>> {
         let mut out = vec![None; hours];
         for (at, snap) in &self.samples {
             let ago = (now.saturating_sub(*at) / 3600) as usize;
             if ago < hours {
                 let slot = &mut out[hours - 1 - ago];
-                *slot = Some(slot.unwrap_or(0).max(snap.online));
+                *slot = Some(slot.unwrap_or(0).max(value(snap)));
             }
         }
         out
@@ -85,36 +225,75 @@ pub fn sparkline(values: &[Option<usize>]) -> String {
         .collect()
 }
 
-/// The Discord message: one embed with the numbers. `now` is Unix seconds.
-pub fn discord_message(now_snap: &Snapshot, history: &History, now: u64) -> serde_json::Value {
+/// The Discord message: one embed with the numbers and the top servers.
+/// `now` is Unix seconds.
+pub fn discord_message(
+    snap: &Snapshot,
+    top: &[ServerLine],
+    history: &History,
+    now: u64,
+) -> serde_json::Value {
     let (peak_players, peak_servers) = history.peak();
-    let hours = history.hourly(now, 24);
     let span_hours = history.span(now).div_ceil(3600).clamp(1, 24);
-    let field = |name: &str, value: String| serde_json::json!({ "name": name, "value": value, "inline": true });
+    let field = |name: &str, value: String, inline: bool| serde_json::json!({ "name": name, "value": value, "inline": inline });
+    let servers = if snap.servers_online == snap.servers_reachable {
+        snap.servers_online.to_string()
+    } else {
+        format!(
+            "{} ({} open to the internet)",
+            snap.servers_online, snap.servers_reachable
+        )
+    };
+    let top_text = if top.is_empty() {
+        "No public servers right now.".to_string()
+    } else {
+        top.iter()
+            .map(|s| {
+                let world = s
+                    .world
+                    .as_deref()
+                    .map(|w| format!(" · {}", discord_text(w, 32)))
+                    .unwrap_or_default();
+                format!(
+                    "**{}** · {}/{}{world}",
+                    discord_text(&s.name, 32),
+                    s.players,
+                    s.capacity
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let servers_day = history.hourly(now, 24, |s| s.servers_online);
+    let players_day = history.hourly(now, 24, |s| s.online);
     serde_json::json!({
-        // Never ping anyone, whatever the text says.
+        // Never ping anyone, whatever a server name says.
         "allowed_mentions": { "parse": [] },
         "embeds": [{
             "title": "📊 SARE right now",
             "color": 0x2f9e6e,
             "fields": [
-                field("🟢 Players online", now_snap.online.to_string()),
-                field("🎮 In a world", now_snap.playing.to_string()),
-                field("🌐 On servers", now_snap.on_servers.to_string()),
-                field("🖥️ Servers in use", now_snap.servers.to_string()),
+                field("🖥️ Servers online", servers, true),
+                field("👥 Players on servers", snap.server_players.to_string(), true),
+                field("🟢 Players in SARE", snap.online.to_string(), true),
                 field(
                     &format!("🏆 Peak ({span_hours} h)"),
-                    format!("{peak_players} players, {peak_servers} servers"),
+                    format!("{peak_servers} servers, {peak_players} players"),
+                    false,
                 ),
-                {
-                    "name": "📈 Players, last 24 hours",
-                    "value": format!("`{}`", sparkline(&hours)),
-                    "inline": false,
-                },
+                field("🔥 Top servers", top_text, false),
+                field(
+                    "📈 Last 24 hours",
+                    format!(
+                        "Servers `{}`\nPlayers `{}`",
+                        sparkline(&servers_day),
+                        sparkline(&players_day)
+                    ),
+                    false,
+                ),
             ],
             "footer": {
-                "text": "Counted from open SARE Clients. Private and LAN games \
-                         count as players but not as servers. Updates every 5 minutes."
+                "text": "Servers announce themselves to the SARE directory (sv_master1 \"\" hides one). Updates every 5 minutes."
             },
             "timestamp": rfc3339(now),
         }],
@@ -245,6 +424,9 @@ mod tests {
             playing: online,
             on_servers: online,
             servers,
+            servers_online: servers,
+            servers_reachable: servers,
+            server_players: online,
         }
     }
 
@@ -270,7 +452,7 @@ mod tests {
         history.record(now - 2 * 3600 + 20, snap(5, 0));
         history.record(now, snap(4, 0));
         assert_eq!(
-            history.hourly(now, 4),
+            history.hourly(now, 4, |s| s.online),
             vec![None, Some(2), Some(7), Some(4)]
         );
     }
@@ -289,12 +471,67 @@ mod tests {
         assert_eq!(rfc3339(now), "2026-12-18T20:07:01Z");
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
         history.record(now, snap(12, 3));
-        let message = discord_message(&snap(12, 3), &history, now);
+        let top = [ServerLine {
+            name: "@everyone *Fjord* [RP](x)".into(),
+            players: 5,
+            capacity: 32,
+            world: Some("Fjordvik".into()),
+        }];
+        let message = discord_message(&snap(12, 3), &top, &history, now);
         assert_eq!(message["allowed_mentions"]["parse"], serde_json::json!([]));
         let fields = message["embeds"][0]["fields"].as_array().unwrap();
-        assert_eq!(fields[0]["value"], "12");
-        assert_eq!(fields[3]["value"], "3");
-        assert_eq!(fields[4]["value"], "12 players, 3 servers");
+        assert_eq!(fields[0]["value"], "3");
+        assert_eq!(fields[1]["value"], "12");
+        assert_eq!(fields[3]["value"], "3 servers, 12 players");
+        assert_eq!(
+            fields[4]["value"],
+            "**\\@everyone \\*Fjord\\* \\[RP\\]\\(x\\)** · 5/32 · Fjordvik"
+        );
+    }
+
+    fn info(name: &str, players: usize) -> crate::ServerInfo {
+        crate::ServerInfo {
+            name: name.into(),
+            players,
+            capacity: 32,
+            version: crate::VERSION,
+            content_pack: None,
+            card: None,
+        }
+    }
+
+    #[test]
+    fn the_server_book_counts_checks_and_caps_each_address() {
+        let mut book = ServerBook::default();
+        let a: SocketAddr = "198.51.100.1:7777".parse().unwrap();
+        let b: SocketAddr = "198.51.100.1:7778".parse().unwrap();
+        let c: SocketAddr = "198.51.100.2:7777".parse().unwrap();
+        assert_eq!(book.recent(a), None);
+        book.record(a, Some(info("Small", 2)));
+        book.record(b, Some(info("Big", 9)));
+        book.record(c, None);
+        // Announcing again right away reuses the check.
+        assert_eq!(book.recent(a), Some(true));
+        assert_eq!(book.recent(c), Some(false));
+        let mut snap = Snapshot::default();
+        book.count(&mut snap);
+        assert_eq!(
+            (
+                snap.servers_online,
+                snap.servers_reachable,
+                snap.server_players
+            ),
+            (3, 2, 11)
+        );
+        let top = book.top(1);
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].name, "Big");
+        for port in 1..=6 {
+            book.record(SocketAddr::new(a.ip(), port), None);
+        }
+        assert!(book.admit(a).is_ok(), "a known server is always let back");
+        assert!(book.admit(SocketAddr::new(a.ip(), 9000)).is_err());
+        assert!(book.admit(SocketAddr::new(c.ip(), 9000)).is_ok());
     }
 
     #[cfg(feature = "directory")]

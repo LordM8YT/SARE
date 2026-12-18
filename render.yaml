@@ -42,3 +42,7 @@ services:
         sync: false
       - key: SARE_DISCORD_STATS_MESSAGE
         sync: false
+      # Render's proxy sits in front: read announcing servers' addresses
+      # from its headers.
+      - key: SARE_BEHIND_PROXY
+        value: "1"

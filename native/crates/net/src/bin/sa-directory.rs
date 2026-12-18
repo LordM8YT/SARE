@@ -28,7 +28,9 @@
 //! `SARE_DISCORD_STATS_WEBHOOK` set to a Discord webhook URL, one message in
 //! that channel shows them and is edited every five minutes;
 //! `SARE_DISCORD_STATS_MESSAGE` is that message's id, to keep editing the
-//! same message after a restart.
+//! same message after a restart. Servers announce themselves at
+//! `POST /v1/servers/announce`; set `SARE_BEHIND_PROXY=1` when a reverse
+//! proxy (Render) sits in front, so their address is read from its headers.
 fn main() -> std::io::Result<()> {
     let address = std::env::args().nth(1).unwrap_or_else(|| {
         match std::env::var("PORT").ok().filter(|p| !p.trim().is_empty()) {
@@ -120,5 +122,10 @@ fn main() -> std::io::Result<()> {
             None
         }
     };
-    sa_net::directory::serve_official(listener, worlds, market, discord)
+    // Render sets RENDER=true in its services.
+    let behind_proxy = match var("SARE_BEHIND_PROXY") {
+        Some(v) => v.trim() != "0",
+        None => var("RENDER").is_some_and(|v| v.trim() == "true"),
+    };
+    sa_net::directory::serve_official(listener, worlds, market, discord, behind_proxy)
 }

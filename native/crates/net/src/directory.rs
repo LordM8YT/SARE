@@ -276,6 +276,7 @@ fn unix_now() -> u64 {
 fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    let peer = stream.peer_addr()?.ip();
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut head = (&mut reader).take(8 * 1024);
     let mut line = String::new();
@@ -284,6 +285,7 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let mut length = 0_usize;
     let mut stripe_signature = String::new();
+    let mut client_ip_header: Option<std::net::IpAddr> = None;
     loop {
         let mut header = String::new();
         if head.read_line(&mut header)? == 0 || header.trim().is_empty() {
@@ -294,6 +296,16 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
                 length = value.trim().parse().unwrap_or(usize::MAX);
             } else if name.trim().eq_ignore_ascii_case("stripe-signature") {
                 stripe_signature = value.trim().to_owned();
+            } else if state.behind_proxy
+                && (name.trim().eq_ignore_ascii_case("true-client-ip")
+                    || (client_ip_header.is_none()
+                        && name.trim().eq_ignore_ascii_case("x-forwarded-for")))
+            {
+                // The proxy's view of the caller: Cloudflare's True-Client-IP,
+                // else the first X-Forwarded-For entry.
+                if let Some(ip) = value.split(',').next().and_then(|v| v.trim().parse().ok()) {
+                    client_ip_header = Some(ip);
+                }
             }
         }
     }
@@ -313,17 +325,43 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
             )
         }
         ("GET", "/v1/stats") => {
-            let now = state.directory.lock().unwrap().snapshot();
+            let now = state.snapshot();
             let (peak_online, peak_servers) = state.stats.lock().unwrap().peak();
             (
                 "200 OK",
                 serde_json::json!({
                     "now": now,
-                    "peak_24h": { "online": peak_online.max(now.online), "servers": peak_servers.max(now.servers) },
+                    "peak_24h": {
+                        "online": peak_online.max(now.online),
+                        "servers": peak_servers.max(now.servers_online),
+                    },
                 })
                 .to_string(),
             )
         }
+        ("POST", "/v1/servers/announce") if length <= 1024 => {
+            let mut data = vec![0; length];
+            reader.read_exact(&mut data)?;
+            let ip = client_ip_header.unwrap_or(peer);
+            match serde_json::from_slice::<Announce>(&data) {
+                Ok(announce) if announce.port != 0 => {
+                    let address = SocketAddr::new(ip, announce.port);
+                    match announce_server(state, address) {
+                        Ok(reachable) => (
+                            "200 OK",
+                            serde_json::json!({
+                                "address": address.to_string(),
+                                "reachable": reachable,
+                            })
+                            .to_string(),
+                        ),
+                        Err(e) => error("429 Too Many Requests", e.into()),
+                    }
+                }
+                _ => error("400 Bad Request", "Invalid announcement".into()),
+            }
+        }
+        ("POST", "/v1/servers/announce") => ("413 Payload Too Large", "{}".into()),
         ("POST", "/v1/heartbeat") if length <= MAX_BODY => {
             let mut data = vec![0; length];
             reader.read_exact(&mut data)?;
@@ -504,9 +542,41 @@ fn receive_world(
     result
 }
 
+/// What a server sends to be counted: the port players join on. The
+/// address is the one the announcement came from.
+#[derive(Serialize, Deserialize)]
+pub struct Announce {
+    pub port: u16,
+}
+/// Check the announced server by asking it for its info, unless it was
+/// checked moments ago, and record it. Returns whether it answered.
+fn announce_server(state: &State, address: SocketAddr) -> Result<bool, &'static str> {
+    {
+        let mut servers = state.servers.lock().unwrap();
+        if let Some(reachable) = servers.recent(address) {
+            return Ok(reachable);
+        }
+        servers.admit(address)?;
+    }
+    // Asked without holding the lock: a slow server must not stall others.
+    let info = crate::query(address).ok().map(|mut info| {
+        info.name = clean_name(&info.name);
+        info.card = None;
+        info
+    });
+    let reachable = info.is_some();
+    state.servers.lock().unwrap().record(address, info);
+    Ok(reachable)
+}
+
 /// What the HTTP service shares between requests.
 struct State {
     directory: Mutex<Directory>,
+    /// Servers that announced themselves.
+    servers: Mutex<crate::stats::ServerBook>,
+    /// Behind a reverse proxy (Render): take the caller's address from its
+    /// headers.
+    behind_proxy: bool,
     /// Samples for the community stats (`GET /v1/stats`, Discord).
     stats: Mutex<crate::stats::History>,
     #[cfg(feature = "directory")]
@@ -515,6 +585,11 @@ struct State {
     market: Option<crate::market::Market>,
 }
 impl State {
+    fn snapshot(&self) -> crate::stats::Snapshot {
+        let mut snapshot = self.directory.lock().unwrap().snapshot();
+        self.servers.lock().unwrap().count(&mut snapshot);
+        snapshot
+    }
     fn publishing(&self) -> bool {
         #[cfg(feature = "directory")]
         return self.worlds.is_some();
@@ -547,6 +622,8 @@ pub fn serve(listener: TcpListener) -> io::Result<()> {
         listener,
         State {
             directory: Mutex::default(),
+            servers: Mutex::default(),
+            behind_proxy: false,
             stats: Mutex::default(),
             #[cfg(feature = "directory")]
             worlds: None,
@@ -568,19 +645,23 @@ pub fn serve_with(
     worlds: Option<crate::worlds::Worlds>,
     market: Option<crate::market::Market>,
 ) -> io::Result<()> {
-    serve_official(listener, worlds, market, None)
+    serve_official(listener, worlds, market, None, false)
 }
 /// Run the directory like [`serve_with`], and keep the community stats
 /// message in a Discord channel up to date when `discord` is set.
+/// `behind_proxy`: take callers' addresses from the reverse proxy's headers.
 #[cfg(feature = "directory")]
 pub fn serve_official(
     listener: TcpListener,
     worlds: Option<crate::worlds::Worlds>,
     market: Option<crate::market::Market>,
     discord: Option<crate::stats::DiscordWebhook>,
+    behind_proxy: bool,
 ) -> io::Result<()> {
     let state = Arc::new(State {
         directory: Mutex::default(),
+        servers: Mutex::default(),
+        behind_proxy,
         stats: Mutex::default(),
         worlds,
         market,
@@ -598,13 +679,14 @@ fn sample_stats(state: &State, mut discord: Option<crate::stats::DiscordWebhook>
     loop {
         std::thread::sleep(every);
         let now = unix_now();
-        let snapshot = state.directory.lock().unwrap().snapshot();
+        let snapshot = state.snapshot();
+        let top = state.servers.lock().unwrap().top(10);
         let message = {
             let mut history = state.stats.lock().unwrap();
             history.record(now, snapshot);
             discord
                 .is_some()
-                .then(|| crate::stats::discord_message(&snapshot, &history, now))
+                .then(|| crate::stats::discord_message(&snapshot, &top, &history, now))
         };
         if let (Some(hook), Some(message)) = (&mut discord, message) {
             if let Err(e) = hook.update(&message) {
@@ -806,6 +888,51 @@ mod tests {
         });
         directory.heartbeat(&sign(&c, &idle), now).unwrap();
         assert_eq!(directory.snapshot().servers, 2);
+    }
+
+    #[test]
+    fn announced_servers_are_checked_and_counted() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || serve(listener));
+        let post = |port: u16| {
+            let body = format!("{{\"port\":{port}}}");
+            let mut stream = TcpStream::connect(address).unwrap();
+            write!(
+                stream,
+                "POST /v1/servers/announce HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        };
+        let mut share = crate::resources::Share::default();
+        share.manifest.content_pack = Some("fjordvik".into());
+        let host = crate::Session::dedicated_resources(
+            "127.0.0.1:0".parse().unwrap(),
+            "Fjordvik RP",
+            share,
+        )
+        .unwrap();
+        let response = post(host.address.port());
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("\"reachable\":true"), "{response}");
+        // Nothing listens here: counted, but not reachable.
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        assert!(post(port).contains("\"reachable\":false"));
+        assert!(post(0).starts_with("HTTP/1.1 400"));
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(stream, "GET /v1/stats HTTP/1.1\r\n\r\n").unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(response.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["now"]["servers_online"], 2, "{body}");
+        assert_eq!(body["now"]["servers_reachable"], 1, "{body}");
     }
 
     #[test]
