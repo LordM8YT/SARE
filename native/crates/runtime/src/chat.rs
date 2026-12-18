@@ -35,6 +35,41 @@ pub struct Chat {
     history: Vec<String>,
     history_index: Option<usize>,
     pub submitted: Vec<Submitted>,
+    /// Players whose chat this player hides, by session ID (/block).
+    pub blocked: std::collections::HashSet<u32>,
+    /// Hide swear words in messages (Settings::chat_filter).
+    pub filter: bool,
+}
+
+/// Swear words hidden by the chat filter, matched at the start of a word
+/// (so "fucking" is hidden too) without regard to case.
+const SWEAR_WORDS: &[&str] = &[
+    "fuck", "shit", "cunt", "bitch", "bastard", "asshole", "pussy", "whore", "slut", "faen",
+    "helvete", "jævl", "javl", "fitte", "kuk",
+];
+/// Replaces swear words with asterisks of the same length.
+pub fn filter_words(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        let lower = word.to_lowercase();
+        if SWEAR_WORDS.iter().any(|w| lower.starts_with(w)) {
+            out.extend(std::iter::repeat_n('*', word.chars().count()));
+        } else {
+            out.push_str(word);
+        }
+        word.clear();
+    };
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
 }
 
 fn color(value: &Json) -> Color32 {
@@ -69,6 +104,12 @@ fn text(value: &Json) -> String {
 }
 
 impl Chat {
+    pub fn with_filter(filter: bool) -> Self {
+        Self {
+            filter,
+            ..Self::default()
+        }
+    }
     pub fn active(&self) -> bool {
         self.open || self.console_open
     }
@@ -93,6 +134,13 @@ impl Chat {
         self.log.push_back(line.into());
     }
     pub fn add_message(&mut self, author: &str, body: &str, color: Color32) {
+        let filtered;
+        let body = if self.filter {
+            filtered = filter_words(body);
+            filtered.as_str()
+        } else {
+            body
+        };
         if self.messages.len() >= MAX_MESSAGES {
             self.messages.pop_front();
         }
@@ -117,6 +165,12 @@ impl Chat {
         let first = args.first().unwrap_or(&Json::Null);
         match name {
             "chat:addMessage" => {
+                // The chat resources name the sending player; a blocked
+                // player's messages never show.
+                let sender = first["sender"].as_u64().and_then(|s| u32::try_from(s).ok());
+                if sender.is_some_and(|s| self.blocked.contains(&s)) {
+                    return true;
+                }
                 let (colour, parts) = if first.is_object() {
                     let parts: Vec<String> = first["args"]
                         .as_array()
@@ -390,6 +444,32 @@ mod tests {
         chat.handle_event("chat:clear", &[]);
         assert!(chat.messages.is_empty());
         assert!(!chat.handle_event("other:event", &[]));
+        // A blocked player's messages are dropped; others still show.
+        chat.blocked.insert(7);
+        let before = chat.messages.len();
+        chat.handle_event(
+            "chat:addMessage",
+            &[serde_json::json!({"sender":7,"args":["Troll","spam"]})],
+        );
+        assert_eq!(chat.messages.len(), before);
+        chat.handle_event(
+            "chat:addMessage",
+            &[serde_json::json!({"sender":8,"args":["Friend","hei"]})],
+        );
+        assert_eq!(chat.messages.len(), before + 1);
+        chat.filter = true;
+        chat.handle_event(
+            "chat:addMessage",
+            &[serde_json::json!({"args":["Bob","What the FUCKING hell, Scunthorpe"]})],
+        );
+        assert_eq!(
+            chat.messages.back().unwrap().text,
+            "What the ******* hell, Scunthorpe"
+        );
+        assert_eq!(
+            filter_words("faen, dette er jævlig bra"),
+            "****, dette er ****** bra"
+        );
         chat.submit("hello".into());
         chat.submit("/respawn now".into());
         assert_eq!(

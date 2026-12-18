@@ -1064,6 +1064,7 @@ impl State {
             .collect::<Vec<_>>();
         let mut menu = menu::Menu::new(&gui_context, Vec::new());
         menu.settings = startup_settings;
+        let chat_filter = menu.settings.chat_filter;
         let gpu = adapter.get_info();
         let integrated_gpu = matches!(
             gpu.device_type,
@@ -1235,7 +1236,7 @@ impl State {
             map_spawns: Vec::new(),
             pickups: pickups::Pickups::default(),
             car_ids: std::collections::HashMap::new(),
-            chat: chat::Chat::default(),
+            chat: chat::Chat::with_filter(chat_filter),
             scripts: sa_lua::client::Host::new(),
             script_peers: Vec::new(),
             script_local_id: 0,

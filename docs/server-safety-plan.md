@@ -36,9 +36,10 @@ shared world.
    ban, mute and warn, reports, the moderation log, the console, resource
    restarts, and restarts with chat warnings (`restart_in`). Every server
    also gets an in-game `/staff` menu (Home) with reports and moderation.
-4. **Player-side safety in the client.** Block or mute a player just for
-   yourself, report from the player list (no ID typing), and an optional
-   chat filter.
+4. **Player-side safety in the client** (done). `/players` lists IDs,
+   `/block <id>` and `/unblock <id>` hide a player's chat just for you this
+   session (chat messages now carry their `sender`), and `/chatfilter` hides
+   swear words (saved in settings).
 
 ### Stop cheating
 

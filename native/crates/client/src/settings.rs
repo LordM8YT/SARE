@@ -118,6 +118,8 @@ pub struct Settings {
     pub police: bool,
     /// How heavily Build Mode draws while editing.
     pub editor_performance: EditorPerformance,
+    /// Hide swear words in other players' chat messages (/chatfilter).
+    pub chat_filter: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -163,6 +165,7 @@ impl Default for Settings {
             rigid_cars: false,
             police: true,
             editor_performance: EditorPerformance::Auto,
+            chat_filter: false,
         }
     }
 }

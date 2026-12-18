@@ -28,11 +28,12 @@ end
 
 local function sendNear(src, radius, color, author, text)
   for _, id in ipairs(RP.PlayersNear(src, radius)) do
-    TriggerClientEvent('chat:addMessage', id, { color = color, multiline = true, args = { author, text } })
+    TriggerClientEvent('chat:addMessage', id, { color = color, multiline = true, sender = src, args = { author, text } })
   end
 end
-local function sendAll(color, author, text)
-  TriggerClientEvent('chat:addMessage', -1, { color = color, multiline = true, args = { author, text } })
+-- `sender` lets players who blocked that player hide the message.
+local function sendAll(color, author, text, sender)
+  TriggerClientEvent('chat:addMessage', -1, { color = color, multiline = true, sender = sender, args = { author, text } })
 end
 
 -- Typing in chat without a command: the character says it out loud.
@@ -65,19 +66,19 @@ command('looc', function(src, text)
   sendNear(src, RPConfig.Chat.say, { 170, 170, 170 }, ('[LOOC] %s (%d)'):format(GetPlayerName(src), src), text)
 end)
 command('ooc', function(src, text)
-  sendAll({ 170, 170, 170 }, ('[OOC] %s (%d)'):format(GetPlayerName(src), src), text)
+  sendAll({ 170, 170, 170 }, ('[OOC] %s (%d)'):format(GetPlayerName(src), src), text, src)
 end)
 command('try', function(src, text)
   local result = math.random(2) == 1 and 'and succeeds' or 'and fails'
   RP.Me(src, ('tries to %s %s'):format(text, result))
 end)
 command('twt', function(src, text)
-  sendAll({ 90, 180, 255 }, ('Birdy @%s'):format(RP.Name(src):gsub(' ', '_')), text)
+  sendAll({ 90, 180, 255 }, ('Birdy @%s'):format(RP.Name(src):gsub(' ', '_')), text, src)
 end)
 command('ad', function(src, text)
   local player = Core.Functions.GetPlayer(src)
   if not player or not player.Functions.RemoveMoney('bank', RPConfig.Prices.advert, 'advert') then
     return RP.Notify(src, ('An advert costs $%d from your bank.'):format(RPConfig.Prices.advert), 'error', 'Adverts')
   end
-  sendAll({ 120, 220, 120 }, ('[Advert] %s'):format(RP.Name(src)), text)
+  sendAll({ 120, 220, 120 }, ('[Advert] %s'):format(RP.Name(src)), text, src)
 end)

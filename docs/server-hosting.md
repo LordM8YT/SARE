@@ -194,6 +194,11 @@ calls it off.
   the RP chat. Mutes follow the license, so rejoining does not clear them.
 - `/warn <id> <reason>` and `/warnings <id>`.
 - `/modlog`: the last moderation actions (also printed on the console).
+Players also have tools on their own game: `/players` lists IDs, `/block
+<id>` hides that player's chat for them this session, and `/chatfilter`
+hides swear words. Chat messages carry `sender = <player id>` for this; add
+it in your own chat resources so blocking works there too.
+
 - `/staff` (Home key): an in-game menu with open reports and every player,
   to warn, mute, kick or ban. The server checks each action against the ACL
   (`command.staff` plus the action's own command).

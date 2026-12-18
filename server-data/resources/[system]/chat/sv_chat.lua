@@ -23,7 +23,8 @@ AddEventHandler('_chat:messageEntered', function(author, color, message)
   end
   TriggerEvent('chatMessage', src, name, message)
   if not WasEventCanceled() then
-    TriggerClientEvent('chat:addMessage', -1, { color = { 255, 255, 255 }, multiline = true, args = { name, message } })
+    -- `sender` lets players who blocked this player hide the message.
+    TriggerClientEvent('chat:addMessage', -1, { color = { 255, 255, 255 }, multiline = true, sender = src, args = { name, message } })
     print(('%s: %s'):format(name, message))
   end
 end)

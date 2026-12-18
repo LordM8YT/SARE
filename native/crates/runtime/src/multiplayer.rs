@@ -336,6 +336,8 @@ impl State {
         }
     }
     pub(super) fn disconnect_network(&mut self) {
+        // Player IDs belong to one session.
+        self.chat.blocked.clear();
         self.leave_passenger();
         self.ride_request = None;
         self.ride_reply = None;
