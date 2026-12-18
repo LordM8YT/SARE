@@ -29,7 +29,9 @@ sandbox:
   250 ms, so an endless loop cannot freeze the game.
 - `LoadResourceFile` reads only files in the downloaded bundles.
 - `TriggerServerEvent` payloads are limited to 4 KiB, like other events.
-- `SetEntityCoords`/`SetEntityHeading` only move the local player.
+- `SetEntityCoords`/`SetEntityHeading` only move the local player. Teleport
+  players from the server instead (server `SetEntityCoords`): a jump the
+  server did not order is reported to staff as a possible teleport hack.
 
 ## Client API
 

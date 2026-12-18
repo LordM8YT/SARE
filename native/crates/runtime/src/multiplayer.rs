@@ -355,6 +355,8 @@ impl State {
         self.network_host = false;
         self.network_peer_ids.clear();
         self.pending_coords = None;
+        self.health = None;
+        self.dead = false;
         self.scripts.stop_all();
         self.script_peers.clear();
         self.server_entities = Default::default();

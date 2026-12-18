@@ -28,6 +28,24 @@ impl State {
                         self.pending_coords = Some([x, y, z]);
                     }
                 }
+                "__sare:health" => {
+                    if let (Some(health), Some(max)) = (number(0), number(1)) {
+                        self.health = Some((health.max(0.0), max.max(1.0)));
+                        if health <= 0.0 && !self.dead {
+                            self.dead = true;
+                            self.chat.add_message(
+                                "",
+                                "You died.",
+                                egui::Color32::from_rgb(220, 60, 60),
+                            );
+                        }
+                    }
+                }
+                "__sare:respawn" => {
+                    self.dead = false;
+                    self.driving = false;
+                    self.respawn();
+                }
                 "__sare:setHeading" => {
                     if let Some(heading) = number(0) {
                         self.yaw = heading.to_radians();

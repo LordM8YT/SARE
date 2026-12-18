@@ -4,6 +4,7 @@
 mod acl;
 mod bans;
 mod cfg;
+mod combat;
 mod console;
 mod db;
 mod entities;
@@ -499,6 +500,9 @@ fn pump(
             }
             continue;
         }
+        if combat::handle_event(shared, event.source, &event.name, &args) {
+            continue;
+        }
         if vehicles::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
@@ -508,6 +512,7 @@ fn pump(
         script::dispatch(shared, &event.name, event.source, &args, true);
     }
     script::tick(shared);
+    combat::tick(shared);
     world::tick(shared);
     vehicles::track(shared);
     script::replicate_entities(shared);

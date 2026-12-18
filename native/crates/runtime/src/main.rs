@@ -299,6 +299,11 @@ struct State {
     network_peer_ids: Vec<u32>,
     /// Server-requested position (`SetEntityCoords`), SA world coordinates.
     pending_coords: Option<[f32; 3]>,
+    /// Health and max health from a SARE server (server-owned); `None`
+    /// offline and on servers that never sent any.
+    health: Option<(f32, f32)>,
+    /// Dead on a server: no moving or shooting until it respawns us.
+    dead: bool,
     /// MTA map spawn points from the loaded resources, for `/spawns`.
     map_spawns: Vec<(String, [f32; 3])>,
     /// MTA map race pickups (nitro, repair, vehicle change) and the nitro tank.
@@ -1233,6 +1238,8 @@ impl State {
             network_host: false,
             network_peer_ids: Vec::new(),
             pending_coords: None,
+            health: None,
+            dead: false,
             map_spawns: Vec::new(),
             pickups: pickups::Pickups::default(),
             car_ids: std::collections::HashMap::new(),
@@ -1859,12 +1866,15 @@ impl State {
         );
         let right = Vec3::new(-self.yaw.cos(), 0.0, self.yaw.sin());
         let mut motion = Vec3::ZERO;
+        let alive = if self.dead { 0.0 } else { 1.0 };
         let forward_input = (self.gamepad.move_y + f32::from(self.keys.contains(&KeyCode::KeyW))
             - f32::from(self.keys.contains(&KeyCode::KeyS)))
-        .clamp(-1.0, 1.0);
+        .clamp(-1.0, 1.0)
+            * alive;
         let strafe_input = (self.gamepad.move_x + f32::from(self.keys.contains(&KeyCode::KeyD))
             - f32::from(self.keys.contains(&KeyCode::KeyA)))
-        .clamp(-1.0, 1.0);
+        .clamp(-1.0, 1.0)
+            * alive;
         motion += (forward * forward_input + right * strafe_input).clamp_length_max(1.0);
         motion.y += f32::from(self.keys.contains(&KeyCode::KeyE))
             - f32::from(self.keys.contains(&KeyCode::KeyQ));

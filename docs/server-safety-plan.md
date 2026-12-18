@@ -63,6 +63,13 @@ shared world.
 8. **Server-owned health, damage and weapons.** Games report hits; the
    server checks weapon, range, rate and line of sight before applying
    damage, with a script event that can cancel it.
+   *Done:* the server keeps health; `__sare:hit` reports are checked for
+   range, fire rate, both alive and same bucket, damage comes from the
+   server's own weapon table, `weaponDamageEvent` can cancel, deaths raise
+   `baseevents:onPlayerKilled`, and `sv_respawnTime` revives. *Later:* line
+   of sight (the server has no world collision yet), weapons owned by the
+   server (giving/taking guns), and kicking for teleports now that respawns
+   are known.
 
 ### Make it fun
 

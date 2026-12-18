@@ -1344,3 +1344,134 @@ fn whitelist_commands_save_and_reach_the_session() {
     drop(shared);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn server_owns_health_checks_hits_and_respawns_the_dead() {
+    let root = temp_root();
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "ensure chat",
+        "set sv_respawnTime 1",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let lua = shared.borrow().resources["chat"].lua.clone().unwrap();
+    lua.load(
+        "Killed = nil; Blocked = false
+         AddEventHandler('weaponDamageEvent', function(sender, data)
+           if Blocked then CancelEvent() end
+         end)
+         AddEventHandler('baseevents:onPlayerKilled', function(killer, data)
+           Killed = { source, killer, data.weaponhash }
+         end)",
+    )
+    .exec()
+    .unwrap();
+    let shooter = sa_net::Session::join(session.address, "Shooter").unwrap();
+    let target = sa_net::Session::join(session.address, "Target").unwrap();
+    let mut known = BTreeMap::new();
+    let mut events: Vec<sa_net::NetEvent> = Vec::new();
+    let mut target_x = 100.0;
+    let mut step = |target_x: f32, events: &mut Vec<sa_net::NetEvent>| {
+        let s = shooter.update(sa_net::Pose::default());
+        let t = target.update(sa_net::Pose {
+            position: [target_x, 0.0, 0.0],
+            ..sa_net::Pose::default()
+        });
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        events.extend(target.events());
+        thread::sleep(Duration::from_millis(10));
+        (s.map_or(0, |r| r.local_id), t.map_or(0, |r| r.local_id))
+    };
+    let start = Instant::now();
+    let (shooter_id, target_id) = loop {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        let ids = step(target_x, &mut events);
+        let placed = shared
+            .borrow()
+            .peers
+            .iter()
+            .any(|p| p.id == ids.1 && p.pose.position[0] == target_x);
+        if ids.0 != 0 && ids.1 != 0 && placed {
+            break ids;
+        }
+    };
+    let health = |shared: &Shared| -> i64 {
+        let lua = shared.borrow().resources["chat"].lua.clone().unwrap();
+        lua.load(format!("return GetEntityHealth(GetPlayerPed({target_id}))"))
+            .eval()
+            .unwrap()
+    };
+    let hit = |weapon: &str| {
+        shooter
+            .trigger(None, "__sare:hit", &format!("[{target_id},\"{weapon}\"]"))
+            .unwrap();
+    };
+    // 100 m away: a pistol can't reach.
+    hit("PISTOL");
+    for _ in 0..20 {
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 100);
+
+    target_x = 3.0;
+    let start = Instant::now();
+    while shared
+        .borrow()
+        .peers
+        .iter()
+        .all(|p| p.id != target_id || p.pose.position[0] != target_x)
+    {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        step(target_x, &mut events);
+    }
+    // In range: a pistol hit takes 25; a second one at once is too fast.
+    hit("PISTOL");
+    hit("PISTOL");
+    for _ in 0..20 {
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 75);
+    // Resources can cancel damage.
+    lua.load("Blocked = true").exec().unwrap();
+    thread::sleep(Duration::from_millis(300));
+    hit("PISTOL");
+    for _ in 0..20 {
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 75);
+    lua.load("Blocked = false").exec().unwrap();
+    for _ in 0..3 {
+        thread::sleep(Duration::from_millis(300));
+        hit("PISTOL");
+        for _ in 0..10 {
+            step(target_x, &mut events);
+        }
+    }
+    assert_eq!(health(&shared), 0);
+    let killed: String = lua
+        .load("return ('%s %s %s'):format(Killed[1], Killed[2], Killed[3])")
+        .eval()
+        .unwrap();
+    assert_eq!(killed, format!("{target_id} {shooter_id} PISTOL"));
+    assert!(events
+        .iter()
+        .any(|e| e.name == "__sare:health" && e.payload.starts_with("[0")));
+    // Dead players take no more hits, and come back after sv_respawnTime.
+    let start = Instant::now();
+    while !events.iter().any(|e| e.name == "__sare:respawn") {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        step(target_x, &mut events);
+    }
+    assert_eq!(health(&shared), 100);
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -77,6 +77,31 @@ impl Menu {
                                 ctx.request_repaint();
                             }
                         }
+                        if let Some((health, max, dead)) = self.health_hud {
+                            ui.separator();
+                            if dead {
+                                ui.label(
+                                    RichText::new("WASTED")
+                                        .size(27.0 * scale)
+                                        .color(egui::Color32::from_rgb(220, 60, 60))
+                                        .strong(),
+                                );
+                                ui.label(
+                                    RichText::new("Respawning…").size(12.0 * scale).color(MUTED),
+                                );
+                            } else {
+                                ui.label(
+                                    RichText::new(format!("Health {health:.0}"))
+                                        .size(13.0 * scale)
+                                        .color(WHITE),
+                                );
+                                ui.add(
+                                    egui::ProgressBar::new((health / max.max(1.0)).clamp(0.0, 1.0))
+                                        .desired_width(140.0 * scale)
+                                        .fill(egui::Color32::from_rgb(200, 60, 60)),
+                                );
+                            }
+                        }
                         if let Some((name, loaded, spare, _, reloading)) = &self.weapon_hud {
                             ui.separator();
                             ui.label(RichText::new(name).size(15.0 * scale).color(WHITE));

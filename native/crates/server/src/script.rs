@@ -85,6 +85,8 @@ pub struct State {
     pub restart: Option<Restart>,
     /// Recent speed strikes per player, for `sv_movementChecks kick`.
     pub movement_strikes: BTreeMap<u32, Vec<Instant>>,
+    /// Players' health and deaths (combat.rs).
+    pub lives: crate::combat::Lives,
 }
 pub struct Restart {
     pub at: Instant,
@@ -108,6 +110,7 @@ impl State {
             console_seq: 0,
             restart: None,
             movement_strikes: BTreeMap::new(),
+            lives: Default::default(),
             session: None,
             peers: Vec::new(),
             convars: BTreeMap::new(),

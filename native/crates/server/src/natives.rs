@@ -1554,6 +1554,92 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             Ok(())
         });
     }
+    // Players' health is server-owned (combat.rs); a ped is its player id.
+    func!(g, "GetEntityHealth", shared, name, |_lua, entity: Value| {
+        let id = player_id(&entity).unwrap_or(0);
+        let state = shared.borrow();
+        let known = state.peers.iter().any(|p| p.id == id);
+        Ok(if known {
+            state
+                .lives
+                .get(&id)
+                .map_or(crate::combat::MAX_HEALTH, |l| l.health) as i64
+        } else {
+            0
+        })
+    });
+    func!(
+        g,
+        "GetEntityMaxHealth",
+        shared,
+        name,
+        |_lua, entity: Value| {
+            let id = player_id(&entity).unwrap_or(0);
+            let state = shared.borrow();
+            let known = state.peers.iter().any(|p| p.id == id);
+            Ok(if known {
+                state
+                    .lives
+                    .get(&id)
+                    .map_or(crate::combat::MAX_HEALTH, |l| l.max) as i64
+            } else {
+                0
+            })
+        }
+    );
+    func!(g, "SetEntityHealth", shared, name, |_lua,
+                                               (entity, health): (
+        Value,
+        f32
+    )| {
+        if let Some(id) = player_id(&entity) {
+            crate::combat::set_health(&shared, id, health);
+        }
+        Ok(())
+    });
+    func!(g, "SetEntityMaxHealth", shared, name, |_lua,
+                                                  (entity, max): (
+        Value,
+        f32
+    )| {
+        if let Some(id) = player_id(&entity) {
+            crate::combat::set_max_health(&shared, id, max);
+        }
+        Ok(())
+    });
+    func!(g, "ApplyDamageToPed", shared, name, |_lua,
+                                                (
+        entity,
+        amount,
+        _rest,
+    ): (
+        Value,
+        f32,
+        mlua::Variadic<Value>
+    )| {
+        if let Some(id) = player_id(&entity) {
+            crate::combat::damage(&shared, id, amount.max(0.0), None);
+        }
+        Ok(())
+    });
+    for key in ["IsPedDeadOrDying", "IsEntityDead", "IsPlayerDead"] {
+        func!(g, key, shared, name, |_lua,
+                                     (entity, _rest): (
+            Value,
+            mlua::Variadic<Value>
+        )| {
+            let id = player_id(&entity).unwrap_or(0);
+            Ok(shared
+                .borrow()
+                .lives
+                .get(&id)
+                .is_some_and(|l| l.dead_since.is_some()))
+        });
+    }
+    // SARE: revive a player now (with `sv_respawnTime 0`, scripts decide when).
+    func!(g, "RespawnPlayer", shared, name, |_lua, player: Value| {
+        Ok(player_id(&player).is_some_and(|id| crate::combat::respawn(&shared, id)))
+    });
     func!(g, "SetEntityHeading", shared, name, |_lua,
                                                 (entity, value): (
         Value,

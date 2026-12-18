@@ -267,7 +267,7 @@ impl State {
             }
         }
         let on_foot = self.walking && !self.driving && self.menu.page.is_none();
-        let trigger = on_foot && self.captured && self.fire_held;
+        let trigger = on_foot && self.captured && self.fire_held && !self.dead;
         let was_reloading = self.arsenal.reloading();
         let shot = self.arsenal.update(trigger, dt);
         let muzzle_at = self
@@ -290,6 +290,7 @@ impl State {
             }
         }
         self.punch_cooldown = (self.punch_cooldown - dt).max(0.0);
+        self.menu.health_hud = self.health.map(|(health, max)| (health, max, self.dead));
         if trigger && self.arsenal.current.is_none() && self.punch_cooldown <= 0.0 {
             self.punch(muzzle_at);
         }
@@ -327,6 +328,7 @@ impl State {
             self.yaw.cos() * self.pitch.cos(),
         );
         let group = held.weapon.group.clone();
+        let weapon_name = held.weapon.name.clone();
         self.play_weapon_sound(Some(&group), muzzle_at);
         self.crowd.scare(muzzle_at);
         self.report_crime(crate::wanted::Crime::Gunfire, muzzle_at);
@@ -339,6 +341,13 @@ impl State {
             // Whichever is nearer along the shot, a person or a car, is hit.
             let person = self.crowd.first_hit(origin, direction, reach);
             let car = self.first_car_hit(origin, direction, reach);
+            // Another player in front of both: the server decides the damage.
+            if let Some((id, near)) = self.first_player_hit(origin, direction, reach) {
+                if person.is_none_or(|(_, t)| near <= t) && car.is_none_or(|(_, t)| near <= t) {
+                    self.report_hit(id, &weapon_name);
+                    continue;
+                }
+            }
             match (person, car) {
                 (Some((index, near)), car) if car.is_none_or(|(_, far)| near <= far) => {
                     self.crowd.damage(index, damage);
@@ -371,6 +380,43 @@ impl State {
             .map(|(i, _)| i);
         if let Some(index) = target {
             self.crowd.damage(index, PUNCH_DAMAGE);
+        }
+        let player = self
+            .remote_players()
+            .map(|(id, feet)| (id, feet + Vec3::Y * 1.2 - chest))
+            .filter(|(_, to)| to.length() < PUNCH_REACH && to.normalize_or_zero().dot(facing) > 0.5)
+            .min_by(|a, b| a.1.length().total_cmp(&b.1.length()));
+        if let Some((id, _)) = player {
+            self.report_hit(id, "FIST");
+        }
+    }
+    /// Other players standing in the world: id and feet position.
+    fn remote_players(&self) -> impl Iterator<Item = (u32, Vec3)> + '_ {
+        self.remote_actors
+            .iter()
+            .filter(|a| a.entity.is_none() && a.visible && !a.current.driving)
+            .map(|a| (a.id, Vec3::from_array(a.current.position)))
+    }
+    fn first_player_hit(&self, origin: Vec3, direction: Vec3, reach: f32) -> Option<(u32, f32)> {
+        self.remote_players()
+            .filter_map(|(id, feet)| {
+                crate::crowd::body_hit(origin, direction, feet)
+                    .filter(|&t| t <= reach)
+                    .map(|t| (id, t))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+    /// Tell a SARE server what we hit; it checks and applies the damage.
+    fn report_hit(&self, id: u32, weapon: &str) {
+        if self.network_host {
+            return;
+        }
+        if let Some(session) = &self.network_session {
+            let _ = session.trigger(
+                None,
+                "__sare:hit",
+                &serde_json::json!([id, weapon]).to_string(),
+            );
         }
     }
 }

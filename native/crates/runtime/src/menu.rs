@@ -362,6 +362,8 @@ pub struct Menu {
     zone_announced: (Option<String>, f64),
     /// Held weapon: name, rounds loaded, spare rounds, whether a gun is held, reloading.
     pub weapon_hud: Option<(String, u32, u32, bool, bool)>,
+    /// Health, max health and dead, when a server owns the player's health.
+    pub health_hud: Option<(f32, f32, bool)>,
     /// Wanted stars, and whether they flash because no cop can see the player.
     pub wanted: (u8, bool),
     /// When (egui time) the player was last busted, for the banner.
@@ -767,6 +769,7 @@ impl Menu {
             zone: None,
             zone_announced: (None, f64::NEG_INFINITY),
             weapon_hud: None,
+            health_hud: None,
             wanted: (0, false),
             busted_at: None,
             busted: false,
