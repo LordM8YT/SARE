@@ -240,6 +240,28 @@ impl Directory {
             .filter(|u| u.seen.elapsed() < ONLINE_FOR)
             .count()
     }
+    /// Totals for the community stats: players online, in a world, on a
+    /// server, and how many different servers. Only counts leave here.
+    pub fn snapshot(&self) -> crate::stats::Snapshot {
+        let mut snapshot = crate::stats::Snapshot::default();
+        let mut servers = HashSet::new();
+        for user in self
+            .users
+            .values()
+            .filter(|u| u.seen.elapsed() < ONLINE_FOR)
+        {
+            snapshot.online += 1;
+            if let Some(playing) = &user.playing {
+                snapshot.playing += 1;
+                if let Some(server) = &playing.server {
+                    snapshot.on_servers += 1;
+                    servers.insert(server.as_str());
+                }
+            }
+        }
+        snapshot.servers = servers.len();
+        snapshot
+    }
 }
 
 fn unix_now() -> u64 {
@@ -288,6 +310,18 @@ fn handle(stream: TcpStream, state: &State) -> io::Result<()> {
             (
                 "200 OK",
                 format!("{{\"online\":{online},\"publishing\":{publishing},\"market\":{market},\"stripe\":{stripe},\"checkout\":{checkout}}}"),
+            )
+        }
+        ("GET", "/v1/stats") => {
+            let now = state.directory.lock().unwrap().snapshot();
+            let (peak_online, peak_servers) = state.stats.lock().unwrap().peak();
+            (
+                "200 OK",
+                serde_json::json!({
+                    "now": now,
+                    "peak_24h": { "online": peak_online.max(now.online), "servers": peak_servers.max(now.servers) },
+                })
+                .to_string(),
             )
         }
         ("POST", "/v1/heartbeat") if length <= MAX_BODY => {
@@ -473,6 +507,8 @@ fn receive_world(
 /// What the HTTP service shares between requests.
 struct State {
     directory: Mutex<Directory>,
+    /// Samples for the community stats (`GET /v1/stats`, Discord).
+    stats: Mutex<crate::stats::History>,
     #[cfg(feature = "directory")]
     worlds: Option<crate::worlds::Worlds>,
     #[cfg(feature = "directory")]
@@ -511,6 +547,7 @@ pub fn serve(listener: TcpListener) -> io::Result<()> {
         listener,
         State {
             directory: Mutex::default(),
+            stats: Mutex::default(),
             #[cfg(feature = "directory")]
             worlds: None,
             #[cfg(feature = "directory")]
@@ -531,20 +568,58 @@ pub fn serve_with(
     worlds: Option<crate::worlds::Worlds>,
     market: Option<crate::market::Market>,
 ) -> io::Result<()> {
-    serve_state(
-        listener,
-        State {
-            directory: Mutex::default(),
-            worlds,
-            market,
-        },
-    )
+    serve_official(listener, worlds, market, None)
+}
+/// Run the directory like [`serve_with`], and keep the community stats
+/// message in a Discord channel up to date when `discord` is set.
+#[cfg(feature = "directory")]
+pub fn serve_official(
+    listener: TcpListener,
+    worlds: Option<crate::worlds::Worlds>,
+    market: Option<crate::market::Market>,
+    discord: Option<crate::stats::DiscordWebhook>,
+) -> io::Result<()> {
+    let state = Arc::new(State {
+        directory: Mutex::default(),
+        stats: Mutex::default(),
+        worlds,
+        market,
+    });
+    let sampler = state.clone();
+    std::thread::spawn(move || sample_stats(&sampler, discord));
+    serve_arc(listener, state)
+}
+/// Every five minutes: count everyone online, keep the sample, and update
+/// Discord. The first count waits a few minutes after a restart so clients
+/// have sent their heartbeats again.
+#[cfg(feature = "directory")]
+fn sample_stats(state: &State, mut discord: Option<crate::stats::DiscordWebhook>) {
+    let every = Duration::from_secs(crate::stats::SAMPLE_EVERY);
+    loop {
+        std::thread::sleep(every);
+        let now = unix_now();
+        let snapshot = state.directory.lock().unwrap().snapshot();
+        let message = {
+            let mut history = state.stats.lock().unwrap();
+            history.record(now, snapshot);
+            discord
+                .is_some()
+                .then(|| crate::stats::discord_message(&snapshot, &history, now))
+        };
+        if let (Some(hook), Some(message)) = (&mut discord, message) {
+            if let Err(e) = hook.update(&message) {
+                eprintln!("Discord stats: {e}");
+            }
+        }
+    }
 }
 /// How often the directory pays creators whose refund window has passed.
 #[cfg(feature = "directory")]
 const PAYOUT_EVERY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 fn serve_state(listener: TcpListener, state: State) -> io::Result<()> {
-    let state = Arc::new(state);
+    serve_arc(listener, Arc::new(state))
+}
+fn serve_arc(listener: TcpListener, state: Arc<State>) -> io::Result<()> {
     #[cfg(feature = "directory")]
     if state.checkout() {
         let state = state.clone();
@@ -700,6 +775,37 @@ mod tests {
                 .server,
             None
         );
+    }
+
+    #[test]
+    fn stats_count_players_and_servers_without_names() {
+        let mut directory = Directory::default();
+        let now = unix_now();
+        let (a, _) = player("stats-a");
+        let (b, _) = player("stats-b");
+        let (c, _) = player("stats-c");
+        // `beat` puts everyone on 203.0.113.5:7777.
+        directory.heartbeat(&beat(&a, "A", &[], now), now).unwrap();
+        directory.heartbeat(&beat(&b, "B", &[], now), now).unwrap();
+        let mut idle = Heartbeat {
+            key: hex(c.verifying_key().as_bytes()),
+            name: "C".into(),
+            time: now,
+            playing: None,
+            friends: vec![],
+        };
+        directory.heartbeat(&sign(&c, &idle), now).unwrap();
+        let snap = directory.snapshot();
+        assert_eq!(
+            (snap.online, snap.playing, snap.on_servers, snap.servers),
+            (3, 2, 2, 1)
+        );
+        idle.playing = Some(Playing {
+            world: "Fjordvik".into(),
+            server: Some("198.51.100.7:7777".into()),
+        });
+        directory.heartbeat(&sign(&c, &idle), now).unwrap();
+        assert_eq!(directory.snapshot().servers, 2);
     }
 
     #[test]

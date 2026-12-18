@@ -32,6 +32,32 @@ publishing is set up>, "market": <true when the marketplace is set up>}`.
 World publishing is described in [Publish to Discover](#publish-to-discover),
 the marketplace in [Marketplace downloads](#marketplace-downloads).
 
+## Discord stats
+
+The directory counts, from the heartbeats it already gets, how many players
+are online, how many are in a world, how many are on a server they joined by
+address, and on how many different servers. Only these totals are kept (a
+sample every five minutes for 24 hours, in memory); no names, friend codes
+or server addresses are shared. `GET /v1/stats` answers with
+`{"now": {"online", "playing", "on_servers", "servers"}, "peak_24h": {"online", "servers"}}`.
+
+Private and LAN games count as players, but servers are only counted when
+players joined them by address. Players who closed SARE Client are not
+counted, and a restart of the directory starts the 24-hour history over.
+
+To show the numbers in Discord:
+
+1. In the Discord channel: *Edit Channel › Integrations › Webhooks › New
+   Webhook*, then *Copy Webhook URL*. The URL is a password for posting in
+   that channel: never put it in the repository or a public message.
+2. On the Render service page, *Environment*: set
+   `SARE_DISCORD_STATS_WEBHOOK` to that URL and save (Render redeploys).
+3. Five minutes after it starts, the directory posts one message and edits
+   it every five minutes after that. The log shows
+   `Discord stats: posted message <id>`; set `SARE_DISCORD_STATS_MESSAGE`
+   to that id so the same message keeps being edited after a restart instead
+   of a new one being posted. If the message is deleted, a new one is posted.
+
 ## Run one locally
 
 ```text

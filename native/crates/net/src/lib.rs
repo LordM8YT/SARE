@@ -14,6 +14,7 @@ pub mod relay;
 pub mod resources;
 pub mod s3;
 mod secure;
+pub mod stats;
 pub mod stripe;
 pub mod worlds;
 pub use passengers::{PassengerSeat, RideReply, RideRequest, RideResult};

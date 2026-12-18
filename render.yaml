@@ -36,3 +36,9 @@ services:
         sync: false
       - key: SARE_MARKET_CUT_PERCENT
         value: "5"
+      # Community stats in Discord (docs/sare-directory.md#discord-stats).
+      # The webhook URL is a secret: set it on the service page only.
+      - key: SARE_DISCORD_STATS_WEBHOOK
+        sync: false
+      - key: SARE_DISCORD_STATS_MESSAGE
+        sync: false

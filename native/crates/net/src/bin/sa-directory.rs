@@ -23,6 +23,12 @@
 //! `STRIPE_SECRET_KEY` (a restricted key with Checkout Sessions write) turns
 //! on `POST /v1/market/checkout`; buyers return to `SARE_MARKET_RETURN_URL`
 //! (default: the SARE repository page) after paying.
+//!
+//! Community stats (`GET /v1/stats`) are always on. With
+//! `SARE_DISCORD_STATS_WEBHOOK` set to a Discord webhook URL, one message in
+//! that channel shows them and is edited every five minutes;
+//! `SARE_DISCORD_STATS_MESSAGE` is that message's id, to keep editing the
+//! same message after a restart.
 fn main() -> std::io::Result<()> {
     let address = std::env::args().nth(1).unwrap_or_else(|| {
         match std::env::var("PORT").ok().filter(|p| !p.trim().is_empty()) {
@@ -102,5 +108,17 @@ fn main() -> std::io::Result<()> {
             None
         }
     };
-    sa_net::directory::serve_with(listener, worlds, market)
+    let discord = match var("SARE_DISCORD_STATS_WEBHOOK") {
+        Some(url) => {
+            let hook = sa_net::stats::DiscordWebhook::new(&url, var("SARE_DISCORD_STATS_MESSAGE"))
+                .map_err(std::io::Error::other)?;
+            println!("Discord stats: on, every 5 minutes");
+            Some(hook)
+        }
+        None => {
+            println!("Discord stats are off: SARE_DISCORD_STATS_WEBHOOK is not set");
+            None
+        }
+    };
+    sa_net::directory::serve_official(listener, worlds, market, discord)
 }
