@@ -55,10 +55,11 @@ shared world.
 7. **Server-only spawning and movement checks.** Speed checks done:
    `sv_movementChecks warn|kick|off` catches sustained speed above 25 m/s on
    foot or 110 m/s in a car, logs it, tells staff and (in `kick`) kicks after
-   3 strikes in 2 minutes. Still to do: clients cannot create networked
-   cars or traffic on their own (like FiveM's `sv_entityLockdown`), and
-   teleports become server-approved (interior doors, respawns), so jumps the
-   server did not order can be caught too.
+   3 strikes in 2 minutes. *Done too:* `sv_entityLockdown strict` stops
+   clients sharing traffic cars, and jumps the server did not order
+   (`SetEntityCoords` approves them; interior changes and the first 20 s
+   after joining are fine) are reported to staff as possible teleport hacks.
+   Teleports are not kicked until respawns are known to the server (step 8).
 8. **Server-owned health, damage and weapons.** Games report hits; the
    server checks weapon, range, rate and line of sight before applying
    damage, with a script event that can cancel it.

@@ -355,6 +355,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         .unwrap_or(sa_net::DEFAULT_MAX_CLIENTS);
     session.set_max_clients(max);
     session.set_join_queue(queue_size(&shared));
+    session.set_entity_lockdown(entity_lockdown(&shared));
     let key = server_key(&resources_dir)?;
     out(
         &shared,
@@ -551,13 +552,18 @@ fn movement_strikes(shared: &Shared, session: &sa_net::Session) {
             .iter()
             .find(|p| p.id == id)
             .map_or_else(|| format!("player {id}"), |p| p.name.clone());
-        out(
-            shared,
+        let line = if strike.teleport {
+            format!(
+                "Movement check: {name} ({id}) jumped {:.0} m without a server teleport.",
+                strike.speed
+            )
+        } else {
             format!(
                 "Movement check: {name} ({id}) moved at {:.0} m/s for seconds (limit {:.0}).",
                 strike.speed, strike.limit
-            ),
-        );
+            )
+        };
+        out(shared, line);
         script::dispatch(
             shared,
             "sareMovementStrike",
@@ -565,10 +571,16 @@ fn movement_strikes(shared: &Shared, session: &sa_net::Session) {
             &[
                 Json::from(id),
                 Json::from(strike.speed.round()),
-                Json::from(strike.limit),
+                Json::from(strike.limit.round()),
+                Json::from(if strike.teleport { "teleport" } else { "speed" }),
             ],
             false,
         );
+        // Respawns after death also move the player without the server
+        // (until health is synced), so teleports are reported, not kicked.
+        if strike.teleport {
+            continue;
+        }
         let recent = {
             let mut state = shared.borrow_mut();
             let list = state.movement_strikes.entry(id).or_default();
@@ -586,6 +598,16 @@ fn movement_strikes(shared: &Shared, session: &sa_net::Session) {
         }
     }
 }
+/// `sv_entityLockdown strict`: clients stop sharing ambient traffic cars,
+/// so only server entities are networked. `inactive` (default) or
+/// `relaxed` keep client traffic.
+pub fn entity_lockdown(shared: &Shared) -> bool {
+    shared
+        .borrow()
+        .convar("sv_entityLockdown")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("strict"))
+}
+
 /// Players who may wait in line while the server is full
 /// (`sv_queueSize`, 0-64, default 16; 0 turns the queue off).
 pub fn queue_size(shared: &Shared) -> usize {

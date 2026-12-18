@@ -1540,6 +1540,10 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
                     .entities
                     .set_position(e.state.handle, [x, y, z]);
             } else if let Some(id) = player_id(&entity) {
+                let session = shared.borrow().session.clone();
+                if let Some(session) = session {
+                    session.approve_teleport(id);
+                }
                 send_client(
                     &shared,
                     Some(id),

@@ -38,6 +38,8 @@ pub const DEFAULT_MAX_CLIENTS: usize = 20;
 pub const SNAPSHOT_PEERS: usize = 20;
 pub const DEFAULT_PORT: u16 = 7777;
 pub const VERSION: u32 = 9;
+/// How long after a server teleport a player's jump is allowed.
+const TELEPORT_GRACE: Duration = Duration::from_secs(10);
 /// Script events: FiveM-style `TriggerServerEvent` / `TriggerClientEvent`.
 /// Names are ASCII identifiers; payloads are JSON arrays of arguments.
 pub const MAX_EVENT_NAME: usize = 64;
@@ -641,6 +643,10 @@ struct Mailbox {
     /// Hosts: when set, only these licenses may join.
     whitelist: Mutex<Option<HashSet<String>>>,
     strikes: Mutex<Vec<(u32, movement::Strike)>>,
+    /// Hosts: players the server just moved, and when (allowed jumps).
+    teleports: Mutex<HashMap<u32, Instant>>,
+    /// Hosts: clients may not share their ambient traffic (`sv_entityLockdown`).
+    lockdown: AtomicBool,
 }
 impl Mailbox {
     fn receive(&self, event: NetEvent) {
@@ -889,6 +895,18 @@ impl Session {
     /// than the game allows are reported by [`Session::take_movement_strikes`].
     pub fn set_movement_checks(&self, on: bool) {
         self.mail.movement_checks.store(on, Ordering::Relaxed);
+    }
+    /// Hosts only: the server is moving this player (`SetEntityCoords`), so
+    /// the jump is not a teleport hack.
+    pub fn approve_teleport(&self, id: u32) {
+        let mut teleports = self.mail.teleports.lock().unwrap();
+        teleports.retain(|_, at| at.elapsed() < TELEPORT_GRACE);
+        teleports.insert(id, Instant::now());
+    }
+    /// Hosts only: clients stop sharing their ambient traffic cars; only the
+    /// server's own entities are networked (FiveM's `sv_entityLockdown`).
+    pub fn set_entity_lockdown(&self, on: bool) {
+        self.mail.lockdown.store(on, Ordering::Relaxed);
     }
     /// Hosts only: players caught moving too fast since the last call.
     pub fn take_movement_strikes(&self) -> Vec<(u32, movement::Strike)> {
@@ -1246,7 +1264,7 @@ fn host_worker(
                                 id: guest.peer.id,
                                 salt: String::new(),
                                 challenge,
-                                traffic: true,
+                                traffic: !mail.lockdown.load(Ordering::Relaxed),
                                 kx: server_kx,
                             })
                             .is_err()
@@ -1289,7 +1307,7 @@ fn host_worker(
                     Message::Ping(nonce) if guest.hello => {
                         if guest.wire.queue(&Message::Pong(nonce)).is_err(){return false;}
                     }
-                    Message::Traffic(cars) if guest.hello && (!strict || guest.identity.is_some()) && guest.traffic_ok && valid_traffic(&cars) => {
+                    Message::Traffic(cars) if guest.hello && (!strict || guest.identity.is_some()) && guest.traffic_ok && !mail.lockdown.load(Ordering::Relaxed) && valid_traffic(&cars) => {
                         guest.traffic = cars;
                     }
                     Message::Pose(pose) if guest.hello && (!strict || guest.identity.is_some()) && pose.valid() => {
@@ -1300,7 +1318,11 @@ fn host_worker(
                         guest.peer.pose = seats.apply(guest.peer.id, pose, &visible);
                         guest.ready = true;
                         if mail.movement_checks.load(Ordering::Relaxed) {
-                            if let Some(strike) = guest.movement.observe(Instant::now(), &pose) {
+                            let id = guest.peer.id;
+                            let approved = || {
+                                mail.teleports.lock().unwrap().get(&id).is_some_and(|at| at.elapsed() < TELEPORT_GRACE)
+                            };
+                            if let Some(strike) = guest.movement.observe(Instant::now(), &pose, approved) {
                                 let mut strikes = mail.strikes.lock().unwrap();
                                 if strikes.len() < 256 {
                                     strikes.push((guest.peer.id, strike));
@@ -2824,6 +2846,38 @@ mod tests {
                 "{secret} crossed the wire in the clear"
             );
         }
+    }
+    #[test]
+    fn entity_lockdown_tells_games_not_to_share_traffic() {
+        let server =
+            Session::dedicated_resources(address(), "Server", resources::Share::default()).unwrap();
+        let welcome_traffic = |server: &Session| {
+            let mut wire = Wire::new(TcpStream::connect(server.address).unwrap()).unwrap();
+            wire.queue(&Message::Hello {
+                version: VERSION,
+                name: "Raw".into(),
+                resources: None,
+                nonce: None,
+                traffic: true,
+                kx: secure::Exchange::generate().public_hex(),
+            })
+            .unwrap();
+            wire.flush().unwrap();
+            let mut traffic = None;
+            wait(|| {
+                server.update(Pose::default());
+                for message in wire.read().unwrap_or_default() {
+                    if let Message::Welcome { traffic: t, .. } = message {
+                        traffic = Some(t);
+                    }
+                }
+                traffic.is_some()
+            });
+            traffic.unwrap()
+        };
+        assert!(welcome_traffic(&server));
+        server.set_entity_lockdown(true);
+        assert!(!welcome_traffic(&server));
     }
     #[test]
     fn full_servers_queue_players_in_order_and_let_them_in() {

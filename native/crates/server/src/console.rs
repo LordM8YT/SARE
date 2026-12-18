@@ -24,6 +24,7 @@ restart_in <minutes> [reason], restart_cancel
 sv_requireIdentity <true|false>  only signed players may join (default true)
 sv_movementChecks <off|warn|kick>  catch speed hacks (default warn)
 sv_queueSize <0-64>         players who may wait while full (default 16)
+sv_entityLockdown <inactive|strict>  strict: clients share no traffic cars
 sv_whitelist <true|false>, whitelist_add <id|license> [name], whitelist_remove <license>, whitelist_list";
 
 pub struct Console {
@@ -406,6 +407,12 @@ impl Console {
     fn convar_changed(&self, name: &str) {
         if name.eq_ignore_ascii_case("sv_whitelist") {
             crate::apply_whitelist(&self.shared);
+        }
+        if name.eq_ignore_ascii_case("sv_entityLockdown") {
+            let on = crate::entity_lockdown(&self.shared);
+            if let Some(session) = &self.shared.borrow().session {
+                session.set_entity_lockdown(on);
+            }
         }
         if name.eq_ignore_ascii_case("sv_queueSize") {
             let size = crate::queue_size(&self.shared);

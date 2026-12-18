@@ -1,11 +1,11 @@
 //! Server-side movement check: notices players who move faster than the
 //! game allows for longer than a moment (speed hacks).
 //!
-//! It only looks at sustained horizontal speed over a few seconds. Single
-//! big jumps are treated as teleports (interior doors, respawns, server and
-//! script teleports all move players instantly) and start a new window, so
-//! normal play never trips it. Falling is ignored because only horizontal
-//! movement counts.
+//! It looks at sustained horizontal speed over a few seconds, and at single
+//! big jumps (teleports). A jump is fine when the server moved the player
+//! (`SetEntityCoords` approves it), on an interior change and in the first
+//! seconds after joining; any other jump is reported as a possible teleport
+//! hack. Falling is ignored because only horizontal movement counts.
 use crate::Pose;
 use std::{
     collections::VecDeque,
@@ -16,8 +16,11 @@ use std::{
 pub const MAX_ON_FOOT: f32 = 25.0;
 /// Fastest sustained speed in a vehicle, m/s (about 400 km/h).
 pub const MAX_DRIVING: f32 = 110.0;
-/// A step longer than this is a teleport, not movement.
+/// A step longer than this (plus what a car covers in the time since the
+/// last update) is a teleport, not movement.
 const JUMP: f32 = 60.0;
+/// Joining players are placed by the world or spawn scripts at first.
+const JOIN_GRACE: Duration = Duration::from_secs(20);
 const WINDOW: Duration = Duration::from_secs(3);
 /// The window must cover this long before it judges, so one late packet
 /// with a burst of movement does not count.
@@ -27,17 +30,28 @@ const MIN_SPAN: Duration = Duration::from_secs(2);
 pub struct Tracker {
     samples: VecDeque<(Instant, [f32; 2], bool)>,
     interior: u8,
+    joined: Option<Instant>,
 }
 
 /// A player moving too fast: their sustained speed and the limit, m/s.
+/// For a teleport, `speed` is the jump in metres and `limit` the longest
+/// step allowed then.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Strike {
     pub speed: f32,
     pub limit: f32,
+    pub teleport: bool,
 }
 
 impl Tracker {
-    pub fn observe(&mut self, now: Instant, pose: &Pose) -> Option<Strike> {
+    /// `approved`: whether the server moved this player just now.
+    pub fn observe(
+        &mut self,
+        now: Instant,
+        pose: &Pose,
+        approved: impl FnOnce() -> bool,
+    ) -> Option<Strike> {
+        let joined = *self.joined.get_or_insert(now);
         let driving = pose.driving && pose.vehicle.is_some();
         let p = match (driving, pose.vehicle) {
             (true, Some(car)) => car.position,
@@ -49,9 +63,19 @@ impl Tracker {
             self.interior = pose.interior;
             self.samples.clear();
         }
-        if let Some((_, last, _)) = self.samples.back() {
-            if distance(*last, point) > JUMP {
+        if let Some((at, last, _)) = self.samples.back() {
+            let jump = distance(*last, point);
+            let allowed = JUMP + MAX_DRIVING * now.duration_since(*at).as_secs_f32();
+            if jump > JUMP {
                 self.samples.clear();
+            }
+            if jump > allowed && now.duration_since(joined) > JOIN_GRACE && !approved() {
+                self.samples.push_back((now, point, driving));
+                return Some(Strike {
+                    speed: jump,
+                    limit: allowed,
+                    teleport: true,
+                });
             }
         }
         self.samples.push_back((now, point, driving));
@@ -82,7 +106,11 @@ impl Tracker {
         if speed > limit {
             // One strike per window.
             self.samples.clear();
-            return Some(Strike { speed, limit });
+            return Some(Strike {
+                speed,
+                limit,
+                teleport: false,
+            });
         }
         None
     }
@@ -120,7 +148,8 @@ mod tests {
                     ..VehiclePose::default()
                 });
             }
-            strike = strike.or(tracker.observe(start + Duration::from_secs_f32(t), &pose));
+            strike =
+                strike.or(tracker.observe(start + Duration::from_secs_f32(t), &pose, || false));
         }
         strike
     }
@@ -139,7 +168,7 @@ mod tests {
         );
         assert!(walk(&mut Tracker::default(), now, 200.0, 5.0, true).is_some());
 
-        // Teleports (big single jumps) and interior changes are not speed.
+        // Big jumps right after joining (spawn placement) are not speed.
         let mut tracker = Tracker::default();
         for i in 0..100 {
             let pose = Pose {
@@ -147,7 +176,7 @@ mod tests {
                 ..Pose::default()
             };
             let at = now + Duration::from_millis(i * 50);
-            assert_eq!(tracker.observe(at, &pose), None);
+            assert_eq!(tracker.observe(at, &pose, || false), None);
         }
         // Falling straight down fast counts for nothing.
         let mut tracker = Tracker::default();
@@ -157,9 +186,35 @@ mod tests {
                 ..Pose::default()
             };
             assert_eq!(
-                tracker.observe(now + Duration::from_millis(i * 50), &pose),
+                tracker.observe(now + Duration::from_millis(i * 50), &pose, || false),
                 None
             );
         }
+    }
+
+    #[test]
+    fn teleports_are_caught_unless_the_server_moved_the_player() {
+        let start = Instant::now();
+        let mut tracker = Tracker::default();
+        let at = |s: f32| start + Duration::from_secs_f32(s);
+        let pose = |x: f32, interior: u8| Pose {
+            position: [x, 0.0, 0.0],
+            interior,
+            ..Pose::default()
+        };
+        assert_eq!(tracker.observe(at(0.0), &pose(0.0, 0), || false), None);
+        // Walking normally after the join grace.
+        assert_eq!(tracker.observe(at(30.0), &pose(5.0, 0), || false), None);
+        // A server teleport (SetEntityCoords) is approved.
+        assert_eq!(tracker.observe(at(30.1), &pose(2000.0, 0), || true), None);
+        // An interior door moves the player too.
+        assert_eq!(tracker.observe(at(30.2), &pose(-900.0, 3), || false), None);
+        // A jump nobody allowed is a teleport hack.
+        let strike = tracker
+            .observe(at(30.3), &pose(1500.0, 3), || false)
+            .unwrap();
+        assert!(strike.teleport && strike.speed > 2000.0, "{strike:?}");
+        // A long pause in a fast car is not: the allowance grows with time.
+        assert_eq!(tracker.observe(at(33.3), &pose(1800.0, 3), || false), None);
     }
 }
