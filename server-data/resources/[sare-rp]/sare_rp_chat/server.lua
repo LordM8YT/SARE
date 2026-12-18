@@ -5,6 +5,10 @@ local RP = exports.sare_rp_core:GetRP()
 
 local Last = {}
 local function allowed(src)
+  if GetResourceState('moderation') == 'started' and exports.moderation:IsMuted(src) then
+    RP.Notify(src, 'You are muted.', 'error', 'Chat')
+    return false
+  end
   local now = GetGameTimer()
   if Last[src] and now - Last[src] < 700 then
     RP.Notify(src, 'Slow down a little.', 'warning', 'Chat')

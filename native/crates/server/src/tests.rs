@@ -76,6 +76,7 @@ fn template_cfg_uses_only_known_commands() {
         [
             "mapmanager",
             "chat",
+            "moderation",
             "spawnmanager",
             "basic-gamemode",
             "sare-map-grove"
@@ -1022,5 +1023,153 @@ SetConvar('db_sync', tostring(GetConvar('db_callback', 'later')))
         Some("license:b 30 nil false true")
     );
     drop(server);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn moderation_reports_reach_staff_and_mutes_silence_chat() {
+    let root = temp_root();
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "ensure chat",
+        "ensure moderation",
+        "add_ace group.admin command allow",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    assert!(shared.borrow().resources["moderation"].started);
+    let a = sa_net::Session::join(session.address, "Alice").unwrap();
+    let b = sa_net::Session::join(session.address, "Bob").unwrap();
+    let mut known = BTreeMap::new();
+    let inbox: RefCell<(Vec<sa_net::NetEvent>, Vec<sa_net::NetEvent>)> = RefCell::default();
+    let mut run =
+        |console: &mut Console,
+         until: &mut dyn FnMut(&[sa_net::NetEvent], &[sa_net::NetEvent]) -> bool| {
+            let start = Instant::now();
+            loop {
+                a.update(sa_net::Pose::default());
+                b.update(sa_net::Pose::default());
+                pump(&shared, console, &session, &mut known).unwrap();
+                {
+                    let mut inbox = inbox.borrow_mut();
+                    inbox.0.extend(a.events());
+                    inbox.1.extend(b.events());
+                }
+                let inbox = inbox.borrow();
+                if until(&inbox.0, &inbox.1) {
+                    return;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(30),
+                    "timed out: {inbox:?}"
+                );
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+    // Chat lines a client received, as "author: text".
+    let lines = |events: &[sa_net::NetEvent]| -> Vec<String> {
+        events
+            .iter()
+            .filter(|e| e.name == "chat:addMessage")
+            .map(|e| {
+                let m: Json = serde_json::from_str(&e.payload).unwrap();
+                format!(
+                    "{}: {}",
+                    m[0]["args"][0].as_str().unwrap_or(""),
+                    m[0]["args"][1].as_str().unwrap_or("")
+                )
+            })
+            .collect()
+    };
+    let has =
+        |events: &[sa_net::NetEvent], text: &str| lines(events).iter().any(|l| l.contains(text));
+    let id = |client: &sa_net::Session| {
+        client
+            .update(sa_net::Pose::default())
+            .map_or(0, |r| r.local_id)
+    };
+    run(&mut console, &mut |_, _| {
+        shared.borrow().peers.len() == 2 && id(&a) != 0 && id(&b) != 0
+    });
+    let (alice, bob) = (id(&a), id(&b));
+    let command = |client: &sa_net::Session, line: &str| {
+        client
+            .trigger(
+                None,
+                "__cfx_internal:commandFallback",
+                &Json::Array(vec![line.into()]).to_string(),
+            )
+            .unwrap()
+    };
+    let chat = |client: &sa_net::Session, text: &str| {
+        client
+            .trigger(
+                None,
+                "_chat:messageEntered",
+                &serde_json::json!(["x", [255, 255, 255], text]).to_string(),
+            )
+            .unwrap()
+    };
+
+    let peers: Vec<u32> = shared.borrow().peers.iter().map(|p| p.id).collect();
+    assert!(
+        peers.contains(&alice) && peers.contains(&bob),
+        "{peers:?} {alice} {bob}"
+    );
+    // Staff commands need the ACL: Bob's /mute does nothing.
+    command(&b, &format!("/mute {alice} 5"));
+    chat(&a, "hello bob");
+    run(&mut console, &mut |_, b| has(b, "Alice: hello bob"));
+    console.execute_line(0, &format!("add_principal player.{alice} group.admin"));
+
+    // Bob reports Alice's griefing; Alice is staff and sees it at once.
+    command(&b, &format!("/report {alice} rammed my car five times"));
+    run(&mut console, &mut |a, b| {
+        has(a, "Report #1: Bob reported Alice") && has(b, "Report #1 was sent to staff")
+    });
+    command(&b, &format!("/report {alice} again"));
+    run(&mut console, &mut |_, b| has(b, "Wait a minute"));
+    command(&a, "/reports");
+    run(&mut console, &mut |a, _| has(a, "1 open."));
+
+    // Muted, Bob's chat reaches nobody; unmuted, it does again. (Test
+    // players share one identity, so the mute follows the license of both;
+    // staff commands still work.)
+    command(&a, &format!("/mute {bob} 10 spam"));
+    run(&mut console, &mut |_, b| {
+        has(b, "You are muted for 10 more minutes: spam.")
+    });
+    chat(&b, "buy gold now");
+    run(&mut console, &mut |_, b| {
+        has(b, "Moderation: You are muted.")
+    });
+    command(&a, &format!("/unmute {bob}"));
+    run(&mut console, &mut |_, b| has(b, "You can chat again."));
+    chat(&b, "sorry everyone");
+    run(&mut console, &mut |a, _| has(a, "Bob: sorry everyone"));
+    assert!(!has(&inbox.borrow().0, "buy gold now"));
+
+    // Warnings are counted and the log keeps every action.
+    command(&a, &format!("/warn {bob} no spawn killing"));
+    run(&mut console, &mut |_, b| {
+        has(b, "Warning from staff: no spawn killing (warning 1)")
+    });
+    let lua = shared.borrow().resources["moderation"].lua.clone().unwrap();
+    let log: String = lua
+        .load("return GetResourceKvpString('log')")
+        .eval()
+        .unwrap();
+    for action in ["Report #1", "muted Bob", "unmuted Bob", "warned Bob"] {
+        assert!(log.contains(action), "{action} missing from {log}");
+    }
+    drop(session);
+    drop(shared);
     let _ = std::fs::remove_dir_all(root);
 }
