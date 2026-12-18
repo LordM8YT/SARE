@@ -46,6 +46,9 @@ shared world.
 5. **Real internet test and a public relay.** Two PCs on different networks
    (one behind CGNAT or mobile data) join directly and through `sa-relay`;
    deploy one official relay. Needs people on real machines.
+   *Tool done:* **Test connection** in SARE Client (and
+   `sa-bots <address> --check`) checks port, server, encrypted join and
+   ping. The test itself and the official relay still need people.
 6. **Encryption.** Encrypt every connection after the handshake with a
    standard protocol (Noise with X25519 and ChaCha20-Poly1305 via an audited
    crate), keyed to the server key players already verify.

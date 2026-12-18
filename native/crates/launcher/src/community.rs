@@ -103,7 +103,7 @@ fn download(source: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Could not download the server list: {e}"))
 }
 
-fn resolve(address: &str) -> Result<SocketAddr, String> {
+pub fn resolve(address: &str) -> Result<SocketAddr, String> {
     let mut found: Vec<SocketAddr> = address
         .to_socket_addrs()
         .map_err(|_| "Address not found".to_string())?

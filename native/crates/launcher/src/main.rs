@@ -149,6 +149,9 @@ struct Launcher {
     server_tab: servers::ServerTab,
     selected_server: Option<String>,
     direct_open: bool,
+    /// Test connection: the address being tested and its result once done.
+    connection_check: Option<(String, std::sync::mpsc::Receiver<Vec<sa_net::check::Step>>)>,
+    check_result: Option<(String, Vec<sa_net::check::Step>)>,
     resource_tab: usize,
     mods_inspected: bool,
     resource_error: Option<String>,
@@ -273,6 +276,8 @@ impl Launcher {
             server_tab: servers::ServerTab::All,
             selected_server: None,
             direct_open: false,
+            connection_check: None,
+            check_result: None,
             resource_tab: 0,
             mods_inspected: false,
             resource_error: None,

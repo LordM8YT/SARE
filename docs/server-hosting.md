@@ -315,6 +315,14 @@ has no Lua and relays plain chat itself.
 
 ## Verification
 
+**Can players reach my server?** In SARE Client, open **Servers → Direct
+connect → IP address**, type the server's public address and press **Test
+connection**. It checks the TCP port, the server's answer, an encrypted join
+(with a throwaway identity, never your own license) and the ping, and says
+what to fix (port forwarding, firewall, versions). Run it from another
+network (a friend's PC, or a phone hotspot) to see what players see.
+`sa-bots <address> --check` does the same from a terminal.
+
 `cargo test -p sa-server` runs the shipped resources against a real client
 socket: spawn, chat, cancelled messages, player commands, ACL, exports, threads,
 live restart and kick, plus the example framework (includes, `provide`, function

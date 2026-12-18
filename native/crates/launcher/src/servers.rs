@@ -718,15 +718,90 @@ impl Launcher {
                             }
                         }
                     }
+                    if !self.relay_mode
+                        && ui
+                            .add_enabled(
+                                self.connection_valid() && self.connection_check.is_none(),
+                                egui::Button::new("Test connection"),
+                            )
+                            .on_hover_text("Checks the port, the server, an encrypted join and the ping. Hosts: run it from another network to see what players see.")
+                            .clicked()
+                    {
+                        self.start_connection_check();
+                    }
                     if ui.button("Close").clicked() {
                         close = true;
                     }
                 });
+                self.connection_check_results(ui);
                 ui.small("Servers run sa-server, or a player hosts from Multiplayer in the game.");
                 close
             });
         if modal.inner || modal.should_close() {
             self.direct_open = false;
+        }
+    }
+}
+
+impl Launcher {
+    fn start_connection_check(&mut self) {
+        let address = self.direct.trim().to_string();
+        let (send, receive) = std::sync::mpsc::channel();
+        let target = address.clone();
+        std::thread::spawn(move || {
+            let steps = match crate::community::resolve(&target) {
+                Ok(socket) => {
+                    // A throwaway identity: the test never uses the player's
+                    // own license, so it can't get them banned or kicked.
+                    sa_net::set_identity_secret(&sa_net::identity::nonce());
+                    sa_net::check::check(socket)
+                }
+                Err(error) => vec![sa_net::check::Step {
+                    name: "Find the server",
+                    ok: false,
+                    detail: error,
+                }],
+            };
+            let _ = send.send(steps);
+        });
+        self.check_result = None;
+        self.connection_check = Some((address, receive));
+    }
+    fn connection_check_results(&mut self, ui: &mut egui::Ui) {
+        if let Some((address, receive)) = &self.connection_check {
+            match receive.try_recv() {
+                Ok(steps) => {
+                    self.check_result = Some((address.clone(), steps));
+                    self.connection_check = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(format!("Testing {address}…"));
+                    });
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(100));
+                    return;
+                }
+                Err(_) => self.connection_check = None,
+            }
+        }
+        let Some((address, steps)) = &self.check_result else {
+            return;
+        };
+        ui.add_space(6.);
+        ui.label(RichText::new(format!("Connection test: {address}")).strong());
+        for step in steps {
+            let (mark, colour) = if step.ok {
+                ("✔", crate::ui_theme::SUCCESS)
+            } else {
+                ("✖", Color32::from_rgb(230, 120, 90))
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(colour, mark);
+                ui.label(RichText::new(step.name).strong());
+                ui.label(RichText::new(&step.detail).small());
+            });
         }
     }
 }

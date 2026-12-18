@@ -2,7 +2,12 @@
 //!
 //! ```text
 //! sa-bots <address> [--count 48] [--seconds 60] [--spread 1500] [--drivers 50]
+//! sa-bots <address> --check
 //! ```
+//!
+//! `--check` instead tests whether players can reach the server (run it
+//! from another PC or network): port, server info, encrypted join, round
+//! trip.
 //!
 //! Each bot joins like a game would, then walks or drives in a circle
 //! somewhere within `--spread` metres of the map origin, sending its pose 20
@@ -38,7 +43,7 @@ impl Rng {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: sa-bots <address:port> [--count 48] [--seconds 60] [--spread 1500] [--drivers 50]"
+        "usage: sa-bots <address:port> [--count 48] [--seconds 60] [--spread 1500] [--drivers 50]\n       sa-bots <address:port> --check"
     );
     std::process::exit(2);
 }
@@ -53,6 +58,19 @@ fn main() {
     let (mut count, mut seconds, mut spread, mut drivers) =
         (48_usize, 60_u64, 1500.0_f32, 50.0_f32);
     while let Some(flag) = args.next() {
+        if flag == "--check" {
+            sa_net::set_identity_secret(&sa_net::identity::nonce());
+            let steps = sa_net::check::check(address);
+            for step in &steps {
+                println!(
+                    "{} {}: {}",
+                    if step.ok { "OK  " } else { "FAIL" },
+                    step.name,
+                    step.detail
+                );
+            }
+            std::process::exit(if steps.iter().all(|s| s.ok) { 0 } else { 1 });
+        }
         let value = args.next().unwrap_or_else(|| usage());
         match flag.as_str() {
             "--count" => count = value.parse().unwrap_or_else(|_| usage()),
