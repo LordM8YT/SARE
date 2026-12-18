@@ -1222,3 +1222,77 @@ fn moderation_client_script_compiles() {
         .1;
     mlua::Lua::new().load(source).into_function().unwrap();
 }
+
+#[test]
+fn speed_hacks_are_reported_to_staff_and_kicked_in_kick_mode() {
+    let root = temp_root();
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "ensure chat",
+        "ensure moderation",
+        "add_ace group.admin command allow",
+        "set sv_movementChecks kick",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let staff = sa_net::Session::join(session.address, "Staff").unwrap();
+    let cheat = sa_net::Session::join(session.address, "Cheater").unwrap();
+    let mut known = BTreeMap::new();
+    let start = Instant::now();
+    let mut heard = Vec::new();
+    let mut staff_id = 0;
+    let mut admin = false;
+    let mut kicked = false;
+    while !kicked {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "timed out: {heard:?}"
+        );
+        // The cheater runs at 60 m/s on foot (render space: X and Z are ground).
+        let t = start.elapsed().as_secs_f32();
+        let pose = sa_net::Pose {
+            position: [60.0 * t % 15000.0, 0.0, 0.0],
+            ..sa_net::Pose::default()
+        };
+        let report = cheat.update(pose);
+        kicked = report.is_some_and(|r| r.status.contains("moving faster"));
+        if let Some(r) = staff.update(sa_net::Pose::default()) {
+            staff_id = r.local_id;
+        }
+        if staff_id != 0 && !admin && shared.borrow().peers.len() == 2 {
+            console.execute_line(0, &format!("add_principal player.{staff_id} group.admin"));
+            admin = true;
+        }
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        heard.extend(
+            staff
+                .events()
+                .into_iter()
+                .filter(|e| e.name == "chat:addMessage")
+                .map(|e| e.payload),
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        heard
+            .iter()
+            .any(|m| m.contains("Possible speed hack: Cheater")),
+        "{heard:?}"
+    );
+    let lua = shared.borrow().resources["moderation"].lua.clone().unwrap();
+    let log: String = lua
+        .load("return GetResourceKvpString('log')")
+        .eval()
+        .unwrap();
+    assert!(log.contains("Movement check: Cheater"), "{log}");
+    drop(session);
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}

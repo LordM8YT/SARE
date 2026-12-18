@@ -80,6 +80,8 @@ pub struct State {
     pub console_seq: u64,
     /// A server restart announced with `restart_in`.
     pub restart: Option<Restart>,
+    /// Recent speed strikes per player, for `sv_movementChecks kick`.
+    pub movement_strikes: BTreeMap<u32, Vec<Instant>>,
 }
 pub struct Restart {
     pub at: Instant,
@@ -100,6 +102,7 @@ impl State {
             console_log: std::collections::VecDeque::new(),
             console_seq: 0,
             restart: None,
+            movement_strikes: BTreeMap::new(),
             session: None,
             peers: Vec::new(),
             convars: BTreeMap::new(),

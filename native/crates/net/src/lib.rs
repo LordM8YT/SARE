@@ -7,6 +7,7 @@ pub mod directory;
 pub mod entities;
 pub mod identity;
 pub mod market;
+pub mod movement;
 pub mod passengers;
 pub mod relay;
 pub mod resources;
@@ -584,6 +585,10 @@ struct Mailbox {
     require_identity: AtomicBool,
     /// Hosts: banned licenses and the reason shown to the player.
     bans: Mutex<HashMap<String, String>>,
+    /// Hosts: check players' sustained speed (movement.rs), and the players
+    /// caught since the server last asked.
+    movement_checks: AtomicBool,
+    strikes: Mutex<Vec<(u32, movement::Strike)>>,
 }
 impl Mailbox {
     fn receive(&self, event: NetEvent) {
@@ -814,6 +819,15 @@ impl Session {
             .require_identity
             .store(required, Ordering::Relaxed);
     }
+    /// Hosts only: watch players' sustained speed; players moving faster
+    /// than the game allows are reported by [`Session::take_movement_strikes`].
+    pub fn set_movement_checks(&self, on: bool) {
+        self.mail.movement_checks.store(on, Ordering::Relaxed);
+    }
+    /// Hosts only: players caught moving too fast since the last call.
+    pub fn take_movement_strikes(&self) -> Vec<(u32, movement::Strike)> {
+        std::mem::take(&mut *self.mail.strikes.lock().unwrap())
+    }
     /// Hosts only: licenses (64 hex digits) that may not join, with the
     /// reason the player sees. Replaces the whole list. Players already in
     /// the session are not dropped; use [`Session::drop_player`] for that.
@@ -914,6 +928,7 @@ struct Guest {
     challenge: Option<(String, String)>,
     /// When `Hello` arrived, for the identity deadline.
     hello_at: Instant,
+    movement: movement::Tracker,
     identity: Option<PlayerIdentity>,
     /// Shares traffic, and the traffic it last sent.
     traffic_ok: bool,
@@ -968,6 +983,7 @@ fn host_worker(
                 budget: (Instant::now(), 0),
                 challenge: None,
                 hello_at: Instant::now(),
+                movement: movement::Tracker::default(),
                 identity: None,
                 traffic_ok: false,
                 traffic: Vec::new(),
@@ -1147,6 +1163,14 @@ fn host_worker(
                             source.iter().filter(|p| bucket(p.id) == own).cloned().collect();
                         guest.peer.pose = seats.apply(guest.peer.id, pose, &visible);
                         guest.ready = true;
+                        if mail.movement_checks.load(Ordering::Relaxed) {
+                            if let Some(strike) = guest.movement.observe(Instant::now(), &pose) {
+                                let mut strikes = mail.strikes.lock().unwrap();
+                                if strikes.len() < 256 {
+                                    strikes.push((guest.peer.id, strike));
+                                }
+                            }
+                        }
                     }
                     Message::Event { name, payload } if guest.hello && (!strict || guest.identity.is_some()) && valid_event(&name, &payload) => {
                         if guest.budget.0.elapsed() >= Duration::from_secs(1) {

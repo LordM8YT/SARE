@@ -21,7 +21,8 @@ test_ace <principal> <object>, list_aces
 status, clientkick <id> <reason>, cmdlist, quit [reason]
 ban <id|license> [reason], unban <license>, banlist
 restart_in <minutes> [reason], restart_cancel
-sv_requireIdentity <true|false>  only signed players may join (default true)";
+sv_requireIdentity <true|false>  only signed players may join (default true)
+sv_movementChecks <off|warn|kick>  catch speed hacks (default warn)";
 
 pub struct Console {
     pub shared: Shared,
@@ -346,6 +347,12 @@ impl Console {
         }
     }
     fn convar_changed(&self, name: &str) {
+        if name.eq_ignore_ascii_case("sv_movementChecks") {
+            let on = crate::movement_mode(&self.shared) != "off";
+            if let Some(session) = &self.shared.borrow().session {
+                session.set_movement_checks(on);
+            }
+        }
         if name.eq_ignore_ascii_case("sv_requireIdentity") {
             let required = crate::require_identity(&self.shared);
             if let Some(session) = &self.shared.borrow().session {

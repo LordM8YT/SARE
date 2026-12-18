@@ -385,6 +385,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         );
     }
     session.set_bans(bans.for_session());
+    session.set_movement_checks(movement_mode(&shared) != "off");
     shared.borrow_mut().bans = bans;
     let salt = legacy_salt(&shared, &resources_dir);
     if !salt.is_empty() {
@@ -478,6 +479,7 @@ fn pump(
         }
         *known = current;
     }
+    movement_strikes(shared, session);
     for event in session.events() {
         let Ok(args) = serde_json::from_str::<Vec<Json>>(&event.payload) else {
             continue;
@@ -512,6 +514,70 @@ fn pump(
     Ok(())
 }
 
+/// `sv_movementChecks`: `off`, `warn` (default: log and tell scripts) or
+/// `kick` (also drop a player after 3 strikes in 2 minutes).
+pub fn movement_mode(shared: &Shared) -> &'static str {
+    match shared
+        .borrow()
+        .convar("sv_movementChecks")
+        .map(|v| v.trim().to_ascii_lowercase())
+    {
+        Some(v) if ["off", "false", "0", "no"].contains(&v.as_str()) => "off",
+        Some(v) if v == "kick" => "kick",
+        _ => "warn",
+    }
+}
+/// Reports players the network layer caught moving too fast: a console
+/// line, the `sareMovementStrike` server event (the moderation resource logs
+/// it and tells staff), and in `kick` mode a kick after repeated strikes.
+fn movement_strikes(shared: &Shared, session: &sa_net::Session) {
+    let strikes = session.take_movement_strikes();
+    if strikes.is_empty() {
+        return;
+    }
+    let kick = movement_mode(shared) == "kick";
+    for (id, strike) in strikes {
+        let name = shared
+            .borrow()
+            .peers
+            .iter()
+            .find(|p| p.id == id)
+            .map_or_else(|| format!("player {id}"), |p| p.name.clone());
+        out(
+            shared,
+            format!(
+                "Movement check: {name} ({id}) moved at {:.0} m/s for seconds (limit {:.0}).",
+                strike.speed, strike.limit
+            ),
+        );
+        script::dispatch(
+            shared,
+            "sareMovementStrike",
+            id,
+            &[
+                Json::from(id),
+                Json::from(strike.speed.round()),
+                Json::from(strike.limit),
+            ],
+            false,
+        );
+        let recent = {
+            let mut state = shared.borrow_mut();
+            let list = state.movement_strikes.entry(id).or_default();
+            list.retain(|at| at.elapsed() < Duration::from_secs(120));
+            list.push(Instant::now());
+            list.len()
+        };
+        if kick && recent >= 3 {
+            out(
+                shared,
+                format!("Movement check: kicked {name} ({id}) after {recent} strikes."),
+            );
+            session.drop_player(id, "Kicked: moving faster than the game allows.");
+            shared.borrow_mut().movement_strikes.remove(&id);
+        }
+    }
+}
 /// `sv_requireIdentity`: on unless set to false, off, no or 0.
 pub fn require_identity(shared: &Shared) -> bool {
     !shared

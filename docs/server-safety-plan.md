@@ -49,13 +49,13 @@ shared world.
 6. **Encryption.** Encrypt every connection after the handshake with a
    standard protocol (Noise with X25519 and ChaCha20-Poly1305 via an audited
    crate), keyed to the server key players already verify.
-7. **Server-only spawning and movement checks.** Clients cannot create
-   networked cars, peds or objects on their own (like FiveM's
-   `sv_entityLockdown`). The server refuses impossible moves: speed above
-   the limit for walking or the player's car, and jumps it did not order
-   (teleports, respawns and interior doors become server-approved). Mode
-   `off`, `warn`, `correct`, then kick after repeated strikes, all in the
-   moderation log.
+7. **Server-only spawning and movement checks.** Speed checks done:
+   `sv_movementChecks warn|kick|off` catches sustained speed above 25 m/s on
+   foot or 110 m/s in a car, logs it, tells staff and (in `kick`) kicks after
+   3 strikes in 2 minutes. Still to do: clients cannot create networked
+   cars or traffic on their own (like FiveM's `sv_entityLockdown`), and
+   teleports become server-approved (interior doors, respawns), so jumps the
+   server did not order can be caught too.
 8. **Server-owned health, damage and weapons.** Games report hits; the
    server checks weapon, range, rate and line of sight before applying
    damage, with a script event that can cancel it.

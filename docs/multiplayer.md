@@ -195,8 +195,10 @@ seconds, accept no gameplay messages before it, and refuse banned licenses
 (`bans.json`). Player-hosted sessions have no server key and give players no
 license.
 
-Sessions currently have no password, encryption or gameplay anti-cheat
-(see the [server safety plan](server-safety-plan.md)). Test
+Dedicated servers watch each player's sustained speed (`sv_movementChecks`)
+and report speed hacks to staff; teleports and other movement are still
+trusted. Sessions currently have no password or encryption (see the
+[server safety plan](server-safety-plan.md)). Test
 with people you trust. Movement remains client-authoritative.
 
 ## Launch options and verification
