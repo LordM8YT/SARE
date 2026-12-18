@@ -151,62 +151,6 @@ the server from starting rather than unbanning everyone. In game, admins
 need `command.ban` in the ACL, for example
 `add_ace group.admin command.ban allow`.
 
-## Admin panel
-
-A web panel like txAdmin, built into `sa-server`. Turn it on in server.cfg:
-
-```
-set adminpanel_password "choose-a-long-password"
-set adminpanel_endpoint "127.0.0.1:40120"
-```
-
-Then open `http://127.0.0.1:40120/` on the server PC and sign in. Tabs:
-Players (kick, warn, mute, unmute, ban), Reports (close them), Bans (ban a
-license, unban), Log (moderation log), Console (live output, run any command),
-Resources (start, stop, restart, rescan) and Server (announce, restart in N
-minutes with chat warnings, cancel).
-
-- The password needs at least 8 characters; without one the panel is off.
-  Both settings are read at start.
-- Every action runs as a console line and shows in the console as
-  `Admin panel (<ip>): <command>`.
-- Five wrong passwords lock that address out for 5 minutes. Sessions last
-  12 hours.
-- The panel is plain HTTP. Keep it on 127.0.0.1, or use `0.0.0.0:40120`
-  only on a trusted network; from the internet, put it behind an HTTPS
-  reverse proxy or an SSH tunnel.
-
-`restart_in <minutes> [reason]` warns players at 15, 10, 5 and 1 minutes and
-30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the
-server comes back by itself; run by hand it just stops. `restart_cancel`
-calls it off.
-
-## Moderation
-
-`ensure moderation` (in every template since 0.62; add it after
-`ensure chat` in older server.cfg files) gives every server:
-
-- `/report <id> <what happened>` for players, at most one a minute. Staff
-  online see it in chat right away; it is also saved.
-- `/reports` and `/closereport <number>` for staff.
-- `/mute <id> <minutes> [reason]` (0 = until unmuted) and `/unmute <id>`.
-  A muted player's chat reaches nobody, also with chat replacements such as
-  the RP chat. Mutes follow the license, so rejoining does not clear them.
-- `/warn <id> <reason>` and `/warnings <id>`.
-- `/modlog`: the last moderation actions (also printed on the console).
-Players also have tools on their own game: `/players` lists IDs, `/block
-<id>` hides that player's chat for them this session, and `/chatfilter`
-hides swear words. Chat messages carry `sender = <player id>` for this; add
-it in your own chat resources so blocking works there too.
-
-- `/staff` (Home key): an in-game menu with open reports and every player,
-  to warn, mute, kick or ban. The server checks each action against the ACL
-  (`command.staff` plus the action's own command).
-
-Staff are players with `command.reports` and the other commands in the ACL;
-`add_ace group.admin command allow` in the templates covers them. Data is in
-the resource's KVP (`kvp/moderation.json`). Other resources can call
-`exports.moderation:IsMuted(src)` and `exports.moderation:Log(text)`.
 Resource KVP (`SetResourceKvp`, `GetResourceKvpString` ...) saves to
 `kvp/<resource>.json` next to server.cfg, at most a second after a change.
 Saves are atomic, keep the previous file as `.json.bak`, and a damaged file is
@@ -378,3 +322,60 @@ forwarding:
    playit address works as is.
 
 rcon uses UDP; add a UDP tunnel on the same local port only if you need it.
+
+## Admin panel
+
+A web panel like txAdmin, built into `sa-server`. Turn it on in server.cfg:
+
+```
+set adminpanel_password "choose-a-long-password"
+set adminpanel_endpoint "127.0.0.1:40120"
+```
+
+Then open `http://127.0.0.1:40120/` on the server PC and sign in. Tabs:
+Players (kick, warn, mute, unmute, ban), Reports (close them), Bans (ban a
+license, unban), Log (moderation log), Console (live output, run any command),
+Resources (start, stop, restart, rescan) and Server (announce, restart in N
+minutes with chat warnings, cancel).
+
+- The password needs at least 8 characters; without one the panel is off.
+  Both settings are read at start.
+- Every action runs as a console line and shows in the console as
+  `Admin panel (<ip>): <command>`.
+- Five wrong passwords lock that address out for 5 minutes. Sessions last
+  12 hours.
+- The panel is plain HTTP. Keep it on 127.0.0.1, or use `0.0.0.0:40120`
+  only on a trusted network; from the internet, put it behind an HTTPS
+  reverse proxy or an SSH tunnel.
+
+`restart_in <minutes> [reason]` warns players at 15, 10, 5 and 1 minutes and
+30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the
+server comes back by itself; run by hand it just stops. `restart_cancel`
+calls it off.
+
+## Moderation
+
+`ensure moderation` (in every template since 0.62; add it after
+`ensure chat` in older server.cfg files) gives every server:
+
+- `/report <id> <what happened>` for players, at most one a minute. Staff
+  online see it in chat right away; it is also saved.
+- `/reports` and `/closereport <number>` for staff.
+- `/mute <id> <minutes> [reason]` (0 = until unmuted) and `/unmute <id>`.
+  A muted player's chat reaches nobody, also with chat replacements such as
+  the RP chat. Mutes follow the license, so rejoining does not clear them.
+- `/warn <id> <reason>` and `/warnings <id>`.
+- `/modlog`: the last moderation actions (also printed on the console).
+- `/staff` (Home key): an in-game menu with open reports and every player,
+  to warn, mute, kick or ban. The server checks each action against the ACL
+  (`command.staff` plus the action's own command).
+
+Staff are players with `command.reports` and the other commands in the ACL;
+`add_ace group.admin command allow` in the templates covers them. Data is in
+the resource's KVP (`kvp/moderation.json`). Other resources can call
+`exports.moderation:IsMuted(src)` and `exports.moderation:Log(text)`.
+
+Players also have tools on their own game: `/players` lists IDs, `/block
+<id>` hides that player's chat for them this session, and `/chatfilter`
+hides swear words. Chat messages carry `sender = <player id>` for this; add
+it in your own chat resources so blocking works there too.
