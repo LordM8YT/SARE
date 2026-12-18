@@ -40,6 +40,7 @@ server-data/
   server.cfg
   resources/
     [system]/chat/                 chat messages, /say, command suggestions
+    [system]/moderation/           /report, mutes, warnings, moderation log
     [managers]/mapmanager/         game type, map resources and spawn points
     [managers]/spawnmanager/       moves joining players to a spawn point
     [gamemodes]/basic-gamemode/    freeroam game type, join/leave messages, /respawn
@@ -149,6 +150,25 @@ next to server.cfg, which you can also edit by hand; a damaged file stops
 the server from starting rather than unbanning everyone. In game, admins
 need `command.ban` in the ACL, for example
 `add_ace group.admin command.ban allow`.
+
+## Moderation
+
+`ensure moderation` (in every template since 0.62; add it after
+`ensure chat` in older server.cfg files) gives every server:
+
+- `/report <id> <what happened>` for players, at most one a minute. Staff
+  online see it in chat right away; it is also saved.
+- `/reports` and `/closereport <number>` for staff.
+- `/mute <id> <minutes> [reason]` (0 = until unmuted) and `/unmute <id>`.
+  A muted player's chat reaches nobody, also with chat replacements such as
+  the RP chat. Mutes follow the license, so rejoining does not clear them.
+- `/warn <id> <reason>` and `/warnings <id>`.
+- `/modlog`: the last moderation actions (also printed on the console).
+
+Staff are players with `command.reports` and the other commands in the ACL;
+`add_ace group.admin command allow` in the templates covers them. Data is in
+the resource's KVP (`kvp/moderation.json`). Other resources can call
+`exports.moderation:IsMuted(src)` and `exports.moderation:Log(text)`.
 Resource KVP (`SetResourceKvp`, `GetResourceKvpString` ...) saves to
 `kvp/<resource>.json` next to server.cfg, at most a second after a change.
 Saves are atomic, keep the previous file as `.json.bak`, and a damaged file is

@@ -1,6 +1,12 @@
 -- Server side of the FiveM chat resource. The SARE client draws the chat
 -- box (T to type) and handles chat:addMessage, chat:addSuggestion(s) and chat:clear.
 
+local function muted(src)
+  if GetResourceState('moderation') ~= 'started' then return false end
+  local ok, value = pcall(function() return exports.moderation:IsMuted(src) end)
+  return ok and value == true
+end
+
 RegisterNetEvent('_chat:messageEntered')
 AddEventHandler('_chat:messageEntered', function(author, color, message)
   local src = source
@@ -9,6 +15,12 @@ AddEventHandler('_chat:messageEntered', function(author, color, message)
   end
   -- The client sends its name; the server's own record is authoritative.
   local name = GetPlayerName(src) or tostring(author)
+  -- Muted players (moderation resource) reach nobody, also through chat
+  -- replacements that listen to chatMessage.
+  if muted(src) then
+    TriggerClientEvent('chat:addMessage', src, { color = { 255, 80, 80 }, args = { 'Moderation', 'You are muted.' } })
+    return
+  end
   TriggerEvent('chatMessage', src, name, message)
   if not WasEventCanceled() then
     TriggerClientEvent('chat:addMessage', -1, { color = { 255, 255, 255 }, multiline = true, args = { name, message } })
