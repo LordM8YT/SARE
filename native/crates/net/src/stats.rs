@@ -95,6 +95,16 @@ impl ServerBook {
         if self.servers.len() >= MAX_SERVERS {
             return Err("The directory is full; try again later");
         }
+        // Reserve the slot while the network query runs outside the lock.
+        // Otherwise concurrent announcements can all pass the limits before
+        // any of them calls record(), bypassing both caps.
+        self.servers.insert(
+            address,
+            Listed {
+                info: None,
+                seen: Instant::now(),
+            },
+        );
         Ok(())
     }
     /// Record a check of `address`: what the server answered, if anything.
@@ -532,6 +542,17 @@ mod tests {
         assert!(book.admit(a).is_ok(), "a known server is always let back");
         assert!(book.admit(SocketAddr::new(a.ip(), 9000)).is_err());
         assert!(book.admit(SocketAddr::new(c.ip(), 9000)).is_ok());
+
+        // Admission reserves a slot immediately, even before the network
+        // query finishes, so concurrent announcements cannot exceed the cap.
+        let mut concurrent = ServerBook::default();
+        for port in 10_000..10_000 + MAX_PER_IP as u16 {
+            assert!(concurrent.admit(SocketAddr::new(a.ip(), port)).is_ok());
+        }
+        assert!(concurrent
+            .admit(SocketAddr::new(a.ip(), 20_000))
+            .is_err());
+        assert_eq!(concurrent.servers.len(), MAX_PER_IP);
     }
 
     #[cfg(feature = "directory")]
