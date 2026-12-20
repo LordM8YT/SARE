@@ -639,6 +639,7 @@ fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
     Ok(json!({ "world": project.id, "id": id, "brush": brush, "min_height": min, "max_height": max, "center_height": center_height }))
 }
 
+/// Import a complete height grid. Samples are row-major: west-to-east, then south-to-north.
 fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
     let (project, doc) = open(server, args)?;
     let id = args["id"].as_u64().context("id is required")?;
