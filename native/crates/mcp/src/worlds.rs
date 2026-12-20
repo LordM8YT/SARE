@@ -687,7 +687,7 @@ fn create_road(server: &Server, args: &Value) -> Result<Value> {
     ensure!(name.len() <= 128, "road name is too long (128 characters at most)");
     let points = point_list(&args["points"], "points")?;
     let width = args["width"].as_f64().context("width is required")? as f32;
-    let closed = args["closed"].as_bool().unwrap_or(false);
+    let closed = if args["closed"].is_null() { false } else { args["closed"].as_bool().context("closed must be a boolean")? };
     let position = vec3(&args["position"], "position")?.unwrap_or([0.0; 3]);
     let transform = Transform::at(position);
     ensure!(transform.is_valid(), "road position is outside the world");
@@ -708,8 +708,8 @@ fn update_road(server: &Server, args: &Value) -> Result<Value> {
     let node = doc.layout.node(id).context(format!("no node {id}; call get_world"))?;
     let current = node.road.as_ref().context(format!("node {id} is not a spline road"))?;
     let points = if args["points"].is_null() { current.points.clone() } else { point_list(&args["points"], "points")? };
-    let width = args["width"].as_f64().map(|v| v as f32).unwrap_or(current.width);
-    let closed = args["closed"].as_bool().unwrap_or(current.closed);
+    let width = if args["width"].is_null() { current.width } else { args["width"].as_f64().context("width must be a number")? as f32 };
+    let closed = if args["closed"].is_null() { current.closed } else { args["closed"].as_bool().context("closed must be a boolean")? };
     let road = Road { points, width, closed, extra: current.extra.clone() };
     ensure!(road.is_valid(), "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km");
     let command = ops::modify(&doc, "Edit road", &[id], |node| node.road = Some(road.clone()))?;
