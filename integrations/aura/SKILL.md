@@ -23,7 +23,7 @@ For Lua work, call `sare_guide` with topic `lua-api` before writing code. Read r
 - Clarify the design in terms of districts, landmarks, circulation, gameplay and scale before editing.
 - Prefer a coherent layout with named groups for districts, streets, buildings and foliage.
 - Coordinates are metres: x = east, y = north, z = up. Rotations are degrees.
-- Check model labels and dimensions from `list_assets`; account for the model footprint and orientation.
+- Check model labels and dimensions from `list_assets`; account for the model footprint and orientation. SARE includes native editable `builtin:terrain` (flat 64 m starter terrain), `builtin:spline-road` (48 m curved starter road), and primitive parts such as `builtin:part-block`, `builtin:part-ball`, `builtin:part-cylinder` and `builtin:part-wedge`.
 - Place objects in manageable batches. Do not exceed the tool's per-call limits.
 - Use `get_world` after each major batch to verify object IDs, positions, groups and transforms.
 - Set the spawn point deliberately and keep it clear of walls, props and traffic.
@@ -33,7 +33,7 @@ For Lua work, call `sare_guide` with topic `lua-api` before writing code. Read r
 
 AI output must remain ordinary SARE world data: normal objects, transforms, groups and content-pack assets. Do not create one opaque monolithic mesh as a substitute for a world that the creator should be able to edit piece by piece.
 
-Do not claim to have sculpted terrain, generated spline roads, imported models or inspected a viewport unless a connected SARE tool actually performed that operation. The current MCP tools support object placement and transforms, not every Build Mode feature.
+You may place the native `builtin:terrain` and `builtin:spline-road` presets through `place_objects`; they remain editable SARE terrain/road nodes. The current MCP schema does not expose terrain height samples or road control points, so do not claim to have sculpted terrain or shaped a custom spline. It supports object placement and whole-object transforms, not every Build Mode feature. Do not claim to have imported models or inspected a viewport unless a connected SARE tool actually performed that operation.
 
 ## Safe editing
 
