@@ -785,4 +785,41 @@ mod tests {
         assert!(run(&server, "get_world", json!({ "world": "nope" })).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+    
+    #[test]
+    fn ai_can_sculpt_native_terrain_and_shape_spline_roads() {
+        let dir = temp("terrain-road");
+        let server = Server { content: Some(dir.clone()), resources: None };
+        let made = run(&server, "create_world", json!({ "name": "AI Landscape" })).unwrap();
+        let world = made["id"].as_str().unwrap();
+        run(&server, "place_objects", json!({
+            "world": world,
+            "objects": [{ "asset": "builtin:terrain", "name": "Main Terrain", "position": [0, 0, 0] }]
+        })).unwrap();
+        let before = run(&server, "get_world", json!({ "world": world })).unwrap();
+        let terrain_id = before["nodes"].as_array().unwrap().iter()
+            .find(|n| !n["terrain"].is_null()).unwrap()["id"].as_u64().unwrap();
+        let sculpted = run(&server, "sculpt_terrain", json!({
+            "world": world, "id": terrain_id, "brush": "raise",
+            "center": [0, 0], "radius": 12, "strength": 8
+        })).unwrap();
+        assert!(sculpted["max_height"].as_f64().unwrap() > 7.9);
+        let road = run(&server, "create_road", json!({
+            "world": world, "name": "Coastal Road", "width": 7,
+            "points": [[-20, 0, 0], [0, 8, 1], [20, 0, 0]]
+        })).unwrap();
+        let road_id = road["id"].as_u64().unwrap();
+        assert_eq!(road["road"]["points"].as_array().unwrap().len(), 3);
+        run(&server, "update_road", json!({
+            "world": world, "id": road_id, "width": 9,
+            "points": [[-20, 0, 0], [0, 12, 2], [20, 0, 0]]
+        })).unwrap();
+        let after = run(&server, "get_world", json!({ "world": world })).unwrap();
+        let road_node = after["nodes"].as_array().unwrap().iter()
+            .find(|n| n["id"] == road_id).unwrap();
+        assert_eq!(road_node["road"]["width"], 9);
+        assert_eq!(road_node["road"]["points"][1][1], 12);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
 }
