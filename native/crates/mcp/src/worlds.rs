@@ -864,6 +864,13 @@ mod tests {
             "center": [0, 0], "radius": 12, "strength": 8
         })).unwrap();
         assert!(sculpted["max_height"].as_f64().unwrap() > 7.9);
+        let geometry = run(&server, "get_world", json!({ "world": world, "include_geometry": true })).unwrap();
+        let samples = geometry["nodes"].as_array().unwrap().iter()
+            .find(|n| n["id"] == terrain_id).unwrap()["terrain"]["heights"].as_array().unwrap().len();
+        let imported = run(&server, "set_terrain_heightmap", json!({
+            "world": world, "id": terrain_id, "heights": vec![3.0; samples]
+        })).unwrap();
+        assert_eq!(imported["max_height"], 3.0);
         let road = run(&server, "create_road", json!({
             "world": world, "name": "Coastal Road", "width": 7,
             "points": [[-20, 0, 0], [0, 8, 1], [20, 0, 0]]
