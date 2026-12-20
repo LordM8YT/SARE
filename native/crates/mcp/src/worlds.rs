@@ -9,7 +9,7 @@ use sa_editor::catalog::{AssetProvider, AssetStatus, Builtins, Catalog, Folder};
 use sa_editor::history::{Command, Document};
 use sa_editor::{ops, project};
 use sa_scene::content_pack;
-use sa_scene::world_layout::{AssetRef, Node, NodeId, Transform};
+use sa_scene::world_layout::{AssetRef, Node, NodeId, Road, Transform};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -135,6 +135,54 @@ pub fn tools() -> Vec<Tool> {
             run: delete_objects,
         },
         Tool {
+            name: "sculpt_terrain",
+            description: "Sculpt an existing native SARE terrain node with raise, lower, flatten or smooth brushes. Center is in terrain-local X/Y metres; radius and heights are metres.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "id": { "type": "integer" },
+                    "brush": { "type": "string", "enum": ["raise", "lower", "flatten", "smooth"] },
+                    "center": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "radius": { "type": "number", "minimum": 0.1, "maximum": 1024.0 },
+                    "strength": { "type": "number", "minimum": 0.0, "maximum": 200.0 },
+                    "target_height": { "type": "number", "minimum": -200.0, "maximum": 200.0 }
+                },
+                "required": ["world", "id", "brush", "center", "radius", "strength"]
+            }),
+            run: sculpt_terrain,
+        },
+        Tool {
+            name: "create_road",
+            description: "Create a native editable SARE spline road from 2-256 local [x,y,z] metre control points.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "name": { "type": "string" },
+                    "position": vec3_schema(),
+                    "points": { "type": "array", "minItems": 2, "maxItems": 256, "items": vec3_schema() },
+                    "width": { "type": "number", "minimum": 1.0, "maximum": 40.0 },
+                    "closed": { "type": "boolean" }, "group": { "type": ["string", "integer"] }
+                },
+                "required": ["world", "name", "points", "width"]
+            }),
+            run: create_road,
+        },
+        Tool {
+            name: "update_road",
+            description: "Replace the control points and/or width of an existing native SARE spline road. Points are local [x,y,z] metres relative to the road node.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "id": { "type": "integer" },
+                    "points": { "type": "array", "minItems": 2, "maxItems": 256, "items": vec3_schema() },
+                    "width": { "type": "number", "minimum": 1.0, "maximum": 40.0 },
+                    "closed": { "type": "boolean" }
+                },
+                "required": ["world", "id"]
+            }),
+            run: update_road,
+        },
+        Tool {
             name: "set_spawn",
             description: "Set where players start in a world: [x east, y north, z up] in metres, a little above the ground.",
             schema: || json!({
@@ -250,6 +298,17 @@ fn node_json(node: &Node) -> Value {
     }
     if let Some(parent) = node.parent {
         value["parent"] = json!(parent);
+    }
+    if let Some(terrain) = &node.terrain {
+        value["terrain"] = json!({
+            "size": terrain.size, "cells": terrain.cells,
+            "min_height": terrain.heights.iter().copied().fold(f32::INFINITY, f32::min),
+            "max_height": terrain.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+            "painted_squares": terrain.paint.iter().filter(|m| **m != 0).count()
+        });
+    }
+    if let Some(road) = &node.road {
+        value["road"] = json!({ "points": road.points, "width": road.width, "closed": road.closed });
     }
     for (key, on, default) in [
         ("visible", node.visible, true),
@@ -506,6 +565,97 @@ fn delete_objects(server: &Server, args: &Value) -> Result<Value> {
     apply(&mut doc, command)?;
     save(&project, &doc)?;
     Ok(json!({ "world": project.id, "deleted": before - doc.layout.nodes.len() }))
+}
+
+fn point_list(value: &Value, key: &str) -> Result<Vec<[f32; 3]>> {
+    let points = value.as_array().context(format!("{key} must be a list of [x, y, z] points"))?;
+    ensure!((2..=Road::MAX_POINTS).contains(&points.len()), "{key} must contain 2-{} points", Road::MAX_POINTS);
+    points.iter().enumerate().map(|(i, point)| {
+        vec3(point, &format!("{key}[{i}]"))?.context("each point is required")
+    }).collect()
+}
+
+fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
+    let (project, doc) = open(server, args)?;
+    let id = args["id"].as_u64().context("id is required")?;
+    let brush = text(args, "brush")?;
+    let center = args["center"].as_array().filter(|v| v.len() == 2).context("center must be [x, y]")?;
+    let x = center[0].as_f64().context("center x must be a number")? as f32;
+    let y = center[1].as_f64().context("center y must be a number")? as f32;
+    ensure!(x.is_finite() && y.is_finite(), "center must be finite");
+    let radius = args["radius"].as_f64().context("radius is required")? as f32;
+    let strength = args["strength"].as_f64().context("strength is required")? as f32;
+    ensure!(radius.is_finite() && (0.1..=1024.0).contains(&radius), "radius must be 0.1-1024 metres");
+    ensure!(strength.is_finite(), "strength must be finite");
+    let target = args["target_height"].as_f64().map(|v| v as f32).unwrap_or(0.0);
+    ensure!(target.is_finite() && target.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT, "target_height must be within +/-200 metres");
+    let terrain_node = doc.layout.node(id).context(format!("no node {id}; call get_world"))?;
+    let terrain = terrain_node.terrain.as_ref().context(format!("node {id} is not a terrain"))?;
+    ensure!(terrain.is_valid(), "terrain {id} is invalid; refusing to edit it");
+    match brush {
+        "raise" | "lower" => ensure!((0.0..=200.0).contains(&strength), "raise/lower strength must be 0-200 metres"),
+        "flatten" | "smooth" => ensure!((0.0..=1.0).contains(&strength), "flatten/smooth strength must be 0-1"),
+        _ => bail!("brush must be raise, lower, flatten or smooth"),
+    }
+    let command = ops::modify(&doc, "Sculpt terrain", &[id], |node| {
+        if let Some(terrain) = &mut node.terrain {
+            let center = glam::Vec2::new(x, y);
+            match brush {
+                "raise" => { sa_scene::terrain::raise(terrain, center, radius, strength); }
+                "lower" => { sa_scene::terrain::raise(terrain, center, radius, -strength); }
+                "flatten" => { sa_scene::terrain::flatten(terrain, center, radius, target, strength); }
+                "smooth" => { sa_scene::terrain::smooth(terrain, center, radius, strength); }
+                _ => unreachable!(),
+            }
+        }
+    })?;
+    let mut changed = doc.clone();
+    apply(&mut changed, command)?;
+    let updated = changed.layout.node(id).and_then(|n| n.terrain.as_ref()).context("terrain edit did not produce terrain data")?;
+    ensure!(updated.is_valid(), "sculpting produced invalid terrain; nothing saved");
+    let min = updated.heights.iter().copied().fold(f32::INFINITY, f32::min);
+    let max = updated.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let center_height = updated.height_at(x, y);
+    save(&project, &changed)?;
+    Ok(json!({ "world": project.id, "id": id, "brush": brush, "min_height": min, "max_height": max, "center_height": center_height }))
+}
+
+fn create_road(server: &Server, args: &Value) -> Result<Value> {
+    let (project, mut doc) = open(server, args)?;
+    let name = text(args, "name")?.trim();
+    ensure!(name.len() <= 128, "road name is too long (128 characters at most)");
+    let points = point_list(&args["points"], "points")?;
+    let width = args["width"].as_f64().context("width is required")? as f32;
+    let closed = args["closed"].as_bool().unwrap_or(false);
+    let position = vec3(&args["position"], "position")?.unwrap_or([0.0; 3]);
+    let transform = Transform::at(position);
+    ensure!(transform.is_valid(), "road position is outside the world");
+    let road = Road { points, width, closed, extra: Default::default() };
+    ensure!(road.is_valid(), "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km");
+    let parent = group_for(&mut doc, &args["group"])?;
+    let (command, id) = ops::place(&mut doc, AssetRef::Builtin("spline-road".into()), name, transform, parent)?;
+    apply(&mut doc, command)?;
+    let command = ops::modify(&doc, "Shape road", &[id], |node| node.road = Some(road.clone()))?;
+    apply(&mut doc, command)?;
+    save(&project, &doc)?;
+    Ok(json!({ "world": project.id, "id": id, "name": doc.layout.node(id).map(|n| &n.name), "road": road }))
+}
+
+fn update_road(server: &Server, args: &Value) -> Result<Value> {
+    let (project, doc) = open(server, args)?;
+    let id = args["id"].as_u64().context("id is required")?;
+    let node = doc.layout.node(id).context(format!("no node {id}; call get_world"))?;
+    let current = node.road.as_ref().context(format!("node {id} is not a spline road"))?;
+    let points = if args["points"].is_null() { current.points.clone() } else { point_list(&args["points"], "points")? };
+    let width = args["width"].as_f64().map(|v| v as f32).unwrap_or(current.width);
+    let closed = args["closed"].as_bool().unwrap_or(current.closed);
+    let road = Road { points, width, closed, extra: current.extra.clone() };
+    ensure!(road.is_valid(), "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km");
+    let command = ops::modify(&doc, "Edit road", &[id], |node| node.road = Some(road.clone()))?;
+    let mut changed = doc.clone();
+    apply(&mut changed, command)?;
+    save(&project, &changed)?;
+    Ok(json!({ "world": project.id, "id": id, "road": road }))
 }
 
 fn set_spawn(server: &Server, args: &Value) -> Result<Value> {
