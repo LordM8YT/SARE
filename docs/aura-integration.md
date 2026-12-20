@@ -15,7 +15,7 @@ Through `sa-mcp`, Aura can:
 - read SARE's creator guides and the Lua API from the current engine source;
 - create and edit server Lua resources, with syntax checking before writes.
 
-The MCP can create native editable terrain and spline-road nodes, sculpt terrain with raise/lower/flatten/smooth brushes, and create or update roads using 2-256 spline control points plus width/closed-loop settings. `get_world` returns terrain dimensions and height range, plus road control points and settings, so Aura can inspect and iterate on the geometry. Terrain brushes use the terrain node's local X/Y metres; road points are local to the road node. The MCP still cannot generate/import arbitrary GLB models or capture a live Studio viewport. The new tools operate on the same SARE terrain and road data structures used by Build Mode.
+The MCP can create native editable terrain and spline-road nodes, sculpt terrain with raise/lower/flatten/smooth brushes, import a complete terrain heightmap (and optional per-cell material map), and create or update roads using 2-256 spline control points plus width/closed-loop settings. `get_world` returns terrain dimensions and height range, plus road control points and settings; set `include_geometry: true` to read the full height and paint arrays. Heightmap samples are row-major, west-to-east within each row, south-to-north by row, in metres. Terrain brushes use terrain-local X/Y metres; road points are local to the road node. The MCP still cannot generate/import arbitrary GLB models or capture a live Studio viewport. The new tools operate on the same SARE terrain and road data structures used by Build Mode.
 
 ## 1. Build the SARE MCP server
 
@@ -102,7 +102,7 @@ Open the result in SARE Build Mode and inspect it manually.
 
 The MCP connection is the first step, not the finished AI World Builder. For a richer experience, SARE should add:
 
-1. **Terrain improvements:** expose material painting, holes and heightmap import/export, in addition to the new raise/lower/smooth/flatten brushes.
+1. **Terrain improvements:** add heightmap export helpers, geospatial coordinate transforms, and richer material painting workflows on top of the new heightmap import and brush tools.
 2. **Road improvements:** add terrain-following, junctions, lane/sidewalk settings and road-surface/material controls, building on the new control-point editing tools.
 3. **Asset pipeline:** import and validate generated GLB models as normal SARE assets.
 4. **Visual feedback:** capture a Build Mode preview and return it to the agent so it can inspect and iterate.
