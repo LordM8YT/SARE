@@ -26,7 +26,7 @@ For Lua work, call `sare_guide` with topic `lua-api` before writing code. Read r
 - Check model labels and dimensions from `list_assets`; account for the model footprint and orientation. SARE includes native editable `builtin:terrain` (flat 64 m starter terrain), `builtin:spline-road` (48 m curved starter road), and primitive parts such as `builtin:part-block`, `builtin:part-ball`, `builtin:part-cylinder` and `builtin:part-wedge`.
 - Place objects in manageable batches. Do not exceed the tool's per-call limits.
 - Use `get_world` after each major batch to verify object IDs, positions, groups, transforms, terrain summaries and road control points.
-- Shape terrain with modest `sculpt_terrain` brush calls and inspect the reported height range after each pass.
+- Shape terrain with modest `sculpt_terrain` brush calls and inspect the reported height range after each pass. For geographic elevation data, resample it to the existing terrain grid and use `set_terrain_heightmap`; do not guess the required sample count.
 - Build roads with `create_road`; use `update_road` for later spline edits. Keep points in local metres and use a sensible road width (typically 4-10 m).
 - Set the spawn point deliberately and keep it clear of walls, props and traffic.
 - Explain any limitations where the current asset catalogue does not contain a requested model. Offer a close available alternative rather than inventing one.
@@ -35,7 +35,7 @@ For Lua work, call `sare_guide` with topic `lua-api` before writing code. Read r
 
 AI output must remain ordinary SARE world data: normal objects, transforms, groups and content-pack assets. Do not create one opaque monolithic mesh as a substitute for a world that the creator should be able to edit piece by piece.
 
-You may place the native `builtin:terrain` and `builtin:spline-road` presets through `place_objects`; they remain editable SARE terrain/road nodes. Use `sculpt_terrain` for raise/lower/flatten/smooth brushes on a terrain node. Use `create_road` to create a spline from 2-256 local control points, and `update_road` to reshape its points, width or closed-loop setting. `get_world` returns terrain dimensions/height range and road control points/settings. Terrain brush centers are local X/Y metres; road points are local [x,y,z] metres relative to the road node. These are native editable SARE structures. Do not claim to have imported models or inspected a viewport unless a connected SARE tool actually performed that operation.
+You may place the native `builtin:terrain` and `builtin:spline-road` presets through `place_objects`; they remain editable SARE terrain/road nodes. Use `sculpt_terrain` for raise/lower/flatten/smooth brushes on a terrain node. Use `set_terrain_heightmap` to replace the complete row-major height grid (and optionally its material paint map); get dimensions and existing samples with `get_world` and `include_geometry: true`. Height samples are metres, west-to-east within rows, rows south-to-north. Use `create_road` to create a spline from 2-256 local control points, and `update_road` to reshape its points, width or closed-loop setting. `get_world` returns terrain dimensions/height range and road control points/settings. Terrain brush centers are local X/Y metres; road points are local [x,y,z] metres relative to the road node. These are native editable SARE structures. Do not claim to have imported models or inspected a viewport unless a connected SARE tool actually performed that operation.
 
 ## Safe editing
 
