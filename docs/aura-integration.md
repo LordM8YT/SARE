@@ -15,7 +15,7 @@ Through `sa-mcp`, Aura can:
 - read SARE's creator guides and the Lua API from the current engine source;
 - create and edit server Lua resources, with syntax checking before writes.
 
-The current MCP world tools do **not** sculpt terrain, create spline roads, generate materials, import arbitrary models or capture a live Studio viewport. Do not claim those operations have been completed unless the relevant SARE tools have been added and verified.
+The current MCP tools can place SARE's native editable **flat 64 m terrain preset** (`builtin:terrain`) and **48 m curved spline-road preset** (`builtin:spline-road`), as well as primitive parts such as blocks, balls, cylinders and wedges. These are real SARE terrain/road/part nodes, not static imported meshes. However, the MCP schema currently exposes only placement and whole-object transforms: it cannot edit terrain height samples or individual road control points, and `get_world` does not yet return those detailed shape properties. It also cannot generate materials, import arbitrary models or capture a live Studio viewport. Be precise: Aura can lay down the native presets, but detailed sculpting and road shaping still need Build Mode.
 
 ## 1. Build the SARE MCP server
 
@@ -83,7 +83,7 @@ Ask Aura:
 
 Then test a small edit in a disposable world:
 
-> Create a SARE world named Aura Test. Inspect the available assets, place a small road, three buildings and a few trees in clearly named groups, set the spawn near the road entrance, then read the world back and report the object IDs and positions. Do not invent assets; only use IDs returned by list_assets.
+> Create a SARE world named Aura Test. Inspect available assets, then place one `builtin:terrain` and one `builtin:spline-road` in clearly named groups, plus three available buildings and a few trees. Add a few primitive parts if useful. Set the spawn near the road entrance, read the world back and report object IDs and positions. Use only exact asset IDs returned by list_assets. The terrain and road are starter presets: do not claim to have sculpted terrain or edited spline control points.
 
 Open the result in SARE Build Mode and inspect it manually.
 
@@ -102,8 +102,8 @@ Open the result in SARE Build Mode and inspect it manually.
 
 The MCP connection is the first step, not the finished AI World Builder. For a richer experience, SARE should add:
 
-1. **Terrain tools:** create terrain and expose raise, lower, smooth and flatten operations through the same editor operations used by Build Mode.
-2. **Road tools:** create editable road segments or splines with width, surface and terrain-following options.
+1. **Terrain editing tools:** expose raise, lower, smooth and flatten operations, plus terrain readback, through the same editor operations used by Build Mode.
+2. **Road editing tools:** expose spline control-point read/write, width and surface settings, and terrain-following options. The current MCP can already place the native starter spline-road preset.
 3. **Asset pipeline:** import and validate generated GLB models as normal SARE assets.
 4. **Visual feedback:** capture a Build Mode preview and return it to the agent so it can inspect and iterate.
 5. **Live Studio bridge:** route AI edits through the active editor document and its undo/redo history, rather than writing files behind an open editor.
