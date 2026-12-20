@@ -642,8 +642,14 @@ fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
         "terrain {id} is invalid; refusing to edit it"
     );
     match brush {
-        "raise" | "lower" => ensure!((0.0..=200.0).contains(&strength), "raise/lower strength must be 0-200 metres"),
-        "flatten" | "smooth" => ensure!((0.0..=1.0).contains(&strength), "flatten/smooth strength must be 0-1"),
+        "raise" | "lower" => ensure!(
+            (0.0..=200.0).contains(&strength),
+            "raise/lower strength must be 0-200 metres"
+        ),
+        "flatten" | "smooth" => ensure!(
+            (0.0..=1.0).contains(&strength),
+            "flatten/smooth strength must be 0-1"
+        ),
         _ => bail!("brush must be raise, lower, flatten or smooth"),
     }
     let command = ops::modify(&doc, "Sculpt terrain", &[id], |node| {
@@ -677,11 +683,21 @@ fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
         updated.is_valid(),
         "sculpting produced invalid terrain; nothing saved"
     );
-    let min = updated.heights.iter().copied().fold(f32::INFINITY, f32::min);
-    let max = updated.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let min = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::INFINITY, f32::min);
+    let max = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
     let center_height = updated.height_at(x, y);
     save(&project, &changed)?;
-    Ok(json!({ "world": project.id, "id": id, "brush": brush, "min_height": min, "max_height": max, "center_height": center_height }))
+    Ok(
+        json!({ "world": project.id, "id": id, "brush": brush, "min_height": min, "max_height": max, "center_height": center_height }),
+    )
 }
 
 /// Import a complete height grid. Samples are row-major: west-to-east, then south-to-north.
@@ -704,15 +720,22 @@ fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
         .map(|(i, v)| {
             let n = v
                 .as_f64()
-                .with_context(|| format!("height sample {i} must be a number"))? as f32;
+                .with_context(|| format!("height sample {i} must be a number"))?
+                as f32;
             ensure!(
                 n.is_finite() && n.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT,
                 "height sample {i} must be within +/-200 metres"
             );
             Ok(n)
-        }).collect::<Result<_>>()?;
+        })
+        .collect::<Result<_>>()?;
     let expected = (usize::from(current.cells) + 1).pow(2);
-    ensure!(heights.len() == expected, "terrain has {} cells per side and needs exactly {expected} height samples, got {}", current.cells, heights.len());
+    ensure!(
+        heights.len() == expected,
+        "terrain has {} cells per side and needs exactly {expected} height samples, got {}",
+        current.cells,
+        heights.len()
+    );
     let paint = if args["paint"].is_null() {
         None
     } else {
@@ -727,8 +750,13 @@ fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
                     .with_context(|| format!("paint sample {i} must be an integer"))?;
                 ensure!(n <= 5 || n == 255, "paint sample {i} must be 0-5 or 255");
                 Ok(n as u8)
-            }).collect::<Result<_>>()?;
-        ensure!(values.len() == usize::from(current.cells).pow(2), "paint needs exactly {} samples", usize::from(current.cells).pow(2));
+            })
+            .collect::<Result<_>>()?;
+        ensure!(
+            values.len() == usize::from(current.cells).pow(2),
+            "paint needs exactly {} samples",
+            usize::from(current.cells).pow(2)
+        );
         Some(values)
     };
     let command = ops::modify(&doc, "Import terrain heightmap", &[id], |node| {
@@ -750,10 +778,20 @@ fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
         updated.is_valid(),
         "heightmap failed SARE terrain validation; nothing saved"
     );
-    let min = updated.heights.iter().copied().fold(f32::INFINITY, f32::min);
-    let max = updated.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let min = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::INFINITY, f32::min);
+    let max = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
     save(&project, &changed)?;
-    Ok(json!({ "world": project.id, "id": id, "samples": heights.len(), "min_height": min, "max_height": max, "painted": updated.paint.len() }))
+    Ok(
+        json!({ "world": project.id, "id": id, "samples": heights.len(), "min_height": min, "max_height": max, "painted": updated.paint.len() }),
+    )
 }
 
 fn create_road(server: &Server, args: &Value) -> Result<Value> {
@@ -786,12 +824,22 @@ fn create_road(server: &Server, args: &Value) -> Result<Value> {
         "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km"
     );
     let parent = group_for(&mut doc, &args["group"])?;
-    let (command, id) = ops::place(&mut doc, AssetRef::Builtin("spline-road".into()), name, transform, parent)?;
+    let (command, id) = ops::place(
+        &mut doc,
+        AssetRef::Builtin("spline-road".into()),
+        name,
+        transform,
+        parent,
+    )?;
     apply(&mut doc, command)?;
-    let command = ops::modify(&doc, "Shape road", &[id], |node| node.road = Some(road.clone()))?;
+    let command = ops::modify(&doc, "Shape road", &[id], |node| {
+        node.road = Some(road.clone())
+    })?;
     apply(&mut doc, command)?;
     save(&project, &doc)?;
-    Ok(json!({ "world": project.id, "id": id, "name": doc.layout.node(id).map(|n| &n.name), "road": road }))
+    Ok(
+        json!({ "world": project.id, "id": id, "name": doc.layout.node(id).map(|n| &n.name), "road": road }),
+    )
 }
 
 fn update_road(server: &Server, args: &Value) -> Result<Value> {
@@ -813,9 +861,7 @@ fn update_road(server: &Server, args: &Value) -> Result<Value> {
     let width = if args["width"].is_null() {
         current.width
     } else {
-        args["width"]
-            .as_f64()
-            .context("width must be a number")? as f32
+        args["width"].as_f64().context("width must be a number")? as f32
     };
     let closed = if args["closed"].is_null() {
         current.closed
@@ -985,36 +1031,77 @@ mod tests {
             "objects": [{ "asset": "builtin:terrain", "name": "Main Terrain", "position": [0, 0, 0] }]
         })).unwrap();
         let before = run(&server, "get_world", json!({ "world": world })).unwrap();
-        let terrain_id = before["nodes"].as_array().unwrap().iter()
-            .find(|n| !n["terrain"].is_null()).unwrap()["id"].as_u64().unwrap();
-        let sculpted = run(&server, "sculpt_terrain", json!({
-            "world": world, "id": terrain_id, "brush": "raise",
-            "center": [0, 0], "radius": 12, "strength": 8
-        })).unwrap();
+        let terrain_id = before["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| !n["terrain"].is_null())
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let sculpted = run(
+            &server,
+            "sculpt_terrain",
+            json!({
+                "world": world, "id": terrain_id, "brush": "raise",
+                "center": [0, 0], "radius": 12, "strength": 8
+            }),
+        )
+        .unwrap();
         assert!(sculpted["max_height"].as_f64().unwrap() > 7.9);
-        let geometry = run(&server, "get_world", json!({ "world": world, "include_geometry": true })).unwrap();
-        let samples = geometry["nodes"].as_array().unwrap().iter()
-            .find(|n| n["id"] == terrain_id).unwrap()["terrain"]["heights"].as_array().unwrap().len();
-        let imported = run(&server, "set_terrain_heightmap", json!({
-            "world": world, "id": terrain_id, "heights": vec![3.0; samples]
-        })).unwrap();
+        let geometry = run(
+            &server,
+            "get_world",
+            json!({ "world": world, "include_geometry": true }),
+        )
+        .unwrap();
+        let samples = geometry["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == terrain_id)
+            .unwrap()["terrain"]["heights"]
+            .as_array()
+            .unwrap()
+            .len();
+        let imported = run(
+            &server,
+            "set_terrain_heightmap",
+            json!({
+                "world": world, "id": terrain_id, "heights": vec![3.0; samples]
+            }),
+        )
+        .unwrap();
         assert_eq!(imported["max_height"], 3.0);
-        let road = run(&server, "create_road", json!({
-            "world": world, "name": "Coastal Road", "width": 7,
-            "points": [[-20, 0, 0], [0, 8, 1], [20, 0, 0]]
-        })).unwrap();
+        let road = run(
+            &server,
+            "create_road",
+            json!({
+                "world": world, "name": "Coastal Road", "width": 7,
+                "points": [[-20, 0, 0], [0, 8, 1], [20, 0, 0]]
+            }),
+        )
+        .unwrap();
         let road_id = road["id"].as_u64().unwrap();
         assert_eq!(road["road"]["points"].as_array().unwrap().len(), 3);
-        run(&server, "update_road", json!({
-            "world": world, "id": road_id, "width": 9,
-            "points": [[-20, 0, 0], [0, 12, 2], [20, 0, 0]]
-        })).unwrap();
+        run(
+            &server,
+            "update_road",
+            json!({
+                "world": world, "id": road_id, "width": 9,
+                "points": [[-20, 0, 0], [0, 12, 2], [20, 0, 0]]
+            }),
+        )
+        .unwrap();
         let after = run(&server, "get_world", json!({ "world": world })).unwrap();
-        let road_node = after["nodes"].as_array().unwrap().iter()
-            .find(|n| n["id"] == road_id).unwrap();
+        let road_node = after["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == road_id)
+            .unwrap();
         assert_eq!(road_node["road"]["width"], 9);
         assert_eq!(road_node["road"]["points"][1][1], 12);
         std::fs::remove_dir_all(&dir).unwrap();
     }
-
 }
