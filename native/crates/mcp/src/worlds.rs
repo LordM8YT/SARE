@@ -1100,8 +1100,8 @@ mod tests {
             .iter()
             .find(|n| n["id"] == road_id)
             .unwrap();
-        assert_eq!(road_node["road"]["width"], 9);
-        assert_eq!(road_node["road"]["points"][1][1], 12);
+        assert_eq!(road_node["road"]["width"].as_f64(), Some(9.0));
+        assert_eq!(road_node["road"]["points"][1][1].as_f64(), Some(12.0));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
