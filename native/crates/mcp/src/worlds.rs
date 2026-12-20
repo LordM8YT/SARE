@@ -43,6 +43,7 @@ pub fn tools() -> Vec<Tool> {
                     "world": { "type": "string", "description": "World id from list_worlds" },
                     "offset": { "type": "integer", "minimum": 0, "description": "Skip this many objects" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 2000, "description": "Most objects to return (default 300)" },
+                    "include_geometry": { "type": "boolean", "description": "Include full terrain height and paint arrays. Can be a large response." },
                 },
                 "required": ["world"],
             }),
@@ -150,6 +151,20 @@ pub fn tools() -> Vec<Tool> {
                 "required": ["world", "id", "brush", "center", "radius", "strength"]
             }),
             run: sculpt_terrain,
+        },
+        Tool {
+            name: "set_terrain_heightmap",
+            description: "Replace all height samples on a native SARE terrain with a supplied row-major heightmap. Use get_world with include_geometry first to read its grid dimensions. Values are metres, rows south to north.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "id": { "type": "integer" },
+                    "heights": { "type": "array", "minItems": 4, "maxItems": 16641, "items": { "type": "number", "minimum": -200.0, "maximum": 200.0 } },
+                    "paint": { "type": "array", "maxItems": 16384, "items": { "type": "integer", "enum": [0, 1, 2, 3, 4, 5, 255] }, "description": "Optional per-square material indices: 0 ground, 1 grass, 2 dirt, 3 sand, 4 rock, 5 snow, 255 hole." }
+                },
+                "required": ["world", "id", "heights"]
+            }),
+            run: set_terrain_heightmap,
         },
         Tool {
             name: "create_road",
@@ -284,7 +299,7 @@ fn create_world(server: &Server, args: &Value) -> Result<Value> {
     }))
 }
 
-fn node_json(node: &Node) -> Value {
+fn node_json(node: &Node, include_geometry: bool) -> Value {
     let mut value = json!({
         "id": node.id,
         "name": node.name,
@@ -306,6 +321,10 @@ fn node_json(node: &Node) -> Value {
             "max_height": terrain.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max),
             "painted_squares": terrain.paint.iter().filter(|m| **m != 0).count()
         });
+        if include_geometry {
+            value["terrain"]["heights"] = json!(terrain.heights);
+            value["terrain"]["paint"] = json!(terrain.paint);
+        }
     }
     if let Some(road) = &node.road {
         value["road"] = json!({ "points": road.points, "width": road.width, "closed": road.closed });
@@ -332,7 +351,7 @@ fn get_world(server: &Server, args: &Value) -> Result<Value> {
         .iter()
         .skip(offset)
         .take(limit)
-        .map(node_json)
+        .map(|node| node_json(node, args["include_geometry"].as_bool() == Some(true)))
         .collect();
     Ok(json!({
         "id": project.id,
@@ -618,6 +637,47 @@ fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
     let center_height = updated.height_at(x, y);
     save(&project, &changed)?;
     Ok(json!({ "world": project.id, "id": id, "brush": brush, "min_height": min, "max_height": max, "center_height": center_height }))
+}
+
+fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
+    let (project, doc) = open(server, args)?;
+    let id = args["id"].as_u64().context("id is required")?;
+    let node = doc.layout.node(id).context(format!("no node {id}; call get_world"))?;
+    let current = node.terrain.as_ref().context(format!("node {id} is not a terrain"))?;
+    let heights: Vec<f32> = args["heights"].as_array().context("heights must be an array")?
+        .iter().enumerate().map(|(i, v)| {
+            let n = v.as_f64().with_context(|| format!("height sample {i} must be a number"))? as f32;
+            ensure!(n.is_finite() && n.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT, "height sample {i} must be within +/-200 metres");
+            Ok(n)
+        }).collect::<Result<_>>()?;
+    let expected = (usize::from(current.cells) + 1).pow(2);
+    ensure!(heights.len() == expected, "terrain has {} cells per side and needs exactly {expected} height samples, got {}", current.cells, heights.len());
+    let paint = if args["paint"].is_null() {
+        None
+    } else {
+        let values: Vec<u8> = args["paint"].as_array().context("paint must be an array")?
+            .iter().enumerate().map(|(i, v)| {
+                let n = v.as_u64().with_context(|| format!("paint sample {i} must be an integer"))?;
+                ensure!(n <= 5 || n == 255, "paint sample {i} must be 0-5 or 255");
+                Ok(n as u8)
+            }).collect::<Result<_>>()?;
+        ensure!(values.len() == usize::from(current.cells).pow(2), "paint needs exactly {} samples", usize::from(current.cells).pow(2));
+        Some(values)
+    };
+    let command = ops::modify(&doc, "Import terrain heightmap", &[id], |node| {
+        if let Some(terrain) = &mut node.terrain {
+            terrain.heights = heights.clone();
+            if let Some(paint) = &paint { terrain.paint = paint.clone(); }
+        }
+    })?;
+    let mut changed = doc.clone();
+    apply(&mut changed, command)?;
+    let updated = changed.layout.node(id).and_then(|n| n.terrain.as_ref()).context("terrain vanished")?;
+    ensure!(updated.is_valid(), "heightmap failed SARE terrain validation; nothing saved");
+    let min = updated.heights.iter().copied().fold(f32::INFINITY, f32::min);
+    let max = updated.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    save(&project, &changed)?;
+    Ok(json!({ "world": project.id, "id": id, "samples": heights.len(), "min_height": min, "max_height": max, "painted": updated.paint.len() }))
 }
 
 fn create_road(server: &Server, args: &Value) -> Result<Value> {
