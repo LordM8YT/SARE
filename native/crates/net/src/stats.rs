@@ -549,9 +549,7 @@ mod tests {
         for port in 10_000..10_000 + MAX_PER_IP as u16 {
             assert!(concurrent.admit(SocketAddr::new(a.ip(), port)).is_ok());
         }
-        assert!(concurrent
-            .admit(SocketAddr::new(a.ip(), 20_000))
-            .is_err());
+        assert!(concurrent.admit(SocketAddr::new(a.ip(), 20_000)).is_err());
         assert_eq!(concurrent.servers.len(), MAX_PER_IP);
     }
 
