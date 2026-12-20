@@ -327,7 +327,8 @@ fn node_json(node: &Node, include_geometry: bool) -> Value {
         }
     }
     if let Some(road) = &node.road {
-        value["road"] = json!({ "points": road.points, "width": road.width, "closed": road.closed });
+        value["road"] =
+            json!({ "points": road.points, "width": road.width, "closed": road.closed });
     }
     for (key, on, default) in [
         ("visible", node.visible, true),
@@ -587,30 +588,59 @@ fn delete_objects(server: &Server, args: &Value) -> Result<Value> {
 }
 
 fn point_list(value: &Value, key: &str) -> Result<Vec<[f32; 3]>> {
-    let points = value.as_array().context(format!("{key} must be a list of [x, y, z] points"))?;
-    ensure!((2..=Road::MAX_POINTS).contains(&points.len()), "{key} must contain 2-{} points", Road::MAX_POINTS);
-    points.iter().enumerate().map(|(i, point)| {
-        vec3(point, &format!("{key}[{i}]"))?.context("each point is required")
-    }).collect()
+    let points = value
+        .as_array()
+        .context(format!("{key} must be a list of [x, y, z] points"))?;
+    ensure!(
+        (2..=Road::MAX_POINTS).contains(&points.len()),
+        "{key} must contain 2-{} points",
+        Road::MAX_POINTS
+    );
+    points
+        .iter()
+        .enumerate()
+        .map(|(i, point)| vec3(point, &format!("{key}[{i}]"))?.context("each point is required"))
+        .collect()
 }
 
 fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
     let (project, doc) = open(server, args)?;
     let id = args["id"].as_u64().context("id is required")?;
     let brush = text(args, "brush")?;
-    let center = args["center"].as_array().filter(|v| v.len() == 2).context("center must be [x, y]")?;
+    let center = args["center"]
+        .as_array()
+        .filter(|v| v.len() == 2)
+        .context("center must be [x, y]")?;
     let x = center[0].as_f64().context("center x must be a number")? as f32;
     let y = center[1].as_f64().context("center y must be a number")? as f32;
     ensure!(x.is_finite() && y.is_finite(), "center must be finite");
     let radius = args["radius"].as_f64().context("radius is required")? as f32;
     let strength = args["strength"].as_f64().context("strength is required")? as f32;
-    ensure!(radius.is_finite() && (0.1..=1024.0).contains(&radius), "radius must be 0.1-1024 metres");
+    ensure!(
+        radius.is_finite() && (0.1..=1024.0).contains(&radius),
+        "radius must be 0.1-1024 metres"
+    );
     ensure!(strength.is_finite(), "strength must be finite");
-    let target = args["target_height"].as_f64().map(|v| v as f32).unwrap_or(0.0);
-    ensure!(target.is_finite() && target.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT, "target_height must be within +/-200 metres");
-    let terrain_node = doc.layout.node(id).context(format!("no node {id}; call get_world"))?;
-    let terrain = terrain_node.terrain.as_ref().context(format!("node {id} is not a terrain"))?;
-    ensure!(terrain.is_valid(), "terrain {id} is invalid; refusing to edit it");
+    let target = args["target_height"]
+        .as_f64()
+        .map(|v| v as f32)
+        .unwrap_or(0.0);
+    ensure!(
+        target.is_finite() && target.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT,
+        "target_height must be within +/-200 metres"
+    );
+    let terrain_node = doc
+        .layout
+        .node(id)
+        .context(format!("no node {id}; call get_world"))?;
+    let terrain = terrain_node
+        .terrain
+        .as_ref()
+        .context(format!("node {id} is not a terrain"))?;
+    ensure!(
+        terrain.is_valid(),
+        "terrain {id} is invalid; refusing to edit it"
+    );
     match brush {
         "raise" | "lower" => ensure!((0.0..=200.0).contains(&strength), "raise/lower strength must be 0-200 metres"),
         "flatten" | "smooth" => ensure!((0.0..=1.0).contains(&strength), "flatten/smooth strength must be 0-1"),
@@ -620,18 +650,33 @@ fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
         if let Some(terrain) = &mut node.terrain {
             let center = glam::Vec2::new(x, y);
             match brush {
-                "raise" => { sa_scene::terrain::raise(terrain, center, radius, strength); }
-                "lower" => { sa_scene::terrain::raise(terrain, center, radius, -strength); }
-                "flatten" => { sa_scene::terrain::flatten(terrain, center, radius, target, strength); }
-                "smooth" => { sa_scene::terrain::smooth(terrain, center, radius, strength); }
+                "raise" => {
+                    sa_scene::terrain::raise(terrain, center, radius, strength);
+                }
+                "lower" => {
+                    sa_scene::terrain::raise(terrain, center, radius, -strength);
+                }
+                "flatten" => {
+                    sa_scene::terrain::flatten(terrain, center, radius, target, strength);
+                }
+                "smooth" => {
+                    sa_scene::terrain::smooth(terrain, center, radius, strength);
+                }
                 _ => unreachable!(),
             }
         }
     })?;
     let mut changed = doc.clone();
     apply(&mut changed, command)?;
-    let updated = changed.layout.node(id).and_then(|n| n.terrain.as_ref()).context("terrain edit did not produce terrain data")?;
-    ensure!(updated.is_valid(), "sculpting produced invalid terrain; nothing saved");
+    let updated = changed
+        .layout
+        .node(id)
+        .and_then(|n| n.terrain.as_ref())
+        .context("terrain edit did not produce terrain data")?;
+    ensure!(
+        updated.is_valid(),
+        "sculpting produced invalid terrain; nothing saved"
+    );
     let min = updated.heights.iter().copied().fold(f32::INFINITY, f32::min);
     let max = updated.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let center_height = updated.height_at(x, y);
@@ -643,12 +688,27 @@ fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
 fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
     let (project, doc) = open(server, args)?;
     let id = args["id"].as_u64().context("id is required")?;
-    let node = doc.layout.node(id).context(format!("no node {id}; call get_world"))?;
-    let current = node.terrain.as_ref().context(format!("node {id} is not a terrain"))?;
-    let heights: Vec<f32> = args["heights"].as_array().context("heights must be an array")?
-        .iter().enumerate().map(|(i, v)| {
-            let n = v.as_f64().with_context(|| format!("height sample {i} must be a number"))? as f32;
-            ensure!(n.is_finite() && n.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT, "height sample {i} must be within +/-200 metres");
+    let node = doc
+        .layout
+        .node(id)
+        .context(format!("no node {id}; call get_world"))?;
+    let current = node
+        .terrain
+        .as_ref()
+        .context(format!("node {id} is not a terrain"))?;
+    let heights: Vec<f32> = args["heights"]
+        .as_array()
+        .context("heights must be an array")?
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let n = v
+                .as_f64()
+                .with_context(|| format!("height sample {i} must be a number"))? as f32;
+            ensure!(
+                n.is_finite() && n.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT,
+                "height sample {i} must be within +/-200 metres"
+            );
             Ok(n)
         }).collect::<Result<_>>()?;
     let expected = (usize::from(current.cells) + 1).pow(2);
@@ -656,9 +716,15 @@ fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
     let paint = if args["paint"].is_null() {
         None
     } else {
-        let values: Vec<u8> = args["paint"].as_array().context("paint must be an array")?
-            .iter().enumerate().map(|(i, v)| {
-                let n = v.as_u64().with_context(|| format!("paint sample {i} must be an integer"))?;
+        let values: Vec<u8> = args["paint"]
+            .as_array()
+            .context("paint must be an array")?
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let n = v
+                    .as_u64()
+                    .with_context(|| format!("paint sample {i} must be an integer"))?;
                 ensure!(n <= 5 || n == 255, "paint sample {i} must be 0-5 or 255");
                 Ok(n as u8)
             }).collect::<Result<_>>()?;
@@ -668,13 +734,22 @@ fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
     let command = ops::modify(&doc, "Import terrain heightmap", &[id], |node| {
         if let Some(terrain) = &mut node.terrain {
             terrain.heights = heights.clone();
-            if let Some(paint) = &paint { terrain.paint = paint.clone(); }
+            if let Some(paint) = &paint {
+                terrain.paint = paint.clone();
+            }
         }
     })?;
     let mut changed = doc.clone();
     apply(&mut changed, command)?;
-    let updated = changed.layout.node(id).and_then(|n| n.terrain.as_ref()).context("terrain vanished")?;
-    ensure!(updated.is_valid(), "heightmap failed SARE terrain validation; nothing saved");
+    let updated = changed
+        .layout
+        .node(id)
+        .and_then(|n| n.terrain.as_ref())
+        .context("terrain vanished")?;
+    ensure!(
+        updated.is_valid(),
+        "heightmap failed SARE terrain validation; nothing saved"
+    );
     let min = updated.heights.iter().copied().fold(f32::INFINITY, f32::min);
     let max = updated.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     save(&project, &changed)?;
@@ -684,15 +759,32 @@ fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
 fn create_road(server: &Server, args: &Value) -> Result<Value> {
     let (project, mut doc) = open(server, args)?;
     let name = text(args, "name")?.trim();
-    ensure!(name.len() <= 128, "road name is too long (128 characters at most)");
+    ensure!(
+        name.len() <= 128,
+        "road name is too long (128 characters at most)"
+    );
     let points = point_list(&args["points"], "points")?;
     let width = args["width"].as_f64().context("width is required")? as f32;
-    let closed = if args["closed"].is_null() { false } else { args["closed"].as_bool().context("closed must be a boolean")? };
+    let closed = if args["closed"].is_null() {
+        false
+    } else {
+        args["closed"]
+            .as_bool()
+            .context("closed must be a boolean")?
+    };
     let position = vec3(&args["position"], "position")?.unwrap_or([0.0; 3]);
     let transform = Transform::at(position);
     ensure!(transform.is_valid(), "road position is outside the world");
-    let road = Road { points, width, closed, extra: Default::default() };
-    ensure!(road.is_valid(), "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km");
+    let road = Road {
+        points,
+        width,
+        closed,
+        extra: Default::default(),
+    };
+    ensure!(
+        road.is_valid(),
+        "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km"
+    );
     let parent = group_for(&mut doc, &args["group"])?;
     let (command, id) = ops::place(&mut doc, AssetRef::Builtin("spline-road".into()), name, transform, parent)?;
     apply(&mut doc, command)?;
@@ -705,14 +797,46 @@ fn create_road(server: &Server, args: &Value) -> Result<Value> {
 fn update_road(server: &Server, args: &Value) -> Result<Value> {
     let (project, doc) = open(server, args)?;
     let id = args["id"].as_u64().context("id is required")?;
-    let node = doc.layout.node(id).context(format!("no node {id}; call get_world"))?;
-    let current = node.road.as_ref().context(format!("node {id} is not a spline road"))?;
-    let points = if args["points"].is_null() { current.points.clone() } else { point_list(&args["points"], "points")? };
-    let width = if args["width"].is_null() { current.width } else { args["width"].as_f64().context("width must be a number")? as f32 };
-    let closed = if args["closed"].is_null() { current.closed } else { args["closed"].as_bool().context("closed must be a boolean")? };
-    let road = Road { points, width, closed, extra: current.extra.clone() };
-    ensure!(road.is_valid(), "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km");
-    let command = ops::modify(&doc, "Edit road", &[id], |node| node.road = Some(road.clone()))?;
+    let node = doc
+        .layout
+        .node(id)
+        .context(format!("no node {id}; call get_world"))?;
+    let current = node
+        .road
+        .as_ref()
+        .context(format!("node {id} is not a spline road"))?;
+    let points = if args["points"].is_null() {
+        current.points.clone()
+    } else {
+        point_list(&args["points"], "points")?
+    };
+    let width = if args["width"].is_null() {
+        current.width
+    } else {
+        args["width"]
+            .as_f64()
+            .context("width must be a number")? as f32
+    };
+    let closed = if args["closed"].is_null() {
+        current.closed
+    } else {
+        args["closed"]
+            .as_bool()
+            .context("closed must be a boolean")?
+    };
+    let road = Road {
+        points,
+        width,
+        closed,
+        extra: current.extra.clone(),
+    };
+    ensure!(
+        road.is_valid(),
+        "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km"
+    );
+    let command = ops::modify(&doc, "Edit road", &[id], |node| {
+        node.road = Some(road.clone())
+    })?;
     let mut changed = doc.clone();
     apply(&mut changed, command)?;
     save(&project, &changed)?;
@@ -846,11 +970,14 @@ mod tests {
         assert!(run(&server, "get_world", json!({ "world": "nope" })).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
-    
+
     #[test]
     fn ai_can_sculpt_native_terrain_and_shape_spline_roads() {
         let dir = temp("terrain-road");
-        let server = Server { content: Some(dir.clone()), resources: None };
+        let server = Server {
+            content: Some(dir.clone()),
+            resources: None,
+        };
         let made = run(&server, "create_world", json!({ "name": "AI Landscape" })).unwrap();
         let world = made["id"].as_str().unwrap();
         run(&server, "place_objects", json!({
