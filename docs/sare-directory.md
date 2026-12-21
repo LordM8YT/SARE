@@ -32,6 +32,47 @@ publishing is set up>, "market": <true when the marketplace is set up>}`.
 World publishing is described in [Publish to Discover](#publish-to-discover),
 the marketplace in [Marketplace downloads](#marketplace-downloads).
 
+## Discord stats
+
+**Servers.** Every SARE server announces itself to the directory about once
+a minute (`POST /v1/servers/announce` with `{"port": 7777}`). The directory
+then asks the server itself, on the address the announcement came from, for
+its name, players, slots and world (the same query the server list uses),
+so only real SARE servers are counted and the numbers come from the server.
+A server that does not answer is still counted, as not reachable from the
+internet, and its console says so: players outside its network cannot join
+until its TCP port is forwarded. The answer is
+`{"address": "ip:port", "reachable": true}`. A server stops counting 150
+seconds after its last announcement.
+
+- `sv_master1 ""` (a hidden server) does not announce itself.
+- `set sv_directory "https://..."` announces to another directory; `""`
+  turns it off.
+- Servers published through a relay (`sv_relay`) do not announce.
+
+**Players** are counted from the heartbeats SARE Client already sends.
+
+Everything is kept in memory: a sample every five minutes for 24 hours. No
+player names, friend codes or server addresses are shared, only totals and
+the names of servers that answered. `GET /v1/stats` answers with
+`{"now": {"online", "playing", "on_servers", "servers", "servers_online", "servers_reachable", "server_players"}, "peak_24h": {"online", "servers"}}`.
+Behind a reverse proxy such as Render, set `SARE_BEHIND_PROXY=1` so the
+directory reads the server's address from the proxy's headers
+(`True-Client-IP`, else the first `X-Forwarded-For`); `render.yaml` does.
+
+To show the numbers in Discord:
+
+1. In the Discord channel: *Edit Channel › Integrations › Webhooks › New
+   Webhook*, then *Copy Webhook URL*. The URL is a password for posting in
+   that channel: never put it in the repository or a public message.
+2. On the Render service page, *Environment*: set
+   `SARE_DISCORD_STATS_WEBHOOK` to that URL and save (Render redeploys).
+3. Five minutes after it starts, the directory posts one message and edits
+   it every five minutes after that. The log shows
+   `Discord stats: posted message <id>`; set `SARE_DISCORD_STATS_MESSAGE`
+   to that id so the same message keeps being edited after a restart instead
+   of a new one being posted. If the message is deleted, a new one is posted.
+
 ## Run one locally
 
 ```text

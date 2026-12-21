@@ -2,6 +2,7 @@
 //! `resources/[category]/<resource>/fxmanifest.lua` and server-side Lua.
 //! No window, GPU, Steam or game installation is needed.
 mod acl;
+mod announce;
 mod bans;
 mod cfg;
 mod combat;
@@ -97,6 +98,10 @@ fn main() -> Result<()> {
         None
     };
     let mut rcon_failures: BTreeMap<std::net::IpAddr, Instant> = BTreeMap::new();
+    // Relayed servers are reached through the relay, not their own port.
+    if publication.is_none() {
+        announce::start(&shared, session.address.port());
+    }
 
     let (lines, input) = mpsc::sync_channel::<String>(16);
     thread::spawn(move || {
