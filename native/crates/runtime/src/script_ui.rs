@@ -4,7 +4,7 @@
 use egui::{Color32, RichText, Sense};
 use sa_lua::{
     client::Host,
-    ui::{Kind, RowKind, Ui},
+    ui::{ContextOption, Kind, RowKind, Ui},
 };
 use serde_json::Value as Json;
 
@@ -25,41 +25,12 @@ pub fn apply(host: &mut Host, actions: Vec<Action>) {
     }
 }
 
-use crate::ui_theme::{ACCENT, MUTED, SURFACE, SURFACE_HIGH, TEXT};
-use egui::{Pos2, Rect, Stroke, Vec2};
+use crate::{
+    menu::look,
+    ui_theme::{self, semibold, ACCENT, HOVER, MUTED, SURFACE_HIGH, TEXT},
+};
+use egui::{Pos2, Stroke, Vec2};
 
-/// The card every script UI sits on: a dark, slightly see-through surface.
-fn card(scale: f32) -> egui::Frame {
-    egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(
-            SURFACE.r(),
-            SURFACE.g(),
-            SURFACE.b(),
-            236,
-        ))
-        .stroke(Stroke::new(1.0, SURFACE_HIGH))
-        .inner_margin(egui::Margin {
-            left: (16.0 * scale) as i8,
-            right: (14.0 * scale) as i8,
-            top: (11.0 * scale) as i8,
-            bottom: (11.0 * scale) as i8,
-        })
-        .corner_radius(8)
-        .shadow(egui::Shadow {
-            offset: [0, 4],
-            blur: 14,
-            spread: 0,
-            color: Color32::from_black_alpha(110),
-        })
-}
-/// The coloured strip down a card's left edge.
-fn strip(ui: &egui::Ui, rect: Rect, colour: Color32, scale: f32) {
-    let bar = Rect::from_min_max(
-        rect.left_top() + Vec2::new(0.0, 6.0 * scale),
-        Pos2::new(rect.left() + 3.5 * scale, rect.bottom() - 6.0 * scale),
-    );
-    ui.painter().rect_filled(bar, 2.0, colour);
-}
 fn accent(kind: Kind) -> Color32 {
     match kind {
         Kind::Inform => Color32::from_rgb(110, 170, 255),
@@ -117,25 +88,6 @@ fn badge(ui: &mut egui::Ui, kind: Kind, scale: f32) {
         }
     }
 }
-/// A key cap, like the pause menu's control hints.
-fn key_cap(ui: &mut egui::Ui, key: &str, scale: f32) -> egui::Response {
-    egui::Frame::new()
-        .fill(ACCENT)
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(
-            (7.0 * scale) as i8,
-            (2.0 * scale) as i8,
-        ))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(key)
-                    .font(egui::FontId::proportional(13.0 * scale))
-                    .strong()
-                    .color(Color32::from_rgb(20, 22, 26)),
-            )
-        })
-        .response
-}
 /// A hint line such as `[E] Open the bank`: its key and the rest, or no
 /// key when the line does not start with one.
 pub(crate) fn split_key(line: &str) -> (Option<&str>, &str) {
@@ -179,15 +131,22 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
     let font = |size: f32| egui::FontId::proportional(size * scale);
     let mut animating = false;
 
-    // Notifications: top left (the clock and weapon sit top right), newest
-    // at the bottom; each slides in, shows the time it has left as a thin
-    // line, and fades out.
+    // Notifications: top right under the status card, away from the chat,
+    // newest at the bottom; each slides in, shows the time it has left as a
+    // thin line, and fades out.
     if !ui_state.notifications.is_empty() {
+        let status = egui::Id::new("sare-status");
+        let top = ctx.memory(|memory| {
+            let layer = egui::LayerId::new(egui::Order::Middle, status);
+            let shown = memory.areas().visible_last_frame(&layer);
+            memory.area_rect(status).filter(|_| shown)
+        });
+        let top = top.map_or(26.0, |card| card.bottom() + 10.0 * scale);
         egui::Area::new("script-notifications".into())
-            .anchor(egui::Align2::LEFT_TOP, [18.0 * scale, 18.0 * scale])
+            .anchor(egui::Align2::RIGHT_TOP, [-28.0, top])
             .interactable(false)
             .show(ctx, |ui| {
-                ui.set_width(330.0 * scale);
+                ui.set_width(318.0 * scale);
                 for note in &ui_state.notifications {
                     let enter = ease_in(now, note.shown_ms, 260.0);
                     let leave = ((note.expires_ms - now) as f32 / 300.0).clamp(0.0, 1.0);
@@ -199,13 +158,13 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                         let shift = (1.0 - enter) * 60.0 * scale;
                         let inner = egui::Frame::new()
                             .outer_margin(egui::Margin {
-                                right: shift as i8,
+                                left: shift as i8,
                                 ..Default::default()
                             })
                             .show(ui, |ui| {
-                                card(scale)
+                                look::glass(scale)
                                     .show(ui, |ui| {
-                                        ui.set_width(300.0 * scale - shift);
+                                        ui.set_width(290.0 * scale - shift);
                                         ui.horizontal_top(|ui| {
                                             badge(ui, note.kind, scale);
                                             ui.vertical(|ui| {
@@ -213,16 +172,19 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                                                 if !note.title.is_empty() {
                                                     ui.label(
                                                         RichText::new(&note.title)
-                                                            .font(font(15.5))
-                                                            .strong()
-                                                            .color(colour),
+                                                            .font(semibold(15.0 * scale))
+                                                            .color(TEXT),
                                                     );
                                                 }
                                                 if !note.description.is_empty() {
                                                     ui.label(
                                                         RichText::new(&note.description)
                                                             .font(font(14.0))
-                                                            .color(TEXT),
+                                                            .color(if note.title.is_empty() {
+                                                                TEXT
+                                                            } else {
+                                                                MUTED
+                                                            }),
                                                     );
                                                 }
                                             });
@@ -232,12 +194,11 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                             })
                             .inner;
                         let rect = inner.rect;
-                        strip(ui, rect, colour, scale);
                         let total = (note.expires_ms - note.shown_ms).max(1) as f32;
                         let left = ((note.expires_ms - now) as f32 / total).clamp(0.0, 1.0);
                         let y = rect.bottom() - 2.0 * scale;
-                        let x0 = rect.left() + 8.0 * scale;
-                        let x1 = rect.right() - 8.0 * scale;
+                        let x0 = rect.left() + 12.0 * scale;
+                        let x1 = rect.right() - 12.0 * scale;
                         ui.painter().line_segment(
                             [Pos2::new(x0, y), Pos2::new(x0 + (x1 - x0) * left, y)],
                             Stroke::new(2.0 * scale, colour.gamma_multiply(0.7)),
@@ -250,28 +211,28 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
         animating = true;
     }
 
-    // Text UI (interaction hints): left of centre, one card per owner, a
-    // key cap for lines that start with one, like `[E] Open the bank`.
-    if let Some(text) = &ui_state.text {
+    // Text UI (interaction hints): above the speed at the bottom right,
+    // one card per owner, a key cap for lines that start with one, like
+    // `[E] Open the bank`. An open menu takes its place.
+    if let (Some(text), None) = (&ui_state.text, &ui_state.context) {
         egui::Area::new("script-text".into())
-            .anchor(egui::Align2::LEFT_CENTER, [22.0 * scale, 0.0])
+            .anchor(egui::Align2::RIGHT_BOTTOM, [-28.0, -112.0 * scale])
             .interactable(false)
             .show(ctx, |ui| {
                 for block in text.split("\n\n") {
-                    let inner = card(scale).show(ui, |ui| {
+                    look::glass(scale).show(ui, |ui| {
                         ui.set_max_width(340.0 * scale);
                         for line in block.lines() {
                             let (key, rest) = split_key(line);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0 * scale;
                                 if let Some(key) = key {
-                                    key_cap(ui, key, scale);
+                                    look::key(ui, key, scale);
                                 }
                                 ui.label(RichText::new(rest).font(font(15.0)).color(TEXT));
                             });
                         }
                     });
-                    strip(ui, inner.response.rect, ACCENT, scale);
                     ui.add_space(6.0 * scale);
                 }
             });
@@ -285,13 +246,12 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
             .interactable(false)
             .show(ctx, |ui| {
                 let fraction = progress.fraction(now);
-                let inner = card(scale).show(ui, |ui| {
+                look::glass(scale).show(ui, |ui| {
                     ui.set_width(340.0 * scale);
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(&progress.label)
-                                .font(font(15.0))
-                                .strong()
+                                .font(semibold(15.0 * scale))
                                 .color(TEXT),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -310,11 +270,10 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                     ui.painter().rect_filled(done, 4.0, ACCENT);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0 * scale;
-                        key_cap(ui, "X", scale);
-                        ui.label(RichText::new("Cancel").font(font(12.5)).color(MUTED));
+                        look::key(ui, "X", scale);
+                        ui.label(RichText::new("Cancel").font(font(13.0)).color(MUTED));
                     });
                 });
-                strip(ui, inner.response.rect, ACCENT, scale);
             });
     }
 
@@ -323,48 +282,39 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
         egui::Area::new("script-context".into())
             .anchor(egui::Align2::RIGHT_CENTER, [-40.0 * scale, 0.0])
             .show(ctx, |ui| {
-                let inner = card(scale).show(ui, |ui| {
+                look::glass(scale).show(ui, |ui| {
                     ui.set_width(310.0 * scale);
                     ui.label(
                         RichText::new(&context.title)
-                            .font(font(19.0))
-                            .strong()
+                            .font(ui_theme::display(20.0 * scale))
                             .color(TEXT),
                     );
-                    let (line, _) =
-                        ui.allocate_exact_size(Vec2::new(310.0 * scale, 2.0), Sense::hover());
-                    ui.painter().rect_filled(
-                        Rect::from_min_size(line.min, Vec2::new(46.0 * scale, 2.0)),
-                        1.0,
-                        ACCENT,
-                    );
                     ui.add_space(2.0 * scale);
-                    for (index, option) in context.options.iter().enumerate() {
-                        if option_row(
-                            ui,
-                            index,
-                            &option.title,
-                            &option.description,
-                            option.disabled,
-                            scale,
-                        ) {
-                            actions.push(Action::Select(index));
-                        }
-                    }
+                    // A long menu scrolls instead of leaving the screen.
+                    egui::ScrollArea::vertical()
+                        .max_height(ctx.content_rect().height() * 0.6)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0 * scale;
+                            for (index, option) in context.options.iter().enumerate() {
+                                if option_row(ui, option, scale) {
+                                    actions.push(Action::Select(index));
+                                }
+                            }
+                        });
                     ui.add_space(4.0 * scale);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0 * scale;
-                        let esc = key_cap(ui, "Esc", scale).interact(Sense::click());
-                        let close = ui.add(
-                            egui::Label::new(RichText::new("Close").font(font(12.5)).color(MUTED))
-                                .sense(Sense::click()),
-                        );
-                        if esc.clicked() || close.clicked() {
-                            actions.push(Action::CloseContext);
-                        }
+                    let close = ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0 * scale;
+                        look::key(ui, "Esc", scale);
+                        ui.label(RichText::new("Close").font(font(13.0)));
                     });
+                    let close = close.response.interact(Sense::click());
+                    if close
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        actions.push(Action::CloseContext);
+                    }
                 });
-                strip(ui, inner.response.rect, ACCENT, scale);
             });
     }
 
@@ -383,20 +333,12 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
         egui::Area::new("script-dialog".into())
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                let inner = card(scale).show(ui, |ui| {
+                look::glass(scale).show(ui, |ui| {
                     ui.set_width(380.0 * scale);
                     ui.label(
                         RichText::new(&dialog.heading)
-                            .font(font(19.0))
-                            .strong()
+                            .font(ui_theme::display(20.0 * scale))
                             .color(TEXT),
-                    );
-                    let (line, _) =
-                        ui.allocate_exact_size(Vec2::new(380.0 * scale, 2.0), Sense::hover());
-                    ui.painter().rect_filled(
-                        Rect::from_min_size(line.min, Vec2::new(46.0 * scale, 2.0)),
-                        1.0,
-                        ACCENT,
                     );
                     ui.add_space(4.0 * scale);
                     for (index, row) in dialog.rows.iter_mut().enumerate() {
@@ -405,25 +347,27 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                         } else {
                             row.label.clone()
                         };
-                        ui.label(RichText::new(label).font(font(13.5)).color(MUTED));
+                        if row.kind == RowKind::Checkbox {
+                            let mut on = row.value.as_bool().unwrap_or(false);
+                            if switch_row(ui, &label, &mut on, scale) {
+                                row.value = Json::Bool(on);
+                            }
+                            continue;
+                        }
+                        ui.label(RichText::new(label).font(semibold(13.5 * scale)));
                         match &row.kind {
                             RowKind::Input | RowKind::Number => {
                                 let mut text = row.value.as_str().unwrap_or_default().to_string();
                                 let edit = egui::TextEdit::singleline(&mut text)
                                     .font(font(15.0))
                                     .char_limit(256)
-                                    .margin(egui::Margin::symmetric(8, 6))
+                                    .margin(egui::Margin::symmetric(10, 8))
                                     .desired_width(380.0 * scale);
                                 if ui.add(edit).changed() {
                                     row.value = Json::String(text);
                                 }
                             }
-                            RowKind::Checkbox => {
-                                let mut on = row.value.as_bool().unwrap_or(false);
-                                if ui.checkbox(&mut on, "").changed() {
-                                    row.value = Json::Bool(on);
-                                }
-                            }
+                            RowKind::Checkbox => {}
                             RowKind::Select(options) => {
                                 let current = row.value.as_str().unwrap_or_default().to_string();
                                 let shown = options
@@ -431,7 +375,7 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                                     .find(|(value, _)| *value == current)
                                     .map_or("Choose...", |(_, label)| label.as_str());
                                 egui::ComboBox::from_id_salt(("script-dialog-select", index))
-                                    .selected_text(shown)
+                                    .selected_text(RichText::new(shown).font(font(15.0)))
                                     .width(380.0 * scale)
                                     .show_ui(ui, |ui| {
                                         for (value, label) in options {
@@ -456,29 +400,18 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                     let values = Ui::dialog_values(&values);
                     ui.add_space(4.0 * scale);
                     ui.horizontal(|ui| {
-                        let confirm = egui::Button::new(
-                            RichText::new("Confirm")
-                                .font(font(14.5))
-                                .strong()
-                                .color(Color32::from_rgb(20, 22, 26)),
-                        )
-                        .fill(ACCENT)
-                        .min_size(Vec2::new(120.0 * scale, 32.0 * scale));
-                        if ui.add_enabled(values.is_some(), confirm).clicked() {
+                        let ready = values.is_some();
+                        let confirm = ui.add_enabled_ui(ready, |ui| {
+                            look::button(ui, "Confirm", true, false, scale)
+                        });
+                        if confirm.inner.clicked() {
                             actions.push(Action::Submit(values.clone()));
                         }
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("Cancel").font(font(14.5)))
-                                    .min_size(Vec2::new(100.0 * scale, 32.0 * scale)),
-                            )
-                            .clicked()
-                        {
+                        if look::button(ui, "Cancel", false, false, scale).clicked() {
                             actions.push(Action::Submit(None));
                         }
                     });
                 });
-                strip(ui, inner.response.rect, ACCENT, scale);
             });
     }
     if animating {
@@ -487,90 +420,64 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
     actions
 }
 
-/// One option of a context menu: a number, its title and description; a
-/// gold edge and lighter surface under the mouse. True when clicked.
-fn option_row(
-    ui: &mut egui::Ui,
-    index: usize,
-    title: &str,
-    description: &str,
-    disabled: bool,
-    scale: f32,
-) -> bool {
-    let font = |size: f32| egui::FontId::proportional(size * scale);
-    let width = 310.0 * scale;
-    let title_colour = if disabled { MUTED } else { TEXT };
-    let title_galley = ui.painter().layout(
-        title.to_string(),
-        font(15.0),
-        title_colour,
-        width - 44.0 * scale,
+/// A dialog's yes-or-no question with a switch. True when it changed.
+fn switch_row(ui: &mut egui::Ui, label: &str, on: &mut bool, scale: f32) -> bool {
+    let size = Vec2::new(ui.available_width(), 32.0 * scale);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *on = !*on;
+    }
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        label,
+        semibold(13.5 * scale),
+        TEXT,
     );
-    let description_galley = (!description.is_empty()).then(|| {
-        ui.painter().layout(
-            description.to_string(),
-            font(12.5),
-            MUTED,
-            width - 44.0 * scale,
-        )
+    let area = egui::Rect::from_min_max(
+        Pos2::new(rect.right() - 38.0 * scale, rect.top()),
+        rect.right_bottom(),
+    );
+    look::switch(ui.painter(), area, *on, scale);
+    response.clicked()
+}
+
+/// One option of a context menu: its title and description, lighter under
+/// the mouse. True when clicked.
+fn option_row(ui: &mut egui::Ui, option: &ContextOption, scale: f32) -> bool {
+    let width = ui.available_width();
+    let pad = Vec2::new(12.0, 10.0) * scale;
+    let layout = |text: &str, font, colour| {
+        ui.painter()
+            .layout(text.to_string(), font, colour, width - 2.0 * pad.x)
+    };
+    let colour = if option.disabled { MUTED } else { TEXT };
+    let title = layout(&option.title, semibold(15.0 * scale), colour);
+    let description = (!option.description.is_empty()).then(|| {
+        let font = egui::FontId::proportional(13.0 * scale);
+        layout(&option.description, font, MUTED)
     });
-    let height = 10.0 * scale
-        + title_galley.size().y
-        + description_galley
-            .as_ref()
-            .map_or(0.0, |g| g.size().y + 2.0 * scale)
-        + 10.0 * scale;
-    let sense = if disabled {
+    let below = title.size().y + 2.0 * scale;
+    let height = match &description {
+        Some(text) => below + text.size().y,
+        None => title.size().y,
+    } + 2.0 * pad.y;
+    let sense = if option.disabled {
         Sense::hover()
     } else {
         Sense::click()
     };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
-    let hovered = response.hovered() && !disabled;
-    let p = ui.painter();
-    if hovered {
-        p.rect_filled(rect, 5.0, SURFACE_HIGH);
-        p.rect_filled(
-            Rect::from_min_size(
-                rect.min + Vec2::new(0.0, 6.0 * scale),
-                Vec2::new(3.0 * scale, rect.height() - 12.0 * scale),
-            ),
-            2.0,
-            ACCENT,
-        );
-    }
-    let number = Rect::from_center_size(
-        Pos2::new(
-            rect.left() + 18.0 * scale,
-            rect.top() + 10.0 * scale + title_galley.size().y / 2.0,
-        ),
-        Vec2::splat(20.0 * scale),
-    );
-    p.rect_filled(number, 4.0, if hovered { ACCENT } else { SURFACE_HIGH });
-    p.text(
-        number.center(),
-        egui::Align2::CENTER_CENTER,
-        (index + 1).to_string(),
-        font(12.0),
-        if hovered {
-            Color32::from_rgb(20, 22, 26)
-        } else {
-            MUTED
-        },
-    );
-    let text_x = rect.left() + 36.0 * scale;
-    let title_height = title_galley.size().y;
-    p.galley(
-        Pos2::new(text_x, rect.top() + 10.0 * scale),
-        title_galley,
-        title_colour,
-    );
-    if let Some(galley) = description_galley {
-        p.galley(
-            Pos2::new(text_x, rect.top() + 12.0 * scale + title_height),
-            galley,
-            MUTED,
-        );
+    let fill = match (option.disabled, response.hovered()) {
+        (true, _) => Color32::TRANSPARENT,
+        (false, true) => HOVER,
+        (false, false) => SURFACE_HIGH,
+    };
+    ui.painter().rect_filled(rect, 8.0, fill);
+    ui.painter().galley(rect.min + pad, title, colour);
+    if let Some(text) = description {
+        let at = rect.min + pad + Vec2::new(0.0, below);
+        ui.painter().galley(at, text, MUTED);
     }
     response.clicked()
 }

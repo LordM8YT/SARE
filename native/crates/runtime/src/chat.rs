@@ -1,6 +1,7 @@
 //! FiveM-style chat (T) and F8 console. Server scripts drive the chat with
 //! the standard chat resource events; typed text goes back as
 //! `_chat:messageEntered` and `/commands` as `__cfx_internal:commandFallback`.
+use crate::ui_theme;
 use egui::{Color32, RichText};
 use serde_json::Value as Json;
 use std::{collections::VecDeque, time::Instant};
@@ -275,13 +276,12 @@ impl Chat {
         let screen = ctx.content_rect();
         let font = egui::FontId::proportional(15.0 * scale);
         egui::Area::new("chat".into())
-            .anchor(
-                egui::Align2::LEFT_TOP,
-                [18.0 * scale, screen.height() * 0.28],
-            )
+            .anchor(egui::Align2::LEFT_TOP, [28.0, 60.0 * scale])
             .interactable(self.open)
             .show(ctx, |ui| {
-                ui.set_max_width(520.0 * scale);
+                let width = (520.0 * scale).min(screen.width() * 0.48);
+                ui.set_max_width(width);
+                ui.spacing_mut().item_spacing.y = 4.0;
                 let visible: Vec<&Message> = self
                     .messages
                     .iter()
@@ -300,28 +300,27 @@ impl Chat {
                     };
                     let fade = |c: Color32| c.gamma_multiply(alpha);
                     egui::Frame::new()
-                        .fill(Color32::from_black_alpha((120.0 * alpha) as u8))
-                        .inner_margin(egui::Margin::symmetric(8, 3))
-                        .corner_radius(4)
+                        .fill(ui_theme::glass().gamma_multiply(alpha))
+                        .inner_margin(egui::Margin::symmetric(10, 4))
+                        .corner_radius(8)
                         .show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                ui.spacing_mut().interact_size.y = 0.0;
                                 if !message.author.is_empty() {
                                     ui.label(
-                                        RichText::new(format!("{}:", message.author))
-                                            .font(font.clone())
-                                            .strong()
+                                        RichText::new(&message.author)
+                                            .font(ui_theme::semibold(15.0 * scale))
                                             .color(fade(message.color)),
                                     );
                                 }
                                 ui.label(
                                     RichText::new(&message.text)
                                         .font(font.clone())
-                                        .color(fade(Color32::WHITE)),
+                                        .color(fade(ui_theme::TEXT)),
                                 );
                             });
                         });
-                    ui.add_space(2.0);
                 }
                 if self.open {
                     ui.add_space(4.0);
@@ -329,9 +328,13 @@ impl Chat {
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut self.input)
                             .font(font.clone())
-                            .desired_width(500.0 * scale)
+                            .desired_width(width)
+                            .margin(egui::Margin::symmetric(12, 9))
+                            .background_color(ui_theme::glass())
                             .char_limit(256)
-                            .hint_text("Say something, or /command"),
+                            .hint_text(
+                                RichText::new("Say something, or /command").font(font.clone()),
+                            ),
                     );
                     if self.focus || !response.has_focus() {
                         response.request_focus();
@@ -351,11 +354,19 @@ impl Chat {
                             .filter(|(n, _)| n.starts_with(&typed))
                             .take(6)
                         {
-                            ui.label(
-                                RichText::new(format!("{name}  {help}"))
-                                    .font(font.clone())
-                                    .color(Color32::from_gray(200)),
-                            );
+                            egui::Frame::new()
+                                .fill(ui_theme::glass())
+                                .inner_margin(egui::Margin::symmetric(10, 4))
+                                .corner_radius(8)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().interact_size.y = 0.0;
+                                        let name = RichText::new(name);
+                                        ui.label(name.font(ui_theme::semibold(14.0 * scale)));
+                                        let help = RichText::new(help).size(14.0 * scale);
+                                        ui.label(help.color(ui_theme::MUTED));
+                                    });
+                                });
                         }
                     }
                     if enter {
@@ -371,10 +382,10 @@ impl Chat {
                 .anchor(egui::Align2::LEFT_TOP, [0.0, 0.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
-                  egui::Frame::new().fill(Color32::from_black_alpha(225)).inner_margin(10).show(ui, |ui| {
+                  egui::Frame::new().fill(ui_theme::glass()).inner_margin(10).show(ui, |ui| {
                     ui.set_width(screen.width() - 20.0);
                     ui.set_height(height);
-                    ui.label(RichText::new("Console (F8)  —  connect <ip:port>, disconnect, quit, clear, /server commands").color(Color32::from_gray(170)));
+                    ui.label(RichText::new("Console (F8): connect <ip:port>, disconnect, quit, clear or a server command").color(ui_theme::MUTED));
                     let height = ui.available_height() - 34.0;
                     egui::ScrollArea::vertical()
                         .max_height(height)

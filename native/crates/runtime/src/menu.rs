@@ -11,7 +11,7 @@ mod front;
 #[path = "menu/hud.rs"]
 mod hud;
 #[path = "menu/look.rs"]
-mod look;
+pub(crate) mod look;
 #[path = "menu/map.rs"]
 mod map;
 #[path = "menu/pages.rs"]

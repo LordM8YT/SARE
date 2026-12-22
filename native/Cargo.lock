@@ -3574,6 +3574,7 @@ dependencies = [
  "rfd",
  "sa-client",
  "sa-editor",
+ "sa-lua",
  "sa-net",
  "sa-scene",
  "serde",

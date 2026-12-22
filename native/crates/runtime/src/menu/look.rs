@@ -9,7 +9,7 @@ pub(super) const SELECTED: Color32 = Color32::from_rgb(58, 65, 78);
 const ROW: Color32 = Color32::from_rgb(29, 33, 40);
 
 /// The see-through card HUD information sits on, readable over any world.
-pub(super) fn glass(scale: f32) -> egui::Frame {
+pub(crate) fn glass(scale: f32) -> egui::Frame {
     egui::Frame::new()
         .fill(ui_theme::glass())
         .corner_radius(10.0 * scale)
@@ -50,6 +50,13 @@ fn key_cap(painter: &egui::Painter, at: Pos2, key: &str, scale: f32) -> f32 {
         WHITE,
     );
     rect.right()
+}
+
+/// A key cap as the next item of a layout.
+pub(crate) fn key(ui: &mut egui::Ui, key: &str, scale: f32) {
+    let size = Vec2::new(key_width(ui.painter(), key, scale), 22.0 * scale);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    key_cap(ui.painter(), rect.left_center(), key, scale);
 }
 
 /// Key caps ending at `right`.
@@ -181,7 +188,7 @@ pub(super) fn list_row(
 }
 
 /// An on/off switch centred in `rect`.
-pub(super) fn switch(painter: &egui::Painter, rect: Rect, on: bool, scale: f32) {
+pub(crate) fn switch(painter: &egui::Painter, rect: Rect, on: bool, scale: f32) {
     let track = Rect::from_center_size(rect.center(), Vec2::new(38.0, 20.0) * scale);
     let radius = track.height() / 2.0;
     painter.rect_filled(track, radius, if on { GOLD } else { BORDER });
@@ -280,7 +287,7 @@ pub(super) fn field(
 }
 
 /// A button; `primary` marks the page's main action.
-pub(super) fn button(
+pub(crate) fn button(
     ui: &mut egui::Ui,
     text: &str,
     primary: bool,
