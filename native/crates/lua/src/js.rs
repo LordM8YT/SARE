@@ -12,7 +12,6 @@ const PRELUDE: &str = include_str!("world.js");
 const MAX_DEPTH: usize = 16;
 
 pub struct JsScript {
-    runtime: Runtime,
     context: Context,
 }
 
@@ -179,7 +178,7 @@ impl JsScript {
                 .map_err(|e| e.to_string())?;
             ctx.eval::<(), _>(PRELUDE).map_err(|e| describe(&ctx, e))
         })?;
-        Ok(Self { runtime, context })
+        Ok(Self { context })
     }
 
     /// Run the script's body: its top level may use `await`.
@@ -210,14 +209,12 @@ impl JsScript {
         result
     }
 
-    /// Let awaited work go on (promises that resolved).
+    /// Let awaited work go on (promises that resolved). The interrupt
+    /// handler's time limit also ends jobs that keep queueing new ones.
     fn run_jobs(&self) {
-        for _ in 0..100_000 {
-            match self.runtime.execute_pending_job() {
-                Ok(true) => continue,
-                Ok(false) | Err(_) => break,
-            }
-        }
+        self.context.with(|ctx| {
+            let _ = ctx.drain_jobs();
+        });
     }
 }
 
