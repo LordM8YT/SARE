@@ -339,13 +339,14 @@ pub fn explorer_rows(build: &mut BuildMode, ui: &mut Ui, node: &Node, depth: usi
         let at = ScriptAt::Object(node.id, i);
         ui.horizontal(|ui| {
             ui.add_space(22.0 + depth as f32 * 14.0);
-            let label = RichText::new(format!("📜 {}", script.name)).color(if script.enabled {
-                TEXT
-            } else {
-                MUTED
-            });
+            let label =
+                RichText::new(&script.name).color(if script.enabled { TEXT } else { MUTED });
             if ui
-                .selectable_label(false, label)
+                .add(super::panels::entry(
+                    false,
+                    egui_phosphor::regular::FILE_CODE,
+                    label,
+                ))
                 .on_hover_text("A script on this object: click to open it in VS Code")
                 .clicked()
             {
@@ -381,11 +382,15 @@ fn list(build: &mut BuildMode, ui: &mut Ui, owner: Option<NodeId>, locked: bool)
                 toggle = Some((i, on));
             }
             let problem = checked(&script.name, &script.source, script.is_javascript());
-            let mut text = RichText::new(format!("📜 {}", script.name));
+            let mut text = RichText::new(&script.name);
             if problem.is_some() {
                 text = text.color(ERROR);
             }
-            let row = ui.selectable_label(false, text);
+            let row = ui.add(super::panels::entry(
+                false,
+                egui_phosphor::regular::FILE_CODE,
+                text,
+            ));
             let hint = script.file.as_deref().map_or_else(
                 || "Open this script in VS Code".to_string(),
                 |f| format!("{f}: open it in VS Code"),

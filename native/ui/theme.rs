@@ -21,6 +21,7 @@ pub fn glass() -> Color32 {
 
 const SEMIBOLD: &str = "inter-semibold";
 const DISPLAY: &str = "inter-display";
+const ICONS: &str = "phosphor";
 
 pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
@@ -28,12 +29,18 @@ pub fn semibold(size: f32) -> FontId {
 pub fn display(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(DISPLAY.into()))
 }
+/// The icon font (`egui_phosphor::regular`). Inter has glyphs of its own in
+/// the same range, so icons are never mixed into text.
+pub fn icon(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(ICONS.into()))
+}
 /// The "SARE" wordmark's font.
 pub fn title(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("title".into()))
 }
 
-/// Inter for text and Archivo Black for the wordmark, both OFL. egui's own
+/// Inter for text and Archivo Black for the wordmark, both OFL, and Phosphor
+/// (MIT) for icons. egui's own
 /// fonts stay behind them for symbols and emoji.
 pub fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
@@ -50,6 +57,7 @@ pub fn fonts() -> egui::FontDefinitions {
             DISPLAY,
             &include_bytes!("../crates/launcher/assets/fonts/InterDisplay-Bold.ttf")[..],
         ),
+        (ICONS, egui_phosphor::Variant::Regular.font_bytes()),
         (
             "title",
             &include_bytes!("../crates/runtime/assets/ArchivoBlack-Regular.ttf")[..],
@@ -67,6 +75,9 @@ pub fn fonts() -> egui::FontDefinitions {
         family.extend(fallback.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), family);
     }
+    fonts
+        .families
+        .insert(FontFamily::Name(ICONS.into()), vec![ICONS.to_owned()]);
     fonts
 }
 

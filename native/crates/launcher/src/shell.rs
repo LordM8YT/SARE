@@ -25,26 +25,20 @@ pub mod palette {
 }
 pub use crate::ui_theme::{display, semibold};
 
-const ICONS: &str = "phosphor";
 const ICONS_FILL: &str = "phosphor-fill";
 
 /// Register the shared SARE fonts and Phosphor icons.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = crate::ui_theme::fonts();
-    // Icon families hold only Phosphor: Inter has glyphs of its own in the
-    // private-use range Phosphor uses, so icons are never mixed into text.
-    for (name, variant) in [
-        (ICONS, egui_phosphor::Variant::Regular),
-        (ICONS_FILL, egui_phosphor::Variant::Fill),
-    ] {
-        fonts.font_data.insert(
-            name.into(),
-            egui::FontData::from_static(variant.font_bytes()).into(),
-        );
-        fonts
-            .families
-            .insert(FontFamily::Name(name.into()), vec![name.to_owned()]);
-    }
+    // The filled icons are only used here.
+    fonts.font_data.insert(
+        ICONS_FILL.into(),
+        egui::FontData::from_static(egui_phosphor::Variant::Fill.font_bytes()).into(),
+    );
+    fonts.families.insert(
+        FontFamily::Name(ICONS_FILL.into()),
+        vec![ICONS_FILL.to_owned()],
+    );
     ctx.set_fonts(fonts);
 }
 
@@ -158,10 +152,11 @@ pub fn page_icon(page: Page, active: bool) -> &'static str {
 }
 
 pub fn icon_font(size: f32, filled: bool) -> FontId {
-    FontId::new(
-        size,
-        FontFamily::Name(if filled { ICONS_FILL } else { ICONS }.into()),
-    )
+    if filled {
+        FontId::new(size, FontFamily::Name(ICONS_FILL.into()))
+    } else {
+        crate::ui_theme::icon(size)
+    }
 }
 
 /// An icon to put in front of a button or label.

@@ -2,8 +2,9 @@
 //! tools and their switches along the top, and an axis gizmo in the corner
 //! that shows which way the camera looks (click an axis to look along it).
 use super::{BuildMode, Tool};
-use crate::ui_theme::{ACCENT, BACKGROUND, TEXT};
+use crate::ui_theme::{self, ACCENT, BACKGROUND, TEXT};
 use egui::{Color32, Pos2, RichText, Stroke, Ui, Vec2};
+use egui_phosphor::regular as glyph;
 use glam::Vec3;
 
 const X_COLOR: Color32 = Color32::from_rgb(230, 80, 80);
@@ -20,9 +21,20 @@ pub fn show(build: &mut BuildMode, ui: &mut Ui) {
 }
 
 fn toggle(ui: &mut Ui, on: bool, text: &str, hover: &str) -> bool {
-    let text = RichText::new(text)
-        .size(13.0)
-        .color(if on { BACKGROUND } else { TEXT });
+    toggle_text(ui, on, RichText::new(text).size(13.0), hover)
+}
+
+fn toggle_icon(ui: &mut Ui, on: bool, icon: &str, hover: &str) -> bool {
+    toggle_text(
+        ui,
+        on,
+        RichText::new(icon).font(ui_theme::icon(17.0)),
+        hover,
+    )
+}
+
+fn toggle_text(ui: &mut Ui, on: bool, text: RichText, hover: &str) -> bool {
+    let text = text.color(if on { BACKGROUND } else { TEXT });
     let button = egui::Button::new(text)
         .fill(if on { ACCENT } else { Color32::TRANSPARENT })
         .min_size(Vec2::new(26.0, 22.0));
@@ -34,19 +46,23 @@ fn toolbar(build: &mut BuildMode, ui: &mut Ui, rect: egui::Rect) {
         .fixed_pos(rect.min + Vec2::new(8.0, 8.0))
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style())
-                .fill(BACKGROUND.gamma_multiply(0.88))
-                .inner_margin(egui::Margin::symmetric(4, 3))
+            egui::Frame::new()
+                .fill(ui_theme::glass())
+                .corner_radius(8)
+                .inner_margin(4)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().button_padding = Vec2::new(8.0, 4.0);
+                    ui.spacing_mut().interact_size.y = 26.0;
+                    ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::NONE;
                     ui.horizontal(|ui| {
                         for (tool, icon, hover) in [
-                            (Tool::Select, "⬉", "Select (Q)"),
-                            (Tool::Move, "↔", "Move (W)"),
-                            (Tool::Rotate, "⟲", "Rotate (E)"),
-                            (Tool::Scale, "⛶", "Scale (R)"),
+                            (Tool::Select, glyph::CURSOR, "Select (Q)"),
+                            (Tool::Move, glyph::ARROWS_OUT_CARDINAL, "Move (W)"),
+                            (Tool::Rotate, glyph::ARROW_CLOCKWISE, "Rotate (E)"),
+                            (Tool::Scale, glyph::RESIZE, "Scale (R)"),
                         ] {
-                            if toggle(ui, build.tool == tool, icon, hover) {
+                            if toggle_icon(ui, build.tool == tool, icon, hover) {
                                 build.tool = tool;
                             }
                         }
@@ -76,7 +92,7 @@ fn toolbar(build: &mut BuildMode, ui: &mut Ui, rect: egui::Rect) {
                         if toggle(ui, build.snap.enabled, &snap, "Snap moves to the grid and turns to steps (G); Ctrl while dragging does the opposite") {
                             build.snap.enabled = !build.snap.enabled;
                         }
-                        if toggle(ui, build.snap.show_grid, "#", "Show the grid") {
+                        if toggle_icon(ui, build.snap.show_grid, glyph::GRID_FOUR, "Show the grid") {
                             build.snap.show_grid = !build.snap.show_grid;
                         }
                         ui.separator();

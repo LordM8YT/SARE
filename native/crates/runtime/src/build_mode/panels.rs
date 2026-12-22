@@ -4,8 +4,11 @@
 //! on the right, Output and the status bar at the bottom and the viewport in
 //! the middle. Every dock can be closed and opened again from the View tab.
 use super::{viewport, BuildMode, Level, Placing, Request, Tool};
-use crate::ui_theme::{ACCENT, BACKGROUND, MUTED, SUCCESS, SURFACE, SURFACE_HIGH, TEXT};
+use crate::ui_theme::{
+    self, semibold, ACCENT, BACKGROUND, MUTED, SUCCESS, SURFACE, SURFACE_HIGH, TEXT,
+};
 use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, Ui};
+use egui_phosphor::regular as glyph;
 use sa_client::settings::EditorPerformance;
 use sa_editor::catalog::AssetStatus;
 use sa_editor::history::{Command, WorldInfo};
@@ -151,8 +154,27 @@ pub struct UiState {
     pub thumbnails: HashMap<AssetRef, Option<egui::TextureHandle>>,
 }
 
+/// Outlines of buttons, fields and tick boxes.
+const OUTLINE: Color32 = Color32::from_rgb(58, 64, 76);
+/// What is selected in a list. Gold is kept for the active tool.
+const SELECTED: Color32 = Color32::from_rgb(62, 70, 84);
+
 fn compact(ui: &mut Ui) {
     let style = ui.style_mut();
+    let visuals = &mut style.visuals;
+    visuals.selection.bg_fill = SELECTED;
+    visuals.selection.stroke.color = TEXT;
+    visuals.widgets.inactive.weak_bg_fill = SURFACE_HIGH;
+    visuals.widgets.inactive.bg_stroke.color = OUTLINE;
+    visuals.widgets.hovered.bg_stroke.color = MUTED;
+    for widget in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        widget.corner_radius = 5.into();
+    }
     style.spacing.item_spacing = egui::vec2(6.0, 4.0);
     style.spacing.button_padding = egui::vec2(8.0, 3.0);
     style.spacing.interact_size.y = 22.0;
@@ -168,18 +190,19 @@ fn compact(ui: &mut Ui) {
     }
 }
 
-/// A category bar in the Properties.
+/// A heading in the Properties, with a line above it.
 pub(super) fn section(ui: &mut Ui, title: &str) {
     ui.add_space(6.0);
     let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 2.0, SURFACE_HIGH);
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+    ui.painter()
+        .hline(rect.x_range(), rect.top(), (1.0, SURFACE_HIGH));
     ui.painter().text(
-        rect.left_center() + egui::vec2(6.0, 0.0),
-        egui::Align2::LEFT_CENTER,
+        rect.left_bottom(),
+        egui::Align2::LEFT_BOTTOM,
         title,
-        egui::FontId::proportional(12.5),
-        ACCENT,
+        semibold(13.0),
+        TEXT,
     );
     ui.add_space(2.0);
 }
@@ -237,7 +260,8 @@ pub fn draw(build: &mut BuildMode, root: &mut Ui, frame: &viewport::Frame) {
     if explorer_on || properties_on {
         egui::Panel::right("build-right")
             .resizable(true)
-            .default_size(310.0)
+            // Room for the transform rows, so selecting does not widen it.
+            .default_size(350.0)
             .frame(egui::Frame::new().fill(SURFACE).inner_margin(8))
             .show(root, |ui| {
                 compact(ui);
@@ -517,8 +541,8 @@ fn shortcuts(build: &mut BuildMode, ui: &mut Ui) {
 
 fn menu_bar(build: &mut BuildMode, ui: &mut Ui) {
     egui::MenuBar::new().ui(ui, |ui| {
-        ui.label(RichText::new("SARE").strong().size(18.0).color(TEXT));
-        ui.label(RichText::new("SARE Studio").color(ACCENT));
+        ui.label(RichText::new("SARE").font(ui_theme::title(15.0)));
+        ui.label(RichText::new("Studio").color(MUTED));
         ui.separator();
         ui.menu_button("File", |ui| {
             if ui
@@ -699,11 +723,6 @@ fn menu_bar(build: &mut BuildMode, ui: &mut Ui) {
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                RichText::new("Create. Build. Play.")
-                    .color(ACCENT)
-                    .italics(),
-            );
             let dirty = if build.history.dirty() { " •" } else { "" };
             ui.label(RichText::new(format!("{}{dirty}", build.doc.info.name)).color(MUTED));
         });
@@ -760,7 +779,7 @@ fn big_button(
             rect.center_top() + egui::vec2(0.0, 17.0),
             egui::Align2::CENTER_CENTER,
             icon,
-            egui::FontId::proportional(21.0),
+            ui_theme::icon(22.0),
             color,
         );
         painter.text(
@@ -778,12 +797,25 @@ fn big_button(
 fn small_button(ui: &mut Ui, icon: &str, label: &str, enabled: bool, hover: &str) -> bool {
     ui.add_enabled(
         enabled,
-        egui::Button::new(RichText::new(format!("{icon} {label}")).size(12.0))
-            .frame(false)
-            .min_size(egui::vec2(0.0, 15.0)),
+        egui::Button::new((
+            RichText::new(icon).font(ui_theme::icon(14.0)),
+            RichText::new(label).size(12.0),
+        ))
+        .frame(false),
     )
     .on_hover_text(hover)
     .clicked()
+}
+
+/// Rows stacked beside the large buttons: three small ones are as high as
+/// one large.
+fn stack(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.spacing_mut().interact_size.y = 16.0;
+        ui.spacing_mut().button_padding.y = 0.0;
+        add(ui);
+    });
 }
 
 /// One ribbon group: its buttons with the group name underneath.
@@ -812,18 +844,15 @@ fn ribbon_group(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
 fn ribbon(build: &mut BuildMode, ui: &mut Ui) {
     ui.horizontal(|ui| {
         for (tab, label) in [
-            (RibbonTab::Home, "HOME"),
-            (RibbonTab::Model, "MODEL"),
-            (RibbonTab::Test, "TEST"),
-            (RibbonTab::View, "VIEW"),
+            (RibbonTab::Home, "Home"),
+            (RibbonTab::Model, "Model"),
+            (RibbonTab::Test, "Test"),
+            (RibbonTab::View, "View"),
         ] {
             let selected = build.ui.ribbon == tab;
-            let text = RichText::new(label).size(12.0).strong();
-            let text = if selected {
-                text.color(BACKGROUND)
-            } else {
-                text
-            };
+            let text = RichText::new(label)
+                .font(semibold(13.0))
+                .color(if selected { TEXT } else { MUTED });
             if ui.selectable_label(selected, text).clicked() {
                 build.ui.ribbon = tab;
             }
@@ -835,8 +864,10 @@ fn ribbon(build: &mut BuildMode, ui: &mut Ui) {
         .inner_margin(egui::Margin::symmetric(6, 3))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            // Thin and on top: the view must not jump when a tab is too wide.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
             egui::ScrollArea::horizontal()
-                .id_salt("build-ribbon")
+                .id_salt(("build-ribbon", build.ui.ribbon as u8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| match build.ui.ribbon {
                         RibbonTab::Home => {
@@ -874,7 +905,7 @@ fn clipboard_group(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Clipboard", |ui| {
         let pasted = big_button(
             ui,
-            "📋",
+            glyph::CLIPBOARD,
             "Paste",
             false,
             !build.ui.clipboard.is_empty(),
@@ -883,16 +914,22 @@ fn clipboard_group(build: &mut BuildMode, ui: &mut Ui) {
         if pasted.clicked() {
             paste(build);
         }
-        ui.vertical(|ui| {
-            if small_button(ui, "🗐", "Copy", any, "Copy the selection (Ctrl+C)") {
+        stack(ui, |ui| {
+            if small_button(ui, glyph::COPY, "Copy", any, "Copy the selection (Ctrl+C)") {
                 copy_selection(build, ui.ctx());
             }
-            if small_button(ui, "✂", "Cut", any, "Cut the selection (Ctrl+X)") {
+            if small_button(
+                ui,
+                glyph::SCISSORS,
+                "Cut",
+                any,
+                "Cut the selection (Ctrl+X)",
+            ) {
                 cut_selection(build, ui.ctx());
             }
             if small_button(
                 ui,
-                "⎘",
+                glyph::COPY_SIMPLE,
                 "Duplicate",
                 any,
                 "Duplicate the selection (Ctrl+D)",
@@ -906,17 +943,27 @@ fn clipboard_group(build: &mut BuildMode, ui: &mut Ui) {
 fn tools_group(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Tools", |ui| {
         for (tool, icon, label, keys) in [
-            (Tool::Select, "⬉", "Select", "Ctrl+1 or Q"),
-            (Tool::Move, "↔", "Move", "Ctrl+2 or W"),
-            (Tool::Scale, "⛶", "Scale", "Ctrl+3 or R"),
-            (Tool::Rotate, "⟲", "Rotate", "Ctrl+4 or E"),
+            (Tool::Select, glyph::CURSOR, "Select", "Ctrl+1 or Q"),
+            (
+                Tool::Move,
+                glyph::ARROWS_OUT_CARDINAL,
+                "Move",
+                "Ctrl+2 or W",
+            ),
+            (Tool::Scale, glyph::RESIZE, "Scale", "Ctrl+3 or R"),
+            (
+                Tool::Rotate,
+                glyph::ARROW_CLOCKWISE,
+                "Rotate",
+                "Ctrl+4 or E",
+            ),
         ] {
             let hover = format!("{label} ({keys})");
             if big_button(ui, icon, label, build.tool == tool, true, &hover).clicked() {
                 build.tool = tool;
             }
         }
-        ui.vertical(|ui| {
+        stack(ui, |ui| {
             let axes = if build.local {
                 "Local axes"
             } else {
@@ -924,7 +971,7 @@ fn tools_group(build: &mut BuildMode, ui: &mut Ui) {
             };
             if small_button(
                 ui,
-                "🌐",
+                glyph::GLOBE,
                 axes,
                 true,
                 "Gizmo axes: the world's or the object's own (Ctrl+L or L)",
@@ -936,7 +983,7 @@ fn tools_group(build: &mut BuildMode, ui: &mut Ui) {
             } else {
                 "Snap off"
             };
-            if small_button(ui, "#", snap, true, "Snap to the grid (G)") {
+            if small_button(ui, glyph::MAGNET, snap, true, "Snap to the grid (G)") {
                 build.snap.enabled = !build.snap.enabled;
             }
         });
@@ -948,7 +995,7 @@ fn terrain_group(build: &mut BuildMode, ui: &mut Ui) {
         let sculpting = build.tool == Tool::Sculpt;
         if big_button(
             ui,
-            "🗻",
+            glyph::MOUNTAINS,
             "Sculpt",
             sculpting,
             true,
@@ -960,39 +1007,33 @@ fn terrain_group(build: &mut BuildMode, ui: &mut Ui) {
         }
         if sculpting {
             ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("sculpt-brush")
-                        .width(80.0)
-                        .selected_text(build.sculpt.brush.label())
+                egui::ComboBox::from_id_salt("sculpt-brush")
+                    .width(80.0)
+                    .selected_text(build.sculpt.brush.label())
+                    .show_ui(ui, |ui| {
+                        for brush in super::Brush::ALL {
+                            ui.selectable_value(&mut build.sculpt.brush, brush, brush.label())
+                                .on_hover_text(brush.hint());
+                        }
+                    });
+                if build.sculpt.brush == super::Brush::Paint {
+                    use sa_scene::world_layout::TERRAIN_MATERIALS;
+                    let current = TERRAIN_MATERIALS
+                        .get(usize::from(build.sculpt.material))
+                        .map_or("Ground", |(name, _)| name);
+                    egui::ComboBox::from_id_salt("sculpt-material")
+                        .width(70.0)
+                        .selected_text(current)
                         .show_ui(ui, |ui| {
-                            for brush in super::Brush::ALL {
-                                ui.selectable_value(&mut build.sculpt.brush, brush, brush.label())
-                                    .on_hover_text(brush.hint());
+                            for (index, (name, _)) in TERRAIN_MATERIALS.iter().enumerate() {
+                                ui.selectable_value(&mut build.sculpt.material, index as u8, *name);
                             }
-                        });
-                    if build.sculpt.brush == super::Brush::Paint {
-                        use sa_scene::world_layout::TERRAIN_MATERIALS;
-                        let current = TERRAIN_MATERIALS
-                            .get(usize::from(build.sculpt.material))
-                            .map_or("Ground", |(name, _)| name);
-                        egui::ComboBox::from_id_salt("sculpt-material")
-                            .width(70.0)
-                            .selected_text(current)
-                            .show_ui(ui, |ui| {
-                                for (index, (name, _)) in TERRAIN_MATERIALS.iter().enumerate() {
-                                    ui.selectable_value(
-                                        &mut build.sculpt.material,
-                                        index as u8,
-                                        *name,
-                                    );
-                                }
-                            })
-                            .response
-                            .on_hover_text(
-                                "What Paint paints (Ground is the terrain's own colour)",
-                            );
-                    }
-                });
+                        })
+                        .response
+                        .on_hover_text("What Paint paints (Ground is the terrain's own colour)");
+                }
+            });
+            ui.vertical(|ui| {
                 ui.add(
                     egui::Slider::new(&mut build.sculpt.radius, 1.0..=40.0)
                         .text("m")
@@ -1020,34 +1061,40 @@ fn insert_group(build: &mut BuildMode, ui: &mut Ui) {
                 dragged: false,
             });
         };
-        ui.vertical(|ui| {
-            if big_button(
-                ui,
-                "■",
-                "Part",
-                placing_part,
-                true,
-                "A block to build with: click in the world to place it, then size, colour and give it a material in Properties",
-            )
-            .clicked()
+        if big_button(
+            ui,
+            glyph::CUBE,
+            "Part",
+            placing_part,
+            true,
+            "A block to build with: click in the world to place it, then size, colour and give it a material in Properties",
+        )
+        .clicked()
+        {
+            place_part(build, "part-block", "Block");
+        }
+        let shapes = big_button(
+            ui,
+            glyph::SHAPES,
+            "Shapes",
+            false,
+            true,
+            "Other parts to build with",
+        );
+        egui::Popup::menu(&shapes).show(|ui| {
+            for builtin in sa_scene::builtin_assets::ALL
+                .iter()
+                .filter(|b| b.category == sa_scene::builtin_assets::PARTS)
             {
-                place_part(build, "part-block", "Block");
-            }
-            ui.menu_button(RichText::new("Shapes...").small(), |ui| {
-                for builtin in sa_scene::builtin_assets::ALL
-                    .iter()
-                    .filter(|b| b.category == sa_scene::builtin_assets::PARTS)
-                {
-                    if ui.button(builtin.label).clicked() {
-                        place_part(build, builtin.name, builtin.label);
-                        ui.close();
-                    }
+                if ui.button(builtin.label).clicked() {
+                    place_part(build, builtin.name, builtin.label);
+                    ui.close();
                 }
-            });
+            }
         });
         if big_button(
             ui,
-            "📦",
+            glyph::PACKAGE,
             "Toolbox",
             !build.ui.hide_toolbox,
             true,
@@ -1070,7 +1117,7 @@ fn insert_group(build: &mut BuildMode, ui: &mut Ui) {
             Some((_, name)) => format!("Add a Lua script to {name} and open it"),
             None => "Add a script for the whole world and open it (select an object first to put it on that object)".to_string(),
         };
-        if big_button(ui, "📜", "Script", false, true, &hover).clicked() {
+        if big_button(ui, glyph::FILE_CODE, "Script", false, true, &hover).clicked() {
             super::script_ui::add(
                 build,
                 owner.map(|(id, _)| id),
@@ -1079,7 +1126,7 @@ fn insert_group(build: &mut BuildMode, ui: &mut Ui) {
         }
         if big_button(
             ui,
-            "💻",
+            glyph::TERMINAL_WINDOW,
             "VS Code",
             false,
             true,
@@ -1091,7 +1138,7 @@ fn insert_group(build: &mut BuildMode, ui: &mut Ui) {
         }
         if big_button(
             ui,
-            "📥",
+            glyph::DOWNLOAD_SIMPLE,
             "Import",
             false,
             true,
@@ -1119,7 +1166,7 @@ fn effects_group(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Effects", |ui| {
         if big_button(
             ui,
-            "💡",
+            glyph::LIGHTBULB,
             "Light",
             false,
             !objects.is_empty(),
@@ -1146,14 +1193,14 @@ fn edit_group(build: &mut BuildMode, ui: &mut Ui) {
             .iter()
             .all(|id| build.doc.layout.node(*id).is_some_and(|n| n.locked));
     ribbon_group(ui, "Edit", |ui| {
-        ui.vertical(|ui| {
+        stack(ui, |ui| {
             let undo = build
                 .history
                 .undo_label()
                 .map_or("Undo".into(), |l| format!("Undo {l}"));
             if small_button(
                 ui,
-                "↺",
+                glyph::ARROW_U_UP_LEFT,
                 "Undo",
                 build.history.can_undo(),
                 &format!("{undo} (Ctrl+Z)"),
@@ -1166,7 +1213,7 @@ fn edit_group(build: &mut BuildMode, ui: &mut Ui) {
                 .map_or("Redo".into(), |l| format!("Redo {l}"));
             if small_button(
                 ui,
-                "↻",
+                glyph::ARROW_U_UP_RIGHT,
                 "Redo",
                 build.history.can_redo(),
                 &format!("{redo} (Ctrl+Y)"),
@@ -1176,7 +1223,7 @@ fn edit_group(build: &mut BuildMode, ui: &mut Ui) {
         });
         if big_button(
             ui,
-            "📁",
+            glyph::FOLDER,
             "Group",
             false,
             any,
@@ -1192,7 +1239,7 @@ fn edit_group(build: &mut BuildMode, ui: &mut Ui) {
             .any(|id| build.doc.layout.node(*id).is_some_and(Node::is_group));
         if big_button(
             ui,
-            "📂",
+            glyph::FOLDER_OPEN,
             "Ungroup",
             false,
             groups,
@@ -1203,9 +1250,9 @@ fn edit_group(build: &mut BuildMode, ui: &mut Ui) {
             ungroup(build);
         }
         let (icon, label) = if all_locked {
-            ("🔓", "Unlock")
+            (glyph::LOCK_SIMPLE_OPEN, "Unlock")
         } else {
-            ("🔒", "Lock")
+            (glyph::LOCK_SIMPLE, "Lock")
         };
         if big_button(
             ui,
@@ -1235,7 +1282,7 @@ fn play_group(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Test", |ui| {
         let play = big_button(
             ui,
-            "▶",
+            glyph::PLAY,
             "Play",
             false,
             true,
@@ -1245,14 +1292,23 @@ fn play_group(build: &mut BuildMode, ui: &mut Ui) {
         ui.painter().text(
             play.rect.center_top() + egui::vec2(0.0, 17.0),
             egui::Align2::CENTER_CENTER,
-            "▶",
-            egui::FontId::proportional(21.0),
+            glyph::PLAY,
+            ui_theme::icon(22.0),
             SUCCESS,
         );
         if play.clicked() {
             build.requests.push(Request::Playtest);
         }
-        if big_button(ui, "💾", "Save", false, true, "Save the world (Ctrl+S)").clicked() {
+        if big_button(
+            ui,
+            glyph::FLOPPY_DISK,
+            "Save",
+            false,
+            true,
+            "Save the world (Ctrl+S)",
+        )
+        .clicked()
+        {
             build.save();
         }
     });
@@ -1325,7 +1381,7 @@ fn server_group(build: &mut BuildMode, ui: &mut Ui) {
         }
         let start = big_button(
             ui,
-            "🖧",
+            glyph::HARD_DRIVES,
             if running.is_some() { "Restart" } else { "Start" },
             running.is_some(),
             true,
@@ -1354,7 +1410,7 @@ fn server_group(build: &mut BuildMode, ui: &mut Ui) {
                 });
             if small_button(
                 ui,
-                "■",
+                glyph::STOP,
                 "Stop",
                 running.is_some(),
                 "Close the test server and its player windows",
@@ -1373,7 +1429,7 @@ fn server_group(build: &mut BuildMode, ui: &mut Ui) {
             connection_menu(build, ui);
             if small_button(
                 ui,
-                "📈",
+                glyph::CHART_LINE,
                 "Network",
                 true,
                 "Live graphs of the test's ping, data and lost packets",
@@ -1417,13 +1473,13 @@ fn world_group(build: &mut BuildMode, ui: &mut Ui) {
         for (target, icon, label, hover) in [
             (
                 WorldPage::Workspace,
-                "🌐",
+                glyph::GLOBE,
                 "Workspace",
                 "The world's name, description and spawn point",
             ),
             (
                 WorldPage::Lighting,
-                "☀",
+                glyph::SUN,
                 "Lighting",
                 "Time of day, weather, fog, sky colour and brightness",
             ),
@@ -1458,7 +1514,9 @@ fn arrange_group(build: &mut BuildMode, ui: &mut Ui) {
                     ];
                     for (axis, row) in names.iter().enumerate() {
                         ui.separator();
-                        for (edge, name) in [Edge::Min, Edge::Center, Edge::Max].into_iter().zip(row) {
+                        for (edge, name) in
+                            [Edge::Min, Edge::Center, Edge::Max].into_iter().zip(row)
+                        {
                             if ui.button(*name).clicked() {
                                 build.align(axis, edge);
                                 ui.close();
@@ -1481,8 +1539,6 @@ fn arrange_group(build: &mut BuildMode, ui: &mut Ui) {
                 .response
                 .on_hover_text("Even gaps between three or more objects, the two at the ends stay");
             });
-            ui.label(RichText::new("Arrows, PgUp/PgDn: nudge").small().color(MUTED))
-                .on_hover_text("Move the selection one grid step (10 cm with snapping off): the arrow keys along the ground, the way the camera looks, Page Up and Page Down up and down");
         });
     });
 }
@@ -1495,8 +1551,12 @@ fn snap_group(build: &mut BuildMode, ui: &mut Ui) {
             ui.checkbox(&mut build.snap.surface, "Surface")
                 .on_hover_text("Place new objects on the surface under the mouse");
         });
-        egui::Grid::new("snap-steps").num_columns(2).show(ui, |ui| {
-            ui.add(egui::Label::new("Move").extend());
+        ui.vertical(|ui| {
+            for label in ["Move", "Rotate"] {
+                ui.add_sized([44.0, 22.0], egui::Label::new(label));
+            }
+        });
+        ui.vertical(|ui| {
             egui::ComboBox::from_id_salt("grid-step")
                 .width(70.0)
                 .selected_text(format!("{} m", build.snap.step))
@@ -1505,8 +1565,6 @@ fn snap_group(build: &mut BuildMode, ui: &mut Ui) {
                         ui.selectable_value(&mut build.snap.step, step, format!("{step} m"));
                     }
                 });
-            ui.end_row();
-            ui.add(egui::Label::new("Rotate").extend());
             egui::ComboBox::from_id_salt("angle-step")
                 .width(70.0)
                 .selected_text(format!("{}°", build.snap.angle))
@@ -1515,7 +1573,6 @@ fn snap_group(build: &mut BuildMode, ui: &mut Ui) {
                         ui.selectable_value(&mut build.snap.angle, step, format!("{step}°"));
                     }
                 });
-            ui.end_row();
         });
     });
 }
@@ -1524,7 +1581,7 @@ fn spawn_group(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Spawn", |ui| {
         if big_button(
             ui,
-            "🚩",
+            glyph::FLAG,
             "Set spawn",
             false,
             true,
@@ -1560,10 +1617,18 @@ fn dock_toggles(build: &mut BuildMode, ui: &mut Ui) {
 fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Show", |ui| {
         for (icon, label, hover) in [
-            ("☰", "Explorer", "Every object in the world, in groups"),
-            ("⚙", "Properties", "Edit what is selected"),
-            ("📦", "Toolbox", "Every asset you can place"),
-            ("🖥", "Output", "Messages, errors and warnings"),
+            (
+                glyph::TREE_VIEW,
+                "Explorer",
+                "Every object in the world, in groups",
+            ),
+            (
+                glyph::SLIDERS_HORIZONTAL,
+                "Properties",
+                "Edit what is selected",
+            ),
+            (glyph::PACKAGE, "Toolbox", "Every asset you can place"),
+            (glyph::TERMINAL, "Output", "Messages, errors and warnings"),
         ] {
             let flag = match label {
                 "Explorer" => &mut build.ui.hide_explorer,
@@ -1583,12 +1648,21 @@ fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
         }
     });
     ribbon_group(ui, "Viewport", |ui| {
-        if big_button(ui, "#", "Grid", build.snap.show_grid, true, "Show the grid").clicked() {
+        if big_button(
+            ui,
+            glyph::GRID_FOUR,
+            "Grid",
+            build.snap.show_grid,
+            true,
+            "Show the grid",
+        )
+        .clicked()
+        {
             build.snap.show_grid = !build.snap.show_grid;
         }
         if big_button(
             ui,
-            "🎯",
+            glyph::MAP_PIN_AREA,
             "Zones",
             !build.ui.hide_gameplay,
             true,
@@ -1600,7 +1674,7 @@ fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
         }
         if big_button(
             ui,
-            "🔲",
+            glyph::CUBE_TRANSPARENT,
             "Collision",
             build.ui.show_collision,
             true,
@@ -1614,7 +1688,7 @@ fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Camera", |ui| {
         if big_button(
             ui,
-            "🔍",
+            glyph::CROSSHAIR,
             "Focus",
             false,
             !build.selection.is_empty(),
@@ -1624,7 +1698,16 @@ fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
         {
             build.focus_selection();
         }
-        if big_button(ui, "↺", "Reset", false, true, "Reset the camera (Home)").clicked() {
+        if big_button(
+            ui,
+            glyph::HOUSE,
+            "Reset",
+            false,
+            true,
+            "Reset the camera (Home)",
+        )
+        .clicked()
+        {
             build.reset_camera();
         }
         ui.vertical(|ui| {
@@ -1638,7 +1721,6 @@ fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
     });
     ribbon_group(ui, "Performance", |ui| {
         ui.vertical(|ui| {
-            ui.label(RichText::new("Editor graphics").color(MUTED));
             egui::ComboBox::from_id_salt("build-performance")
                 .selected_text(build.ui.performance.name())
                 .show_ui(ui, |ui| {
@@ -1671,7 +1753,7 @@ fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
     ribbon_group(ui, "Help", |ui| {
         if big_button(
             ui,
-            "?",
+            glyph::QUESTION,
             "Controls",
             false,
             true,
@@ -1903,13 +1985,20 @@ fn bottom(build: &mut BuildMode, ui: &mut Ui) {
 /// A dock's title bar with its close button.
 fn dock_header(ui: &mut Ui, title: &str, detail: &str, hide: &mut bool) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong().size(14.0));
+        ui.label(RichText::new(title).font(semibold(14.0)));
         if !detail.is_empty() {
             ui.label(RichText::new(detail).color(MUTED));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add(egui::Button::new(RichText::new("×").size(16.0)).frame(false))
+                .add(
+                    egui::Button::new(
+                        RichText::new(glyph::X)
+                            .font(ui_theme::icon(14.0))
+                            .color(MUTED),
+                    )
+                    .frame(false),
+                )
                 .on_hover_text(format!("Close {title}; the View tab opens it again"))
                 .clicked()
             {
@@ -1922,13 +2011,17 @@ fn dock_header(ui: &mut Ui, title: &str, detail: &str, hide: &mut bool) {
 
 fn toolbox(build: &mut BuildMode, ui: &mut Ui) {
     let mut hide = false;
-    dock_header(ui, "📦 Toolbox", "", &mut hide);
+    dock_header(ui, "Toolbox", "", &mut hide);
     build.ui.hide_toolbox = hide;
     assets(build, ui);
 }
 
 fn assets(build: &mut BuildMode, ui: &mut Ui) {
-    ui.add(egui::TextEdit::singleline(&mut build.ui.asset_search).hint_text("🔍 Search assets…"));
+    ui.add(
+        egui::TextEdit::singleline(&mut build.ui.asset_search)
+            .hint_text("Search assets…")
+            .desired_width(f32::INFINITY),
+    );
     ui.horizontal_wrapped(|ui| {
         if ui
             .selectable_label(build.ui.category.is_none(), "All")
@@ -2081,15 +2174,15 @@ fn asset_tile(
         }
         (None, status) => {
             let (icon, color) = match status {
-                AssetStatus::Ready => ("■", MUTED),
-                AssetStatus::Missing(_) => ("⚠", ERROR),
-                AssetStatus::Invalid(_) => ("⚠", WARNING),
+                AssetStatus::Ready => (glyph::CUBE, MUTED),
+                AssetStatus::Missing(_) => (glyph::WARNING, ERROR),
+                AssetStatus::Invalid(_) => (glyph::WARNING, WARNING),
             };
             painter.text(
                 picture.center(),
                 egui::Align2::CENTER_CENTER,
                 icon,
-                egui::FontId::proportional(24.0),
+                ui_theme::icon(26.0),
                 color,
             );
         }
@@ -2131,13 +2224,13 @@ fn asset_tooltip(ui: &mut Ui, entry: &sa_editor::catalog::AssetEntry) {
 
 fn explorer(build: &mut BuildMode, ui: &mut Ui) {
     let mut hide = false;
-    dock_header(ui, "☰ Explorer", "", &mut hide);
+    dock_header(ui, "Explorer", "", &mut hide);
     build.ui.hide_explorer = hide;
     ui.horizontal(|ui| {
         ui.add(
             egui::TextEdit::singleline(&mut build.ui.outliner_search)
-                .hint_text("🔍 Name or #tag…")
-                .desired_width(150.0),
+                .hint_text("Name or #tag…")
+                .desired_width(ui.available_width() - 86.0),
         );
         if ui
             .small_button("+ Group")
@@ -2161,14 +2254,15 @@ fn explorer(build: &mut BuildMode, ui: &mut Ui) {
                 let page = build.selection.is_empty().then_some(build.ui.world_page);
                 let open = !build.ui.workspace_collapsed;
                 ui.horizontal(|ui| {
-                    if ui.small_button(if open { "⏷" } else { "⏵" }).clicked() {
+                    if fold_button(ui, open) {
                         build.ui.workspace_collapsed = open;
                     }
                     let row = ui
-                        .selectable_label(
+                        .add(entry(
                             page == Some(WorldPage::Workspace),
-                            format!("🌐 Workspace  ({})", build.doc.info.name),
-                        )
+                            glyph::GLOBE,
+                            RichText::new("Workspace"),
+                        ))
                         .on_hover_text(
                             "The world itself: name, description and spawn point. Drop objects here to move them to the top level.",
                         );
@@ -2243,7 +2337,7 @@ fn explorer(build: &mut BuildMode, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.add_space(22.0);
                     if ui
-                        .selectable_label(page == Some(WorldPage::Lighting), "☀ Lighting")
+                        .add(entry(page == Some(WorldPage::Lighting), glyph::SUN, RichText::new("Lighting")))
                         .on_hover_text("Time of day, weather, fog, sky colour and brightness")
                         .clicked()
                     {
@@ -2255,10 +2349,11 @@ fn explorer(build: &mut BuildMode, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.add_space(22.0);
                     if ui
-                        .selectable_label(
+                        .add(entry(
                             page == Some(WorldPage::Scripts),
-                            format!("📜 Scripts  ({count})"),
-                        )
+                            glyph::FILE_CODE,
+                            RichText::new(format!("Scripts ({count})")),
+                        ))
                         .on_hover_text("Every script in the world, and scripts for the whole world")
                         .clicked()
                     {
@@ -2288,6 +2383,38 @@ enum OutlinerAction {
     PlaceInto(Option<NodeId>),
     /// Save to My Models, or a copy's changes to all copies.
     SaveModel(NodeId),
+}
+
+/// The arrow that opens and closes a group.
+fn fold_button(ui: &mut Ui, open: bool) -> bool {
+    let icon = if open {
+        glyph::CARET_DOWN
+    } else {
+        glyph::CARET_RIGHT
+    };
+    icon_button(ui, true, icon, MUTED).clicked()
+}
+
+/// A frameless icon of a fixed size; keeps its place when not `shown`.
+fn icon_button(ui: &mut Ui, shown: bool, icon: &str, color: Color32) -> egui::Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+        ui.add_visible(
+            shown,
+            egui::Button::new(RichText::new(icon).font(ui_theme::icon(14.0)).color(color))
+                .frame(false)
+                .min_size(egui::vec2(18.0, 20.0)),
+        )
+    })
+    .inner
+}
+
+/// A list entry with its icon.
+pub(super) fn entry(selected: bool, icon: &str, text: RichText) -> egui::Button<'_> {
+    egui::Button::selectable(
+        selected,
+        (RichText::new(icon).font(ui_theme::icon(15.0)), text),
+    )
 }
 
 fn row(
@@ -2355,7 +2482,7 @@ fn row_single(
         ui.add_space(depth as f32 * 14.0);
         if node.is_group() {
             let open = !build.ui.collapsed.contains(&id);
-            if ui.small_button(if open { "⏷" } else { "⏵" }).clicked() {
+            if fold_button(ui, open) {
                 if open {
                     build.ui.collapsed.insert(id);
                 } else {
@@ -2365,163 +2492,178 @@ fn row_single(
         } else {
             ui.add_space(18.0);
         }
-        let eye = if node.visible { "👁" } else { "–" };
-        if ui
-            .small_button(eye)
-            .on_hover_text("Show or hide in the world")
-            .clicked()
-        {
-            actions.push(OutlinerAction::Toggle(id, "visible"));
-        }
-        let lock = if node.locked { "🔒" } else { "🔓" };
-        if ui
-            .small_button(lock)
-            .on_hover_text("Lock: cannot be picked or moved")
-            .clicked()
-        {
-            actions.push(OutlinerAction::Toggle(id, "locked"));
-        }
-        if let Some((renaming, text)) = &mut build.ui.renaming {
-            if *renaming == id {
-                let edit = ui.add(egui::TextEdit::singleline(text).desired_width(140.0));
-                edit.request_focus();
-                if edit.lost_focus() {
-                    if !ui.input(|i| i.key_pressed(Key::Escape)) {
-                        actions.push(OutlinerAction::Rename(id, text.clone()));
-                    }
-                    build.ui.renaming = None;
-                }
-                return;
-            }
-        }
-        let icon = if node.model {
-            "📦"
-        } else if node.is_group() {
-            "📁"
-        } else if missing {
-            "⚠"
-        } else {
-            "■"
-        };
-        let mut text = RichText::new(format!("{icon} {}", node.name));
-        if !node.visible {
-            text = text.color(MUTED).italics();
-        } else if missing {
-            text = text.color(ERROR);
-        }
-        let response = ui
-            .selectable_label(selected, text)
-            .interact(egui::Sense::drag())
-            .on_hover_text("Drag to reorder, or onto a group to move it there");
-        // Drag and drop: dragging a selected row takes the whole selection.
-        if response.dragged() {
-            let ids = if selected {
-                build.selection.clone()
+        // Show and lock wait at the right edge until the pointer is on the
+        // row; one that is switched stays visible.
+        let row = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.cursor().y_range())
+            .with_max_y(ui.cursor().top() + ui.spacing().interact_size.y);
+        let hovered = ui.rect_contains_pointer(row);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (lock, color) = if node.locked {
+                (glyph::LOCK_SIMPLE, TEXT)
             } else {
-                vec![id]
+                (glyph::LOCK_SIMPLE_OPEN, MUTED)
             };
-            response.dnd_set_drag_payload(ids);
-        }
-        let drop_at = |pointer: egui::Pos2| {
-            let rect = response.rect;
-            let along = ((pointer.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
-            match (node.is_group(), along) {
-                (true, a) if (0.25..=0.75).contains(&a) => ops::Drop::Into(id),
-                (_, a) if a < 0.5 => ops::Drop::Before(id),
-                _ => ops::Drop::After(id),
+            if icon_button(ui, hovered || node.locked, lock, color)
+                .on_hover_text("Lock: cannot be picked or moved")
+                .clicked()
+            {
+                actions.push(OutlinerAction::Toggle(id, "locked"));
             }
-        };
-        if let (Some(_), Some(pointer)) = (
-            response.dnd_hover_payload::<Vec<NodeId>>(),
-            ui.input(|i| i.pointer.hover_pos()),
-        ) {
-            let rect = response.rect;
-            let stroke = egui::Stroke::new(2.0, ACCENT);
-            match drop_at(pointer) {
-                ops::Drop::Into(_) => {
-                    ui.painter()
-                        .rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Outside);
-                }
-                ops::Drop::Before(_) => {
-                    ui.painter().hline(rect.x_range(), rect.top(), stroke);
-                }
-                _ => {
-                    ui.painter().hline(rect.x_range(), rect.bottom(), stroke);
-                }
+            let (eye, color) = if node.visible {
+                (glyph::EYE, MUTED)
+            } else {
+                (glyph::EYE_SLASH, TEXT)
+            };
+            if icon_button(ui, hovered || !node.visible, eye, color)
+                .on_hover_text("Show or hide in the world")
+                .clicked()
+            {
+                actions.push(OutlinerAction::Toggle(id, "visible"));
             }
-        }
-        if let (Some(dragged), Some(pointer)) = (
-            response.dnd_release_payload::<Vec<NodeId>>(),
-            ui.input(|i| i.pointer.interact_pos()),
-        ) {
-            actions.push(OutlinerAction::Drop((*dragged).clone(), drop_at(pointer)));
-        }
-        if response.clicked() {
-            actions.push(OutlinerAction::Select(
-                id,
-                ui.input(|i| i.modifiers.command),
-            ));
-        }
-        if response.double_clicked() {
-            build.ui.renaming = Some((id, node.name.clone()));
-        }
-        response.context_menu(|ui| {
-            if ui.button("Rename").clicked() {
-                build.ui.renaming = Some((id, node.name.clone()));
-                ui.close();
-            }
-            if ui.button("Focus").clicked() {
-                actions.push(OutlinerAction::Focus(id));
-                ui.close();
-            }
-            if ui.button("Duplicate").clicked() {
-                actions.push(OutlinerAction::Select(id, false));
-                actions.push(OutlinerAction::Duplicate);
-                ui.close();
-            }
-            if ui.button("Group selection").clicked() {
-                if !selected {
-                    actions.push(OutlinerAction::Select(id, false));
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if let Some((renaming, text)) = &mut build.ui.renaming {
+                    if *renaming == id {
+                        let edit = ui.add(egui::TextEdit::singleline(text).desired_width(140.0));
+                        edit.request_focus();
+                        if edit.lost_focus() {
+                            if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                                actions.push(OutlinerAction::Rename(id, text.clone()));
+                            }
+                            build.ui.renaming = None;
+                        }
+                        return;
+                    }
                 }
-                actions.push(OutlinerAction::Group);
-                ui.close();
-            }
-            if node.is_group() {
-                if ui.button("Ungroup").clicked() {
-                    actions.push(OutlinerAction::Ungroup(id));
-                    ui.close();
-                }
-                if ui.button("Place new objects here").clicked() {
-                    actions.push(OutlinerAction::PlaceInto(Some(id)));
-                    ui.close();
-                }
-                let save = if node.saved_model.is_some() {
-                    "Save to all copies"
+                let icon = if node.model {
+                    glyph::PACKAGE
+                } else if node.is_group() {
+                    glyph::FOLDER
+                } else if missing {
+                    glyph::WARNING
                 } else {
-                    "Save to My Models"
+                    glyph::CUBE
                 };
-                if ui.button(save).clicked() {
-                    actions.push(OutlinerAction::SaveModel(id));
-                    ui.close();
+                let mut text = RichText::new(&node.name);
+                if !node.visible {
+                    text = text.color(MUTED).italics();
+                } else if missing {
+                    text = text.color(ERROR);
                 }
-            }
-            ui.menu_button("Move to group", |ui| {
-                if ui.button("(top level)").clicked() {
-                    actions.push(OutlinerAction::MoveTo(id, None));
-                    ui.close();
+                let response = ui
+                    .add(entry(selected, icon, text).truncate())
+                    .interact(egui::Sense::drag())
+                    .on_hover_text("Drag to reorder, or onto a group to move it there");
+                // Drag and drop: dragging a selected row takes the whole selection.
+                if response.dragged() {
+                    let ids = if selected {
+                        build.selection.clone()
+                    } else {
+                        vec![id]
+                    };
+                    response.dnd_set_drag_payload(ids);
                 }
-                for (group, name) in &groups {
-                    if ui.button(name).clicked() {
-                        actions.push(OutlinerAction::MoveTo(id, Some(*group)));
+                let drop_at = |pointer: egui::Pos2| {
+                    let rect = response.rect;
+                    let along = ((pointer.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+                    match (node.is_group(), along) {
+                        (true, a) if (0.25..=0.75).contains(&a) => ops::Drop::Into(id),
+                        (_, a) if a < 0.5 => ops::Drop::Before(id),
+                        _ => ops::Drop::After(id),
+                    }
+                };
+                if let (Some(_), Some(pointer)) = (
+                    response.dnd_hover_payload::<Vec<NodeId>>(),
+                    ui.input(|i| i.pointer.hover_pos()),
+                ) {
+                    let rect = response.rect;
+                    let stroke = egui::Stroke::new(2.0, ACCENT);
+                    match drop_at(pointer) {
+                        ops::Drop::Into(_) => {
+                            ui.painter()
+                                .rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Outside);
+                        }
+                        ops::Drop::Before(_) => {
+                            ui.painter().hline(rect.x_range(), rect.top(), stroke);
+                        }
+                        _ => {
+                            ui.painter().hline(rect.x_range(), rect.bottom(), stroke);
+                        }
+                    }
+                }
+                if let (Some(dragged), Some(pointer)) = (
+                    response.dnd_release_payload::<Vec<NodeId>>(),
+                    ui.input(|i| i.pointer.interact_pos()),
+                ) {
+                    actions.push(OutlinerAction::Drop((*dragged).clone(), drop_at(pointer)));
+                }
+                if response.clicked() {
+                    actions.push(OutlinerAction::Select(
+                        id,
+                        ui.input(|i| i.modifiers.command),
+                    ));
+                }
+                if response.double_clicked() {
+                    build.ui.renaming = Some((id, node.name.clone()));
+                }
+                response.context_menu(|ui| {
+                    if ui.button("Rename").clicked() {
+                        build.ui.renaming = Some((id, node.name.clone()));
                         ui.close();
                     }
-                }
+                    if ui.button("Focus").clicked() {
+                        actions.push(OutlinerAction::Focus(id));
+                        ui.close();
+                    }
+                    if ui.button("Duplicate").clicked() {
+                        actions.push(OutlinerAction::Select(id, false));
+                        actions.push(OutlinerAction::Duplicate);
+                        ui.close();
+                    }
+                    if ui.button("Group selection").clicked() {
+                        if !selected {
+                            actions.push(OutlinerAction::Select(id, false));
+                        }
+                        actions.push(OutlinerAction::Group);
+                        ui.close();
+                    }
+                    if node.is_group() {
+                        if ui.button("Ungroup").clicked() {
+                            actions.push(OutlinerAction::Ungroup(id));
+                            ui.close();
+                        }
+                        if ui.button("Place new objects here").clicked() {
+                            actions.push(OutlinerAction::PlaceInto(Some(id)));
+                            ui.close();
+                        }
+                        let save = if node.saved_model.is_some() {
+                            "Save to all copies"
+                        } else {
+                            "Save to My Models"
+                        };
+                        if ui.button(save).clicked() {
+                            actions.push(OutlinerAction::SaveModel(id));
+                            ui.close();
+                        }
+                    }
+                    ui.menu_button("Move to group", |ui| {
+                        if ui.button("(top level)").clicked() {
+                            actions.push(OutlinerAction::MoveTo(id, None));
+                            ui.close();
+                        }
+                        for (group, name) in &groups {
+                            if ui.button(name).clicked() {
+                                actions.push(OutlinerAction::MoveTo(id, Some(*group)));
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.separator();
+                    if ui.button("Delete").clicked() {
+                        actions.push(OutlinerAction::Delete(id));
+                        ui.close();
+                    }
+                });
             });
-            ui.separator();
-            if ui.button("Delete").clicked() {
-                actions.push(OutlinerAction::Delete(id));
-                ui.close();
-            }
         });
     });
 }
@@ -2680,13 +2822,13 @@ fn properties(build: &mut BuildMode, ui: &mut Ui) {
             .node(*id)
             .map(|n| {
                 let kind = if n.is_group() { "Group" } else { "Object" };
-                format!("{kind} \"{}\"", n.name)
+                kind.to_owned()
             })
             .unwrap_or_default(),
         many => format!("{} objects", many.len()),
     };
     let mut hide = false;
-    dock_header(ui, "⚙ Properties", &format!("– {detail}"), &mut hide);
+    dock_header(ui, "Properties", &detail, &mut hide);
     build.ui.hide_properties = hide;
     egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -3077,7 +3219,7 @@ fn terrain_section(build: &mut BuildMode, ui: &mut Ui, id: NodeId, node: &Node) 
     let locked = build.doc.layout.effective_locked(id);
     let mut edited = terrain.clone();
     ui.add_enabled_ui(!locked, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Colour");
             color_button(ui, &mut edited.color);
             if ui.small_button("Make flat").clicked() {
@@ -3387,19 +3529,29 @@ pub(super) fn axis_row(
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.add_sized(
-            [58.0, 20.0],
+            [62.0, 22.0],
             egui::Label::new(RichText::new(label).color(MUTED)),
         );
+        // Fixed letters, so the row fits exactly: one that is even a little
+        // too wide makes the panel grow every frame.
+        const LETTER: f32 = 10.0;
+        let gaps = 5.0 * ui.spacing().item_spacing.x;
+        let field = ((ui.available_width() - 3.0 * LETTER - gaps) / 3.0)
+            .floor()
+            .clamp(50.0, 90.0);
         for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
-            ui.label(RichText::new(*axis).color(
-                [
-                    Color32::from_rgb(226, 74, 74),
-                    Color32::from_rgb(110, 196, 84),
-                    Color32::from_rgb(76, 138, 236),
-                ][i],
-            ));
+            ui.add_sized(
+                [LETTER, 22.0],
+                egui::Label::new(RichText::new(*axis).color(
+                    [
+                        Color32::from_rgb(226, 74, 74),
+                        Color32::from_rgb(110, 196, 84),
+                        Color32::from_rgb(76, 138, 236),
+                    ][i],
+                )),
+            );
             let response = ui.add_sized(
-                [62.0, 20.0],
+                [field, 22.0],
                 egui::DragValue::new(&mut values[i])
                     .speed(speed)
                     .max_decimals(3)
@@ -3418,13 +3570,13 @@ fn object(build: &mut BuildMode, ui: &mut Ui, id: NodeId) {
     // Name
     ui.horizontal(|ui| {
         let icon = if node.model {
-            "📦"
+            glyph::PACKAGE
         } else if node.is_group() {
-            "📁"
+            glyph::FOLDER
         } else {
-            "■"
+            glyph::CUBE
         };
-        ui.label(RichText::new(icon).size(18.0));
+        ui.label(RichText::new(icon).font(ui_theme::icon(18.0)));
         let text = match &mut build.ui.name_edit {
             Some((edit_id, text)) if *edit_id == id => text,
             slot => {
@@ -3447,7 +3599,7 @@ fn object(build: &mut BuildMode, ui: &mut Ui, id: NodeId) {
     if !node.is_group() {
         section(ui, "Transform");
         if locked {
-            ui.label(RichText::new("🔒 Locked: unlock it in the Explorer to edit.").color(WARNING));
+            ui.label(RichText::new("Locked: unlock it in the Explorer to edit.").color(WARNING));
         }
         ui.add_enabled_ui(!locked, |ui| {
             let mut t = node.transform;
@@ -3482,7 +3634,7 @@ fn object(build: &mut BuildMode, ui: &mut Ui, id: NodeId) {
             if changed && t.is_valid() {
                 build.preview("Edit transform", &[id], |n| n.transform = t);
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.small_button("Reset rotation").clicked() {
                     run(
                         build,
@@ -3518,7 +3670,7 @@ fn object(build: &mut BuildMode, ui: &mut Ui, id: NodeId) {
                 sa_editor::world_position::vector4(&build.doc.layout.world_transform(id));
             ui.horizontal(|ui| {
                 if ui
-                    .small_button("📋 Copy position")
+                    .small_button("Copy position")
                     .on_hover_text(format!(
                         "Copies {vector}\nWorld coordinates and heading, ready to paste into a server resource's Config.Locations (for example an RP job)."
                     ))
@@ -3527,7 +3679,7 @@ fn object(build: &mut BuildMode, ui: &mut Ui, id: NodeId) {
                     ui.ctx().copy_text(vector.clone());
                     build.info(format!("Copied {vector}"));
                 }
-                ui.label(RichText::new(&vector).monospace().small().color(MUTED));
+                ui.add(egui::Label::new(RichText::new(&vector).small().color(MUTED)).truncate());
             });
         });
     }
@@ -3614,10 +3766,10 @@ fn object(build: &mut BuildMode, ui: &mut Ui, id: NodeId) {
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if ui.button("🗐 Duplicate").clicked() {
+        if ui.button("Duplicate").clicked() {
             duplicate(build);
         }
-        if ui.button("🗑 Delete").clicked() {
+        if ui.button("Delete").clicked() {
             delete(build);
         }
     });
