@@ -3629,6 +3629,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "egui",
+ "egui-phosphor",
  "egui-wgpu",
  "egui-winit",
  "gilrs",

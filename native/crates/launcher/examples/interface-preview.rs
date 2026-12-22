@@ -4,6 +4,7 @@
 //! Use an isolated SARE_CONFIG_DIR; all gameplay data here is a preview fixture.
 use eframe::egui;
 use std::path::PathBuf;
+#[allow(dead_code)]
 #[path = "../../../ui/theme.rs"]
 mod ui_theme;
 mod settings {

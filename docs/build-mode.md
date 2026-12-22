@@ -317,7 +317,7 @@ count as a change to the saved model.
 ## Parts
 
 Parts are the shapes you build with: walls, floors, steps, pillars,
-roofs, signs. *Part* on the Home ribbon places a block (*Shapes...* under it,
+roofs, signs. *Part* on the Home ribbon places a block (*Shapes* beside it,
 or the Toolbox's **Parts** category, has the others):
 
 | Shape | |

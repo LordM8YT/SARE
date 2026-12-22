@@ -1373,7 +1373,25 @@ impl State {
                 build.focus_selection();
             }
             15 => capture(self, "build-editor.png"),
+            // Every ribbon tab, and the world's own page with Output open.
+            16..=19 => {
+                use panels::RibbonTab;
+                let (tab, name) = [
+                    (RibbonTab::Model, "build-tab-model.png"),
+                    (RibbonTab::Test, "build-tab-test.png"),
+                    (RibbonTab::View, "build-tab-view.png"),
+                    (RibbonTab::Home, "build-workspace.png"),
+                ][frame - 16];
+                let build = self.build.as_mut().unwrap();
+                build.ui.ribbon = tab;
+                build.ui.bottom_open = frame == 19;
+                if frame == 19 {
+                    build.selection.clear();
+                }
+                capture(self, name);
+            }
             20 => {
+                self.build.as_mut().unwrap().ui.bottom_open = false;
                 self.toggle_playtest();
                 assert!(
                     self.build.as_ref().unwrap().playtesting,
