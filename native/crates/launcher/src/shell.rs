@@ -15,66 +15,22 @@ use std::collections::HashMap;
 
 /// Launcher colours: neutral greys with one accent, so images carry the colour.
 pub mod palette {
+    /// Gold is used sparingly: the primary action and the active page.
+    pub use crate::ui_theme::{
+        ACCENT, BACKGROUND, BORDER, HOVER, MUTED, SUCCESS, SURFACE, SURFACE_HIGH, TEXT,
+    };
     use eframe::egui::Color32;
-    pub const BACKGROUND: Color32 = Color32::from_rgb(14, 16, 20);
     pub const SIDEBAR: Color32 = Color32::from_rgb(18, 20, 25);
-    pub const SURFACE: Color32 = Color32::from_rgb(24, 27, 33);
-    pub const SURFACE_HIGH: Color32 = Color32::from_rgb(34, 38, 46);
-    pub const HOVER: Color32 = Color32::from_rgb(43, 48, 58);
-    pub const BORDER: Color32 = Color32::from_rgb(40, 44, 52);
-    pub const TEXT: Color32 = Color32::from_rgb(236, 238, 242);
-    pub const MUTED: Color32 = Color32::from_rgb(142, 148, 158);
-    /// SARE gold, used sparingly: the primary action and the active page.
-    pub const ACCENT: Color32 = Color32::from_rgb(232, 182, 72);
-    pub const SUCCESS: Color32 = Color32::from_rgb(120, 205, 130);
     pub const DANGER: Color32 = Color32::from_rgb(238, 128, 108);
 }
+pub use crate::ui_theme::{display, semibold};
 
-const SEMIBOLD: &str = "inter-semibold";
-const DISPLAY: &str = "inter-display";
 const ICONS: &str = "phosphor";
 const ICONS_FILL: &str = "phosphor-fill";
 
-pub fn semibold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
-}
-pub fn display(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(DISPLAY.into()))
-}
-
-/// Register Inter, the wordmark font and Phosphor icons.
+/// Register the shared SARE fonts and Phosphor icons.
 pub fn install_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    for (name, bytes) in [
-        (
-            "inter",
-            &include_bytes!("../assets/fonts/Inter-Regular.ttf")[..],
-        ),
-        (
-            SEMIBOLD,
-            &include_bytes!("../assets/fonts/Inter-SemiBold.ttf")[..],
-        ),
-        (
-            DISPLAY,
-            &include_bytes!("../assets/fonts/InterDisplay-Bold.ttf")[..],
-        ),
-        (
-            "title",
-            &include_bytes!("../../runtime/assets/ArchivoBlack-Regular.ttf")[..],
-        ),
-    ] {
-        fonts
-            .font_data
-            .insert(name.into(), egui::FontData::from_static(bytes).into());
-    }
-    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
-    proportional.insert(0, "inter".into());
-    let fallback = proportional.clone();
-    for name in [SEMIBOLD, DISPLAY, "title"] {
-        let mut family = vec![name.to_owned()];
-        family.extend(fallback.iter().cloned());
-        fonts.families.insert(FontFamily::Name(name.into()), family);
-    }
+    let mut fonts = crate::ui_theme::fonts();
     // Icon families hold only Phosphor: Inter has glyphs of its own in the
     // private-use range Phosphor uses, so icons are never mixed into text.
     for (name, variant) in [
@@ -224,7 +180,7 @@ pub fn sidebar(ui: &mut egui::Ui, current: Page) -> Option<Page> {
         ui.add_space(10.);
         ui.label(
             RichText::new("SARE")
-                .font(FontId::new(24., FontFamily::Name("title".into())))
+                .font(crate::ui_theme::title(24.))
                 .color(TEXT),
         );
     });

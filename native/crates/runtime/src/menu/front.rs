@@ -1,303 +1,152 @@
-//! The title screen uses a cinematic SARE layout with clear, game-first navigation.
+//! The title screen: the wordmark and one column of choices over the artwork.
 use super::*;
 
+/// Entries of the title screen: three large ones and eight small ones.
+pub(super) const ITEMS: usize = 11;
+const INTERIORS_ITEM: usize = 6;
+
 impl Menu {
+    /// Whether this world has title screen entry `index`: the interiors
+    /// belong to the original state.
+    pub(super) fn front_has(&self, index: usize) -> bool {
+        index != INTERIORS_ITEM || self.pack_travel.is_none()
+    }
+    /// What choosing the selected title screen entry does.
+    pub(super) fn choose_front_item(&mut self) -> Option<Action> {
+        self.open(match self.selected {
+            0 => return Some(Action::Play),
+            1 => Page::Map,
+            2 => Page::Settings,
+            3 => Page::Controls,
+            4 => Page::Mods,
+            5 => Page::Wardrobe,
+            INTERIORS_ITEM => Page::Interiors,
+            7 => Page::Cars,
+            8 => Page::Peds,
+            9 => Page::Quit,
+            _ => Page::Network,
+        });
+        None
+    }
+
     pub(super) fn front_menu(
         &mut self,
         ui: &mut egui::Ui,
         screen: Rect,
         scale: f32,
         coordinates: [f32; 3],
-        page: Page,
     ) -> Option<Action> {
         let ctx = ui.ctx().clone();
         let painter = ui.painter().clone();
-        let inset = (screen.width() * 0.065).max(48.0 * scale);
-        let left = screen.left() + inset;
-        let right = screen.right() - inset;
-        let top = screen.top() + screen.height() * 0.055;
-        let footer = screen.bottom() - 34.0 * scale;
         ui_theme::horizon(&painter, screen);
-
-        // Brand lockup: compact metadata first, then the custom SARE wordmark.
-        painter.text(
-            Pos2::new(left, top),
-            egui::Align2::LEFT_TOP,
-            "SAN ANDREAS  /  OPEN WORLD",
-            FontId::proportional((11.0 * scale).max(10.0)),
-            ui_theme::ACCENT,
-        );
-        painter.text(
-            Pos2::new(left, top + 17.0 * scale),
-            egui::Align2::LEFT_TOP,
-            "SARE",
-            FontId::new(76.0 * scale, FontFamily::Name("title".into())),
-            WHITE,
-        );
-        painter.text(
-            Pos2::new(left + 4.0 * scale, top + 102.0 * scale),
-            egui::Align2::LEFT_TOP,
-            "SAN ANDREAS RUST EDITION",
-            FontId::proportional((12.0 * scale).max(10.0)),
-            MUTED,
-        );
-        painter.text(
-            Pos2::new(left + 4.0 * scale, top + 126.0 * scale),
-            egui::Align2::LEFT_TOP,
-            "SAME CITY. NEW STORIES.",
-            FontId::proportional((10.0 * scale).max(9.0)),
-            ui_theme::ACCENT,
-        );
-        painter.line_segment(
-            [
-                Pos2::new(left, top + 148.0 * scale),
-                Pos2::new(left + 118.0 * scale, top + 148.0 * scale),
-            ],
-            egui::Stroke::new(2.0 * scale, ui_theme::ACCENT),
-        );
-
-        // A compact session indicator replaces a floating, unanchored status label.
-        let status = if self.network_active {
-            "ONLINE SESSION"
-        } else {
-            "STORY MODE"
-        };
-        let status_color = if self.network_active {
-            ui_theme::SUCCESS
-        } else {
-            ui_theme::ACCENT
-        };
-        painter.text(
-            Pos2::new(right, top + 7.0 * scale),
-            egui::Align2::RIGHT_TOP,
-            status,
-            FontId::proportional((12.0 * scale).max(10.0)),
-            status_color,
-        );
-        painter.line_segment(
-            [
-                Pos2::new(right - 112.0 * scale, top + 28.0 * scale),
-                Pos2::new(right, top + 28.0 * scale),
-            ],
-            egui::Stroke::new(1.0, Color32::from_white_alpha(70)),
-        );
-
-        let body_top = top + 174.0 * scale;
-        let gap = 24.0 * scale;
-        let width = ((right - left - gap) * 0.55).min(610.0 * scale);
-        let secondary_left = left + width + gap;
-        let mut action = None;
-        let labels = [
-            if page == Page::Pause {
-                "Resume"
-            } else if self.has_checkpoint {
-                "Continue free roam"
-            } else {
-                "Explore San Andreas"
-            },
-            "Map & destinations",
-            "Settings",
-            "Controls",
-            "Resources",
-            "Wardrobe",
-            "Interiors",
-            "Vehicles",
-            "Player",
-            if page == Page::Main {
-                "Quit"
-            } else {
-                "Main menu"
-            },
-            "Multiplayer",
-        ];
         if ctx.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
-            self.selected = (self.selected + 1) % labels.len();
+            self.step(true, ITEMS);
         }
         if ctx.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
-            self.selected = (self.selected + labels.len() - 1) % labels.len();
+            self.step(false, ITEMS);
         }
         let keyboard_select =
             !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
 
-        // The three primary destinations use the same interaction geometry, with
-        // a narrow accent rail and a quiet surface instead of oversized gold blocks.
-        for (slot, index) in [0, 1, 10].into_iter().enumerate() {
-            let rect = Rect::from_min_size(
-                Pos2::new(left, body_top + slot as f32 * 83.0 * scale),
-                Vec2::new(width, 72.0 * scale),
-            );
-            let selected = self.selected == index;
-            let response = ui.interact(rect, egui::Id::new(("front-play", index)), Sense::click());
-            let active = selected || response.hovered() || response.has_focus();
-            let fill = if active {
-                Color32::from_rgba_unmultiplied(46, 53, 64, 245)
-            } else {
-                Color32::from_rgba_unmultiplied(11, 15, 20, 205)
-            };
-            painter.rect_filled(rect, 2, fill);
-            painter.rect_filled(
-                Rect::from_min_size(
-                    rect.min,
-                    Vec2::new(if active { 4.0 } else { 2.0 } * scale, rect.height()),
-                ),
-                0,
-                if active {
-                    ui_theme::ACCENT
-                } else {
-                    Color32::from_rgb(66, 78, 86)
-                },
-            );
-            painter.line_segment(
-                [rect.left_bottom(), rect.right_bottom()],
-                egui::Stroke::new(1.0, Color32::from_white_alpha(if active { 58 } else { 25 })),
-            );
-            let title_color = if active { ui_theme::TEXT } else { WHITE };
-            painter.text(
-                rect.min + Vec2::new(17.0, 12.0) * scale,
-                egui::Align2::LEFT_TOP,
-                labels[index].to_uppercase(),
-                FontId::proportional((17.0 * scale).max(14.0)),
-                title_color,
-            );
-            let detail = match index {
-                0 => {
-                    if self.has_checkpoint {
-                        "Return to your last saved location"
-                    } else {
-                        "Start your story on Grove Street"
-                    }
-                }
-                1 => "Explore the map and choose a destination",
-                _ => "Host a session or join your friends",
-            };
-            let galley = painter.layout(
-                detail.into(),
-                FontId::proportional((12.5 * scale).max(11.0)),
-                MUTED,
-                rect.width() - 45.0 * scale,
-            );
-            painter.galley(rect.min + Vec2::new(17.0, 42.0) * scale, galley, MUTED);
-            painter.text(
-                rect.right_center() - Vec2::new(17.0 * scale, 0.0),
-                egui::Align2::RIGHT_CENTER,
-                "›",
-                FontId::proportional(25.0 * scale),
-                if active { ui_theme::ACCENT } else { MUTED },
-            );
-            if response.clicked() || (selected && keyboard_select) {
-                self.selected = index;
-                match index {
-                    0 => action = Some(Action::Play),
-                    1 => self.open(Page::Map),
-                    _ => self.open(Page::Network),
-                }
-            }
-        }
+        let left = screen.left() + (screen.width() * 0.065).max(36.0 * scale);
+        let right = screen.right() - (left - screen.left());
+        let width = (right - left).min(440.0 * scale);
+        let gap = 8.0 * scale;
+        let small = 42.0 * scale;
+        let large = 58.0 * scale;
+        let column = 118.0 * scale + 3.0 * (large + gap) + 4.0 * (small + gap);
+        let footer = screen.bottom() - 34.0 * scale;
+        let top = screen.top() + ((footer - 20.0 * scale - screen.top() - column) / 2.0).max(8.0);
 
-        // Secondary destinations use a compact two-column grid so the title
-        // screen stays balanced without turning into a long settings list.
-        let grid_gap = 8.0 * scale;
-        let grid_width = (right - secondary_left).max(0.0).min(430.0 * scale);
-        let row_height = 48.0 * scale;
-        let column_width = (grid_width - grid_gap) * 0.5;
-        for (slot, index) in (2..10).enumerate() {
+        painter.text(
+            Pos2::new(left, top),
+            egui::Align2::LEFT_TOP,
+            "SARE",
+            ui_theme::title(64.0 * scale),
+            WHITE,
+        );
+        painter.text(
+            Pos2::new(left + 2.0 * scale, top + 74.0 * scale),
+            egui::Align2::LEFT_TOP,
+            self.location(coordinates),
+            ui_theme::semibold(17.0 * scale),
+            MUTED,
+        );
+
+        let mut chosen = None;
+        let mut y = top + 118.0 * scale;
+        let play = if self.has_checkpoint {
+            ("Continue", "Return to where you left off")
+        } else {
+            ("Play", "Start exploring")
+        };
+        for (index, (title, detail)) in [
+            (0, play),
+            (10, ("Multiplayer", "Host a session or join your friends")),
+            (1, ("Map", "See the world and choose where to go")),
+        ] {
+            let rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, large));
+            let selected = self.selected == index;
+            let id = egui::Id::new(("front-play", index));
+            let response = look::row(ui, rect, id, [title, detail, ""], selected, scale);
+            if response.clicked() || (selected && keyboard_select) {
+                chosen = Some(index);
+            }
+            y += large + gap;
+        }
+        let others = [
+            (2, "Settings"),
+            (3, "Controls"),
+            (7, "Vehicles"),
+            (8, "Player"),
+            (5, "Wardrobe"),
+            (4, "Resources"),
+            (INTERIORS_ITEM, "Interiors"),
+            (9, "Quit"),
+        ];
+        let half = (width - gap) / 2.0;
+        for (slot, (index, title)) in others
+            .into_iter()
+            .filter(|(index, _)| self.front_has(*index))
+            .enumerate()
+        {
             let rect = Rect::from_min_size(
                 Pos2::new(
-                    secondary_left + (slot % 2) as f32 * (column_width + grid_gap),
-                    body_top + (slot / 2) as f32 * (row_height + grid_gap),
+                    left + (slot % 2) as f32 * (half + gap),
+                    y + (slot / 2) as f32 * (small + gap),
                 ),
-                Vec2::new(column_width, row_height),
+                Vec2::new(half, small),
             );
-            if Self::nav(
-                ui,
-                rect,
-                labels[index],
-                self.selected == index,
-                index,
-                scale,
-            ) || (self.selected == index && keyboard_select)
-            {
-                self.selected = index;
-                match index {
-                    2 => self.open(Page::Settings),
-                    3 => self.open(Page::Controls),
-                    4 => self.open(Page::Mods),
-                    5 => self.open(Page::Wardrobe),
-                    6 => self.open(Page::Interiors),
-                    7 => self.open(Page::Cars),
-                    8 => self.open(Page::Peds),
-                    _ => {
-                        if page == Page::Main {
-                            self.open(Page::Quit)
-                        } else {
-                            action = Some(Action::Main)
-                        }
-                    }
-                }
+            let selected = self.selected == index;
+            let id = egui::Id::new(("nav", index));
+            let response = look::row(ui, rect, id, [title, "", ""], selected, scale);
+            if response.clicked() || (selected && keyboard_select) {
+                chosen = Some(index);
             }
         }
 
-        let location = self.zone.as_deref().unwrap_or_else(|| {
-            DESTINATIONS
-                .iter()
-                .min_by(|a, b| {
-                    let distance = |xy: [f32; 2]| {
-                        (xy[0] - coordinates[0]).powi(2) + (xy[1] - coordinates[1]).powi(2)
-                    };
-                    distance(a.1).total_cmp(&distance(b.1))
-                })
-                .map(|d| d.0)
-                .unwrap_or("San Andreas")
-        });
-        if body_top + 345.0 * scale < footer - 58.0 * scale {
-            painter.text(
-                Pos2::new(left, footer - 79.0 * scale),
-                egui::Align2::LEFT_BOTTOM,
-                "CURRENT AREA",
-                FontId::proportional((10.0 * scale).max(9.0)),
-                MUTED,
-            );
-            painter.text(
-                Pos2::new(left, footer - 59.0 * scale),
-                egui::Align2::LEFT_BOTTOM,
-                location.to_uppercase(),
-                FontId::new(26.0 * scale, FontFamily::Name("title".into())),
-                ui_theme::ACCENT,
-            );
-        }
-
-        let mut hints = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_max(
-                    Pos2::new(left, footer - 12.0),
-                    Pos2::new(right, screen.bottom()),
-                ))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        ui_theme::key_hint(&mut hints, "ENTER / A", "SELECT");
-        ui_theme::key_hint(&mut hints, "ARROWS / D-PAD", "MOVE");
-        if screen.width() > 950.0 {
-            painter.text(
-                Pos2::new(right, footer),
-                egui::Align2::RIGHT_CENTER,
-                format!("SARE v{}", sa_client::VERSION),
-                FontId::proportional((12.0 * scale).max(10.0)),
-                MUTED,
-            );
-        }
         if !self.message.is_empty() {
             let galley = painter.layout(
                 self.message.clone(),
-                FontId::proportional(13.0 * scale),
-                ui_theme::ACCENT,
-                right - left,
+                FontId::proportional(14.0 * scale),
+                GOLD,
+                (right - left - width - 40.0 * scale).max(160.0 * scale),
             );
-            painter.galley(
-                Pos2::new(left, footer - 40.0 * scale),
-                galley,
-                ui_theme::ACCENT,
+            painter.galley(Pos2::new(right - galley.size().x, top), galley, GOLD);
+        }
+        let hint = look::hint_right(&painter, Pos2::new(right, footer), "Enter", "Select", scale);
+        if screen.width() > 950.0 {
+            painter.text(
+                hint.left_center() - Vec2::new(20.0 * scale, 0.0),
+                egui::Align2::RIGHT_CENTER,
+                format!("v{}", sa_client::VERSION),
+                FontId::proportional(13.0 * scale),
+                MUTED,
             );
         }
-        action
+        chosen.and_then(|index| {
+            self.selected = index;
+            self.choose_front_item()
+        })
     }
 }

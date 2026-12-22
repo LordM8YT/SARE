@@ -1,9 +1,11 @@
 //! The MAP tab: the whole state to pan and zoom, with
 //! blips, a legend, the GPS route and a waypoint you place yourself.
+use super::look::{self, SELECTED};
 use super::{
     add_radar_tile, blip_dot, clip_line, player_arrow, route_line, waypoint_pin, Action, Menu,
     RadarTile, DESTINATIONS, MUTED, WAYPOINT, WHITE,
 };
+use crate::ui_theme::{semibold, HOVER};
 use egui::{Color32, FontId, Pos2, Rect, Sense, Vec2};
 
 /// The original state's extent, for worlds without a map image.
@@ -65,13 +67,6 @@ fn map_bounds(tiles: &[RadarTile]) -> ([f32; 2], [f32; 2]) {
                 [max[0].max(tile.max[0]), max[1].max(tile.max[1])],
             )
         })
-}
-
-fn hint(painter: &egui::Painter, at: Pos2, text: &str, scale: f32) -> Pos2 {
-    let galley = painter.layout_no_wrap(text.into(), FontId::proportional(13.0 * scale), WHITE);
-    let width = galley.size().x;
-    painter.galley(at, galley, WHITE);
-    at + Vec2::new(width + 18.0 * scale, 0.0)
 }
 
 impl Menu {
@@ -160,7 +155,7 @@ impl Menu {
         }
 
         let painter = ui.painter_at(content);
-        painter.rect_filled(content, 0.0, Color32::from_rgb(52, 76, 94));
+        painter.rect_filled(content, 0.0, Color32::from_rgb(38, 52, 64));
         let clip = [
             content.left_top(),
             content.right_top(),
@@ -172,12 +167,12 @@ impl Menu {
         }
         if radar_tiles.is_empty() {
             painter.text(
-                content.center(),
+                content.center() + Vec2::new(0.0, 48.0 * scale),
                 egui::Align2::CENTER_CENTER,
                 if self.pack_travel.is_some() {
                     "This world has no map image yet"
                 } else {
-                    "Original map unavailable"
+                    "The map image could not be loaded"
                 },
                 FontId::proportional(16.0 * scale),
                 MUTED,
@@ -241,13 +236,13 @@ impl Menu {
             ),
             Vec2::new(width, row * (entries.len() as f32 + 1.0) + 8.0 * scale),
         );
-        painter.rect_filled(legend, 0.0, PANEL);
+        painter.rect_filled(legend, 10.0 * scale, PANEL);
         painter.text(
             legend.left_top() + Vec2::new(12.0, 8.0) * scale,
             egui::Align2::LEFT_TOP,
-            "LEGEND",
-            FontId::proportional(14.0 * scale),
-            MUTED,
+            "On the map",
+            semibold(14.0 * scale),
+            WHITE,
         );
         for (index, (color, label, position, pin)) in entries.iter().enumerate() {
             let line = Rect::from_min_size(
@@ -289,13 +284,13 @@ impl Menu {
                     content.left_top() + Vec2::splat(12.0 * scale),
                     Vec2::new(width, row * (DESTINATIONS.len() as f32 + 1.0) + 8.0 * scale),
                 );
-                painter.rect_filled(travel, 0.0, PANEL);
+                painter.rect_filled(travel, 10.0 * scale, PANEL);
                 painter.text(
                     travel.left_top() + Vec2::new(12.0, 8.0) * scale,
                     egui::Align2::LEFT_TOP,
-                    "TRAVEL",
-                    FontId::proportional(14.0 * scale),
-                    MUTED,
+                    "Travel",
+                    semibold(14.0 * scale),
+                    WHITE,
                 );
                 for (index, (name, _)) in DESTINATIONS.iter().enumerate() {
                     let line = Rect::from_min_size(
@@ -310,20 +305,16 @@ impl Menu {
                     );
                     let selected = self.selected == index;
                     if selected {
-                        painter.rect_filled(line, 0.0, WHITE);
+                        painter.rect_filled(line, 6.0, SELECTED);
                     } else if response.hovered() {
-                        painter.rect_filled(line, 0.0, Color32::from_black_alpha(215));
+                        painter.rect_filled(line, 6.0, HOVER);
                     }
                     painter.text(
                         line.left_center() + Vec2::new(12.0 * scale, 0.0),
                         egui::Align2::LEFT_CENTER,
                         format!("{}  {name}", index + 1),
                         FontId::proportional(15.0 * scale),
-                        if selected {
-                            Color32::from_rgb(20, 20, 20)
-                        } else {
-                            WHITE
-                        },
+                        WHITE,
                     );
                     if response.clicked() {
                         action = Some(Action::Teleport(index));
@@ -357,26 +348,22 @@ impl Menu {
             }
         }
 
-        let hints = Rect::from_min_size(
-            Pos2::new(content.left(), content.bottom() - 30.0 * scale),
-            Vec2::new(content.width(), 30.0 * scale),
-        );
-        painter.rect_filled(hints, 0.0, PANEL);
-        let mut at = hints.left_top() + Vec2::new(12.0, 7.0) * scale;
-        let travel_hint = (self.pack_travel == Some(true) && self.waypoint.is_some())
-            .then_some("T  Travel to waypoint");
-        for text in [
-            "Right-click  Waypoint",
-            "Drag / WASD  Move",
-            "Scroll / PgUp PgDn  Zoom",
-            "C  Find me",
-            "Backspace  Remove waypoint",
-        ]
-        .into_iter()
-        .chain(travel_hint)
-        {
-            at = hint(&painter, at, text, scale);
+        let mut hints = vec![
+            ("Right-click", "Waypoint"),
+            ("Drag", "Move"),
+            ("Scroll", "Zoom"),
+            ("C", "Find me"),
+        ];
+        if self.waypoint.is_some() {
+            hints.push(("Backspace", "Remove waypoint"));
         }
+        let corner = content.left_bottom() + Vec2::new(12.0, -46.0) * scale;
+        let area = Rect::from_min_max(corner, content.right_bottom());
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            look::glass(scale)
+                .inner_margin(egui::Margin::same((6.0 * scale) as i8))
+                .show(ui, |ui| look::hints(ui, &hints, scale));
+        });
         self.map_view = Some((view.center, view.zoom));
         action
     }
@@ -400,13 +387,13 @@ impl Menu {
             content.left_top() + Vec2::splat(12.0 * scale),
             Vec2::new(width, row * 2.0 + 8.0 * scale),
         );
-        painter.rect_filled(panel, 0.0, PANEL);
+        painter.rect_filled(panel, 10.0 * scale, PANEL);
         painter.text(
             panel.left_top() + Vec2::new(12.0, 8.0) * scale,
             egui::Align2::LEFT_TOP,
-            "TRAVEL",
-            FontId::proportional(14.0 * scale),
-            MUTED,
+            "Travel",
+            semibold(14.0 * scale),
+            WHITE,
         );
         let line = Rect::from_min_size(
             panel.left_top() + Vec2::new(0.0, row + 4.0 * scale),
@@ -419,20 +406,14 @@ impl Menu {
         };
         let response = ui.interact(line, egui::Id::new("gta-map-pack-travel"), Sense::click());
         if ready && response.hovered() {
-            painter.rect_filled(line, 0.0, WHITE);
+            painter.rect_filled(line, 6.0, HOVER);
         }
         painter.text(
             line.left_center() + Vec2::new(12.0 * scale, 0.0),
             egui::Align2::LEFT_CENTER,
             text,
             FontId::proportional(15.0 * scale),
-            if !ready {
-                MUTED
-            } else if response.hovered() {
-                Color32::from_rgb(20, 20, 20)
-            } else {
-                WHITE
-            },
+            if ready { WHITE } else { MUTED },
         );
         let pressed = !typing && ui.ctx().input(|i| i.key_pressed(egui::Key::T));
         if ready && (response.clicked() || pressed) {

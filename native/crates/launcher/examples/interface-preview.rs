@@ -1,5 +1,6 @@
 //! Render the actual in-game menus without a GTA installation.
-//! Usage: interface-preview <main|pause|hud|map|settings> <width> <height> <output.png>
+//! Usage: interface-preview <page> <width> <height> <output.png> [background.png]
+//! Pages: see `PAGES`. The background stands in for the game world.
 //! Use an isolated SARE_CONFIG_DIR; all gameplay data here is a preview fixture.
 use eframe::egui;
 use std::path::PathBuf;
@@ -16,8 +17,48 @@ mod streaming;
 #[path = "../../runtime/src/menu.rs"]
 mod menu;
 
+/// `hud` is the plain game view, `drive` the same in a car on a server.
+const PAGES: [&str; 14] = [
+    "main",
+    "pause",
+    "hud",
+    "drive",
+    "map",
+    "settings",
+    "controls",
+    "network",
+    "cars",
+    "player",
+    "wardrobe",
+    "interiors",
+    "mods",
+    "commands",
+];
+
+fn load_background(path: &str) -> anyhow::Result<egui::ColorImage> {
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path)?));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info()?;
+    let mut bytes = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .ok_or_else(|| anyhow::anyhow!("Background is too large"))?
+    ];
+    let info = reader.next_frame(&mut bytes)?;
+    let size = [info.width as usize, info.height as usize];
+    let bytes = &bytes[..info.buffer_size()];
+    match info.color_type {
+        png::ColorType::Rgb => Ok(egui::ColorImage::from_rgb(size, bytes)),
+        png::ColorType::Rgba => Ok(egui::ColorImage::from_rgba_unmultiplied(size, bytes)),
+        other => anyhow::bail!("Unsupported background colour type {other:?}"),
+    }
+}
+
 struct Preview {
     menu: menu::Menu,
+    background: Option<egui::TextureHandle>,
+    driving: bool,
     output: PathBuf,
     frames: usize,
     requested: bool,
@@ -59,22 +100,24 @@ impl eframe::App for Preview {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        ui_theme::horizon(ui.painter(), ctx.content_rect());
+        if let Some(background) = &self.background {
+            ui.painter().image(
+                background.id(),
+                ctx.content_rect(),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        } else {
+            ui_theme::horizon(ui.painter(), ctx.content_rect());
+        }
         let _ = self.menu.draw(
             &ctx,
             [2500.0, -1670.0, 13.0],
             false,
-            Some(19.4),
-            0.0,
+            self.driving.then_some(19.4),
+            60.0,
             0.0,
             &[],
-        );
-        ui.painter().text(
-            ctx.content_rect().center_bottom() - egui::vec2(0.0, 12.0),
-            egui::Align2::CENTER_BOTTOM,
-            "Interface preview / sample data",
-            egui::FontId::proportional(11.0),
-            ui_theme::MUTED,
         );
         self.frames += 1;
         if self.frames >= 10 && !self.requested {
@@ -87,8 +130,8 @@ impl eframe::App for Preview {
 fn main() -> anyhow::Result<()> {
     let args: Vec<_> = std::env::args().collect();
     anyhow::ensure!(
-        args.len() == 5,
-        "Usage: interface-preview <main|pause|hud|map|settings> <width> <height> <output.png>"
+        (5..=6).contains(&args.len()),
+        "Usage: interface-preview <page> <width> <height> <output.png> [background.png]"
     );
     anyhow::ensure!(
         std::env::var_os("SARE_CONFIG_DIR").is_some(),
@@ -96,8 +139,8 @@ fn main() -> anyhow::Result<()> {
     );
     let scenario = args[1].clone();
     anyhow::ensure!(
-        ["main", "pause", "hud", "map", "settings"].contains(&scenario.as_str()),
-        "Unknown preview page"
+        PAGES.contains(&scenario.as_str()),
+        "Unknown preview page, use one of {PAGES:?}"
     );
     let width: f32 = args[2].parse()?;
     let height: f32 = args[3].parse()?;
@@ -107,6 +150,7 @@ fn main() -> anyhow::Result<()> {
     );
     let output = PathBuf::from(&args[4]);
     anyhow::ensure!(!output.exists(), "Preview output already exists");
+    let background = args.get(5).map(|path| load_background(path)).transpose()?;
     eframe::run_native(
         "SARE interface preview",
         eframe::NativeOptions {
@@ -119,24 +163,55 @@ fn main() -> anyhow::Result<()> {
             menu.settings.show_hud = true;
             menu.settings.show_minimap = true;
             menu.settings.show_speedometer = true;
-            menu.zone = Some("Grove Street".into());
+            menu.zone = Some("Fjordvik".into());
+            menu.pack_travel = Some(scenario != "drive");
             menu.clock = (19, 24);
             menu.has_played = scenario != "main";
             menu.page = match scenario.as_str() {
                 "pause" => Some(menu::Page::Pause),
-                "hud" => None,
+                "hud" | "drive" => None,
                 "map" => Some(menu::Page::Map),
                 "settings" => Some(menu::Page::Settings),
+                "controls" => Some(menu::Page::Controls),
+                "network" => Some(menu::Page::Network),
+                "cars" => Some(menu::Page::Cars),
+                "player" => Some(menu::Page::Peds),
+                "wardrobe" => Some(menu::Page::Wardrobe),
+                "interiors" => Some(menu::Page::Interiors),
+                "mods" => Some(menu::Page::Mods),
+                "commands" => Some(menu::Page::Commands),
                 _ => Some(menu::Page::Main),
             };
-            if scenario == "hud" {
+            menu.cars = ["Family car", "Pickup", "Taxi", "Police car", "Van"]
+                .map(String::from)
+                .to_vec();
+            menu.peds = ["Alex", "Paramedic", "Mechanic"].map(String::from).to_vec();
+            menu.clothes = vec![("Jacket".into(), true), ("Cap".into(), false)];
+            menu.graphics_device = "Preview graphics card".into();
+            menu.graphics_resolution = format!("{width} x {height}");
+            menu.overlay.blips = vec![menu::MapBlip {
+                position: [2560.0, -1620.0],
+                color: menu::blip_color(3),
+                label: Some("Police station".into()),
+                route: false,
+                short_range: false,
+            }];
+            if scenario == "drive" {
                 menu.network_active = true;
                 menu.network_players = vec!["Player".into(), "Preview guest".into()];
                 menu.network_status = "Preview session".into();
+                menu.health_hud = Some((80.0, 100.0, false));
+                menu.wanted = (2, false);
                 menu.weapon_hud = Some(("Micro SMG".into(), 32, 180, false, false));
             }
+            let background = background.map(|image| {
+                cc.egui_ctx
+                    .load_texture("background", image, egui::TextureOptions::LINEAR)
+            });
             Ok(Box::new(Preview {
                 menu,
+                background,
+                driving: scenario == "drive",
                 output,
                 frames: 0,
                 requested: false,
