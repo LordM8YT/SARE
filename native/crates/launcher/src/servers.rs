@@ -2,8 +2,9 @@
 //! table of servers, a details panel with one Connect button, and direct
 //! connect as a dialog.
 use super::{
-    input, input_limit, log_error, primary, surface, Launcher, Session, ACCENT, MUTED, SURFACE,
-    SURFACE_HIGH, TEXT,
+    input, input_limit, log_error, primary,
+    shell::{self, glyph, palette::HOVER},
+    surface, Launcher, Session, ACCENT, MUTED, SURFACE, SURFACE_HIGH, TEXT,
 };
 use eframe::egui::{self, Color32, RichText};
 
@@ -47,41 +48,39 @@ fn server_row(ui: &mut egui::Ui, row: &Row, selected: bool) -> egui::Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 58.), egui::Sense::click());
     let fill = if selected {
-        Color32::from_rgb(48, 34, 28)
+        HOVER
     } else if response.hovered() {
         SURFACE_HIGH
     } else {
         SURFACE
     };
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4, fill);
-    if selected {
-        painter.rect_filled(
-            egui::Rect::from_min_size(rect.left_top(), egui::vec2(3., rect.height())),
-            0,
-            ACCENT,
+    painter.rect_filled(rect, 10, fill);
+    if selected || response.has_focus() {
+        painter.rect_stroke(
+            rect,
+            10,
+            egui::Stroke::new(1.5, ACCENT),
+            egui::StrokeKind::Inside,
         );
     }
     let icon = egui::Rect::from_center_size(
         rect.left_center() + egui::vec2(32., 0.),
         egui::vec2(36., 36.),
     );
-    painter.rect_filled(icon, 4, Color32::from_rgb(62, 36, 24));
+    painter.rect_filled(icon, 8, shell::tint(&row.name, 0.42, 0.45));
     painter.text(
         icon.center(),
         egui::Align2::CENTER_CENTER,
         initial(&row.name),
-        egui::FontId::proportional(18.),
-        ACCENT,
+        shell::semibold(17.),
+        Color32::WHITE,
     );
     let text_left = icon.right() + 14.;
     let columns = width > 560.;
     let name_width = if columns { width - 340. } else { width - 80. };
-    let name = egui::text::LayoutJob::simple_singleline(
-        row.name.clone(),
-        egui::FontId::proportional(17.),
-        TEXT,
-    );
+    let name =
+        egui::text::LayoutJob::simple_singleline(row.name.clone(), shell::semibold(15.), TEXT);
     let galley = ui.fonts_mut(|f| f.layout_job(name));
     painter
         .with_clip_rect(egui::Rect::from_min_size(
@@ -132,6 +131,9 @@ fn server_row(ui: &mut egui::Ui, row: &Row, selected: bool) -> egui::Response {
             color,
         );
     }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, &row.name)
+    });
     response
 }
 
@@ -257,64 +259,52 @@ impl Launcher {
             self.server_tab = ServerTab::Favorites;
             self.favorites_only = false;
         }
-        ui.horizontal(|ui| {
-            for (tab, label) in [
-                (ServerTab::All, "All servers"),
-                (ServerTab::Favorites, "Favorites"),
-                (ServerTab::History, "History"),
-            ] {
-                let active = self.server_tab == tab;
-                let response = ui.add(
-                    egui::Button::new(RichText::new(label).size(17.).color(if active {
-                        TEXT
-                    } else {
-                        MUTED
-                    }))
-                    .frame(false),
-                );
-                if active {
-                    let r = response.rect;
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_max(
-                            egui::pos2(r.left(), r.bottom() + 2.),
-                            egui::pos2(r.right(), r.bottom() + 5.),
-                        ),
-                        1,
-                        ACCENT,
-                    );
-                }
-                if response.clicked() {
-                    self.server_tab = tab;
-                    self.selected_server = None;
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Direct connect").clicked() {
-                    self.relay_mode = false;
-                    self.direct_open = true;
-                }
-                let relay = !self.config.relay.trim().is_empty();
-                if ui
+        let relay = !self.config.relay.trim().is_empty();
+        let (mut direct, mut refresh) = (false, false);
+        shell::page_header(
+            ui,
+            "Servers",
+            "Join a community server, or connect with an address from a friend.",
+            |ui| {
+                direct = ui
+                    .add(shell::icon_button(glyph::PLUGS_CONNECTED, "Direct connect"))
+                    .clicked();
+                refresh = ui
                     .add_enabled(
                         self.browser_worker.is_none()
                             && self.community_worker.is_none()
                             && (relay || self.community_source.is_some()),
-                        egui::Button::new("⟳ Refresh"),
+                        shell::icon_button(glyph::ARROWS_CLOCKWISE, "Refresh"),
                     )
-                    .clicked()
-                {
-                    self.browse_community();
-                    if relay {
-                        self.browse();
-                    }
-                }
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("Search servers")
-                        .desired_width(240.)
-                        .margin(egui::vec2(12., 9.)),
-                );
-            });
+                    .clicked();
+            },
+        );
+        if direct {
+            self.relay_mode = false;
+            self.direct_open = true;
+        }
+        if refresh {
+            self.browse_community();
+            if relay {
+                self.browse();
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            const TABS: [ServerTab; 3] = [ServerTab::All, ServerTab::Favorites, ServerTab::History];
+            let current = TABS.iter().position(|tab| *tab == self.server_tab);
+            if let Some(picked) =
+                shell::segmented(ui, &["All servers", "Favorites", "History"], current)
+            {
+                self.server_tab = TABS[picked];
+                self.selected_server = None;
+            }
+            ui.add_space(8.);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text("Search servers")
+                    .desired_width(240.)
+                    .margin(egui::vec2(12., 9.)),
+            );
         });
         ui.add_space(12.);
         self.browser_notices(ui);
@@ -454,25 +444,43 @@ impl Launcher {
     }
 
     fn empty_tab(&mut self, ui: &mut egui::Ui) {
-        let text = match self.server_tab {
+        let (icon, heading, body, button) = match self.server_tab {
             ServerTab::All
                 if !self.search.is_empty()
                     && !(self.servers.is_empty() && self.community.is_empty()) =>
             {
-                "No servers match this search."
+                (
+                    glyph::MAGNIFYING_GLASS,
+                    "Nothing found",
+                    "No servers match this search.",
+                    None,
+                )
             }
             ServerTab::All if self.community_worker.is_some() || self.browser_worker.is_some() => {
-                ""
+                return
             }
-            ServerTab::All => {
-                "No public servers yet. Server owners can add theirs to the community list (community/servers.json in the SARE repository), or share an IP or join code."
-            }
-            ServerTab::Favorites => "No favorites yet. Select a server and add it to favorites.",
-            ServerTab::History => "Servers you join appear here.",
+            ServerTab::All => (
+                glyph::HARD_DRIVES,
+                "No public servers yet",
+                "Got an IP address or a join code from a friend? Connect straight to them. Running a server? Add it to the community list on GitHub.",
+                Some("Direct connect"),
+            ),
+            ServerTab::Favorites => (
+                glyph::STAR,
+                "No favorites yet",
+                "Pick a server and add it to favorites to find it here.",
+                None,
+            ),
+            ServerTab::History => (
+                glyph::CLOCK_COUNTER_CLOCKWISE,
+                "No history yet",
+                "Servers you join show up here.",
+                None,
+            ),
         };
-        if !text.is_empty() {
-            ui.add_space(12.);
-            ui.label(RichText::new(text).color(MUTED));
+        if shell::empty_state(ui, icon, heading, body, button) {
+            self.relay_mode = false;
+            self.direct_open = true;
         }
     }
 
@@ -485,11 +493,11 @@ impl Launcher {
         let Some(row) = row else { return };
         egui::Frame::new()
             .fill(SURFACE)
-            .corner_radius(6)
+            .corner_radius(10)
             .inner_margin(20)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.label(RichText::new(&row.name).size(24.).strong());
+                ui.label(RichText::new(&row.name).font(shell::semibold(20.)));
                 ui.label(RichText::new(&row.detail).small().color(MUTED));
                 ui.add_space(10.);
                 if let Some((players, capacity)) = row.players {
@@ -532,10 +540,13 @@ impl Launcher {
                 self.world_picker(ui);
                 ui.add_space(8.);
                 let full = row.players.is_some_and(|(n, max)| n >= max);
-                let connect = ui.add_enabled(
-                    row.compatible && row.offline.is_none() && !full && self.join_ready(),
-                    primary("CONNECT").min_size(egui::vec2(ui.available_width(), 48.)),
-                );
+                let can_join =
+                    row.compatible && row.offline.is_none() && !full && self.join_ready();
+                let connect = ui
+                    .add_enabled_ui(can_join, |ui| {
+                        ui.add_sized([ui.available_width(), 44.], primary("Connect"))
+                    })
+                    .inner;
                 if connect.clicked() {
                     self.start(row.session.clone());
                 }
@@ -549,12 +560,12 @@ impl Launcher {
                 ui.horizontal_wrapped(|ui| match (row.saved, self.server_tab) {
                     (None, _) if row.offline.is_some() => {}
                     (None, _) => {
-                        if ui.button("☆ Add to favorites").clicked() {
+                        if ui.button("Add to favorites").clicked() {
                             self.save_row(&row);
                         }
                     }
                     (Some(index), _) => {
-                        ui.label(RichText::new("★ Favorite").color(ACCENT));
+                        ui.label(RichText::new("Favorite").color(ACCENT));
                         if ui.button("Remove").clicked() {
                             self.config.favorites.remove(index);
                             self.selected_server = None;
@@ -645,19 +656,22 @@ impl Launcher {
             .frame(
                 egui::Frame::new()
                     .fill(SURFACE)
-                    .corner_radius(6)
+                    .corner_radius(10)
                     .inner_margin(24),
             )
             .show(&ctx, |ui| {
                 ui.set_width(460.);
-                ui.label(RichText::new("Direct connect").size(22.).strong());
+                ui.label(RichText::new("Direct connect").font(shell::semibold(20.)));
                 ui.spacing_mut().item_spacing.y = 8.;
                 ui.label("Player name");
                 input_limit(ui, &mut self.config.player, "Player", 24);
-                ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut self.relay_mode, false, "IP address");
-                    ui.selectable_value(&mut self.relay_mode, true, "Relay / join code");
-                });
+                if let Some(picked) = shell::segmented(
+                    ui,
+                    &["IP address", "Relay / join code"],
+                    Some(usize::from(self.relay_mode)),
+                ) {
+                    self.relay_mode = picked == 1;
+                }
                 if self.relay_mode {
                     ui.label("Relay address (IP:port)");
                     if input(ui, &mut self.config.relay, "Relay supplied by your host").changed() {

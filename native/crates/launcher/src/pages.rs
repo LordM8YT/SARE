@@ -23,6 +23,13 @@ impl Launcher {
             .cloned()
             .collect()
     }
+    fn templates(&self) -> Vec<Experience> {
+        self.experiences
+            .iter()
+            .filter(|e| e.template)
+            .cloned()
+            .collect()
+    }
     fn find(&self, id: &str) -> Option<Experience> {
         self.experiences.iter().find(|e| e.id == id).cloned()
     }
@@ -55,12 +62,26 @@ impl Launcher {
         }
     }
     /// One shelf on Home; "See all" goes to `all`.
-    fn shelf(&mut self, ui: &mut egui::Ui, heading: &str, list: &[Experience], all: Page) {
+    fn shelf(
+        &mut self,
+        ui: &mut egui::Ui,
+        heading: &str,
+        list: &[Experience],
+        all: Page,
+        link: Option<&str>,
+    ) {
         if list.is_empty() {
             return;
         }
         let refs: Vec<&Experience> = list.iter().collect();
-        match shell::shelf(ui, heading, &refs, &mut self.covers, self.hero.as_ref()) {
+        match shell::shelf(
+            ui,
+            heading,
+            &refs,
+            &mut self.covers,
+            self.hero.as_ref(),
+            link,
+        ) {
             Some(RowAction::Open(index)) => {
                 let id = list[index].id.clone();
                 self.open_experience(&id);
@@ -110,75 +131,76 @@ impl Launcher {
             }
             let inner = rect.shrink2(egui::vec2(32., 28.));
             let text_width = (inner.width() * 0.55).max(260.);
-            ui.scope_builder(
+            // Children of their own: overlays must not move the page's cursor.
+            ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(egui::Rect::from_min_size(
                         egui::pos2(inner.left(), inner.bottom() - 150.),
                         egui::vec2(text_width, 150.),
                     ))
                     .layout(egui::Layout::top_down(egui::Align::Min)),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.;
-                    ui.label(
-                        RichText::new(&experience.name)
-                            .font(shell::display(if width < 700. { 28. } else { 36. }))
-                            .color(Color32::WHITE),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&experience.description).color(Color32::from_gray(210)),
-                        )
-                        .truncate(),
-                    );
-                    ui.add_space(10.);
-                    ui.horizontal(|ui| {
-                        self.primary_action(ui, &experience, "Play");
-                        if ui.add(shell::icon_button(glyph::INFO, "Details")).clicked() {
-                            self.open_experience(&experience.id);
-                        }
-                    });
-                },
-            );
+            )
+            .scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.;
+                ui.label(
+                    RichText::new(&experience.name)
+                        .font(shell::display(if width < 700. { 28. } else { 36. }))
+                        .color(Color32::WHITE),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&experience.description).color(Color32::from_gray(210)),
+                    )
+                    .truncate(),
+                );
+                ui.add_space(10.);
+                ui.horizontal(|ui| {
+                    self.primary_action(ui, &experience, "Play");
+                    if ui.add(shell::icon_button(glyph::INFO, "Details")).clicked() {
+                        self.open_experience(&experience.id);
+                    }
+                });
+            });
             if featured.len() > 1 {
                 // Dots and arrows to step through the featured worlds.
                 let corner = egui::pos2(inner.right(), inner.bottom() - 16.);
-                ui.scope_builder(
+                ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(egui::Rect::from_min_max(
                             egui::pos2(corner.x - 220., corner.y - 18.),
                             egui::pos2(corner.x, corner.y + 18.),
                         ))
                         .layout(egui::Layout::right_to_left(egui::Align::Center)),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.;
-                        let arrow = |glyph: &'static str| {
-                            egui::Button::new(shell::icon(glyph, Color32::WHITE))
-                                .fill(Color32::from_black_alpha(120))
-                                .corner_radius(16)
-                                .min_size(egui::vec2(32., 32.))
-                        };
-                        if ui.add(arrow(glyph::CARET_RIGHT)).clicked() {
-                            self.featured = (index + 1) % featured.len();
-                        }
-                        if ui.add(arrow(glyph::CARET_LEFT)).clicked() {
-                            self.featured = (index + featured.len() - 1) % featured.len();
-                        }
-                        ui.add_space(6.);
-                        for dot in (0..featured.len()).rev() {
-                            let (r, _) =
-                                ui.allocate_exact_size(egui::vec2(8., 8.), egui::Sense::hover());
-                            ui.painter().circle_filled(
-                                r.center(),
-                                3.5,
-                                if dot == index {
-                                    Color32::WHITE
-                                } else {
-                                    Color32::from_white_alpha(90)
-                                },
-                            );
-                        }
-                    },
-                );
+                )
+                .scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.;
+                    let arrow = |glyph: &'static str| {
+                        egui::Button::new(shell::icon(glyph, Color32::WHITE))
+                            .fill(Color32::from_black_alpha(120))
+                            .corner_radius(16)
+                            .min_size(egui::vec2(32., 32.))
+                    };
+                    if ui.add(arrow(glyph::CARET_RIGHT)).clicked() {
+                        self.featured = (index + 1) % featured.len();
+                    }
+                    if ui.add(arrow(glyph::CARET_LEFT)).clicked() {
+                        self.featured = (index + featured.len() - 1) % featured.len();
+                    }
+                    ui.add_space(6.);
+                    for dot in (0..featured.len()).rev() {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(8., 8.), egui::Sense::hover());
+                        ui.painter().circle_filled(
+                            r.center(),
+                            3.5,
+                            if dot == index {
+                                Color32::WHITE
+                            } else {
+                                Color32::from_white_alpha(90)
+                            },
+                        );
+                    }
+                });
             }
         }
 
@@ -234,8 +256,19 @@ impl Launcher {
             .games()
             .into_iter()
             .partition(|e| matches!(e.kind, Kind::Pack(_)));
-        self.shelf(ui, "Worlds on this PC", &worlds, Page::Library);
-        self.shelf(ui, "Built in", &built_in, Page::Library);
+        self.shelf(ui, "Worlds on this PC", &worlds, Page::Library, None);
+        self.shelf(ui, "Built in", &built_in, Page::Library, None);
+        let templates = self.templates();
+        if !templates.is_empty() {
+            self.shelf(
+                ui,
+                "Make your own world",
+                &templates,
+                Page::Create,
+                Some("Open Create"),
+            );
+            return;
+        }
 
         ui.add_space(22.);
         egui::Frame::new()
@@ -451,23 +484,14 @@ impl Launcher {
 
     pub(super) fn discover(&mut self, ui: &mut egui::Ui) {
         shell::title(ui, "Discover");
-        ui.horizontal(|ui| {
-            for (index, label) in ["All", "Worlds", "Built in"].into_iter().enumerate() {
-                let active = self.discover_filter == index;
-                let chip = egui::Button::new(
-                    RichText::new(label)
-                        .font(shell::semibold(13.5))
-                        .color(if active { BACKGROUND } else { TEXT }),
-                )
-                .fill(if active { TEXT } else { SURFACE })
-                .corner_radius(16)
-                .min_size(egui::vec2(0., 30.));
-                if ui.add(chip).clicked() {
-                    self.discover_filter = index;
-                }
-            }
-        });
-        ui.add_space(14.);
+        if let Some(picked) = shell::segmented(
+            ui,
+            &["All", "Worlds", "Built in"],
+            Some(self.discover_filter),
+        ) {
+            self.discover_filter = picked;
+        }
+        ui.add_space(8.);
         let filter = self.discover_filter;
         if filter != 2 && self.catalog_search.trim().is_empty() {
             self.featured_worlds(ui);
@@ -511,6 +535,9 @@ impl Launcher {
                 self.discover_filter = 0;
             }
         } else {
+            if self.catalog_search.trim().is_empty() {
+                shell::section(ui, "On this PC");
+            }
             self.grid(ui, &found);
         }
         if filter != 2 {
@@ -524,34 +551,24 @@ impl Launcher {
         if !self.world_list_requested {
             self.browse_worlds();
         }
+        let shelf: Vec<_> = crate::world_catalog::featured(&self.world_list)
+            .into_iter()
+            .cloned()
+            .collect();
+        // Nothing picked yet: no empty shelf at the top of the page.
+        if shelf.is_empty() {
+            return;
+        }
+        ui.add_space(8.);
         ui.horizontal(|ui| {
             ui.label(shell::icon(glyph::STAR, ACCENT));
             ui.label(RichText::new("Featured").font(shell::semibold(18.)));
         });
         ui.add_space(6.);
-        let shelf: Vec<_> = crate::world_catalog::featured(&self.world_list)
-            .into_iter()
-            .cloned()
-            .collect();
-        if shelf.is_empty() {
-            if self.world_list_worker.is_some() {
-                ui.spinner();
-            } else if self.world_list_error.is_none() {
-                ui.label(
-                    RichText::new(
-                        "No featured worlds yet. Picks are made by people, in community/worlds.json in the SARE repository.",
-                    )
-                    .size(12.5)
-                    .color(MUTED),
-                );
-            }
-        } else {
-            let content = crate::local_mods::content_root();
-            for world in shelf {
-                self.world_row(ui, &world, &content);
-            }
+        let content = crate::local_mods::content_root();
+        for world in shelf {
+            self.world_row(ui, &world, &content);
         }
-        ui.add_space(16.);
     }
 
     /// Discover's second half: worlds from the community catalog.
@@ -597,9 +614,19 @@ impl Launcher {
             .cloned()
             .collect();
         if worlds.is_empty() && self.world_list_worker.is_none() {
-            let text = if self.world_list.is_empty() {
-                "No shared worlds yet. Creators add theirs to community/worlds.json in the SARE repository."
-            } else if query.is_empty() {
+            if self.world_list.is_empty() {
+                if shell::empty_state(
+                    ui,
+                    glyph::BUILDINGS,
+                    "No shared worlds yet",
+                    "Build one in SARE Studio and publish it from Workspace › Sharing. It shows up here for everyone.",
+                    Some("Create a world"),
+                ) {
+                    self.page = Page::Create;
+                }
+                return;
+            }
+            let text = if query.is_empty() {
                 "Every shared world is featured above."
             } else {
                 "No shared worlds match this search."
@@ -630,7 +657,7 @@ impl Launcher {
         let state = crate::world_catalog::state(world, content);
         egui::Frame::new()
             .fill(SURFACE)
-            .corner_radius(6)
+            .corner_radius(10)
             .inner_margin(14)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
@@ -644,7 +671,7 @@ impl Launcher {
                                 ui.label(RichText::new("·").size(12.5).color(MUTED));
                             }
                             let size = if world.bytes > 0 {
-                                format!(" · {:.1} MiB", world.bytes as f64 / 1048576.)
+                                format!(" · {}", shell::size(world.bytes))
                             } else {
                                 String::new()
                             };
@@ -682,9 +709,9 @@ impl Launcher {
                         if let Some((share, total, play)) = progress {
                             ui.add(egui::ProgressBar::new(share).desired_width(180.).text(
                                 format!(
-                                    "{:.1} / {:.1} MiB",
-                                    share as f64 * total as f64 / 1048576.,
-                                    total as f64 / 1048576.
+                                    "{} / {}",
+                                    shell::size((share as f64 * total as f64) as u64),
+                                    shell::size(total)
                                 ),
                             ));
                             ui.label(if share >= 1.0 {
@@ -721,8 +748,8 @@ impl Launcher {
                                 if ui
                                     .add_enabled(!busy, shell::play_button(label))
                                     .on_hover_text(format!(
-                                        "Download {:.1} MiB, install and start it",
-                                        world.bytes as f64 / 1048576.
+                                        "Download {}, install and start it",
+                                        shell::size(world.bytes)
                                     ))
                                     .clicked()
                                 {
@@ -983,25 +1010,23 @@ impl Launcher {
     }
 
     pub(super) fn library(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            shell::title(ui, "Library");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(shell::icon_button(glyph::FOLDER_OPEN, "Content folder"))
-                    .on_hover_text("Add or remove worlds by adding or deleting their folders here")
-                    .clicked()
-                {
-                    crate::open_folder(local_mods::content_root(), &mut self.message);
-                }
-                if ui
-                    .add(shell::icon_button(glyph::ARROWS_CLOCKWISE, "Refresh"))
-                    .on_hover_text("Look for new folders in content/")
-                    .clicked()
-                {
-                    self.scan_packs();
-                }
-            });
+        let (mut open, mut refresh) = (false, false);
+        shell::page_header(ui, "Library", "", |ui| {
+            open = ui
+                .add(shell::icon_button(glyph::FOLDER_OPEN, "Content folder"))
+                .on_hover_text("Add or remove worlds by adding or deleting their folders here")
+                .clicked();
+            refresh = ui
+                .add(shell::icon_button(glyph::ARROWS_CLOCKWISE, "Refresh"))
+                .on_hover_text("Look for new folders in content/")
+                .clicked();
         });
+        if open {
+            crate::open_folder(local_mods::content_root(), &mut self.message);
+        }
+        if refresh {
+            self.scan_packs();
+        }
         let (worlds, built_in): (Vec<Experience>, Vec<Experience>) = self
             .games()
             .into_iter()
@@ -1027,7 +1052,8 @@ impl Launcher {
     pub(super) fn create(&mut self, ui: &mut egui::Ui) {
         shell::title(ui, "Create");
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Name").color(MUTED));
+            ui.label(RichText::new("World name").color(MUTED));
+            ui.add_space(4.);
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_world_name)
                     .hint_text("My World")
@@ -1038,12 +1064,7 @@ impl Launcher {
             .on_hover_text("Name for the next world you start");
         });
         shell::section(ui, "Start a new world");
-        let templates: Vec<Experience> = self
-            .experiences
-            .iter()
-            .filter(|e| e.template)
-            .cloned()
-            .collect();
+        let templates = self.templates();
         let refs: Vec<&Experience> = templates.iter().collect();
         match shell::template_grid(ui, &refs, &mut self.covers) {
             Some(shell::TemplatePick::Blank) if self.testbed_ready() => {
@@ -1186,7 +1207,7 @@ impl Launcher {
         // Your code.
         egui::Frame::new()
             .fill(SURFACE)
-            .corner_radius(6)
+            .corner_radius(10)
             .inner_margin(16)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
@@ -1241,7 +1262,12 @@ impl Launcher {
                     .color(MUTED),
             );
         } else if let Some(error) = &self.friends.error {
-            ui.label(RichText::new(error).size(12.5).color(MUTED));
+            ui.label(
+                RichText::new("Online status is not available right now. SARE keeps trying.")
+                    .size(12.5)
+                    .color(MUTED),
+            )
+            .on_hover_text(error);
         }
         if self.config.friends.is_empty() {
             if shell::empty_state(
@@ -1267,7 +1293,7 @@ impl Launcher {
                 .cloned();
             egui::Frame::new()
                 .fill(SURFACE)
-                .corner_radius(6)
+                .corner_radius(10)
                 .inner_margin(12)
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
