@@ -2332,9 +2332,19 @@ print(x",
             out[1].starts_with("!Door.js:") && out[1].contains("line 2"),
             "{out:?}"
         );
-        let mut host = js_host("while (true) {}", None);
-        let out = texts(&mut host);
-        assert!(out.iter().any(|l| l.contains("was stopped")), "{out:?}");
+        // The last two never block: each job only queues the next one.
+        for source in [
+            "while (true) {}",
+            "while (true) await null;",
+            "function next() { Promise.resolve().then(next); } next();",
+        ] {
+            let mut host = js_host(source, None);
+            let out = texts(&mut host);
+            assert!(
+                out.iter().any(|l| l.contains("was stopped")),
+                "{source}: {out:?}"
+            );
+        }
         assert!(crate::js::check("let x = ;").is_some());
         assert!(crate::js::check("await wait(1); print('ok')").is_none());
     }
