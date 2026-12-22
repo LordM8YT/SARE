@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Version 0.61.0 — SARE Studio update:
+- Security: the JavaScript engine that runs world scripts is updated (QuickJS via rquickjs 0.15), which closes known memory bugs a harmful world could have used. Update before you play worlds from people you do not know. Scripts work as before.
 - SARE Client: real cover pictures. SARE Testbed, Gameplay Sample, Obstacle Course and Racing Track now show a picture of the actual world (captured in SARE) on Home, in Library and in Create, instead of a coloured placeholder.
 - Discover: credit for creators. Every world shows *by <name>*; click the name to see all of that creator's worlds. Worlds published from SARE Studio get a seal, because they are tied to the creator's SARE ID, so nobody can put their world on your page by using your name. Profile › Published to Discover lists the worlds you published.
 - Mods › Download cache now also lists the worlds you downloaded from servers, with their size, and *Delete downloaded server worlds* frees the space (they download again when you join that server).
