@@ -93,6 +93,34 @@ Clients learn the map from the server when they join. Another map adds
 | Downtown, north | Taxi rank |
 | West, on the ring road | Gas station |
 
+## SARE RP Port Meridian
+
+**SARE RP Port Meridian** is the biggest map: a made-up sunny coast city of
+about 1.9 × 1.9 km for 20 to 48 players (template `sare-rp-meridian`,
+`sets content_pack "sare-rp-meridian"`). It is a Studio world too, built by
+[`tools/studio/meridian/build.py`](../../../tools/studio/meridian/build.py):
+run that once to make `content/sare-rp-meridian`. A build of the whole map also
+writes its places into `locations-meridian.lua`, `sare-rp-map/meridian.lua` and
+each job's `Config.MapLocations['sare-rp-meridian']`
+([`server.py`](../../../tools/studio/meridian/server.py)).
+
+| Where in Port Meridian | What |
+| --- | --- |
+| Meridian Square, the hospital, the pier, the taxi rank | New characters start here (24 spawn points) |
+| Downtown, on Meridian Boulevard | Police station: desk, offices, armoury, three cells, garage and a gated yard |
+| Downtown, Northgate Avenue | Hospital (EMS): reception, ward, operating room, ambulance canopy |
+| Round the square | City Hall job centre (north) and the bank with its vault (east) |
+| Downtown, Commerce Avenue | Public garage, four decks you can drive up |
+| Midtown | Car dealer on the boulevard, clothes shop on Third Street |
+| Palm Shore | 24/7 shop; the beach club has a bar and a dance floor but no script yet |
+| Southside | Taxi rank and a fuel station with a shop |
+| Eastworks | Mechanics with three bays, and the second fuel station |
+| Port | Courier depot; parcels go to 12 addresses all over the city |
+| Downtown, Harbor Avenue | Fire station (a building only: there is no fire job yet) |
+
+Cash machines stand by the bank, the shops, the fuel stations, the garage, the
+taxi office and on the square.
+
 ## Run it on your PC
 
 For the staged local-first rollout and acceptance checklist, see the

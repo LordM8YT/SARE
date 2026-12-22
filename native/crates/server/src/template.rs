@@ -12,7 +12,7 @@ macro_rules! data {
     };
 }
 /// Server templates for the first start: name, title, description, server.cfg.
-pub const TEMPLATES: [(&str, &str, &str, &str); 4] = [
+pub const TEMPLATES: [(&str, &str, &str, &str); 5] = [
     (
         "freeroam",
         "Freeroam",
@@ -37,10 +37,16 @@ pub const TEMPLATES: [(&str, &str, &str, &str); 4] = [
         "the SARE RP scripts in SARE RP Fjordvik, a Studio-made harbour town for about 20 players",
         include_str!("../../../../server-data/templates/sare-rp-fjordvik.cfg"),
     ),
+    (
+        "sare-rp-meridian",
+        "SARE RP Port Meridian",
+        "the SARE RP scripts in SARE RP Port Meridian, a Studio-made coast city for 20 to 48 players",
+        include_str!("../../../../server-data/templates/sare-rp-meridian.cfg"),
+    ),
 ];
 
 /// Resources every template gets; server.cfg decides which ones start.
-pub const FILES: [(&str, &str); 89] = [
+pub const FILES: [(&str, &str); 91] = [
     data!("resources/[system]/chat/fxmanifest.lua"),
     data!("resources/[system]/chat/sv_chat.lua"),
     data!("resources/[system]/moderation/fxmanifest.lua"),
@@ -87,6 +93,7 @@ pub const FILES: [(&str, &str); 89] = [
     data!("resources/[sare-rp]/sare-rp-map/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare-rp-map/map.lua"),
     data!("resources/[sare-rp]/sare-rp-map/fjordvik.lua"),
+    data!("resources/[sare-rp]/sare-rp-map/meridian.lua"),
     data!("resources/[sare-rp]/sare_rp_admin/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare_rp_admin/server.lua"),
     data!("resources/[sare-rp]/sare_rp_bank/fxmanifest.lua"),
@@ -99,6 +106,7 @@ pub const FILES: [(&str, &str); 89] = [
     data!("resources/[sare-rp]/sare_rp_core/shared/config.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/locations.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/locations-fjordvik.lua"),
+    data!("resources/[sare-rp]/sare_rp_core/shared/locations-meridian.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/maps.lua"),
     data!("resources/[sare-rp]/sare_rp_core/shared/places.lua"),
     data!("resources/[sare-rp]/sare_job_courier/fxmanifest.lua"),
