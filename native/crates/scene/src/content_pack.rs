@@ -710,8 +710,35 @@ impl AssetResolver {
             }
             Some(path) => {
                 ensure!(path.is_file(), "{} does not exist", path.display());
-                gltf_model::load(&path, &format!("asset:{asset}"))
+                let mut model = gltf_model::load(&path, &format!("asset:{asset}"))?;
+                share_textures(&mut model);
+                Ok(model)
             }
+        }
+    }
+}
+
+/// Name a model's textures after what is in them, so models that use the same
+/// image (a building kit's brick wall, say) share one texture and are drawn
+/// together instead of once per model.
+fn share_textures(model: &mut gltf_model::Model) {
+    use std::hash::{Hash, Hasher};
+    let mut names = HashMap::new();
+    for (key, texture) in std::mem::take(&mut model.textures) {
+        let mut hash = std::hash::DefaultHasher::new();
+        (texture.width, texture.height, &texture.rgba).hash(&mut hash);
+        let shared = format!("image:{:016x}", hash.finish());
+        names.insert(key, shared.clone());
+        model.textures.insert(shared, texture);
+    }
+    let still = model.drawn.iter_mut().chain(&mut model.collision);
+    let moving = model
+        .animation
+        .iter_mut()
+        .flat_map(|m| m.still.iter_mut().chain(m.parts.iter_mut().flatten()));
+    for batch in still.chain(moving) {
+        if let Some(shared) = names.get(&batch.key) {
+            batch.key.clone_from(shared);
         }
     }
 }
@@ -797,7 +824,14 @@ impl Streamed {
     /// geometry moves out of the model so it is kept only once.
     fn build(model: &mut gltf_model::Model) -> Option<Self> {
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for v in model.drawn.iter().flat_map(|b| &b.vertices) {
+        // Ground, sea and mountains (`GROUND_`) are drawn to the horizon
+        // either way, so a wide backdrop does not make a small town stream.
+        let detail = model
+            .drawn
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| model.reach.get(*i) != Some(&Reach::Always));
+        for v in detail.flat_map(|(_, b)| &b.vertices) {
             lo = [lo[0].min(v.position[0]), lo[1].min(v.position[2])];
             hi = [hi[0].max(v.position[0]), hi[1].max(v.position[2])];
         }

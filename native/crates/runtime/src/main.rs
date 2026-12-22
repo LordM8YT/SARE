@@ -3376,6 +3376,43 @@ impl State {
         true
     }
 }
+/// One capture of `--smoke-views`.
+struct SmokeView {
+    name: String,
+    eye: Vec3,
+    target: Vec3,
+    hour: Option<u8>,
+}
+/// The views of `--smoke-views FILE`, last first; empty without the option.
+fn smoke_views(args: &[String]) -> Vec<SmokeView> {
+    let Some(pair) = args.windows(2).find(|pair| pair[0] == "--smoke-views") else {
+        return Vec::new();
+    };
+    let text = std::fs::read_to_string(&pair[1]).expect("--smoke-views needs a readable file");
+    let world = |v: &[f32]| Vec3::new(v[0] - ORIGIN[0], v[2], ORIGIN[1] - v[1]);
+    text.lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|fields| fields.first().is_some_and(|name| !name.starts_with('#')))
+        .map(|fields| {
+            let v: Vec<f32> = fields[1..]
+                .iter()
+                .map(|n| n.parse().expect("--smoke-views: a view is a name and numbers"))
+                .collect();
+            assert!(
+                v.len() == 6 || v.len() == 7,
+                "--smoke-views: name, eye, target and maybe an hour"
+            );
+            SmokeView {
+                name: fields[0].to_owned(),
+                eye: world(&v[..3]),
+                target: world(&v[3..6]),
+                hour: v.get(6).map(|hour| (*hour as u8).min(23)),
+            }
+        })
+        .rev()
+        .collect()
+}
+
 struct App {
     initial_progress: Option<progress::Save>,
     progress_path: Option<PathBuf>,
@@ -3432,6 +3469,10 @@ struct App {
     /// `--smoke-view eyeX,eyeY,eyeZ,targetX,targetY,targetZ` in SA world
     /// coordinates: capture `view.png` from a fixed camera in the start region.
     smoke_view: Option<(Vec3, Vec3)>,
+    /// `--smoke-views FILE`: many captures from one world load. Each line is
+    /// `name eyeX eyeY eyeZ targetX targetY targetZ [hour]` in the same
+    /// coordinates, saved as `<name>.png`. Last view first.
+    smoke_views: Vec<SmokeView>,
     smoke_neon: bool,
     smoke_network: bool,
     network_saw_ped: bool,
@@ -3629,7 +3670,8 @@ impl ApplicationHandler for App {
                 .expect("window"),
         );
         let scene = self.scene.take().expect("loaded scene");
-        let sign_camera = if let Some((eye, target)) = self.smoke_view {
+        let first_view = self.smoke_views.last().map(|view| (view.eye, view.target));
+        let sign_camera = if let Some((eye, target)) = self.smoke_view.or(first_view) {
             Some((eye, (target - eye).normalize()))
         } else {
             (self.smoke_signs || self.smoke_neon).then(|| {
@@ -3999,7 +4041,9 @@ impl ApplicationHandler for App {
                         event_loop.exit();
                         return;
                     }
-                    state.streamer = None;
+                    if self.smoke_views.is_empty() {
+                        state.streamer = None;
+                    }
                     state.walking = false;
                     state.third_person = false;
                     state.position = eye;
@@ -4564,6 +4608,48 @@ impl ApplicationHandler for App {
                             state.position
                         );
                         event_loop.exit();
+                    }
+                    state.window.request_redraw();
+                    return;
+                }
+                if self.smoke_signs && !self.smoke_views.is_empty() {
+                    // Props use the level of detail for the place looked from.
+                    let here = [
+                        ORIGIN[0] + state.position.x,
+                        ORIGIN[1] - state.position.z,
+                    ];
+                    let loading = self.smoke_frames == 2
+                        && (state.loading() || streaming::distance(here, state.region) > 140.0);
+                    if rendered && !loading {
+                        self.smoke_frames += 1;
+                        let view = self.smoke_views.last().expect("a view is left");
+                        // A few frames per view: exposure and shadows settle.
+                        match self.smoke_frames {
+                            1 => {
+                                let forward = (view.target - view.eye).normalize();
+                                state.menu.settings.show_hud = false;
+                                state.position = view.eye;
+                                state.yaw = forward.x.atan2(forward.z);
+                                state.pitch = forward.y.asin();
+                                if view.hour.is_some() {
+                                    state.menu.settings.fixed_hour = view.hour;
+                                }
+                            }
+                            4 => {
+                                if let Some(directory) = &self.capture_dir {
+                                    state.capture_next =
+                                        Some(directory.join(format!("{}.png", view.name)));
+                                }
+                            }
+                            5.. if state.capture_next.is_none() => {
+                                self.smoke_views.pop();
+                                self.smoke_frames = 0;
+                                if self.smoke_views.is_empty() {
+                                    event_loop.exit();
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                     state.window.request_redraw();
                     return;
@@ -6727,7 +6813,7 @@ fn run() -> Result<()> {
                 || a == "--smoke-car"
                 || a == "--smoke-signs"
                 || a == "--smoke-culling"
-                || a == "--smoke-view"
+                || a.starts_with("--smoke-view")
                 || a == "--smoke-neon"
                 || a == "--smoke-network"
                 || a == "--smoke-appearance"
@@ -6759,7 +6845,8 @@ fn run() -> Result<()> {
         idle_car_start: None,
         smoke_signs: args
             .iter()
-            .any(|a| a == "--smoke-signs" || a == "--smoke-culling" || a == "--smoke-view"),
+            .any(|a| a == "--smoke-signs" || a == "--smoke-culling" || a.starts_with("--smoke-view")),
+        smoke_views: smoke_views(&args),
         smoke_view: args
             .windows(2)
             .find(|pair| pair[0] == "--smoke-view")
