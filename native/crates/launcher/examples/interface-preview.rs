@@ -14,11 +14,19 @@ mod settings {
 mod streaming;
 // The preview exercises drawing, not every gameplay action exposed by Menu.
 #[allow(dead_code)]
+#[path = "../../runtime/src/chat.rs"]
+mod chat;
+#[allow(dead_code)]
 #[path = "../../runtime/src/menu.rs"]
 mod menu;
+#[allow(dead_code)]
+#[path = "../../runtime/src/script_ui.rs"]
+mod script_ui;
 
 /// `hud` is the plain game view, `drive` the same in a car on a server.
-const PAGES: [&str; 14] = [
+/// `chat`, `script-hud`, `script-menu` and `script-dialog` add what server
+/// scripts show.
+const PAGES: [&str; 18] = [
     "main",
     "pause",
     "hud",
@@ -33,6 +41,10 @@ const PAGES: [&str; 14] = [
     "interiors",
     "mods",
     "commands",
+    "chat",
+    "script-hud",
+    "script-menu",
+    "script-dialog",
 ];
 
 fn load_background(path: &str) -> anyhow::Result<egui::ColorImage> {
@@ -59,6 +71,8 @@ struct Preview {
     menu: menu::Menu,
     background: Option<egui::TextureHandle>,
     driving: bool,
+    chat: chat::Chat,
+    scripts: sa_lua::client::Host,
     output: PathBuf,
     frames: usize,
     requested: bool,
@@ -119,6 +133,9 @@ impl eframe::App for Preview {
             0.0,
             &[],
         );
+        let scale = (ctx.content_rect().height() / 900.0).clamp(0.8, 1.5);
+        let _ = script_ui::draw(&ctx, &self.scripts, scale);
+        self.chat.draw(&ctx, scale);
         self.frames += 1;
         if self.frames >= 10 && !self.requested {
             self.requested = true;
@@ -126,6 +143,84 @@ impl eframe::App for Preview {
         }
         ctx.request_repaint();
     }
+}
+fn sample_chat(scenario: &str) -> chat::Chat {
+    let mut chat = chat::Chat::default();
+    if !matches!(scenario, "chat" | "script-hud") {
+        return chat;
+    }
+    let blue = egui::Color32::from_rgb(110, 170, 255);
+    chat.add_message("Alex", "Anyone at the harbour?", blue);
+    chat.add_message(
+        "Kim",
+        "On my way with the van, I only have to drop off this delivery at the hotel first",
+        egui::Color32::from_rgb(240, 145, 60),
+    );
+    chat.add_message("", "Server restarts in 10 minutes.", egui::Color32::WHITE);
+    if scenario == "chat" {
+        chat.handle_event(
+            "chat:addSuggestions",
+            &[serde_json::json!([
+                {"name": "/me", "help": "Describe what you do"},
+                {"name": "/respawn", "help": "Start again at the hospital"},
+                {"name": "/report", "help": "Tell the moderators about a player"},
+            ])],
+        );
+        chat.open_chat();
+    }
+    chat
+}
+fn sample_scripts(scenario: &str) -> sa_lua::client::Host {
+    use sa_lua::ui::{Owner, Progress, Ui};
+    use serde_json::{json, Value};
+    let host = sa_lua::client::Host::new();
+    let owner = || Owner::Resource("preview".into());
+    let mut ui = host.ui_mut();
+    match scenario {
+        "script-hud" => {
+            for (kind, title, description) in [
+                ("success", "Paid", "You received 450 kr for the delivery."),
+                ("inform", "", "The bank opens at 08:00."),
+                ("warning", "Low fuel", "Find a petrol station soon."),
+                ("error", "Locked", "You need a key for this door."),
+            ] {
+                let note = json!({"type": kind, "title": title, "description": description, "duration": 30_000});
+                // Already on screen for a while, past the slide-in.
+                ui.notify(&note, -8_000);
+            }
+            let text = "[E] Open the bank\n[H] Ask for directions";
+            ui.set_text(owner(), Some(text.into()));
+            ui.progress = Some(Progress {
+                label: "Loading the van".into(),
+                started_ms: -4_000,
+                duration_ms: 10_000,
+                owner: owner(),
+                token: 1,
+            });
+        }
+        "script-menu" => {
+            let menu = json!({"id": "garage", "title": "Garage", "options": [
+                {"title": "Family car", "description": "Parked, full tank"},
+                {"title": "Pickup", "description": "Parked, needs repair at the workshop before it can drive far"},
+                {"title": "Van", "description": "Out on a job", "disabled": true},
+                {"title": "Sell a car"},
+            ]});
+            ui.context = Ui::parse_context(&menu, owner());
+        }
+        "script-dialog" => {
+            let rows = json!([
+                {"type": "input", "label": "Name on the account", "required": true, "default": "Alex"},
+                {"type": "number", "label": "Amount", "default": 250},
+                {"type": "select", "label": "Account", "default": "savings",
+                 "options": [{"value": "savings", "label": "Savings"}]},
+                {"type": "checkbox", "label": "Send a receipt", "default": true},
+            ]);
+            ui.dialog = Ui::parse_dialog(&Value::from("Transfer money"), &rows, owner(), 1);
+        }
+        _ => {}
+    }
+    drop(ui);
+    host
 }
 fn main() -> anyhow::Result<()> {
     let args: Vec<_> = std::env::args().collect();
@@ -169,7 +264,7 @@ fn main() -> anyhow::Result<()> {
             menu.has_played = scenario != "main";
             menu.page = match scenario.as_str() {
                 "pause" => Some(menu::Page::Pause),
-                "hud" | "drive" => None,
+                "hud" | "drive" | "chat" | "script-hud" | "script-menu" | "script-dialog" => None,
                 "map" => Some(menu::Page::Map),
                 "settings" => Some(menu::Page::Settings),
                 "controls" => Some(menu::Page::Controls),
@@ -212,6 +307,8 @@ fn main() -> anyhow::Result<()> {
                 menu,
                 background,
                 driving: scenario == "drive",
+                chat: sample_chat(&scenario),
+                scripts: sample_scripts(&scenario),
                 output,
                 frames: 0,
                 requested: false,

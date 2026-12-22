@@ -23,3 +23,7 @@ serde = { version = "1", features = ["derive"] }
 sha2 = "0.10.9"
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+# interface-preview draws the script UI with sample data.
+sa-lua = { path = "../lua" }

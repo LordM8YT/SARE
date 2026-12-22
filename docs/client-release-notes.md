@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Version 0.61.0 — SARE Studio update:
+- In game: chat and what server scripts show (notifications, key hints, progress, menus and forms) match the new HUD. They no longer cover each other: chat is at the top left, notifications sit under the clock and key hints above the speed. Long script menus scroll instead of running off the screen, and yes/no questions are switches.
 - In game: a new look for the HUD, the pause menu and the title screen, matching SARE Client. The status card is smaller, key hints and speed are easy to read over bright streets, and the area's name shows once. The Controls page is readable again (its text used to break every few letters), on/off settings are switches, and worlds of their own no longer show places from the original state. With a controller, LB and RB switch tabs in the pause menu, and A now always picks the highlighted entry.
 - SARE Client: a tidier look on every page. Settings, Help, Mods and Servers are rebuilt with clear groups, switches and short explanations, every page has the same header, and Home has a shelf of templates for making your own world. Settings now has your player name (Profile › Change name used to lead nowhere), and the pages fit narrow windows.
 - Security: the JavaScript engine that runs world scripts is updated (QuickJS via rquickjs 0.15), which closes known memory bugs a harmful world could have used. Update before you play worlds from people you do not know. Scripts work as before.
