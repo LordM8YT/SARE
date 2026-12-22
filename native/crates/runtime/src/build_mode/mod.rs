@@ -1372,7 +1372,15 @@ impl State {
                 build.selection = vec![door.0];
                 build.focus_selection();
             }
-            15 => capture(self, "build-editor.png"),
+            // Dialogs take a frame to find their size before they show.
+            6 | 9 | 12 => panels::smoke_dialog(self.build.as_mut().unwrap(), frame / 3 - 1),
+            8 => capture(self, "build-dialog-new.png"),
+            11 => capture(self, "build-dialog-open.png"),
+            14 => capture(self, "build-dialog-help.png"),
+            15 => {
+                panels::smoke_dialog(self.build.as_mut().unwrap(), 0);
+                capture(self, "build-editor.png");
+            }
             // Every ribbon tab, and the world's own page with Output open.
             16..=19 => {
                 use panels::RibbonTab;

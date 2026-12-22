@@ -5,7 +5,7 @@
 //! the middle. Every dock can be closed and opened again from the View tab.
 use super::{viewport, BuildMode, Level, Placing, Request, Tool};
 use crate::ui_theme::{
-    self, semibold, ACCENT, BACKGROUND, MUTED, SUCCESS, SURFACE, SURFACE_HIGH, TEXT,
+    self, semibold, ACCENT, BACKGROUND, HOVER, MUTED, SUCCESS, SURFACE, SURFACE_HIGH, TEXT,
 };
 use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, Ui};
 use egui_phosphor::regular as glyph;
@@ -383,6 +383,13 @@ fn shortcuts(build: &mut BuildMode, ui: &mut Ui) {
         build.save();
     }
     if typing {
+        return;
+    }
+    // A dialog is open: keys must not change the world behind it.
+    if ui.ctx().memory(|m| m.top_modal_layer().is_some()) {
+        if build.ui.show_help && ui.input(|i| i.key_pressed(Key::F1)) {
+            build.ui.show_help = false;
+        }
         return;
     }
     if consume(ctrl_shift(Key::Z)) || consume(ctrl(Key::Y)) {
@@ -4101,7 +4108,7 @@ fn sharing(build: &mut BuildMode, ui: &mut Ui, info: &WorldInfo) {
     );
     ui.horizontal_wrapped(|ui| {
         if ui
-            .button("📷 Use this view as cover")
+            .button("Use this view as cover")
             .on_hover_text("Saves what the viewport shows now, without the panels, as cover.png (16:9)")
             .clicked()
         {
@@ -4115,7 +4122,7 @@ fn sharing(build: &mut BuildMode, ui: &mut Ui, info: &WorldInfo) {
             build.export_world();
         }
         if ui
-            .button("🌍 Publish to Discover…")
+            .button("Publish to Discover…")
             .on_hover_text("Let everyone with SARE Client find and play this world")
             .clicked()
         {
@@ -4291,9 +4298,8 @@ impl BuildMode {
 }
 
 /// Where new worlds go: beside the one being edited.
-fn worlds_folder(build: &BuildMode) -> std::path::PathBuf {
-    build
-        .project
+fn worlds_folder(project: &sa_editor::project::Project) -> std::path::PathBuf {
+    project
         .folder
         .parent()
         .map(std::path::Path::to_path_buf)
@@ -4311,14 +4317,20 @@ fn open_world_dialog(build: &mut BuildMode) {
             Some((f, name))
         })
         .collect();
-    build.ui.open_world = Some(worlds(build));
+    // Each world once: the recent ones are listed on their own.
+    let mut others = worlds(build);
+    others.retain(|(folder, _)| {
+        let folder = std::fs::canonicalize(folder).ok();
+        !(build.ui.open_recent.iter()).any(|(f, _)| std::fs::canonicalize(f).ok() == folder)
+    });
+    build.ui.open_world = Some(others);
 }
 
 /// A world folder picked with the system's folder picker, checked.
 fn browse_world(build: &mut BuildMode) -> Option<std::path::PathBuf> {
     let folder = rfd::FileDialog::new()
         .set_title("Open a world folder (the one with content.json)")
-        .set_directory(worlds_folder(build))
+        .set_directory(worlds_folder(&build.project))
         .pick_folder()?;
     match sa_editor::recent::check_world(&folder) {
         Ok(()) => Some(folder),
@@ -4331,7 +4343,7 @@ fn browse_world(build: &mut BuildMode) -> Option<std::path::PathBuf> {
 
 /// Every world (content pack) that can be opened, by name.
 fn worlds(build: &BuildMode) -> Vec<(std::path::PathBuf, String)> {
-    let mut dirs = vec![worlds_folder(build)];
+    let mut dirs = vec![worlds_folder(&build.project)];
     dirs.extend(sa_scene::content::pack_dirs());
     let mut found: Vec<(std::path::PathBuf, String)> = Vec::new();
     for dir in dirs {
@@ -4357,66 +4369,167 @@ fn switch_world(build: &mut BuildMode, folder: std::path::PathBuf) {
     }
 }
 
+/// A dialog in the middle of the window, with the editor dimmed behind it.
+/// True when Esc or a click outside asks to close it.
+pub(super) fn dialog(
+    ctx: &egui::Context,
+    title: &str,
+    width: f32,
+    add: impl FnOnce(&mut Ui),
+) -> bool {
+    let room = ctx.content_rect().size() - egui::vec2(80.0, 140.0);
+    egui::Modal::new(egui::Id::new(("studio dialog", title)))
+        .frame(
+            egui::Frame::new()
+                .fill(SURFACE)
+                .stroke((1.0, OUTLINE))
+                .corner_radius(10)
+                .inner_margin(20),
+        )
+        .show(ctx, |ui| {
+            compact(ui);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.set_width(width.min(room.x));
+            ui.label(RichText::new(title).font(semibold(18.0)));
+            egui::ScrollArea::vertical()
+                .max_height(room.y)
+                .min_scrolled_height(room.y)
+                .show(ui, add);
+        })
+        .should_close()
+}
+
+/// The buttons that end a dialog, at its bottom right: `primary` in gold at
+/// the edge, the others to its left. Returns the one clicked.
+pub(super) fn buttons<'a>(
+    ui: &mut Ui,
+    primary: Option<&'a str>,
+    others: &[&'a str],
+) -> Option<&'a str> {
+    let mut clicked = None;
+    ui.add_space(6.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 30.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().button_padding.x = 14.0;
+            ui.spacing_mut().interact_size.y = 30.0;
+            if let Some(label) = primary {
+                let text = RichText::new(label).font(semibold(13.5)).color(BACKGROUND);
+                if ui.add(egui::Button::new(text).fill(ACCENT)).clicked() {
+                    clicked = Some(label);
+                }
+            }
+            for label in others {
+                if ui.button(*label).clicked() {
+                    clicked = Some(label);
+                }
+            }
+        },
+    );
+    clicked
+}
+
+/// A text field as wide as its dialog, with its name above.
+fn dialog_field(ui: &mut Ui, label: &str, text: &mut String, hint: &str) -> egui::Response {
+    ui.label(RichText::new(label).font(semibold(13.0)));
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .hint_text(hint)
+            .margin(egui::vec2(8.0, 6.0))
+            .desired_width(f32::INFINITY),
+    )
+}
+
+/// A world to open: its name, and the folder it is in.
+fn world_row(ui: &mut Ui, folder: &std::path::Path, name: &str) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::click());
+    let fill = if response.hovered() || response.has_focus() {
+        HOVER
+    } else {
+        SURFACE_HIGH
+    };
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    painter.rect_filled(rect, 6.0, fill);
+    let at = |x: f32, y: f32| rect.left_center() + egui::vec2(x, y);
+    painter.text(
+        at(22.0, 0.0),
+        egui::Align2::CENTER_CENTER,
+        glyph::GLOBE,
+        ui_theme::icon(18.0),
+        MUTED,
+    );
+    painter.text(
+        at(44.0, -8.0),
+        egui::Align2::LEFT_CENTER,
+        name,
+        semibold(13.5),
+        TEXT,
+    );
+    painter.text(
+        at(44.0, 9.0),
+        egui::Align2::LEFT_CENTER,
+        folder.display(),
+        egui::FontId::proportional(11.5),
+        MUTED,
+    );
+    response
+        .on_hover_text(folder.display().to_string())
+        .clicked()
+}
+
 /// What Export world made: where the ZIP is, its checksum, the Discover
 /// entry to copy and the world's checks.
 fn export_dialog(build: &mut BuildMode, ctx: &egui::Context) {
     let Some(report) = &build.export else { return };
     let mut close = false;
-    egui::Window::new("Export world")
-        .collapsible(false)
-        .resizable(false)
-        .default_width(460.0)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            compact(ui);
-            match &report.result {
-                Ok(done) => {
-                    ui.label(RichText::new("Your world is packed and ready to share.").strong());
-                    ui.label(
-                        RichText::new(done.zip.display().to_string())
-                            .monospace()
-                            .small(),
-                    );
-                    ui.label(format!(
-                        "{} files, {:.1} MB, SHA-256 {}…",
-                        done.files,
-                        done.bytes as f64 / 1_000_000.0,
-                        &done.sha256[..16]
-                    ));
-                    ui.label(
+    let dismissed = dialog(ctx, "Export world", 460.0, |ui| {
+        match &report.result {
+            Ok(done) => {
+                ui.label(RichText::new("Your world is packed and ready to share.").strong());
+                ui.label(
+                    RichText::new(done.zip.display().to_string())
+                        .monospace()
+                        .small(),
+                );
+                ui.label(format!(
+                    "{} files, {:.1} MB, SHA-256 {}…",
+                    done.files,
+                    done.bytes as f64 / 1_000_000.0,
+                    &done.sha256[..16]
+                ));
+                ui.label(
                         RichText::new(
-                            "Send the ZIP to friends: they unpack it into SARE's content folder. To list it in Discover for everyone, use 🌍 Publish to Discover in Workspace › Sharing.",
+                            "Send the ZIP to friends: they unpack it into SARE's content folder. To list it in Discover for everyone, use Publish to Discover in Workspace › Sharing.",
                         )
                         .small()
                         .color(MUTED),
                     );
-                    ui.horizontal(|ui| {
-                        if ui.button("Copy Discover entry").clicked() {
-                            ui.ctx().copy_text(done.entry.clone());
+                ui.horizontal(|ui| {
+                    if ui.button("Copy Discover entry").clicked() {
+                        ui.ctx().copy_text(done.entry.clone());
+                    }
+                    if ui.button("Open folder").clicked() {
+                        if let Some(folder) = done.zip.parent() {
+                            open_folder(folder);
                         }
-                        if ui.button("Open folder").clicked() {
-                            if let Some(folder) = done.zip.parent() {
-                                open_folder(folder);
-                            }
-                        }
-                    });
-                }
-                Err(error) => {
-                    ui.label(RichText::new(format!("Export failed: {error}")).color(ERROR));
-                }
+                    }
+                });
             }
-            if !report.warnings.is_empty() {
-                section(ui, "Before you share");
-                for warning in &report.warnings {
-                    ui.label(RichText::new(format!("• {warning}")).color(WARNING));
-                }
+            Err(error) => {
+                ui.label(RichText::new(format!("Export failed: {error}")).color(ERROR));
             }
-            ui.add_space(4.0);
-            if ui.button("Close").clicked() {
-                close = true;
+        }
+        if !report.warnings.is_empty() {
+            section(ui, "Before you share");
+            for warning in &report.warnings {
+                ui.label(RichText::new(format!("• {warning}")).color(WARNING));
             }
-        });
-    if close {
+        }
+        close = buttons(ui, None, &["Close"]).is_some();
+    });
+    if close || dismissed {
         build.export = None;
     }
 }
@@ -4435,42 +4548,46 @@ pub(super) fn open_folder(folder: &std::path::Path) {
     }
 }
 
+/// What a new world is called when the name is left empty.
+fn world_name(typed: &str) -> &str {
+    match typed.trim() {
+        "" => "My World",
+        name => name,
+    }
+}
+
 fn world_dialogs(build: &mut BuildMode, ctx: &egui::Context) {
     if let Some(name) = &mut build.ui.new_world {
         let mut action = None;
-        egui::Window::new("New world")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                compact(ui);
-                ui.label("A new, empty world with a ground plate. It opens right away.");
-                let field = ui.add(
-                    egui::TextEdit::singleline(name)
-                        .hint_text("My World")
-                        .desired_width(260.0),
-                );
-                let enter = (field.has_focus() || field.lost_focus())
-                    && ui.input(|i| i.key_pressed(Key::Enter));
-                if !field.lost_focus() {
-                    field.request_focus();
-                }
-                ui.horizontal(|ui| {
-                    if ui.button("Create").clicked() || enter {
-                        action = Some(true);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        action = Some(false);
-                    }
-                });
-            });
+        let root = worlds_folder(&build.project);
+        let dismissed = dialog(ctx, "New world", 420.0, |ui| {
+            ui.label(
+                RichText::new("An empty world with a ground plate. It opens right away.")
+                    .color(MUTED),
+            );
+            let field = dialog_field(ui, "Name", name, "My World");
+            let enter = (field.has_focus() || field.lost_focus())
+                && ui.input(|i| i.key_pressed(Key::Enter));
+            if !field.lost_focus() {
+                field.request_focus();
+            }
+            let folder = root.join(sa_editor::project::new_id(world_name(name), &root));
+            ui.label(
+                RichText::new(format!("Folder: {}", folder.display()))
+                    .small()
+                    .color(MUTED),
+            );
+            action = buttons(ui, Some("Create"), &["Cancel"]).map(|label| label == "Create");
+            if enter {
+                action = Some(true);
+            }
+        });
+        if dismissed {
+            action = action.or(Some(false));
+        }
         match action {
             Some(true) => {
-                let name = match name.trim() {
-                    "" => "My World".to_owned(),
-                    name => name.to_owned(),
-                };
-                let root = worlds_folder(build);
+                let name = world_name(name).to_owned();
                 let id = sa_editor::project::new_id(&name, &root);
                 match sa_editor::project::Project::create(&root.join(&id), &id, &name) {
                     Ok((project, _)) => {
@@ -4489,100 +4606,104 @@ fn world_dialogs(build: &mut BuildMode, ctx: &egui::Context) {
         let recent = &build.ui.open_recent;
         let mut chosen = None;
         let mut browse = false;
-        let mut open = true;
-        egui::Window::new("Open world")
-            .collapsible(false)
-            .open(&mut open)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                compact(ui);
-                if found.is_empty() && recent.is_empty() {
-                    ui.label(
-                        RichText::new("No other worlds found. Make one with File → New world.")
-                            .color(MUTED),
-                    );
-                }
-                if ui
-                    .button("📂 Browse for a world folder…")
-                    .on_hover_text("Open a world anywhere on this PC: pick the folder that holds its content.json")
-                    .clicked()
-                {
-                    browse = true;
-                }
-                egui::ScrollArea::vertical()
-                    .max_height(360.0)
-                    .show(ui, |ui| {
-                        if !recent.is_empty() {
-                            section(ui, "Recent");
-                            for (folder, name) in recent {
-                                if ui
-                                    .add_sized([320.0, 24.0], egui::Button::new(name.as_str()))
-                                    .on_hover_text(folder.display().to_string())
-                                    .clicked()
-                                {
-                                    chosen = Some(folder.clone());
-                                }
-                            }
-                            section(ui, "All worlds");
+        let mut close = false;
+        let dismissed = dialog(ctx, "Open world", 480.0, |ui| {
+            if found.is_empty() && recent.is_empty() {
+                ui.label(
+                    RichText::new("No other worlds found. Make one with File > New world, or browse for a world folder.")
+                        .color(MUTED),
+                );
+            }
+            egui::ScrollArea::vertical()
+                .max_height(380.0)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for (title, list) in [("Recent", recent), ("Other worlds", found)] {
+                        if list.is_empty() {
+                            continue;
                         }
-                        for (folder, name) in found {
-                            let label = format!(
-                                "{name}   {}",
-                                folder
-                                    .file_name()
-                                    .map(|f| f.to_string_lossy())
-                                    .unwrap_or_default()
-                            );
-                            if ui
-                                .add_sized([320.0, 24.0], egui::Button::new(label))
-                                .on_hover_text(folder.display().to_string())
-                                .clicked()
-                            {
+                        ui.label(RichText::new(title).small().color(MUTED));
+                        for (folder, name) in list {
+                            if world_row(ui, folder, name) {
                                 chosen = Some(folder.clone());
                             }
                         }
-                    });
-            });
+                        ui.add_space(6.0);
+                    }
+                });
+            match buttons(ui, None, &["Cancel", "Browse for a folder…"]) {
+                Some("Cancel") => close = true,
+                Some(_) => browse = true,
+                None => {}
+            }
+        });
         if browse {
             chosen = browse_world(build);
         }
         if let Some(folder) = chosen {
             build.ui.open_world = None;
             switch_world(build, folder);
-        } else if !open {
+        } else if close || dismissed {
             build.ui.open_world = None;
         }
     }
     if let Some(folder) = build.ui.confirm_switch.clone() {
-        egui::Window::new("Save changes first?")
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                compact(ui);
-                ui.label("This world has unsaved changes.");
-                ui.horizontal(|ui| {
-                    if ui.button("Save and open").clicked() {
-                        build.save();
-                        if !build.history.dirty() {
-                            build.switch_to = Some(folder.clone());
-                        }
-                        build.ui.confirm_switch = None;
-                    }
-                    if ui
-                        .button("Open without saving")
-                        .on_hover_text("The autosave keeps your work for recovery")
-                        .clicked()
-                    {
-                        build.autosave();
-                        build.switch_to = Some(folder.clone());
-                        build.ui.confirm_switch = None;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        build.ui.confirm_switch = None;
-                    }
-                });
-            });
+        match unsaved_dialog(
+            ctx,
+            "Save changes first?",
+            ["Save and open", "Open without saving"],
+        ) {
+            Some(Unsaved::Save) => {
+                build.save();
+                if !build.history.dirty() {
+                    build.switch_to = Some(folder);
+                }
+            }
+            Some(Unsaved::Leave) => {
+                build.autosave();
+                build.switch_to = Some(folder);
+            }
+            Some(Unsaved::Stay) => {}
+            None => return,
+        }
+        build.ui.confirm_switch = None;
     }
+}
+
+enum Unsaved {
+    Save,
+    Leave,
+    Stay,
+}
+
+/// Leaving a world with unsaved changes.
+fn unsaved_dialog(ctx: &egui::Context, title: &str, [save, leave]: [&str; 2]) -> Option<Unsaved> {
+    let mut clicked = None;
+    let dismissed = dialog(ctx, title, 420.0, |ui| {
+        ui.label("This world has unsaved changes.");
+        ui.label(
+            RichText::new("Without saving, the autosave still keeps them for recovery.")
+                .color(MUTED),
+        );
+        clicked = buttons(ui, Some(save), &[leave, "Cancel"]);
+    });
+    match clicked {
+        Some(label) if label == save => Some(Unsaved::Save),
+        Some(label) if label == leave => Some(Unsaved::Leave),
+        Some(_) => Some(Unsaved::Stay),
+        None => dismissed.then_some(Unsaved::Stay),
+    }
+}
+
+/// `--smoke-build`: show New world (1), Open world (2), the controls (3) or
+/// no dialog (0).
+pub(super) fn smoke_dialog(build: &mut BuildMode, which: usize) {
+    build.ui.new_world = (which == 1).then(|| "Harbour Town".to_owned());
+    build.ui.open_world = None;
+    if which == 2 {
+        open_world_dialog(build);
+    }
+    build.ui.show_help = which == 3;
 }
 
 fn dialogs(build: &mut BuildMode, root: &mut Ui) {
@@ -4594,46 +4715,34 @@ fn dialogs(build: &mut BuildMode, root: &mut Ui) {
     if let Some(recovery) = &build.recovery {
         let saved = recovery.document.layout.nodes.len();
         let mut choice = None;
-        egui::Window::new("Recover unsaved work?")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(&ctx, |ui| {
-                compact(ui);
-                ui.label(format!(
-                    "SARE closed before this world was saved. The autosave has {saved} objects."
-                ));
-                ui.horizontal(|ui| {
-                    if ui.button(RichText::new("Recover").strong()).clicked() {
-                        choice = Some(true);
-                    }
-                    if ui.button("Discard autosave").clicked() {
-                        choice = Some(false);
-                    }
-                });
-            });
+        // Esc does not answer this one: the autosave would be gone.
+        dialog(&ctx, "Recover unsaved work?", 420.0, |ui| {
+            ui.label(format!(
+                "SARE closed before this world was saved. The autosave has {saved} objects."
+            ));
+            choice =
+                buttons(ui, Some("Recover"), &["Discard autosave"]).map(|label| label == "Recover");
+        });
         if let Some(keep) = choice {
             build.recover(keep);
         }
     }
     if let Some(name) = &mut build.ui.save_as {
         let mut action = None;
-        egui::Window::new("Save As")
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(&ctx, |ui| {
-                compact(ui);
-                ui.label("Save a copy of this world (with its imported models) under a new name. You continue in the copy.");
-                ui.text_edit_singleline(name);
-                ui.horizontal(|ui| {
-                    if ui.button("Save copy").clicked() && !name.trim().is_empty() {
-                        action = Some(true);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        action = Some(false);
-                    }
-                });
-            });
+        let dismissed = dialog(&ctx, "Save As", 420.0, |ui| {
+            ui.label(
+                RichText::new("Saves a copy of this world, with its imported models. You continue in the copy.")
+                    .color(MUTED),
+            );
+            dialog_field(ui, "Name", name, "My World");
+            action = buttons(ui, Some("Save copy"), &["Cancel"]).map(|label| label == "Save copy");
+        });
+        if name.trim().is_empty() {
+            action = action.filter(|save| !save);
+        }
+        if dismissed {
+            action = action.or(Some(false));
+        }
         match action {
             Some(true) => {
                 let name = name.clone();
@@ -4646,33 +4755,27 @@ fn dialogs(build: &mut BuildMode, root: &mut Ui) {
     }
     if let Some((path, category)) = &mut build.ui.import {
         let mut action = None;
-        egui::Window::new("Import model")
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(&ctx, |ui| {
-                compact(ui);
-                ui.label("Path to a .glb file on this computer. It is copied into this world's assets folder, so the world stays portable. Tip: you can also drag .glb files from your file explorer onto this window.");
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(path).hint_text("C:/Users/me/Desktop/bench.glb").desired_width(300.0));
-                    if ui.button("Browse…").on_hover_text("Choose the file with your system's file picker").clicked() {
-                        if let Some(picked) = pick_model() {
-                            *path = picked;
-                        }
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Category");
-                    ui.text_edit_singleline(category);
-                });
-                ui.horizontal(|ui| {
-                    if ui.button("Import").clicked() {
-                        action = Some(true);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        action = Some(false);
-                    }
-                });
-            });
+        let dismissed = dialog(&ctx, "Import model", 460.0, |ui| {
+            ui.label(
+                RichText::new("The .glb file is copied into this world's assets folder, so the world stays portable. You can also drag .glb files onto this window.")
+                    .color(MUTED),
+            );
+            dialog_field(ui, "File", path, "C:/Users/me/Desktop/bench.glb");
+            if ui
+                .button("Browse…")
+                .on_hover_text("Choose the file with your system's file picker")
+                .clicked()
+            {
+                if let Some(picked) = pick_model() {
+                    *path = picked;
+                }
+            }
+            dialog_field(ui, "Category", category, "custom");
+            action = buttons(ui, Some("Import"), &["Cancel"]).map(|label| label == "Import");
+        });
+        if dismissed {
+            action = action.or(Some(false));
+        }
         match action {
             Some(true) => {
                 let source = std::path::PathBuf::from(path.trim().trim_matches('"'));
@@ -4701,87 +4804,123 @@ fn dialogs(build: &mut BuildMode, root: &mut Ui) {
         }
     }
     if build.ui.confirm_quit {
-        egui::Window::new("Quit SARE Studio?")
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(&ctx, |ui| {
-                compact(ui);
-                ui.label("This world has unsaved changes.");
-                ui.horizontal(|ui| {
-                    if ui.button("Save and quit").clicked() {
-                        build.save();
-                        if !build.history.dirty() {
-                            build.requests.push(Request::Quit);
-                        }
-                        build.ui.confirm_quit = false;
-                    }
-                    if ui
-                        .button("Quit without saving")
-                        .on_hover_text("The autosave keeps your work for recovery")
-                        .clicked()
-                    {
-                        build.autosave();
-                        build.requests.push(Request::Quit);
-                        build.ui.confirm_quit = false;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        build.ui.confirm_quit = false;
-                    }
-                });
-            });
+        let choice = unsaved_dialog(
+            &ctx,
+            "Quit SARE Studio?",
+            ["Save and quit", "Quit without saving"],
+        );
+        match choice {
+            Some(Unsaved::Save) => {
+                build.save();
+                if !build.history.dirty() {
+                    build.requests.push(Request::Quit);
+                }
+            }
+            Some(Unsaved::Leave) => {
+                build.autosave();
+                build.requests.push(Request::Quit);
+            }
+            Some(Unsaved::Stay) | None => {}
+        }
+        build.ui.confirm_quit = choice.is_none();
     }
     if build.ui.show_help {
-        let mut open = true;
-        egui::Window::new("SARE Studio controls")
-            .open(&mut open)
-            .show(&ctx, |ui| {
-                compact(ui);
-                for (keys, what) in [
-                    (
-                        "Right mouse + WASD/QE",
-                        "Fly (Shift faster, wheel changes speed)",
-                    ),
-                    ("Middle mouse drag", "Pan"),
-                    ("Alt + left drag", "Orbit"),
-                    ("Mouse wheel", "Zoom"),
-                    ("F / double-click", "Focus selection"),
-                    ("Home", "Reset camera"),
-                    ("Ctrl+1 2 3 4", "Select, Move, Scale, Rotate"),
-                    ("Q W E R", "Select, Move, Rotate, Scale"),
-                    ("L / Ctrl+L", "World or local gizmo axes"),
-                    ("Ctrl+C / X / V", "Copy / cut / paste"),
-                    ("F5", "Play (Playtest)"),
-                    ("G", "Snap on or off (Ctrl while dragging inverts it)"),
-                    ("Ctrl+click", "Add to or remove from selection"),
-                    ("Ctrl+D / Del", "Duplicate / delete"),
-                    ("Ctrl+N / Ctrl+O", "New world / open another world"),
-                    ("Ctrl+G / Ctrl+Shift+G", "Group / ungroup"),
-                    ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
-                    ("Ctrl+S", "Save"),
-                    ("[ and ]", "Turn the object being placed"),
-                    ("F6", "Playtest and back"),
-                    (
-                        "P",
-                        "Edit the pivot: move or turn a model's pivot, not what is inside",
-                    ),
-                    (
-                        "Arrow keys",
-                        "Nudge the selection one grid step (the way the camera looks)",
-                    ),
-                    ("Page Up / Down", "Nudge the selection up or down"),
-                    ("F1", "This list"),
-                ] {
+        build.ui.show_help = !help_dialog(&ctx);
+    }
+}
+
+/// Every control, by what it is for. " / " parts alternatives and "+" the
+/// keys pressed together.
+const CONTROLS: [(&str, &[(&str, &str)]); 4] = [
+    (
+        "Camera",
+        &[
+            (
+                "Right mouse+WASD+QE",
+                "Fly; Shift is faster, the wheel sets the speed",
+            ),
+            ("Middle mouse", "Pan"),
+            ("Alt+Left mouse", "Orbit"),
+            ("Wheel", "Zoom"),
+            ("F / Double-click", "Focus the selection"),
+            ("Home", "Reset the camera"),
+        ],
+    ),
+    (
+        "Tools",
+        &[
+            ("Q / Ctrl+1", "Select"),
+            ("W / Ctrl+2", "Move"),
+            ("R / Ctrl+3", "Scale"),
+            ("E / Ctrl+4", "Rotate"),
+            ("T", "Sculpt terrain"),
+            ("L / Ctrl+L", "World or local axes"),
+            ("G", "Snap on or off; Ctrl while dragging inverts it"),
+            ("P", "Edit the pivot, not what is inside"),
+        ],
+    ),
+    (
+        "Edit",
+        &[
+            ("Ctrl+Click", "Add to or remove from the selection"),
+            ("Ctrl+C / X / V", "Copy, cut, paste"),
+            ("Ctrl+D / Del", "Duplicate, delete"),
+            ("Ctrl+Z / Ctrl+Y", "Undo, redo"),
+            ("Ctrl+G", "Group"),
+            ("Ctrl+Shift+G", "Ungroup"),
+            ("Arrow keys", "Nudge one grid step along the ground"),
+            ("Page Up / Page Down", "Nudge up or down"),
+            ("[ / ]", "Turn the object being placed"),
+        ],
+    ),
+    (
+        "World",
+        &[
+            ("F5", "Play"),
+            ("F6", "Play, and back to Studio"),
+            ("Ctrl+S", "Save"),
+            ("Ctrl+N / Ctrl+O", "New world, open another"),
+            ("F1", "This list"),
+        ],
+    ),
+];
+
+/// Every mouse and keyboard control; true when it is closed.
+fn help_dialog(ctx: &egui::Context) -> bool {
+    let mut close = false;
+    let columns = if ctx.content_rect().width() > 1080.0 {
+        2
+    } else {
+        1
+    };
+    let dismissed = dialog(ctx, "Controls", 480.0 * columns as f32, |ui| {
+        ui.columns(columns, |uis| {
+            for (i, (title, controls)) in CONTROLS.iter().enumerate() {
+                let ui = &mut uis[i % columns];
+                ui.spacing_mut().item_spacing.y = 5.0;
+                section(ui, title);
+                for (keys, what) in *controls {
                     ui.horizontal(|ui| {
-                        ui.add_sized(
-                            [170.0, 18.0],
-                            egui::Label::new(RichText::new(keys).strong()),
-                        );
-                        ui.label(what);
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let left = ui.cursor().left();
+                        for (n, alternative) in keys.split(" / ").enumerate() {
+                            if n > 0 {
+                                ui.label(RichText::new("/").color(MUTED));
+                            }
+                            for key in alternative.split('+') {
+                                crate::menu::look::key(ui, key, 1.0);
+                            }
+                        }
+                        ui.add_space((left + 190.0 - ui.cursor().left()).max(4.0));
+                        ui.add(egui::Label::new(*what).wrap());
                     });
                 }
-            });
-        build.ui.show_help = open;
-    }
+                ui.add_space(8.0);
+            }
+        });
+        close = buttons(ui, None, &["Close"]).is_some();
+    });
+    close || dismissed
 }
 
 /// While playtesting: a small banner with the way back.
