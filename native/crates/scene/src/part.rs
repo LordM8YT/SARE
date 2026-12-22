@@ -474,7 +474,7 @@ pub fn texture(material: &PartMaterial) -> Texture {
     Texture {
         width: PIXELS,
         height: PIXELS,
-        rgba,
+        rgba: rgba.into(),
         has_alpha: false,
     }
 }

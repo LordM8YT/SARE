@@ -507,7 +507,7 @@ mod tests {
         Texture {
             width,
             height,
-            rgba: rgba.to_vec(),
+            rgba: rgba.to_vec().into(),
             has_alpha,
         }
     }
@@ -528,7 +528,7 @@ mod tests {
             .iter()
             .find(|(key, representative)| *key != *representative)
             .unwrap();
-        assert_eq!(deduplicated.textures[representative].rgba, [1, 2, 3, 255]);
+        assert_eq!(*deduplicated.textures[representative].rgba, [1, 2, 3, 255]);
         assert_eq!(deduplicated.aliases_by_image[representative].len(), 1);
         assert!(deduplicated.aliases_by_image[representative].contains(alias));
     }

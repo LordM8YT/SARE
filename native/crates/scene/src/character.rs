@@ -197,7 +197,7 @@ fn finish_texture(atlas: Option<Texture>, pieces: &mut [Piece]) -> Texture {
         return Texture {
             width: 1,
             height: 1,
-            rgba: vec![255; 4],
+            rgba: vec![255; 4].into(),
             has_alpha: false,
         };
     };

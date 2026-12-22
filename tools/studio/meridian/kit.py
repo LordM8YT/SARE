@@ -105,7 +105,9 @@ def write_texture(name, folder):
     if not os.path.isfile(path):
         os.makedirs(folder, exist_ok=True)
         a = np.clip(np.asarray(MATERIALS[name].make(), float), 0, 1)
-        Image.fromarray((a * 255 + 0.5).astype(np.uint8)).save(path)
+        part = f'{path}.{os.getpid()}.png'              # parts may write the same one at once
+        Image.fromarray((a * 255 + 0.5).astype(np.uint8)).save(part)
+        os.replace(part, path)
     return path
 
 
@@ -439,6 +441,28 @@ class World:
             head, _, tail = path.rpartition('/')
             self.groups[path] = self._node(tail, head or None)
         return self.groups[path]
+
+    def join(self, other):
+        """Take over everything in another world (a part made on its own)."""
+        ids = {}
+        paths = {v: k for k, v in other.groups.items()}
+        for node in other.nodes:
+            if node['id'] in paths:                     # folders with the same path become one
+                ids[node['id']] = self.group(paths[node['id']])
+                continue
+            node = {**node, 'id': len(self.nodes) + 1}
+            if 'parent' in node:
+                node['parent'] = ids[node['parent']]
+            self.nodes.append(node)
+        for name in other.models.keys() & self.models.keys() | other.prop_models.keys() & self.prop_models.keys():
+            raise ValueError(f'two parts made a model called {name}')
+        self.models.update(other.models)
+        for name, (_, files, triangles) in other.prop_models.items():
+            self.prop_models[name] = (len(self.prop_models), files, triangles)
+        self.instances += other.instances
+        self.footprints += other.footprints
+        self.markers.update(other.markers)
+        self.cameras.update(other.cameras)
 
     def model(self, name, mesh):
         """Store a mesh as models/<name>.gltf. Place it as often as you like."""

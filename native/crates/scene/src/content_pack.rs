@@ -310,7 +310,7 @@ fn radar_pieces(texture: &crate::Texture, bounds: &RadarBounds) -> Vec<crate::Ra
                 texture: crate::Texture {
                     width: x1 - x0,
                     height: y1 - y0,
-                    rgba,
+                    rgba: rgba.into(),
                     has_alpha: texture.has_alpha,
                 },
             });
@@ -617,6 +617,7 @@ pub struct AssetResolver {
     >,
     /// Saved models being put together now: one inside itself is refused.
     composing: Vec<world_layout::AssetRef>,
+    images: gltf_model::SharedImages,
 }
 impl AssetResolver {
     /// Resolve `self:` paths in `own_folder` and `pack:` ids in the usual
@@ -634,6 +635,7 @@ impl AssetResolver {
             pack_dirs,
             cache: HashMap::new(),
             composing: Vec::new(),
+            images: HashMap::new(),
         }
     }
     pub fn own_folder(&self) -> &Path {
@@ -679,6 +681,7 @@ impl AssetResolver {
     /// Forget cached models, so files changed on disk load again.
     pub fn clear(&mut self) {
         self.cache.clear();
+        self.images.clear();
     }
     /// Forget one cached model (a saved model that was just written).
     pub fn forget(&mut self, asset: &world_layout::AssetRef) {
@@ -699,7 +702,7 @@ impl AssetResolver {
         }
         Ok(model)
     }
-    fn load(&self, asset: &world_layout::AssetRef) -> Result<gltf_model::Model> {
+    fn load(&mut self, asset: &world_layout::AssetRef) -> Result<gltf_model::Model> {
         match self.path(asset)? {
             None => {
                 let world_layout::AssetRef::Builtin(name) = asset else {
@@ -710,7 +713,11 @@ impl AssetResolver {
             }
             Some(path) => {
                 ensure!(path.is_file(), "{} does not exist", path.display());
-                let mut model = gltf_model::load(&path, &format!("asset:{asset}"))?;
+                let mut model = gltf_model::load_sharing(
+                    &path,
+                    &format!("asset:{asset}"),
+                    &mut self.images,
+                )?;
                 share_textures(&mut model);
                 Ok(model)
             }
@@ -725,8 +732,12 @@ fn share_textures(model: &mut gltf_model::Model) {
     use std::hash::{Hash, Hasher};
     let mut names = HashMap::new();
     for (key, texture) in std::mem::take(&mut model.textures) {
+        if key.starts_with(gltf_model::SHARED_KEY) {
+            model.textures.insert(key, texture);
+            continue;
+        }
         let mut hash = std::hash::DefaultHasher::new();
-        (texture.width, texture.height, &texture.rgba).hash(&mut hash);
+        (texture.width, texture.height, &texture.rgba[..]).hash(&mut hash);
         let shared = format!("image:{:016x}", hash.finish());
         names.insert(key, shared.clone());
         model.textures.insert(shared, texture);
@@ -1122,7 +1133,7 @@ mod tests {
         let texture = crate::Texture {
             width: 1500,
             height: 600,
-            rgba: vec![255; 1500 * 600 * 4],
+            rgba: vec![255; 1500 * 600 * 4].into(),
             has_alpha: false,
         };
         let bounds = RadarBounds {

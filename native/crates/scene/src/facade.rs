@@ -350,7 +350,8 @@ impl Img {
                 let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                 [r, g, b, 255]
             })
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         Texture {
             width: PIXELS as u32,
             height: PIXELS as u32,

@@ -688,8 +688,29 @@ fn decode_pieces(
 pub struct Texture {
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub rgba: SharedBytes,
     pub has_alpha: bool,
+}
+
+/// A picture's bytes. Copies share them, so handing a texture to another model
+/// or a freshly loaded region costs nothing; writing to a copy detaches it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SharedBytes(std::sync::Arc<Vec<u8>>);
+impl From<Vec<u8>> for SharedBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(std::sync::Arc::new(bytes))
+    }
+}
+impl std::ops::Deref for SharedBytes {
+    type Target = Vec<u8>;
+    fn deref(&self) -> &Vec<u8> {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for SharedBytes {
+    fn deref_mut(&mut self) -> &mut Vec<u8> {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
 }
 impl Texture {
     /// Binary alpha and narrow antialiased edges use depth-writing cutouts.
@@ -1022,7 +1043,7 @@ pub fn decode_txd(data: &[u8], wanted: &str) -> Result<Texture> {
         return Ok(Texture {
             width: w as u32,
             height: h as u32,
-            rgba,
+            rgba: rgba.into(),
             has_alpha,
         });
     }
@@ -1273,7 +1294,7 @@ mod tests {
                 "TEST",
             )
             .unwrap();
-            assert_eq!(texture.rgba, [10, 20, 30, 0, 200, 150, 100, 255]);
+            assert_eq!(*texture.rgba, [10, 20, 30, 0, 200, 150, 100, 255]);
             assert!(texture.has_alpha);
         }
         // An opaque palette ignores its unused fourth byte.
@@ -1282,7 +1303,7 @@ mod tests {
             "test",
         )
         .unwrap();
-        assert_eq!(opaque.rgba, [10, 20, 30, 255, 200, 150, 100, 255]);
+        assert_eq!(*opaque.rgba, [10, 20, 30, 255, 200, 150, 100, 255]);
         let sixteen = |values: [u16; 2]| {
             let mut data = 4u32.to_le_bytes().to_vec();
             data.extend(values.iter().flat_map(|v| v.to_le_bytes()));
@@ -1296,7 +1317,7 @@ mod tests {
             "test",
         )
         .unwrap();
-        assert_eq!(rgb.rgba, [255, 0, 0, 255, 0, 0, 255, 255]);
+        assert_eq!(*rgb.rgba, [255, 0, 0, 255, 0, 0, 255, 255]);
         let keyed = decode_txd(
             &dictionary(
                 0x1803ffff,
@@ -1305,7 +1326,7 @@ mod tests {
             "test",
         )
         .unwrap();
-        assert_eq!(keyed.rgba, [255, 0, 0, 255, 0, 255, 0, 0]);
+        assert_eq!(*keyed.rgba, [255, 0, 0, 255, 0, 255, 0, 0]);
         let nibbles = decode_txd(
             &dictionary(
                 0x1803ffff,
@@ -1314,7 +1335,7 @@ mod tests {
             "test",
         )
         .unwrap();
-        assert_eq!(nibbles.rgba, [255, 0, 0, 136, 0, 0, 255, 255]);
+        assert_eq!(*nibbles.rgba, [255, 0, 0, 136, 0, 0, 255, 255]);
         // Truncated palettes and pixel data remain errors.
         let mut short = palette[..512].to_vec();
         short.extend(2u32.to_le_bytes());
@@ -1346,7 +1367,7 @@ mod tests {
         let bgra = native(8, 0x0600, 0, 0, &pixels);
         for stamp in [0x1803ffff, 0x1003ffff, 0x0c02ffff] {
             let texture = decode_txd(&dictionary(stamp, &bgra), "test").unwrap();
-            assert_eq!(texture.rgba, [3, 2, 1, 255, 7, 6, 5, 255]);
+            assert_eq!(*texture.rgba, [3, 2, 1, 255, 7, 6, 5, 255]);
         }
         for stamp in [0, 0x0310, 0x0800ffff, u32::MAX] {
             assert!(decode_txd(&dictionary(stamp, &bgra), "test").is_err());

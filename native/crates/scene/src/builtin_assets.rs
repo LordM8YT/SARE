@@ -497,7 +497,7 @@ pub fn white() -> Texture {
     Texture {
         width: 1,
         height: 1,
-        rgba: vec![255; 4],
+        rgba: vec![255; 4].into(),
         has_alpha: false,
     }
 }

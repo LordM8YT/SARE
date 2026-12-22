@@ -206,7 +206,7 @@ fn flat_scene(vertices: Vec<Vertex>, posed: bool) -> Scene {
         Texture {
             width: 1,
             height: 1,
-            rgba: vec![255; 4],
+            rgba: vec![255; 4].into(),
             has_alpha: false,
         },
     )]);

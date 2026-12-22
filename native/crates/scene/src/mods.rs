@@ -635,7 +635,7 @@ pub(crate) fn png_texture(data: &[u8]) -> Result<Texture> {
     Ok(Texture {
         width: info.width,
         height: info.height,
-        rgba,
+        rgba: rgba.into(),
         has_alpha,
     })
 }
@@ -1784,7 +1784,7 @@ mod tests {
                 .unwrap();
         }
         let image = png_texture(&data).unwrap();
-        assert_eq!(image.rgba, [10, 20, 30, 128]);
+        assert_eq!(*image.rgba, [10, 20, 30, 128]);
         assert!(image.has_alpha);
     }
 }

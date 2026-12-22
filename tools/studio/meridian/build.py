@@ -7,6 +7,7 @@
 MERIDIAN_OUT=/some/folder/sare-rp-meridian writes it somewhere else.
 """
 import importlib
+import multiprocessing
 import os
 import shutil
 import sys
@@ -17,18 +18,35 @@ import plan
 
 PARTS = ['backdrop', 'ground', 'downtown', 'shore', 'homes', 'works', 'street', 'places']
 
+SLOWEST_FIRST = ['ground', 'homes', 'downtown', 'works', 'shore', 'places', 'backdrop']
+
+
+def part(name):
+    start = time.time()
+    world = kit.World()
+    importlib.import_module(name).build(world)
+    print(f'{name}: {time.time() - start:.1f} s', flush=True)
+    return world
+
 
 def main():
     wanted = [a for a in sys.argv[1:] if not a.startswith('-')] or PARTS
     shutil.rmtree(kit.OUT, ignore_errors=True)
     os.makedirs(kit.OUT)
+    names = [n for n in PARTS if (n in wanted or n == 'backdrop') and os.path.isfile(os.path.join(kit.HERE, n + '.py'))]
     world = kit.World()
-    for name in PARTS:
-        if (name not in wanted and name != 'backdrop') or not os.path.isfile(os.path.join(kit.HERE, name + '.py')):
-            continue
+    # Parts do not depend on each other, so they are made side by side, slowest
+    # first. The street comes last: trees and cars keep out of what is there.
+    first = [n for n in SLOWEST_FIRST if n in names]
+    with multiprocessing.get_context('fork').Pool(4) as pool:
+        made = dict(zip(first, pool.map(part, first, chunksize=1)))
+    for name in names:
+        if name in made:
+            world.join(made[name])
+    if 'street' in names:
         start = time.time()
-        importlib.import_module(name).build(world)
-        print(f'{name}: {time.time() - start:.1f} s')
+        importlib.import_module('street').build(world)
+        print(f'street: {time.time() - start:.1f} s', flush=True)
     x, y = 160.0, -35.0
     spawn = (x, y, plan.height(x, y) + 0.4)
     backdrop = 'models/backdrop.gltf'
