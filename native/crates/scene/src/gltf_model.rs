@@ -127,6 +127,14 @@ pub struct Moving {
 }
 impl Model {
     /// Move every vertex by `offset` (glTF/runtime space).
+    /// What is drawn close by: everything except `FAR_` stand-ins.
+    pub fn near(&self) -> impl Iterator<Item = &Batch> {
+        self.drawn
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.reach.get(*i) != Some(&Reach::Far))
+            .map(|(_, b)| b)
+    }
     pub fn translated(&self, offset: Vec3) -> (Vec<Batch>, Vec<Batch>) {
         let shift = |batches: &[Batch]| {
             batches

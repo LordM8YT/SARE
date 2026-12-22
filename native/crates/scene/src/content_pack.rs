@@ -572,6 +572,9 @@ pub fn place_layout(
         }
         if visible {
             model.triangles += source.triangles;
+            // `reach` may be shorter than `drawn`: the rest is `Near`.
+            model.reach.resize(model.drawn.len(), Reach::Near);
+            model.reach.extend(&source.reach);
             model.drawn.extend(drawn);
             for (key, texture) in &source.textures {
                 model
@@ -1041,6 +1044,36 @@ mod tests {
         assert_eq!(Reach::from_name("NOCOL_GROUND_Roads"), Some(Reach::Always));
         assert_eq!(Reach::from_name("FAR_Blocks"), Some(Reach::Far));
         assert_eq!(Reach::from_name("Buildings"), None);
+    }
+
+    #[test]
+    fn layout_objects_keep_their_far_stand_ins_and_ground() {
+        use crate::gltf_model::{Model, Reach};
+        let layout = crate::world_layout::Layout::from_json(
+            r#"{"format":"sare-world-layout","version":2,"next_id":3,"nodes":[
+                {"id":1,"name":"a","asset":"builtin:cube"},
+                {"id":2,"name":"b","asset":"self:house.gltf"}]}"#,
+        )
+        .unwrap();
+        let batch = |key: &str| crate::Batch {
+            key: key.into(),
+            ..crate::builtin_assets::model("cube").unwrap().drawn.remove(0)
+        };
+        let mut assets = super::AssetResolver::new(std::path::Path::new("."));
+        let house = Model {
+            drawn: vec![batch("detail"), batch("far"), batch("ground")],
+            reach: vec![Reach::Near, Reach::Far, Reach::Always],
+            ..Default::default()
+        };
+        let near: Vec<_> = house.near().map(|b| b.key.as_str()).collect();
+        assert_eq!(near, ["detail", "ground"]);
+        let asset = layout.nodes[1].asset.clone().unwrap();
+        assets.cache.insert(asset, Ok(std::sync::Arc::new(house)));
+        let mut model = Model::default();
+        assert_eq!(super::place_layout(&mut model, &layout, &mut assets).placed, 2);
+        let cube = model.drawn.len() - 3;
+        assert!(model.reach[..cube].iter().all(|r| *r == Reach::Near));
+        assert_eq!(model.reach[cube..], [Reach::Near, Reach::Far, Reach::Always]);
     }
 
     #[test]

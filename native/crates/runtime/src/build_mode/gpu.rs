@@ -403,8 +403,7 @@ fn upload(
     placeholder: bool,
 ) -> anyhow::Result<AssetMesh> {
     let triangles: Vec<[Vec3; 3]> = model
-        .drawn
-        .iter()
+        .near()
         .flat_map(|b| b.vertices.as_chunks::<3>().0)
         .map(|t| [0, 1, 2].map(|i| Vec3::from_array(t[i].position)))
         .collect();
@@ -415,8 +414,7 @@ fn upload(
         // "Animated" keeps the model-space vertices on the CPU side, so
         // each placed copy can be transformed from them.
         batches: model
-            .drawn
-            .iter()
+            .near()
             .map(|b| sa_scene::Batch {
                 key: b.key.clone(),
                 vertices: b.vertices.clone(),

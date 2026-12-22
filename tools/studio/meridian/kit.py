@@ -25,6 +25,8 @@ PACK_ID = 'sare-rp-meridian'
 OUT = os.environ.get('MERIDIAN_OUT') or os.path.join(ROOT, 'content', PACK_ID)
 
 SOLID, NOCOL, COL, WATER = 'solid', 'nocol', 'col', 'water'
+FAR_AREA = 4.0                  # m2: faces smaller than this are left out of far stand-ins
+FAR_HEIGHT = 2.5                # m: flatter models have no far stand-in
 PREFIX = {SOLID: '', NOCOL: 'NOCOL_', COL: 'COL_', WATER: 'WATER_'}
 
 
@@ -100,9 +102,13 @@ material('plain')
 material('plain_glass', alpha='BLEND')          # colours with an alpha: 4 numbers
 
 
+WRITTEN = set()
+
+
 def write_texture(name, folder):
     path = os.path.join(folder, name + '.png')
-    if not os.path.isfile(path):
+    if path not in WRITTEN:
+        WRITTEN.add(path)
         os.makedirs(folder, exist_ok=True)
         a = np.clip(np.asarray(MATERIALS[name].make(), float), 0, 1)
         part = f'{path}.{os.getpid()}.png'              # parts may write the same one at once
@@ -344,12 +350,26 @@ class Mesh:
     def triangles(self, drawn=True):
         return sum(len(p) // 3 for (ro, _), ch in self.parts.items() if not (drawn and ro == COL) for p, _, _ in ch)
 
+    def far(self, area=FAR_AREA):
+        """The cheap stand-in seen from the other side of town: only the big faces."""
+        out = Mesh()
+        for (ro, mat), chunks in self.parts.items():
+            if ro in (COL, WATER):
+                continue
+            for p, uv, c in chunks:
+                t = p.reshape(-1, 3, 3)
+                keep = np.repeat(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) > 2 * area, 3)
+                if keep.any():
+                    out.parts.setdefault((NOCOL, mat), []).append((p[keep], uv[keep], c[keep]))
+        return out
+
     def bounds(self):
         p = np.vstack([p for ch in self.parts.values() for p, _, _ in ch])
         return p.min(0), p.max(0)
 
-    def save(self, path, horizon=False):
+    def save(self, path, horizon=False, far=None):
         """Write path (.gltf) with a .bin and shared PNGs in tex/ beside it.
+        far: a second mesh drawn in place of this one more than 700 m away.
         horizon: name the meshes GROUND_, drawn at any distance (backdrop only)."""
         folder = os.path.dirname(path)
         os.makedirs(folder, exist_ok=True)
@@ -370,7 +390,10 @@ class Mesh:
             doc['accessors'].append({'bufferView': view(data, target), 'componentType': ctype, 'count': len(data),
                                      'type': kind, **more})
             return len(doc['accessors']) - 1
-        for (ro, mat), chunks in sorted(self.parts.items()):
+        meshes = [(ro, mat, chunks, '') for (ro, mat), chunks in sorted(self.parts.items())]
+        if far:
+            meshes += [(ro, mat, chunks, 'FAR_') for (ro, mat), chunks in sorted(far.parts.items())]
+        for ro, mat, chunks, reach in meshes:
             p = np.vstack([c[0] for c in chunks])
             uv = np.vstack([c[1] for c in chunks])
             col = np.vstack([c[2] for c in chunks])
@@ -397,7 +420,7 @@ class Mesh:
                 attr['TEXCOORD_0'] = accessor(row[:, 3:].copy(), 'VEC2', 5126)
                 attr['COLOR_0'] = accessor(c8, 'VEC4', 5123, normalized=True)
             index = accessor(index.reshape(-1).astype('<u4'), 'SCALAR', 5125, 34963)
-            label = PREFIX[ro] + mat
+            label = PREFIX[ro] + reach + mat
             if horizon:
                 label = f'GROUND_WATER_{mat}' if ro == WATER else f'{PREFIX[ro]}GROUND_{mat}'
             doc['meshes'].append({'name': label, 'primitives': [
@@ -421,7 +444,7 @@ class World:
     """The Studio world: a tree of placed models, props and lights."""
 
     def __init__(self):
-        self.nodes, self.groups, self.models = [], {}, {}
+        self.nodes, self.groups, self.models, self.far = [], {}, {}, {}
         self.prop_models, self.instances = {}, []
         self.footprints = []            # (shapely polygon, sRGB hex): buildings on the radar map
         self.markers = {}               # 'duty.police': (x, y, z, heading) for the RP scripts
@@ -457,6 +480,7 @@ class World:
         for name in other.models.keys() & self.models.keys() | other.prop_models.keys() & self.prop_models.keys():
             raise ValueError(f'two parts made a model called {name}')
         self.models.update(other.models)
+        self.far.update(other.far)
         for name, (_, files, triangles) in other.prop_models.items():
             self.prop_models[name] = (len(self.prop_models), files, triangles)
         self.instances += other.instances
@@ -468,8 +492,11 @@ class World:
         """Store a mesh as models/<name>.gltf. Place it as often as you like."""
         if name in self.models:
             raise ValueError(f'model {name} is already there')
-        mesh.save(os.path.join(OUT, 'models', name + '.gltf'))
+        low, high = mesh.bounds()
+        far = mesh.far() if high[2] - low[2] > FAR_HEIGHT else None
+        mesh.save(os.path.join(OUT, 'models', name + '.gltf'), far=far)
         self.models[name] = mesh.triangles()
+        self.far[name] = far.triangles() if far else 0
         return name
 
     def place(self, model, at, turn=0.0, group=None, name=None, light=None, scale=1.0):
@@ -539,6 +566,9 @@ class World:
         far = sum(self.prop_models[i[0]][2][-1] for i in self.instances)
         print(f'{len(self.nodes)} Studio objects, {world:,} triangles in {len(self.models)} models; '
               f'{len(self.instances):,} props, {near:,} triangles at full detail and {far:,} far away')
+        print(f'far stand-ins: {sum(self.far[m] * k for m, k in placed.items()):,} triangles')
+        for m, k in sorted(placed.items(), key=lambda q: -self.far[q[0]] * q[1])[:12]:
+            print(f'  far {self.far[m] * k:>9,}  {m} x{k}')
         for m, k in sorted(placed.items(), key=lambda q: -self.models[q[0]] * q[1])[:12]:
             print(f'  {self.models[m] * k:>9,}  {m} x{k}')
 

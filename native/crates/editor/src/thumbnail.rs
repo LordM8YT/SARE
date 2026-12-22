@@ -35,7 +35,7 @@ pub fn render(model: &Model, size: usize) -> Thumbnail {
         color: [f32; 4],
     }
     let mut triangles: Vec<([Corner; 3], Option<Image>, f32)> = Vec::new();
-    for batch in &model.drawn {
+    for batch in model.near() {
         let texture = model.textures.get(&batch.key).map(|t| Image {
             width: t.width as usize,
             height: t.height as usize,

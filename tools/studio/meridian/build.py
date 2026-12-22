@@ -3,12 +3,15 @@
     pip install numpy scipy shapely pillow
     python3 tools/studio/meridian/build.py                 # the whole world
     python3 tools/studio/meridian/build.py ground downtown # only these parts
+    python3 tools/studio/meridian/build.py --update street # make these again, keep
+                                                           # the rest of the last build
 
 MERIDIAN_OUT=/some/folder/sare-rp-meridian writes it somewhere else.
 """
 import importlib
 import multiprocessing
 import os
+import pickle
 import shutil
 import sys
 import time
@@ -21,32 +24,46 @@ PARTS = ['backdrop', 'ground', 'downtown', 'shore', 'homes', 'works', 'street', 
 SLOWEST_FIRST = ['ground', 'homes', 'downtown', 'works', 'shore', 'places', 'backdrop']
 
 
-def part(name):
+KEPT = kit.OUT.rstrip('/') + '.parts'       # every part's objects, for --update
+
+
+def part(name, world=None):
+    """Build one part. The street gets the world so far, to keep clear of it."""
     start = time.time()
-    world = kit.World()
+    world = world or kit.World()
     importlib.import_module(name).build(world)
     print(f'{name}: {time.time() - start:.1f} s', flush=True)
+    if name != 'street':
+        with open(os.path.join(KEPT, name), 'wb') as f:
+            pickle.dump(world, f)
     return world
+
+
+def kept(name):
+    with open(os.path.join(KEPT, name), 'rb') as f:
+        return pickle.load(f)
 
 
 def main():
     wanted = [a for a in sys.argv[1:] if not a.startswith('-')] or PARTS
-    shutil.rmtree(kit.OUT, ignore_errors=True)
-    os.makedirs(kit.OUT)
-    names = [n for n in PARTS if (n in wanted or n == 'backdrop') and os.path.isfile(os.path.join(kit.HERE, n + '.py'))]
+    update = '--update' in sys.argv
+    if not update:
+        shutil.rmtree(kit.OUT, ignore_errors=True)
+        shutil.rmtree(KEPT, ignore_errors=True)
+    os.makedirs(kit.OUT, exist_ok=True)
+    os.makedirs(KEPT, exist_ok=True)
+    names = [n for n in PARTS if n in wanted or n == 'backdrop' or update]
     world = kit.World()
     # Parts do not depend on each other, so they are made side by side, slowest
     # first. The street comes last: trees and cars keep out of what is there.
-    first = [n for n in SLOWEST_FIRST if n in names]
+    first = [n for n in SLOWEST_FIRST if n in names and (n in wanted or not update)]
     with multiprocessing.get_context('fork').Pool(4) as pool:
         made = dict(zip(first, pool.map(part, first, chunksize=1)))
     for name in names:
-        if name in made:
-            world.join(made[name])
+        if name != 'street':
+            world.join(made.get(name) or kept(name))
     if 'street' in names:
-        start = time.time()
-        importlib.import_module('street').build(world)
-        print(f'street: {time.time() - start:.1f} s', flush=True)
+        part('street', world)
     x, y = 160.0, -35.0
     spawn = (x, y, plan.height(x, y) + 0.4)
     backdrop = 'models/backdrop.gltf'
@@ -56,10 +73,9 @@ def main():
                          'vignette': 0.08}}
     world.write(settings, spawn, backdrop)
     world.report()
-    if len(wanted) == len(PARTS):
+    if len(names) == len(PARTS):
         for extra in ('radar', 'server'):
-            if os.path.isfile(os.path.join(kit.HERE, extra + '.py')):
-                importlib.import_module(extra).write(world)
+            importlib.import_module(extra).write(world)
 
 
 if __name__ == '__main__':
