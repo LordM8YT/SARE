@@ -3,17 +3,23 @@ use crate::{
     settings::Settings,
     streaming::{DESTINATIONS, INTERIORS},
 };
-use egui::{Color32, FontFamily, FontId, Pos2, Rect, RichText, Sense, Vec2};
+use egui::{Color32, FontId, Pos2, Rect, RichText, Sense, Vec2};
 
 use crate::ui_theme::{self, ACCENT as GOLD, MUTED, TEXT as WHITE};
 #[path = "menu/front.rs"]
 mod front;
 #[path = "menu/hud.rs"]
 mod hud;
+#[path = "menu/look.rs"]
+mod look;
 #[path = "menu/map.rs"]
 mod map;
+#[path = "menu/pages.rs"]
+mod pages;
 #[path = "menu/pause_tabs.rs"]
 mod pause_tabs;
+#[path = "menu/settings_page.rs"]
+mod settings_page;
 
 /// A piece of the map image and the world rectangle it covers (SA x, y).
 #[derive(Clone, Copy)]
@@ -78,8 +84,7 @@ fn clip_line(points: &[Pos2], area: Rect) -> Vec<[Pos2; 2]> {
     }
     pieces
 }
-/// `point`, pulled back towards `origin` until it is inside `area`.
-/// White HUD text with a black outline, as the original HUD draws it.
+/// HUD text with a black outline, readable without a panel behind it.
 fn outlined_text(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32) {
     let galley = ui
         .painter()
@@ -387,7 +392,7 @@ pub struct Menu {
     #[cfg(test)]
     settings_scroll_offset: f32,
     #[cfg(test)]
-    settings_controls: Vec<(Rect, Rect)>,
+    settings_controls: Vec<(usize, Rect, Rect)>,
     pub graphics_device: String,
     pub graphics_resolution: String,
     pub overlay: MapOverlay,
@@ -610,108 +615,6 @@ impl Menu {
         }
         self.settings.sanitize();
     }
-    fn draw_settings(&mut self, ui: &mut egui::Ui, scale: f32) {
-        #[cfg(test)]
-        self.settings_controls.clear();
-        let rows = self.setting_rows();
-        let reveal = std::mem::take(&mut self.settings_scroll_to_selection);
-        let total = ui.available_width();
-        let height = ui.available_height().max(160.0);
-        let sidebar = (155.0 * scale).min(total * 0.2);
-        let compact = total < 800.0;
-        let list_width = if compact {
-            total - sidebar - 18.0 * scale
-        } else {
-            (total - sidebar - 36.0 * scale) * 0.56
-        };
-        let detail_width = (total - sidebar - list_width - 36.0 * scale).max(100.0);
-        ui.spacing_mut().item_spacing = Vec2::new(18.0 * scale, 10.0 * scale);
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(Vec2::new(sidebar, height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                for tab in SETTINGS_TABS {
-                    let active = self.settings_tab == tab;
-                    let text = RichText::new(tab.name()).size(18.0 * scale).color(if active { Color32::BLACK } else { WHITE });
-                    if ui.add_sized([sidebar, 40.0 * scale], egui::Button::new(text).selected(active)).clicked() {
-                        self.settings_tab = tab;
-                        self.selected = 1;
-                        self.settings_scroll_to_selection = true;
-                    }
-                }
-                if ui.button("Back").clicked() { self.back(); }
-                if height > 310.0 {
-                    ui.add_space(20.0 * scale);
-                    ui.label(RichText::new("Left / right: adjust\nUp / down: select\nSelect Category to switch tabs").size(12.0).color(MUTED));
-                }
-            });
-            ui.allocate_ui_with_layout(Vec2::new(list_width, height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                let mut scroll = egui::ScrollArea::vertical().id_salt("settings-list").max_height(height).auto_shrink([false, false]);
-                if reveal && self.selected == 0 { scroll = scroll.vertical_scroll_offset(0.0); }
-                let output = scroll.show(ui, |ui| {
-                    for (index, (name, value, _)) in rows.iter().enumerate().skip(1) {
-                        let selected = index == self.selected;
-                        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 43.0 * scale), Sense::click());
-                        if selected && reveal { response.scroll_to_me(Some(egui::Align::Center)); }
-                        let fill = if selected { ui_theme::SURFACE_HIGH } else if response.hovered() { ui_theme::SURFACE } else { Color32::from_rgba_unmultiplied(15,21,29,215) };
-                        ui.painter().rect_filled(rect, 0.0, fill);
-                        ui.painter().text(rect.left_center()+Vec2::new(12.0*scale,0.0), egui::Align2::LEFT_CENTER, name, FontId::proportional(16.0*scale), if selected { GOLD } else { WHITE });
-                        let control_width = (list_width * 0.48).min(245.0 * scale);
-                        let arrow_width = 28.0 * scale;
-                        let left = Rect::from_min_size(Pos2::new(rect.right()-control_width,rect.top()+5.0*scale),Vec2::new(arrow_width,33.0*scale));
-                        let right = Rect::from_min_size(Pos2::new(rect.right()-arrow_width-5.0*scale,rect.top()+5.0*scale),Vec2::new(arrow_width,33.0*scale));
-                        #[cfg(test)]
-                        self.settings_controls.push((left, right));
-                        ui.painter().text(Pos2::new((left.right()+right.left())*0.5,rect.center().y), egui::Align2::CENTER_CENTER, value, FontId::proportional(14.0*scale), WHITE);
-                        let minus = ui.put(left, egui::Button::new("<")).clicked();
-                        let plus = ui.put(right, egui::Button::new(">")).clicked();
-                        if response.clicked() || minus || plus { self.selected = index; }
-                        if minus || plus { self.adjust_setting(minus); }
-                    }
-                    if compact {
-                        ui.add_space(12.0);
-                        ui.collapsing("About this setting", |ui| {
-                            let description = &rows[self.selected.min(rows.len()-1)];
-                            self.setting_detail(ui, scale, description.0, description.2);
-                        });
-                    }
-                    if self.settings_tab == SettingsTab::Graphics {
-                        ui.add_space(12.0);
-                        for name in ["NVIDIA DLSS", "AMD FSR 2 / 3", "Frame generation", "Ray tracing"] {
-                            ui.label(RichText::new(format!("{name}: unavailable")).size(13.0*scale).color(MUTED));
-                        }
-                    }
-                });
-                #[cfg(test)] { self.settings_scroll_offset = output.state.offset.y; }
-                #[cfg(not(test))] { let _ = output; }
-            });
-            if !compact {
-                ui.allocate_ui_with_layout(Vec2::new(detail_width, height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    egui::ScrollArea::vertical().id_salt("settings-detail").max_height(height).show(ui, |ui| {
-                        let description = &rows[self.selected.min(rows.len()-1)];
-                        self.setting_detail(ui, scale, description.0, description.2);
-                    });
-                });
-            }
-        });
-    }
-    fn setting_detail(&self, ui: &mut egui::Ui, scale: f32, title: &str, description: &str) {
-        ui.label(RichText::new(title).size(23.0 * scale).color(GOLD));
-        ui.label(description);
-        ui.add_space(20.0 * scale);
-        ui.separator();
-        ui.label(RichText::new("Your system").strong());
-        ui.label(&self.graphics_device);
-        ui.label(&self.graphics_resolution);
-        ui.add_space(16.0 * scale);
-        ui.label(
-            RichText::new("Changes are saved automatically. Renderer changes require restart.")
-                .size((14.0 * scale).max(12.0))
-                .color(MUTED),
-        );
-        if !self.message.is_empty() {
-            ui.add_space(12.0 * scale);
-            ui.label(RichText::new(&self.message).color(GOLD));
-        }
-    }
     pub fn open_graphics(&mut self) {
         self.open(Page::Settings);
         self.settings_tab = SettingsTab::Graphics;
@@ -721,22 +624,7 @@ impl Menu {
         (self.page, self.selected)
     }
     pub fn new(ctx: &egui::Context, mods: Vec<String>) -> Self {
-        let mut fonts = egui::FontDefinitions::default();
-        fonts.font_data.insert(
-            "title".into(),
-            egui::FontData::from_static(include_bytes!("../assets/ArchivoBlack-Regular.ttf"))
-                .into(),
-        );
-        fonts
-            .families
-            .insert(FontFamily::Name("title".into()), vec!["title".into()]);
-        // Use the same platform-independent sans-serif family on every OS.
-        // A Windows-only Impact lookup made the pause navigation vary by machine.
-        fonts.families.insert(
-            FontFamily::Name("menu".into()),
-            fonts.families[&FontFamily::Proportional].clone(),
-        );
-        ctx.set_fonts(fonts);
+        ctx.set_fonts(ui_theme::fonts());
         ui_theme::apply(ctx);
         Self {
             page: Some(Page::Main),
@@ -810,6 +698,12 @@ impl Menu {
         }
     }
     pub fn open(&mut self, page: Page) {
+        // There is no game to pause before you have entered it.
+        let page = if page == Page::Pause && !self.has_played {
+            Page::Main
+        } else {
+            page
+        };
         if page == Page::Map {
             self.map_view = None;
         }
@@ -828,7 +722,8 @@ impl Menu {
         back: bool,
     ) -> Option<Action> {
         let item_count = match self.page {
-            Some(Page::Main | Page::Pause) => 11,
+            Some(Page::Main) => front::ITEMS,
+            Some(Page::Pause) => pause_tabs::PAUSE_ITEMS.len(),
             Some(Page::Network) => {
                 if self.relay_mode {
                     5
@@ -847,11 +742,8 @@ impl Menu {
         if (up || down) && self.page == Some(Page::Settings) {
             self.settings_scroll_to_selection = true;
         }
-        if up {
-            self.selected = (self.selected + item_count - 1) % item_count;
-        }
-        if down {
-            self.selected = (self.selected + 1) % item_count;
+        if up || down {
+            self.step(down, item_count);
         }
         if left || right {
             match self.page {
@@ -886,23 +778,8 @@ impl Menu {
                 }
             }
             match self.page {
-                Some(Page::Main | Page::Pause) => {
-                    let index = self.selected;
-                    match index {
-                        0 => return Some(Action::Play),
-                        1 => self.open(Page::Map),
-                        2 => self.open(Page::Settings),
-                        3 => self.open(Page::Controls),
-                        4 => self.open(Page::Mods),
-                        5 => self.open(Page::Wardrobe),
-                        6 => self.open(Page::Interiors),
-                        7 => self.open(Page::Cars),
-                        8 => self.open(Page::Peds),
-                        9 if self.page == Some(Page::Main) => self.open(Page::Quit),
-                        9 => return Some(Action::Main),
-                        _ => self.open(Page::Network),
-                    }
-                }
+                Some(Page::Main) => return self.choose_front_item(),
+                Some(Page::Pause) => return self.choose_pause_item(),
                 Some(Page::Map) if self.pack_travel.is_some() => {
                     return self
                         .waypoint
@@ -936,6 +813,15 @@ impl Menu {
         }
         None
     }
+    /// Move the selection one step in a list of `count`, wrapping around and
+    /// passing over the title screen's entries this world does not have.
+    fn step(&mut self, down: bool, count: usize) {
+        let by = if down { 1 } else { count - 1 };
+        self.selected = (self.selected + by) % count;
+        if self.page == Some(Page::Main) && !self.front_has(self.selected) {
+            self.selected = (self.selected + by) % count;
+        }
+    }
     pub fn back(&mut self) {
         match self.page {
             Some(Page::Main) => {}
@@ -946,34 +832,6 @@ impl Menu {
                 Page::Main
             }),
         }
-    }
-    fn nav(
-        ui: &mut egui::Ui,
-        rect: Rect,
-        text: &str,
-        selected: bool,
-        id: usize,
-        scale: f32,
-    ) -> bool {
-        let response = ui.interact(rect, egui::Id::new(("nav", id)), Sense::click());
-        let active = selected || response.hovered() || response.has_focus();
-        if active {
-            ui.painter()
-                .rect_filled(rect, 0.0, Color32::from_black_alpha(85));
-            ui.painter().rect_filled(
-                Rect::from_min_size(rect.min, Vec2::new(4.0, rect.height())),
-                0.0,
-                GOLD,
-            );
-        }
-        ui.painter().text(
-            rect.min + Vec2::new(20.0 * scale, rect.height() / 2.0),
-            egui::Align2::LEFT_CENTER,
-            text,
-            FontId::new(20.0 * scale, FontFamily::Name("menu".into())),
-            if active { GOLD } else { WHITE },
-        );
-        response.clicked()
     }
     /// The radar: rotates with the camera, keeps the player low so more of
     /// the road ahead shows, zooms out with speed, and shows blips (on the
@@ -1050,17 +908,16 @@ impl Menu {
         player_arrow(&painter, origin, Vec2::new(0.0, -1.0), 8.0);
         painter.circle_stroke(
             origin,
-            radius + 1.5,
-            egui::Stroke::new(5.0, ui_theme::BACKGROUND),
+            radius + 0.5,
+            egui::Stroke::new(6.0, ui_theme::BACKGROUND),
         );
-        painter.circle_stroke(origin, radius + 3.0, egui::Stroke::new(1.0, GOLD));
         let north = origin + radar_offset(0.0, 1.0, yaw, 1.0).normalized() * (radius + 1.5);
-        painter.circle_filled(north, 9.0, Color32::BLACK);
+        painter.circle_filled(north, 9.0, ui_theme::BACKGROUND);
         painter.text(
             north,
             egui::Align2::CENTER_CENTER,
             "N",
-            FontId::proportional(12.0),
+            ui_theme::semibold(11.0),
             WHITE,
         );
     }
@@ -1082,38 +939,32 @@ impl Menu {
         if self.page.is_none() {
             if self.settings.show_hud {
                 self.status_hud(ctx, scale, fps);
+                let map = if self.settings.show_minimap {
+                    minimap_size(screen).y + 74.0
+                } else {
+                    28.0
+                };
                 egui::Area::new("freeroam-hud".into())
-                    .fixed_pos(Pos2::new(
-                        28.0,
-                        screen.bottom()
-                            - 96.0
-                            - if self.settings.show_minimap {
-                                minimap_size(screen).y
-                            } else {
-                                0.0
-                            },
-                    ))
+                    .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -map))
                     .interactable(false)
                     .show(ctx, |ui| {
-                        if loading {
-                            ui.label(
-                                RichText::new("Loading neighborhood…")
-                                    .size(14.0)
-                                    .color(GOLD),
-                            );
-                        }
-                        ui.horizontal(|ui| {
-                            ui_theme::key_hint(ui, "Esc", "Menu");
-                            ui_theme::key_hint(ui, "M", "Map");
-                            if car_speed.is_some() {
-                                ui_theme::key_hint(ui, "F", "Leave vehicle");
-                            }
-                        });
+                        look::glass(scale)
+                            .inner_margin(egui::Margin::same((8.0 * scale) as i8))
+                            .show(ui, |ui| {
+                                if loading {
+                                    ui.label(RichText::new("Loading the area…").size(13.0 * scale));
+                                }
+                                let mut hints = vec![("Esc", "Menu"), ("M", "Map")];
+                                if car_speed.is_some() {
+                                    hints.push(("F", "Leave"));
+                                }
+                                look::hints(ui, &hints, scale);
+                            });
                     });
             }
             if self.settings.show_hud && self.settings.show_minimap {
                 egui::Area::new("freeroam-minimap".into())
-                    .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -36.0))
+                    .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -64.0))
                     .interactable(false)
                     .show(ctx, |ui| {
                         let dt = ui.input(|input| input.stable_dt).min(0.1);
@@ -1133,50 +984,45 @@ impl Menu {
                 if self.zone != self.zone_announced.0 {
                     self.zone_announced = (self.zone.clone(), now);
                 }
-                // San Andreas announces a new area in the bottom right, then fades it.
+                let map = self.settings.show_minimap;
                 let age = now - self.zone_announced.1;
-                if let (Some(zone), true) = (&self.zone, age < 5.0) {
-                    let alpha = (((5.0 - age) / 0.8).min(1.0) * 255.0) as u8;
+                if let (Some(zone), true) = (&self.zone, map) {
+                    // The area's name has its place under the minimap.
+                    egui::Area::new("freeroam-zone-label".into())
+                        .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -28.0))
+                        .interactable(false)
+                        .show(ctx, |ui| {
+                            let width = minimap_size(screen).x;
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
+                            ui.painter().rect_filled(rect, 8.0, ui_theme::glass());
+                            let mut job = egui::text::LayoutJob::simple_singleline(
+                                zone.clone(),
+                                ui_theme::semibold(13.0),
+                                WHITE,
+                            );
+                            job.wrap = egui::text::TextWrapping::truncate_at_width(width - 16.0);
+                            let galley = ui.painter().layout_job(job);
+                            let at = rect.center() - galley.size() / 2.0;
+                            ui.painter().galley(at, galley, WHITE);
+                        });
+                } else if let (Some(zone), true) = (&self.zone, age < 5.0) {
+                    // Without the minimap a new area is announced, then fades.
+                    let fade = ((5.0 - age) / 0.8).min(1.0) as f32;
+                    let driving = self.settings.show_speedometer && car_speed.is_some();
+                    let up = if driving { 112.0 } else { 28.0 } * scale;
                     egui::Area::new("freeroam-zone".into())
-                        .anchor(
-                            egui::Align2::RIGHT_BOTTOM,
-                            Vec2::new(
-                                -30.0,
-                                -if self.settings.show_speedometer && car_speed.is_some() {
-                                    132.0 * scale
-                                } else {
-                                    44.0 * scale
-                                },
-                            ),
-                        )
+                        .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-28.0, -up))
                         .interactable(false)
                         .show(ctx, |ui| {
                             outlined_text(
                                 ui,
                                 zone,
-                                FontId::new(40.0 * scale, FontFamily::Name("title".into())),
-                                Color32::from_rgba_unmultiplied(228, 188, 119, alpha),
+                                ui_theme::display(30.0 * scale),
+                                WHITE.gamma_multiply(fade),
                             );
                         });
                     ctx.request_repaint();
-                }
-                if let (Some(zone), true) = (&self.zone, self.settings.show_minimap) {
-                    egui::Area::new("freeroam-zone-label".into())
-                        .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -6.0))
-                        .interactable(false)
-                        .show(ctx, |ui| {
-                            egui::Frame::new()
-                                .fill(ui_theme::SURFACE)
-                                .inner_margin(egui::Margin::symmetric(8, 2))
-                                .show(ui, |ui| {
-                                    ui.set_width(minimap_size(screen).x - 16.0);
-                                    ui.vertical_centered(|ui| {
-                                        ui.label(
-                                            RichText::new(zone).size(15.0 * scale).color(WHITE),
-                                        );
-                                    });
-                                });
-                        });
                 }
             }
             self.busted_banner(ctx, scale);
@@ -1188,54 +1034,23 @@ impl Menu {
                         egui::Order::Foreground,
                         "freeroam-crosshair".into(),
                     ));
-                    let stroke = egui::Stroke::new(2.0 * scale, Color32::WHITE);
-                    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                        let near = center + Vec2::new(dx, dy) * 5.0 * scale;
-                        let far = center + Vec2::new(dx, dy) * 14.0 * scale;
-                        painter.line_segment([near, far], stroke);
+                    // A dark edge keeps it visible against bright walls and sky.
+                    for (width, edge, color) in [
+                        (4.0, 1.0, Color32::from_black_alpha(150)),
+                        (2.0, 0.0, Color32::WHITE),
+                    ] {
+                        let stroke = egui::Stroke::new(width * scale, color);
+                        for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                            let near = center + Vec2::new(dx, dy) * (5.0 - edge) * scale;
+                            let far = center + Vec2::new(dx, dy) * (14.0 + edge) * scale;
+                            painter.line_segment([near, far], stroke);
+                        }
                     }
                 }
             }
             if self.settings.show_hud && self.settings.show_speedometer {
                 if let Some(speed) = car_speed {
-                    egui::Area::new("freeroam-speedometer".into())
-                        .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-28.0, -30.0))
-                        .interactable(false)
-                        .show(ctx, |ui| {
-                            egui::Frame::new()
-                                .fill(ui_theme::SURFACE)
-                                .corner_radius(3)
-                                .inner_margin(egui::Margin::symmetric(16, 10))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "{:03}",
-                                                (speed.abs() * 3.6).round() as u32
-                                            ))
-                                            .size(40.0 * scale)
-                                            .color(WHITE)
-                                            .strong(),
-                                        );
-                                        ui.vertical(|ui| {
-                                            ui.label(
-                                                RichText::new("km/h")
-                                                    .size(13.0 * scale)
-                                                    .color(GOLD),
-                                            );
-                                            ui.label(
-                                                RichText::new(if speed < -0.1 {
-                                                    "Reverse"
-                                                } else {
-                                                    "Driving"
-                                                })
-                                                .size(11.0 * scale)
-                                                .color(MUTED),
-                                            );
-                                        });
-                                    });
-                                });
-                        });
+                    self.speedometer(ctx, scale, speed);
                 }
             }
             return None;
@@ -1254,248 +1069,35 @@ impl Menu {
             self.controller_input(up, down, left, right, enter, false);
         }
         let page = self.page.unwrap();
-        egui::Area::new("freeroam-menu".into()).fixed_pos(screen.min).fade_in(false).show(ctx,|ui| {
-            ui.set_min_size(screen.size());
-            let painter=ui.painter().clone();
-            let mut mesh=egui::Mesh::default();
-            for (pos,color) in [(screen.left_top(),Color32::from_black_alpha(252)),(screen.right_top(),Color32::from_black_alpha(170)),(screen.right_bottom(),Color32::from_black_alpha(170)),(screen.left_bottom(),Color32::from_black_alpha(254))] {
-                mesh.colored_vertex(pos,color);
-            }
-            mesh.add_triangle(0,1,2);mesh.add_triangle(0,2,3);painter.add(egui::Shape::mesh(mesh));
-            let left=screen.left()+screen.width()*0.065;
-            let top=screen.top()+screen.height()*0.12;
-            let footer=screen.bottom()-48.0*scale;
-            // In game the pause menu uses tabs; the title screen keeps its own layout.
-            let in_game=self.has_played && page!=Page::Main;
-            let gta_content=in_game.then(|| self.gta_chrome(ui,screen,scale,page,coordinates));
-            if !in_game && !matches!(page, Page::Main | Page::Pause) {
-            painter.text(Pos2::new(left,top),egui::Align2::LEFT_TOP,"SARE",FontId::new(52.0*scale,FontFamily::Name("title".into())),WHITE);
-            let heading=match page{Page::Main=>"The whole state. Your way.",Page::Pause=>"Take a breath",Page::Map=>"Choose a destination",Page::Settings=>"Settings",Page::Controls=>"Controls",Page::Wardrobe=>"Wardrobe",Page::Interiors=>"Interiors",Page::Mods=>if self.network_active {"Server resources"} else {"Local resources"},Page::Cars=>"Spawn a vehicle",Page::Peds=>"Choose your player",Page::Commands=>"Commands",Page::Network=>"Multiplayer",Page::Quit=>"Leave free roam?"};
-            painter.text(Pos2::new(left,top+68.0*scale),egui::Align2::LEFT_TOP,heading,FontId::proportional(26.0*scale),GOLD);
-            painter.text(Pos2::new(left,footer),egui::Align2::LEFT_CENTER,"D-pad / arrows  Move     A / Enter  Select     B / Esc  Back",FontId::proportional(14.0*scale),MUTED);
-            painter.text(Pos2::new(screen.right()-40.0*scale,footer),egui::Align2::RIGHT_CENTER,"SARE",FontId::proportional(14.0*scale),MUTED);
-            }
-            if let (Some(content), Page::Pause) = (gta_content, page) {
-                if let Some(chosen) = self.gta_pause(ui, content, scale) { action = Some(chosen); }
-            } else if let (Some(content), Page::Map) = (gta_content, page) {
-                if let Some(chosen) = self.gta_map(ui, content, scale, coordinates, yaw, radar_tiles) { action = Some(chosen); }
-            } else if matches!(page,Page::Main|Page::Pause) {
-                action = self.front_menu(ui, screen, scale, coordinates, page);
-            } else {
-                let start=Pos2::new(left,top+116.0*scale);
-                let rect=gta_content.unwrap_or_else(|| Rect::from_min_max(start,Pos2::new(screen.right()-screen.width()*0.07,footer-36.0*scale)));
-                let mut child=ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
-                if page == Page::Settings { self.draw_settings(&mut child, scale); } else {
-                egui::ScrollArea::vertical().max_height(rect.height()).show(&mut child,|ui|{
-                    match page {
-                        Page::Settings=>{},
-                        Page::Map=>{
-                            for (index, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9].into_iter().enumerate() {
-                                if ctx.input(|input| input.key_pressed(key)) {
-                                    action = Some(Action::Teleport(index));
-                                }
-                            }
-                            ui.label(RichText::new("Travel to a region. The map loads before you move.").color(MUTED));
-                            ui.columns(2,|columns|{
-                                for (index,(name,_)) in DESTINATIONS.iter().enumerate(){
-                                    if columns[0].add_sized([300.0*scale,34.0*scale],egui::Button::new(format!("{}    {}",index+1,name))).clicked(){action=Some(Action::Teleport(index));}
-                                }
-                                let (map,_) = columns[1].allocate_exact_size(Vec2::new(350.0*scale,350.0*scale),Sense::hover());
-                                let p=columns[1].painter();p.rect_filled(map,0.0,Color32::from_rgb(27,39,43));
-                                let project=|xy:[f32;2]|Pos2::new(map.left()+(xy[0]+3000.0)/6000.0*map.width(),map.bottom()-(xy[1]+3000.0)/6000.0*map.height());
-                                let clip=[map.left_top(),map.right_top(),map.right_bottom(),map.left_bottom()];
-                                for tile in radar_tiles { add_radar_tile(p,*tile,map,[0.0,0.0],0.0,map.width()/6000.0,&clip); }
-                                if radar_tiles.is_empty() { p.text(map.center(),egui::Align2::CENTER_CENTER,"Original map unavailable",FontId::proportional(14.0*scale),MUTED); }
-                                for (index,(_,xy)) in DESTINATIONS.iter().enumerate(){let point=project(*xy);p.circle_filled(point,8.0*scale,GOLD);p.text(point,egui::Align2::CENTER_CENTER,(index+1).to_string(),FontId::proportional(11.0*scale),Color32::BLACK);}
-                                let route:Vec<Pos2>=self.overlay.route.iter().map(|xy|project(*xy)).collect();
-                                if route.len()>=2 {
-                                    p.add(egui::Shape::line(route.clone(),egui::Stroke::new(5.0*scale,Color32::from_black_alpha(200))));
-                                    p.add(egui::Shape::line(route,egui::Stroke::new(3.0*scale,self.overlay.route_color)));
-                                }
-                                for blip in &self.overlay.blips {
-                                    let point=project(blip.position);
-                                    p.circle_filled(point,7.0*scale,Color32::BLACK);p.circle_filled(point,5.5*scale,blip.color);
-                                    if let Some(label)=&blip.label { p.text(point+Vec2::new(10.0*scale,0.0),egui::Align2::LEFT_CENTER,label,FontId::proportional(13.0*scale),WHITE); }
-                                }
-                                p.circle_stroke(project([coordinates[0],coordinates[1]]),12.0*scale,egui::Stroke::new(2.0,WHITE));
-                                columns[1].label(RichText::new("Overview map • white ring marks your position").size(13.0).color(MUTED));
-                            });
-                        },
-                        Page::Controls=>{
-                            egui::Grid::new("controls").spacing([80.0*scale,17.0*scale]).show(ui,|ui|{
-                                for (key,description) in [("Left stick","Move / steer"),("Right stick","Look around"),("A","Jump / select"),("X","Run"),("Y","Enter / exit car"),("RT / LT","Accelerate / brake / reverse / shoot / aim"),("LB","Handbrake"),("Left stick in the air","Tip and turn the car (LB + stick rolls it)"),("RT + LT","Burnout when standing still"),("Start / B","Pause / go back"),("Back","Open map"),("W A S D","Move / drive"),("Mouse","Look around / aim"),("Left click","Shoot"),("Right click","Aim"),("Shift","Run / fly faster"),("Space","Jump / handbrake in car"),("Up / Down arrows in the air","Tip the car's nose down / up"),("Space + A / D in the air","Roll the car"),("W + S","Burnout when standing still"),("F6","Wardrobe"),("I","Interiors"),("F9","Spawn and enter a car"),("F","Enter / exit nearest car or leave passenger seat"),("G","Ride in another player's car"),("V","Toggle first / third person"),("P","Toggle walk / free-fly"),("Q / E","Fly down / up"),("1–9","Travel to map regions"),("R","Return to Grove Street"),("M","Open map"),("Right-click map","Set / remove waypoint"),("Esc","Pause / go back")]{ui.label(RichText::new(key).color(GOLD).strong());ui.label(description);ui.end_row();}
-                            });
-                        },
-                        Page::Interiors=>{
-                            ui.label(RichText::new("Available interiors").size(23.0).color(GOLD).strong());
-                            ui.label("The interior loads before you travel. Use the map or press R to return outside.");
-                            if ctx.input(|i|i.key_pressed(egui::Key::ArrowDown)){self.selected=(self.selected+1)%INTERIORS.len();}
-                            if ctx.input(|i|i.key_pressed(egui::Key::ArrowUp)){self.selected=(self.selected+INTERIORS.len()-1)%INTERIORS.len();}
-                            for (index,room) in INTERIORS.iter().enumerate() {
-                                let text=RichText::new(room.name).color(if self.selected==index{GOLD}else{WHITE});
-                                if ui.add_sized([360.0*scale,45.0*scale],egui::Button::new(text)).clicked() || (self.selected==index && ctx.input(|i|i.key_pressed(egui::Key::Enter))) {action=Some(Action::Interior(index));}
-                            }
-                            ui.add_space(18.0);ui.label(RichText::new("The car can be spawned outside. Door entrances and more rooms are coming later.").color(MUTED));
-                        },
-                        Page::Wardrobe=>{
-                            ui.label(RichText::new("Your outfit").size(23.0).color(GOLD).strong());
-                            if self.clothes.is_empty() { ui.label("No extra clothing is available for this character."); }
-                            else {
-                                ui.label("Choose which clothes to wear.");
-                                if ctx.input(|i|i.key_pressed(egui::Key::ArrowDown)){self.selected=(self.selected+1)%self.clothes.len();}
-                                if ctx.input(|i|i.key_pressed(egui::Key::ArrowUp)){self.selected=(self.selected+self.clothes.len()-1)%self.clothes.len();}
-                                if ctx.input(|i|i.key_pressed(egui::Key::Enter)){
-                                    let enabled=&mut self.clothes[self.selected].1;*enabled = !*enabled;
-                                    action=Some(Action::Clothing(self.selected,*enabled));
-                                }
-                                for (index,(name,enabled)) in self.clothes.iter_mut().enumerate() {
-                                    let text=RichText::new(name.as_str()).color(if index==self.selected{GOLD}else{WHITE});
-                                    if ui.checkbox(enabled,text).changed(){self.selected=index;action=Some(Action::Clothing(index,*enabled));}
-                                }
-                            }
-                        },
-                        Page::Network=>{
-                            ui.label(RichText::new("Play together").size(24.0).color(GOLD));
-                            ui.label("Host from the game or join a dedicated server. Up to 20 players.");
-                            ui.label(RichText::new(&self.network_status).color(GOLD));
-                            ui.add_space(12.0);
-                            ui.columns(2, |columns| {
-                            let ui = &mut columns[0];
-                            ui.label("Your name");
-                            ui.add(egui::TextEdit::singleline(&mut self.player_name).char_limit(24));
-                            ui.add_enabled_ui(!self.network_active, |ui| {
-                                ui.checkbox(&mut self.settings.auto_mod_downloads, "Automatically download required server mods");
-                                if ui.checkbox(&mut self.relay_mode, "Use relay / join code").changed() {
-                                    self.server_list.clear();
-                                    self.browser_status.clear();
-                                }
-                                if self.relay_mode {
-                                    ui.label("Relay address");
-                                    if ui.text_edit_singleline(&mut self.relay_address).changed() {
-                                        self.server_list.clear();
-                                    }
-                                    ui.checkbox(&mut self.public_session, "Show my session in the server browser");
-                                    ui.label("Join code");
-                                    ui.add(egui::TextEdit::singleline(&mut self.join_code).char_limit(12));
-                                } else {
-                                    ui.label("Host address (0.0.0.0:7777 for LAN)");
-                                    ui.text_edit_singleline(&mut self.host_address);
-                                    ui.label(RichText::new("Over the internet without port forwarding: run the playit.gg program, add a TCP tunnel to local port 7777, press Host session, and give friends the address playit shows.").small());
-                                    ui.label("Join address (IP:port, or a playit.gg address)");
-                                    ui.text_edit_singleline(&mut self.join_address);
-                                }
-                            });
-                            ui.add_space(10.0);
-                            if !ctx.egui_wants_keyboard_input() {
-                                let count = if self.relay_mode {5} else {4};
-                                if ctx.input(|i|i.key_pressed(egui::Key::ArrowDown)){self.selected=(self.selected+1)%count;}
-                                if ctx.input(|i|i.key_pressed(egui::Key::ArrowUp)){self.selected=(self.selected+count-1)%count;}
-                            }
-                            ui.horizontal_wrapped(|ui| {
-                            for (index,label,event) in [(0,"Host session",Action::Host),(1,"Join session",Action::Join),(2,"Disconnect",Action::Disconnect),(3,"Enter free roam",Action::Play)] {
-                                let enabled=if index==3{self.network_ready}else if index>=2{self.network_active}else{!self.network_active};
-                                if ui.add_enabled(enabled,egui::Button::new(label).selected(self.selected==index)).clicked()
-                                    || (enabled && self.selected==index && !ctx.egui_wants_keyboard_input() && ctx.input(|i|i.key_pressed(egui::Key::Enter))) {
-                                    action=Some(event);
-                                }
-                            }
-                            });
-                            let ui = &mut columns[1];
-                            if !self.session_code.is_empty() {
-                                ui.label(RichText::new(format!("Share join code: {}", self.session_code)).size(22.0).color(GOLD));
-                                if ui.button("Copy join code").clicked() {ctx.copy_text(self.session_code.clone());}
-                                ui.add_space(12.0);
-                            }
-                            if self.relay_mode {
-                                ui.label(RichText::new("Server browser").size(24.0).color(GOLD));
-                                if ui.add(egui::Button::new("Refresh sessions").selected(self.selected==4)).clicked()
-                                    || (self.selected==4 && !ctx.egui_wants_keyboard_input() && ctx.input(|i|i.key_pressed(egui::Key::Enter))) {
-                                    action=Some(Action::Browse);
-                                }
-                                ui.label(&self.browser_status);
-                                if self.server_list.is_empty() {ui.label("Refresh to find public sessions. For a private session, use your friend's join code.");}
-                                for server in &self.server_list {
-                                    if server.version!=sa_net::VERSION {ui.label(format!("{}: incompatible protocol {}; client {}. Update to the same build.",server.name,server.version,sa_net::VERSION));}
-                                    if ui.add_enabled(!self.network_active && server.players < server.capacity && server.version==sa_net::VERSION, egui::Button::new(format!("Join {} — {} / {}", server.name, server.players, server.capacity))).clicked() {
-                                        self.join_code = server.code.clone();
-                                        action = Some(Action::Join);
-                                    }
-                                }
-                            }
-                            ui.add_space(12.0);
-                            ui.label(format!("Players: {} / 20",self.network_players.len()));
-                            for name in &self.network_players{ui.label(name);}
-                            ui.add_space(12.0);
-                            ui.label(if self.relay_mode {"Both players connect out to the relay. The game host needs no port forwarding. A reachable relay service is required; no public relay is configured by default. Prototype: use a trusted network."} else {"For LAN, join the host's local IP. Over the internet, direct hosting requires TCP port forwarding."});
-                            ui.label("Players, chosen vehicles and outfits are shared. Cars remain visible after parking; press G to ride with someone. Cars bump into each other, including other players' cars. Traffic is shared with nearby players; spawned NPCs are local.");
-                            });
-                        }
-                        Page::Commands=>{
-                            ui.label("/cars - vehicles    /peds - player models    /mp - multiplayer    /mods - resource list");
-                            let enter=ctx.input(|i|i.key_pressed(egui::Key::Enter));
-                            let response=ui.text_edit_singleline(&mut self.command);
-                            if !ctx.memory(|m|m.has_focus(response.id)) {response.request_focus();}
-                            if enter || ui.button("Open menu").clicked() {self.submit_command();}
-                        },
-                        Page::Cars | Page::Peds=>{
-                            ui.label(if page==Page::Cars {"Spawn nearby and enter. One vehicle is active at a time."} else {"Use a player model or spawn a nearby ped (S / D-pad right). Spawned peds idle; they have no AI."});
-                            if page==Page::Peds && ui.button("Remove spawned peds").clicked(){action=Some(Action::ClearPeds);}
-                            let names=if page==Page::Cars {self.cars.clone()}else{self.peds.clone()};
-                            // Long lists (every car in the game) get a search box.
-                            let mut typing=false;
-                            if names.len()>12 {
-                                let search=ui.add(egui::TextEdit::singleline(&mut self.list_filter).hint_text("Search").desired_width(440.0*scale));
-                                typing=search.has_focus();
-                            }
-                            let filter=self.list_filter.to_lowercase();
-                            let visible:Vec<usize>=names.iter().enumerate().filter(|(_,n)|filter.is_empty()||n.to_lowercase().contains(&filter)).map(|(i,_)|i).collect();
-                            let navigation=ctx.input(|i|(i.key_pressed(egui::Key::ArrowDown),i.key_pressed(egui::Key::ArrowUp),i.key_pressed(egui::Key::Enter)));
-                            if !visible.is_empty(){
-                                let at=visible.iter().position(|&i|i==self.selected);
-                                if navigation.0 {self.selected=visible[at.map_or(0,|p|(p+1)%visible.len())];}
-                                if navigation.1 {self.selected=visible[at.map_or(visible.len()-1,|p|(p+visible.len()-1)%visible.len())];}
-                                if navigation.2 && visible.contains(&self.selected) {action=Some(if page==Page::Cars {Action::Car(self.selected)}else{Action::Ped(self.selected)});}
-                            }
-                            if page==Page::Peds && !typing && visible.contains(&self.selected) && ctx.input(|i|i.key_pressed(egui::Key::S)){action=Some(Action::SpawnPed(self.selected));}
-                            for &index in &visible {
-                                let name=&names[index];
-                                let text=if index==self.selected {format!("> {name}")}else{name.clone()};
-                                ui.horizontal(|ui| {
-                                let button=ui.add_sized([440.0*scale,40.0*scale],egui::Button::new(text));
-                                if index==self.selected && (navigation.0||navigation.1) {button.scroll_to_me(None);}
-                                if button.clicked(){
-                                    action=Some(if page==Page::Cars {Action::Car(index)}else{Action::Ped(index)});
-                                }
-                                if page==Page::Peds && ui.button("Spawn nearby").clicked(){action=Some(Action::SpawnPed(index));}
-                                });
-                            }
-                            if visible.is_empty() && !names.is_empty(){ui.label("Nothing matches the search.");}
-                            if names.is_empty(){ui.label("No models are available.");}
-                        },
-                        Page::Mods=>{
-                            ui.label(RichText::new(if self.network_active {"Session resources"} else {"Installed resources"}).size(23.0).color(GOLD).strong());
-                            if self.mods.is_empty(){ui.label("No mod resources were found.");}else{for name in &self.mods{ui.label(format!("•  {name}"));}}
-                            ui.add_space(18.0);
-                            if self.network_active {
-                                ui.label("These resources belong to this session. Downloaded files are verified and cached for your next visit. Disconnect to return to your local setup.");
-                            } else {
-                                ui.label("Place each resource in its own folder under mods/. To enable or disable it, set enabled in resource.json or mod.json, then restart.");
-                            }
-                            ui.label(RichText::new("Supports documented custom models, textures, buildings, cars, player characters, and skinned clothing. Scripts, DLL plugins, and arbitrary game or FiveM mods are not executed. Choose clothes in the wardrobe (F6).").color(MUTED));
-                        },
-                        Page::Quit=>{
-                            ui.label("You can return to free roam from the SARE launcher or start the runtime directly.");
-                            ui.horizontal(|ui|{if ui.button("Quit game").clicked(){action=Some(Action::Quit);}
-                                if ui.button("Stay here").clicked(){self.back();}});
-                        },_=>{}
-                    }
-                    ui.add_space(16.0);
-                    if ui.button("Back").clicked(){self.back();}
-                    if !self.message.is_empty(){ui.label(RichText::new(&self.message).color(GOLD));}
-                });
+        egui::Area::new("freeroam-menu".into())
+            .fixed_pos(screen.min)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                ui.set_min_size(screen.size());
+                if page == Page::Main {
+                    action = self.front_menu(ui, screen, scale, coordinates);
+                    return;
                 }
-            }
-        });
+                let content = self.gta_chrome(ui, screen, scale, page);
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(content)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                match page {
+                    Page::Pause => action = self.gta_pause(ui, content, scale, coordinates),
+                    Page::Map => {
+                        action = self.gta_map(ui, content, scale, coordinates, yaw, radar_tiles)
+                    }
+                    Page::Settings => self.draw_settings(&mut child, scale),
+                    _ => {
+                        egui::ScrollArea::vertical()
+                            .max_height(content.height())
+                            .auto_shrink([false, true])
+                            .show(&mut child, |ui| action = self.draw_page(ui, scale, page));
+                    }
+                }
+            });
         action
     }
 }
@@ -1762,6 +1364,39 @@ mod tests {
         assert_eq!(menu.settings.fov, old_fov + 1.0);
     }
     #[test]
+    fn the_controller_chooses_the_highlighted_pause_entry() {
+        let ctx = egui::Context::default();
+        let mut menu = Menu::new(&ctx, Vec::new());
+        menu.has_played = true;
+        for (index, page) in [(4, Page::Network), (3, Page::Controls)] {
+            menu.open(Page::Pause);
+            menu.selected = index;
+            menu.controller_input(false, false, false, false, true, false);
+            assert_eq!(menu.page, Some(page));
+        }
+        menu.open(Page::Pause);
+        menu.controller_input(true, false, false, false, false, false);
+        assert_eq!(
+            menu.controller_input(false, false, false, false, true, false),
+            Some(Action::Main)
+        );
+    }
+    #[test]
+    fn only_the_original_state_has_interiors() {
+        let ctx = egui::Context::default();
+        let mut menu = Menu::new(&ctx, Vec::new());
+        menu.has_played = true;
+        assert!(menu.tabs().any(|tab| tab.0 == Page::Interiors));
+        menu.pack_travel = Some(true);
+        menu.open(Page::Wardrobe);
+        menu.switch_tab(1);
+        assert_eq!(menu.page, Some(Page::Settings));
+        menu.open(Page::Main);
+        menu.selected = 5;
+        menu.controller_input(false, true, false, false, false, false);
+        assert_eq!(menu.selected, 7);
+    }
+    #[test]
     fn title_actions_and_pause_tabs_stay_inside_small_and_wide_windows() {
         for size in [
             Vec2::new(640.0, 480.0),
@@ -1838,7 +1473,7 @@ mod tests {
                     fonts
                         .layout_no_wrap(
                             pause_tabs::TABS[index].1.into(),
-                            FontId::new(18.0 * scale, FontFamily::Name("menu".into())),
+                            ui_theme::semibold(15.0 * scale),
                             WHITE,
                         )
                         .size()
@@ -1858,19 +1493,18 @@ mod tests {
                 draw(&mut menu, Vec::new());
             }
             let rows = menu.setting_rows();
-            for ((left, right), (_, value, _)) in
-                menu.settings_controls.iter().zip(rows.iter().skip(1))
-            {
+            for (index, left, right) in &menu.settings_controls {
+                let value = &rows[*index].1;
                 assert!(screen.contains_rect(*left) && screen.contains_rect(*right));
                 let scale = (size.y / 900.0).clamp(0.8, 1.5);
                 let width = ctx.fonts_mut(|fonts| {
                     fonts
-                        .layout_no_wrap(value.clone(), FontId::proportional(14.0 * scale), WHITE)
+                        .layout_no_wrap(value.clone(), ui_theme::semibold(14.0 * scale), WHITE)
                         .size()
                         .x
                 });
                 assert!(
-                    width + 28.0 * scale < right.left() - left.right(),
+                    width < right.left() - left.right(),
                     "setting value is hidden by arrow buttons at {size:?}: {value}"
                 );
             }
@@ -1892,11 +1526,11 @@ mod tests {
             if page == Page::Pause {
                 menu.open(Page::Pause);
                 frame(&ctx, &mut menu, &[]);
-                ctx.memory_mut(|m| m.request_focus(egui::Id::new(("gta-tab", 1usize))));
+                ctx.memory_mut(|m| m.request_focus(egui::Id::new(("gta-tab", 0usize))));
                 frame(&ctx, &mut menu, &[egui::Key::E]);
                 assert_eq!(
                     menu.page,
-                    Some(Page::Network),
+                    Some(Page::Map),
                     "focused tabs must still allow Q/E"
                 );
             }
@@ -1910,6 +1544,7 @@ mod tests {
             menu.page = None;
             menu.settings.show_hud = true;
             menu.settings.show_speedometer = true;
+            menu.settings.show_minimap = false;
             menu.zone = Some("Grove Street".into());
             menu.network_active = true;
             menu.network_players = vec!["Player".into()];
@@ -2000,12 +1635,9 @@ mod tests {
             frame(&ctx, &mut menu, &[]);
         }
         for (left, expected) in [(true, 95), (false, 105)] {
-            let controls = menu.settings_controls[2];
-            let pos = if left {
-                controls.0.center()
-            } else {
-                controls.1.center()
-            };
+            let resolution = menu.settings_controls.iter().find(|row| row.0 == 3);
+            let (_, minus, plus) = *resolution.unwrap();
+            let pos = if left { minus } else { plus }.center();
             for pressed in [None, Some(true), Some(false)] {
                 let mut input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),

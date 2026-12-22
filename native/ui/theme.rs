@@ -1,14 +1,74 @@
 //! Shared SARE interface tokens and original San Andreas-inspired artwork.
-use egui::{Color32, FontId, Pos2, Rect, RichText, Vec2};
+use egui::{Color32, FontFamily, FontId, Pos2, Rect, Vec2};
 
-/// SARE visual identity: midnight surfaces, warm ivory text and muted gold accents.
-pub const BACKGROUND: Color32 = Color32::from_rgb(11, 15, 20);
-pub const SURFACE: Color32 = Color32::from_rgb(26, 31, 38);
-pub const SURFACE_HIGH: Color32 = Color32::from_rgb(46, 53, 64);
-pub const TEXT: Color32 = Color32::from_rgb(245, 233, 200);
-pub const MUTED: Color32 = Color32::from_rgb(166, 169, 173);
-pub const ACCENT: Color32 = Color32::from_rgb(212, 175, 55);
-pub const SUCCESS: Color32 = Color32::from_rgb(143, 203, 160);
+/// SARE visual identity: neutral dark surfaces, plain light text, and gold
+/// only where it means something. The client, the game and Studio share it.
+pub const BACKGROUND: Color32 = Color32::from_rgb(14, 16, 20);
+pub const SURFACE: Color32 = Color32::from_rgb(24, 27, 33);
+pub const SURFACE_HIGH: Color32 = Color32::from_rgb(34, 38, 46);
+pub const HOVER: Color32 = Color32::from_rgb(43, 48, 58);
+pub const BORDER: Color32 = Color32::from_rgb(40, 44, 52);
+pub const TEXT: Color32 = Color32::from_rgb(236, 238, 242);
+pub const MUTED: Color32 = Color32::from_rgb(142, 148, 158);
+pub const ACCENT: Color32 = Color32::from_rgb(232, 182, 72);
+pub const SUCCESS: Color32 = Color32::from_rgb(120, 205, 130);
+
+/// Behind text drawn over the world. The game blends in linear light, where
+/// even a nearly solid dark panel looks clearly see-through.
+pub fn glass() -> Color32 {
+    BACKGROUND.gamma_multiply(0.96)
+}
+
+const SEMIBOLD: &str = "inter-semibold";
+const DISPLAY: &str = "inter-display";
+
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
+}
+pub fn display(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(DISPLAY.into()))
+}
+/// The "SARE" wordmark's font.
+pub fn title(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("title".into()))
+}
+
+/// Inter for text and Archivo Black for the wordmark, both OFL. egui's own
+/// fonts stay behind them for symbols and emoji.
+pub fn fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    for (name, bytes) in [
+        (
+            "inter",
+            &include_bytes!("../crates/launcher/assets/fonts/Inter-Regular.ttf")[..],
+        ),
+        (
+            SEMIBOLD,
+            &include_bytes!("../crates/launcher/assets/fonts/Inter-SemiBold.ttf")[..],
+        ),
+        (
+            DISPLAY,
+            &include_bytes!("../crates/launcher/assets/fonts/InterDisplay-Bold.ttf")[..],
+        ),
+        (
+            "title",
+            &include_bytes!("../crates/runtime/assets/ArchivoBlack-Regular.ttf")[..],
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), egui::FontData::from_static(bytes).into());
+    }
+    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
+    proportional.insert(0, "inter".into());
+    let fallback = proportional.clone();
+    for name in [SEMIBOLD, DISPLAY, "title"] {
+        let mut family = vec![name.to_owned()];
+        family.extend(fallback.iter().cloned());
+        fonts.families.insert(FontFamily::Name(name.into()), family);
+    }
+    fonts
+}
 
 pub fn apply(ctx: &egui::Context) {
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
@@ -31,16 +91,16 @@ pub fn apply(ctx: &egui::Context) {
         &mut style.visuals.widgets.active,
         &mut style.visuals.widgets.open,
     ] {
-        widget.corner_radius = egui::CornerRadius::same(3);
+        widget.corner_radius = egui::CornerRadius::same(6);
         widget.fg_stroke = egui::Stroke::new(1.0, TEXT);
     }
     style.visuals.widgets.inactive.bg_fill = SURFACE_HIGH;
     style.visuals.widgets.inactive.weak_bg_fill = SURFACE;
     style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, SURFACE_HIGH);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(58, 57, 43);
-    style.visuals.widgets.hovered.weak_bg_fill = SURFACE_HIGH;
+    style.visuals.widgets.hovered.bg_fill = HOVER;
+    style.visuals.widgets.hovered.weak_bg_fill = HOVER;
     style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(73, 59, 39);
+    style.visuals.widgets.active.bg_fill = Color32::from_rgb(52, 58, 70);
     style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.5, ACCENT);
     style.spacing.item_spacing = Vec2::new(10.0, 9.0);
     style.spacing.button_padding = Vec2::new(13.0, 8.0);
@@ -56,22 +116,6 @@ pub fn apply(ctx: &egui::Context) {
     }
     ctx.set_theme(egui::Theme::Dark);
     ctx.set_style_of(egui::Theme::Dark, style);
-}
-
-/// Compact keyboard/controller hints, styled like a small in-game control legend.
-pub fn key_hint(ui: &mut egui::Ui, key: &str, label: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        egui::Frame::new()
-            .fill(SURFACE_HIGH)
-            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(66, 69, 67)))
-            .corner_radius(3)
-            .inner_margin(egui::Margin::symmetric(6, 3))
-            .show(ui, |ui| {
-                ui.label(RichText::new(key).size(11.0).color(TEXT).strong());
-            });
-        ui.label(RichText::new(label).size(12.0).color(MUTED));
-    });
 }
 
 /// Original static artwork: a dusk sky, distant hills and a restrained city silhouette.

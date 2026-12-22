@@ -1266,9 +1266,8 @@ impl State {
                 egui::TextWrapMode::Extend
             };
             egui::Frame::new()
-                .fill(ui_theme::BACKGROUND.gamma_multiply(0.85))
-                .stroke(egui::Stroke::new(1.0, ui_theme::ACCENT.gamma_multiply(0.6)))
-                .corner_radius(6.0)
+                .fill(ui_theme::glass())
+                .corner_radius(10.0)
                 .inner_margin(egui::Margin::symmetric(16, 10))
                 .show(ui, |ui| ui.add(egui::Label::new(text).wrap_mode(wrap)));
         };
@@ -1302,9 +1301,8 @@ impl State {
                 .fade_in(false)
                 .show(ctx, |ui| {
                     egui::Frame::new()
-                        .fill(ui_theme::BACKGROUND.gamma_multiply(0.75))
-                        .stroke(egui::Stroke::new(1.0, ui_theme::ACCENT.gamma_multiply(0.4)))
-                        .corner_radius(6.0)
+                        .fill(ui_theme::glass())
+                        .corner_radius(10.0)
                         .inner_margin(egui::Margin::symmetric(14, 10))
                         .show(ui, |ui| {
                             ui.set_max_width(420.0 * scale);

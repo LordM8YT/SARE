@@ -1815,7 +1815,7 @@ fn status_bar(build: &mut BuildMode, ui: &mut Ui) {
                     Level::Error => ERROR,
                 };
                 if last.at.elapsed().as_secs() < 8 {
-                    ui.label(RichText::new(&last.text).color(color));
+                    ui.add(egui::Label::new(RichText::new(&last.text).color(color)).truncate());
                 }
             }
         });
@@ -4638,8 +4638,9 @@ pub fn playtest_overlay(build: &mut BuildMode, root: &mut Ui) {
         .anchor(egui::Align2::CENTER_TOP, [0.0, 10.0])
         .show(root.ctx(), |ui| {
             compact(ui);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             egui::Frame::popup(ui.style())
-                .fill(BACKGROUND.gamma_multiply(0.9))
+                .fill(crate::ui_theme::glass())
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("▶ Playtest").color(SUCCESS).strong());

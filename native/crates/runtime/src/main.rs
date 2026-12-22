@@ -3539,6 +3539,13 @@ impl App {
         if state.menu.page.is_some() {
             let back = input.menu_back && !previous.menu_back;
             let menu_before = state.menu.sound_position();
+            if state.menu.page != Some(menu::Page::Main) {
+                if input.menu_previous_tab && !previous.menu_previous_tab {
+                    state.menu.switch_tab(-1);
+                } else if input.menu_next_tab && !previous.menu_next_tab {
+                    state.menu.switch_tab(1);
+                }
+            }
             let action = state.menu.controller_input(
                 input.menu_up && !previous.menu_up,
                 input.menu_down && !previous.menu_down,

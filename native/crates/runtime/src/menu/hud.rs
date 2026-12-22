@@ -1,166 +1,141 @@
-//! A single top-right status group prevents the clock, ammo and session overlapping.
+//! What you see while playing: the status card, speed, and the banners.
 use super::*;
+use ui_theme::semibold;
+
+const HEALTH: Color32 = Color32::from_rgb(226, 88, 82);
 
 impl Menu {
+    /// Everything about you and your session in one card at the top right.
     pub(super) fn status_hud(&self, ctx: &egui::Context, scale: f32, fps: f32) {
         egui::Area::new("sare-status".into())
             .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-28.0, 26.0))
             .interactable(false)
             .show(ctx, |ui| {
-                let card = egui::Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(
-                        ui_theme::SURFACE.r(),
-                        ui_theme::SURFACE.g(),
-                        ui_theme::SURFACE.b(),
-                        236,
-                    ))
-                    .stroke(egui::Stroke::new(1.0, ui_theme::SURFACE_HIGH))
-                    .corner_radius(8)
-                    .shadow(egui::Shadow {
-                        offset: [0, 4],
-                        blur: 14,
-                        spread: 0,
-                        color: Color32::from_black_alpha(110),
-                    })
-                    .inner_margin(egui::Margin {
-                        left: 16,
-                        right: 12,
-                        top: 10,
-                        bottom: 10,
-                    })
-                    .show(ui, |ui| {
-                        ui.set_width(210.0 * scale);
-                        ui.spacing_mut().item_spacing.y = 5.0;
+                look::glass(scale).show(ui, |ui| {
+                    ui.set_width(190.0 * scale);
+                    ui.spacing_mut().item_spacing.y = 7.0 * scale;
+                    ui.spacing_mut().interact_size.y = 0.0;
+                    let small = |text: String| RichText::new(text).size(13.0 * scale);
+                    // One line with something at each end.
+                    let line = |ui: &mut egui::Ui, left: RichText, right: RichText| {
                         ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("{:02}:{:02}", self.clock.0, self.clock.1))
-                                    .size(28.0 * scale)
-                                    .color(WHITE)
-                                    .strong(),
-                            );
+                            ui.label(left);
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        RichText::new(if self.network_active {
-                                            "Online"
-                                        } else {
-                                            "Free roam"
-                                        })
-                                        .size(12.0 * scale)
-                                        .color(
-                                            if self.network_active {
-                                                ui_theme::SUCCESS
-                                            } else {
-                                                MUTED
-                                            },
-                                        ),
-                                    );
-                                },
+                                |ui| ui.label(right),
                             );
                         });
+                    };
+                    let session = if self.network_active {
+                        small(format!("{} online", self.network_players.len()))
+                            .color(ui_theme::SUCCESS)
+                    } else if self.settings.show_fps {
+                        small(format!("{fps:.0} FPS")).color(MUTED)
+                    } else {
+                        small(String::new())
+                    };
+                    let clock = format!("{:02}:{:02}", self.clock.0, self.clock.1);
+                    line(
+                        ui,
+                        RichText::new(clock)
+                            .font(semibold(20.0 * scale))
+                            .color(WHITE),
+                        session,
+                    );
+                    if self.network_active {
+                        let mut status = self.network_status.clone();
                         if self.settings.show_fps {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("FPS").size(11.0 * scale).color(MUTED));
-                                ui.label(
-                                    RichText::new(format!("{fps:.0}"))
-                                        .size(15.0 * scale)
-                                        .color(if fps >= 60.0 { ui_theme::SUCCESS } else { GOLD })
-                                        .strong(),
-                                );
-                            });
+                            status += &format!(" | {fps:.0} FPS");
                         }
-                        if self.wanted.0 > 0 {
-                            let blink = ctx.input(|input| input.time * 3.0).fract() < 0.5;
-                            wanted_stars(ui, self.wanted.0, self.wanted.1 && blink, scale);
-                            if self.wanted.1 {
-                                ctx.request_repaint();
-                            }
+                        ui.label(small(status).color(MUTED));
+                    }
+                    if self.wanted.0 > 0 {
+                        let blink = ctx.input(|input| input.time * 3.0).fract() < 0.5;
+                        wanted_stars(ui, self.wanted.0, self.wanted.1 && blink, scale);
+                        if self.wanted.1 {
+                            ctx.request_repaint();
                         }
-                        if let Some((health, max, dead)) = self.health_hud {
-                            ui.separator();
-                            if dead {
-                                ui.label(
-                                    RichText::new("WASTED")
-                                        .size(27.0 * scale)
-                                        .color(egui::Color32::from_rgb(220, 60, 60))
-                                        .strong(),
-                                );
-                                ui.label(
-                                    RichText::new("Respawning…").size(12.0 * scale).color(MUTED),
-                                );
-                            } else {
-                                ui.label(
-                                    RichText::new(format!("Health {health:.0}"))
-                                        .size(13.0 * scale)
-                                        .color(WHITE),
-                                );
-                                ui.add(
-                                    egui::ProgressBar::new((health / max.max(1.0)).clamp(0.0, 1.0))
-                                        .desired_width(140.0 * scale)
-                                        .fill(egui::Color32::from_rgb(200, 60, 60)),
-                                );
-                            }
-                        }
-                        if let Some((name, loaded, spare, _, reloading)) = &self.weapon_hud {
-                            ui.separator();
-                            ui.label(RichText::new(name).size(15.0 * scale).color(WHITE));
-                            // Fists and melee weapons have no ammunition to count.
-                            if *loaded > 0 || *spare > 0 || *reloading {
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(format!("{loaded:02}"))
-                                            .size(27.0 * scale)
-                                            .color(GOLD)
-                                            .strong(),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!("/ {spare}"))
-                                            .size(15.0 * scale)
-                                            .color(MUTED),
-                                    );
-                                });
-                            }
-                            if *reloading {
-                                ui.label(
-                                    RichText::new("Reloading…").size(12.0 * scale).color(GOLD),
-                                );
-                            }
-                        }
-                        if self.network_active {
-                            ui.separator();
+                    }
+                    match self.health_hud {
+                        Some((_, _, true)) => {
                             ui.label(
-                                RichText::new(match self.network_players.len() {
-                                    1 => "1 player online".to_string(),
-                                    n => format!("{n} players online"),
-                                })
-                                .size(13.0 * scale)
-                                .color(ui_theme::SUCCESS),
+                                RichText::new("WASTED")
+                                    .font(semibold(22.0 * scale))
+                                    .color(HEALTH),
                             );
-                            ui.label(
-                                RichText::new(&self.network_status)
-                                    .size(12.0 * scale)
-                                    .color(MUTED),
-                            );
-                            if !self.ride_status.is_empty() {
-                                ui.label(
-                                    RichText::new(&self.ride_status)
-                                        .size(12.0 * scale)
-                                        .color(GOLD),
-                                );
-                            }
+                            ui.label(small("Respawning…".into()).color(MUTED));
                         }
-                    });
-                // A gold strip down the left edge, like the script UI cards.
-                let rect = card.response.rect;
-                ui.painter().rect_filled(
-                    Rect::from_min_max(
-                        rect.left_top() + Vec2::new(0.0, 6.0),
-                        Pos2::new(rect.left() + 3.5, rect.bottom() - 6.0),
-                    ),
-                    2.0,
-                    GOLD,
-                );
+                        Some((health, max, false)) => {
+                            line(
+                                ui,
+                                small("Health".into()).color(MUTED),
+                                small(format!("{health:.0}")).color(WHITE),
+                            );
+                            let size = Vec2::new(ui.available_width(), 6.0 * scale);
+                            let (bar, _) = ui.allocate_exact_size(size, Sense::hover());
+                            let mut filled = bar;
+                            filled.set_width(bar.width() * (health / max.max(1.0)).clamp(0.0, 1.0));
+                            let round = bar.height() / 2.0;
+                            ui.painter()
+                                .rect_filled(bar, round, Color32::from_white_alpha(38));
+                            ui.painter().rect_filled(filled, round, HEALTH);
+                        }
+                        None => {}
+                    }
+                    if let Some((name, loaded, spare, _, reloading)) = &self.weapon_hud {
+                        // Fists and melee weapons have no ammunition to count.
+                        let ammo = if *reloading {
+                            small("Reloading…".into()).color(GOLD)
+                        } else if *loaded > 0 || *spare > 0 {
+                            RichText::new(format!("{loaded} / {spare}"))
+                                .font(semibold(17.0 * scale))
+                                .color(WHITE)
+                        } else {
+                            small(String::new())
+                        };
+                        line(ui, small(name.clone()).color(MUTED), ammo);
+                    }
+                    if self.network_active && !self.ride_status.is_empty() {
+                        ui.label(small(self.ride_status.clone()).color(GOLD));
+                    }
+                });
+            });
+    }
+
+    /// The speed at the bottom right, in a card that keeps its width.
+    pub(super) fn speedometer(&self, ctx: &egui::Context, scale: f32, speed: f32) {
+        egui::Area::new("freeroam-speedometer".into())
+            .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-28.0, -28.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                look::glass(scale).show(ui, |ui| {
+                    let size = Vec2::new(118.0, 42.0) * scale;
+                    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                    let unit = rect.right() - 40.0 * scale;
+                    ui.painter().text(
+                        Pos2::new(unit - 8.0 * scale, rect.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("{:.0}", speed.abs() * 3.6),
+                        ui_theme::display(38.0 * scale),
+                        WHITE,
+                    );
+                    ui.painter().text(
+                        Pos2::new(unit, rect.bottom() - 6.0 * scale),
+                        egui::Align2::LEFT_BOTTOM,
+                        "km/h",
+                        FontId::proportional(13.0 * scale),
+                        MUTED,
+                    );
+                    if speed < -0.1 {
+                        ui.painter().text(
+                            Pos2::new(unit, rect.top() + 4.0 * scale),
+                            egui::Align2::LEFT_TOP,
+                            "R",
+                            semibold(14.0 * scale),
+                            GOLD,
+                        );
+                    }
+                });
             });
     }
 
@@ -223,8 +198,8 @@ impl Menu {
                 outlined_text(
                     ui,
                     "BUSTED",
-                    FontId::new(76.0 * scale, FontFamily::Name("title".into())),
-                    Color32::from_rgba_unmultiplied(212, 175, 55, (255.0 * fade) as u8),
+                    ui_theme::title(76.0 * scale),
+                    GOLD.gamma_multiply(fade),
                 );
             });
         ctx.request_repaint();
