@@ -235,21 +235,18 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
     }
     let info = build.doc.info.clone();
     let mut action = None;
-    egui::Window::new("Publish to Discover")
-        .collapsible(false)
-        .resizable(false)
-        .default_width(460.0)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.label(
+    let dismissed = super::panels::dialog(ctx, "Publish to Discover", 460.0, |ui| {
+        ui.label(
                 RichText::new(
                     "Everyone with SARE Client can find and play your world under Discover. Your SARE ID (the same as for Friends) owns it: only this PC can update or unpublish it.",
                 )
                 .small()
                 .color(MUTED),
             );
-            ui.add_space(4.0);
-            egui::Grid::new("discover-info").num_columns(2).show(ui, |ui| {
+        ui.add_space(4.0);
+        egui::Grid::new("discover-info")
+            .num_columns(2)
+            .show(ui, |ui| {
                 ui.label("Name");
                 ui.label(RichText::new(&info.name).strong());
                 ui.end_row();
@@ -257,36 +254,43 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
                 ui.label(&info.version);
                 ui.end_row();
                 ui.label("Author");
-                ui.label(if info.author.is_empty() { "(not set)" } else { &info.author });
+                ui.label(if info.author.is_empty() {
+                    "(not set)"
+                } else {
+                    &info.author
+                });
                 ui.end_row();
                 ui.label("Licence");
                 ui.label(&info.license);
                 ui.end_row();
             });
-            ui.label("Tags");
-            ui.add_enabled(
-                !busy,
-                egui::TextEdit::singleline(&mut dialog.tags)
-                    .hint_text("racing, roleplay, parkour")
-                    .char_limit(120),
-            )
-            .on_hover_text("Up to five words players can search for, separated by commas");
-            ui.label(
+        ui.label("Tags");
+        ui.add_enabled(
+            !busy,
+            egui::TextEdit::singleline(&mut dialog.tags)
+                .hint_text("racing, roleplay, parkour")
+                .char_limit(120),
+        )
+        .on_hover_text("Up to five words players can search for, separated by commas");
+        ui.label(
                 RichText::new(
-                    "Name, description, author, version and licence come from World settings and Workspace › Sharing. The cover comes from 📷 Use this view as cover.",
+                    "Name, description, author, version and licence come from World settings and Workspace › Sharing. The cover comes from Use this view as cover.",
                 )
                 .small()
                 .color(MUTED),
             );
-            if let Some(version) = &dialog.published {
-                let text = if *version == info.version {
-                    format!("Version {version} is in Discover. Raise the version in Sharing to publish an update.")
-                } else {
-                    format!("Version {version} is in Discover; publishing sends {} as an update.", info.version)
-                };
-                ui.label(RichText::new(text).color(SUCCESS));
-            }
-            egui::CollapsingHeader::new("💰 Get paid")
+        if let Some(version) = &dialog.published {
+            let text = if *version == info.version {
+                format!("Version {version} is in Discover. Raise the version in Sharing to publish an update.")
+            } else {
+                format!(
+                    "Version {version} is in Discover; publishing sends {} as an update.",
+                    info.version
+                )
+            };
+            ui.label(RichText::new(text).color(SUCCESS));
+        }
+        egui::CollapsingHeader::new("Get paid")
                 .default_open(false)
                 .show(ui, |ui| {
                     ui.label(
@@ -317,7 +321,7 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
                     });
                     match dialog.paid_ready {
                         Some(true) => {
-                            ui.label(RichText::new("✔ Ready for payouts").color(SUCCESS));
+                            ui.label(RichText::new("Ready for payouts").color(SUCCESS));
                         }
                         Some(false) => {
                             ui.label(
@@ -335,49 +339,54 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
                         action = Some(Action::GetPaid);
                     }
                 });
-            if !dialog.warnings.is_empty() {
-                section(ui, "Before you publish");
-                for warning in &dialog.warnings {
-                    ui.label(RichText::new(format!("• {warning}")).color(WARNING));
-                }
+        if !dialog.warnings.is_empty() {
+            section(ui, "Before you publish");
+            for warning in &dialog.warnings {
+                ui.label(RichText::new(format!("• {warning}")).color(WARNING));
             }
-            match &dialog.result {
-                Some(Ok(text)) => {
-                    ui.label(RichText::new(text).color(SUCCESS));
-                }
-                Some(Err(error)) => {
-                    ui.label(RichText::new(error).color(ERROR));
-                }
-                None => {}
+        }
+        match &dialog.result {
+            Some(Ok(text)) => {
+                ui.label(RichText::new(text).color(SUCCESS));
             }
-            if busy {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Working… The directory can take half a minute to wake up.");
-                });
+            Some(Err(error)) => {
+                ui.label(RichText::new(error).color(ERROR));
             }
-            ui.add_space(4.0);
+            None => {}
+        }
+        if busy {
             ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!busy, egui::Button::new("🌍 Publish"))
-                    .on_hover_text("Save, pack and send the world to Discover")
-                    .clicked()
-                {
-                    action = Some(Action::Publish);
-                }
-                if dialog.published.is_some()
-                    && ui
-                        .add_enabled(!busy, egui::Button::new("Unpublish"))
-                        .on_hover_text("Take the world out of Discover; players who installed it keep their copy")
-                        .clicked()
-                {
-                    action = Some(Action::Unpublish);
-                }
-                if ui.add_enabled(!busy, egui::Button::new("Close")).clicked() {
-                    action = Some(Action::Close);
-                }
+                ui.spinner();
+                ui.label("Working… The directory can take half a minute to wake up.");
             });
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!busy, egui::Button::new("Publish"))
+                .on_hover_text("Save, pack and send the world to Discover")
+                .clicked()
+            {
+                action = Some(Action::Publish);
+            }
+            if dialog.published.is_some()
+                && ui
+                    .add_enabled(!busy, egui::Button::new("Unpublish"))
+                    .on_hover_text(
+                        "Take the world out of Discover; players who installed it keep their copy",
+                    )
+                    .clicked()
+            {
+                action = Some(Action::Unpublish);
+            }
+            if ui.add_enabled(!busy, egui::Button::new("Close")).clicked() {
+                action = Some(Action::Close);
+            }
         });
+    });
+    if dismissed && !busy {
+        action = action.or(Some(Action::Close));
+    }
     match action {
         Some(Action::Publish) => build.publish_to_discover(),
         Some(Action::Unpublish) => build.unpublish_from_discover(),
