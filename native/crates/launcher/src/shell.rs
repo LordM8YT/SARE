@@ -26,6 +26,8 @@ pub mod palette {
     pub const MUTED: Color32 = Color32::from_rgb(142, 148, 158);
     /// SARE gold, used sparingly: the primary action and the active page.
     pub const ACCENT: Color32 = Color32::from_rgb(232, 182, 72);
+    pub const SUCCESS: Color32 = Color32::from_rgb(120, 205, 130);
+    pub const DANGER: Color32 = Color32::from_rgb(238, 128, 108);
 }
 
 const SEMIBOLD: &str = "inter-semibold";
@@ -376,7 +378,7 @@ pub fn avatar(painter: &egui::Painter, center: egui::Pos2, radius: f32, name: &s
 }
 
 /// A stable colour per name, so covers stay the same between runs.
-fn tint(seed: &str, value: f32, saturation: f32) -> Color32 {
+pub fn tint(seed: &str, value: f32, saturation: f32) -> Color32 {
     let hash = seed.bytes().fold(2166136261u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(16777619)
     });
@@ -501,6 +503,7 @@ pub fn cover(
     if experience.kind == Kind::SanAndreas && hero.is_none() {
         // Original artwork; nothing from the game is shown before launch.
         crate::artwork::background(ui, rect, None);
+        round_corners(ui.painter(), rect, 10., BACKGROUND);
         return;
     }
     let (texture, own) = match hero.filter(|_| experience.kind == Kind::SanAndreas) {
@@ -529,6 +532,30 @@ pub fn cover(
             icon_font(rect.height() * 0.38, false),
             Color32::from_white_alpha(70),
         );
+    }
+}
+
+/// Cover the four corners of a square-edged painting with `color`, so it
+/// looks rounded like the textured covers next to it.
+fn round_corners(painter: &egui::Painter, rect: egui::Rect, radius: f32, color: Color32) {
+    for (corner, x, y) in [
+        (rect.left_top(), 1., 1.),
+        (rect.right_top(), -1., 1.),
+        (rect.right_bottom(), -1., -1.),
+        (rect.left_bottom(), 1., -1.),
+    ] {
+        let center = corner + egui::vec2(x, y) * radius;
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(corner, color);
+        for step in 0..=8u32 {
+            let angle = std::f32::consts::FRAC_PI_2 * step as f32 / 8.;
+            let out = egui::vec2(-x * angle.cos(), -y * angle.sin());
+            mesh.colored_vertex(center + out * radius, color);
+            if step > 0 {
+                mesh.add_triangle(0, step, step + 1);
+            }
+        }
+        painter.add(mesh);
     }
 }
 
@@ -652,25 +679,28 @@ pub enum RowAction {
 }
 
 /// One row of tiles under a heading, like a shelf. Shows what fits and a
-/// "See all" link when there is more.
+/// "See all" link when there is more, or `link` whenever it is given.
 pub fn shelf(
     ui: &mut egui::Ui,
     heading: &str,
     list: &[&Experience],
     covers: &mut Covers,
     hero: Option<&egui::TextureHandle>,
+    link: Option<&str>,
 ) -> Option<RowAction> {
     let (columns, width) = columns(ui.available_width(), TILE, GAP);
     let mut action = None;
     ui.add_space(14.);
     ui.horizontal(|ui| {
         ui.label(RichText::new(heading).font(semibold(18.)).color(TEXT));
-        if list.len() > columns {
+        if link.is_some() || list.len() > columns {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(
                         egui::Button::new(
-                            RichText::new("See all").font(semibold(13.5)).color(MUTED),
+                            RichText::new(link.unwrap_or("See all"))
+                                .font(semibold(13.5))
+                                .color(MUTED),
                         )
                         .frame(false),
                     )
@@ -811,11 +841,297 @@ pub fn icon_button<'a>(glyph: &'a str, label: &'a str) -> egui::Button<'a> {
         .min_size(egui::vec2(0., 42.))
 }
 
-/// A page heading.
+/// The top of every page: the name, an optional line under it and the
+/// page's own buttons on the right (added right to left). One helper, so
+/// the heading sits at the same height on every page.
+pub fn page_header(
+    ui: &mut egui::Ui,
+    text: &str,
+    subtitle: &str,
+    actions: impl FnOnce(&mut egui::Ui),
+) {
+    ui.add_space(8.);
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 42.),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            actions(ui);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(text).font(display(30.)).color(TEXT)).truncate(),
+                );
+            });
+        },
+    );
+    if !subtitle.is_empty() {
+        ui.add_space(-4.);
+        ui.label(RichText::new(subtitle).color(MUTED));
+    }
+    ui.add_space(14.);
+}
+
+/// A page heading without buttons.
 pub fn title(ui: &mut egui::Ui, text: &str) {
+    page_header(ui, text, "", |_| {});
+}
+
+/// Settings-like pages stay this narrow, so a label and its control are
+/// never a whole screen apart.
+pub const READING_WIDTH: f32 = 860.;
+
+/// A card with a heading above it. Rows inside are split by `row_line`.
+pub fn group(ui: &mut egui::Ui, heading: &str, content: impl FnOnce(&mut egui::Ui)) {
+    section(ui, heading);
+    card(ui, content);
+}
+
+/// The plain surface cards, list rows and groups are drawn on.
+pub fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(SURFACE)
+        .corner_radius(10)
+        .inner_margin(egui::Margin::symmetric(20, 14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui);
+        });
+}
+
+/// Hairline between two rows of a group.
+pub fn row_line(ui: &mut egui::Ui) {
     ui.add_space(4.);
-    ui.label(RichText::new(text).font(display(30.)).color(TEXT));
-    ui.add_space(10.);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.), egui::Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        egui::Stroke::new(1., BORDER),
+    );
+    ui.add_space(4.);
+}
+
+/// Label and explanation for a row or a field.
+fn row_text(ui: &mut egui::Ui, label: &str, hint: &str) {
+    ui.spacing_mut().item_spacing.y = 2.;
+    ui.label(RichText::new(label).font(semibold(14.5)).color(TEXT));
+    if !hint.is_empty() {
+        ui.label(RichText::new(hint).size(13.).color(MUTED));
+    }
+}
+
+/// One setting: what it is on the left, its control on the right (added
+/// right to left). Stacked when the window is narrow.
+pub fn setting(ui: &mut egui::Ui, label: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
+    let width = ui.available_width();
+    if width < 520. {
+        ui.scope(|ui| row_text(ui, label, hint));
+        ui.horizontal_wrapped(control);
+        return;
+    }
+    let text_width = width * 0.5;
+    let hint_height = if hint.is_empty() {
+        0.
+    } else {
+        ui.painter()
+            .layout(
+                hint.to_owned(),
+                FontId::proportional(13.),
+                MUTED,
+                text_width,
+            )
+            .size()
+            .y
+            + 2.
+    };
+    let height = (hint_height + 19.).max(36.);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let mut text = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_size(
+                egui::pos2(rect.left(), rect.center().y - (hint_height + 19.) / 2.),
+                egui::vec2(text_width, height),
+            ))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    row_text(&mut text, label, hint);
+    let mut right = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_max(
+                egui::pos2(rect.left() + text_width + 16., rect.top()),
+                rect.max,
+            ))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    control(&mut right);
+}
+
+/// A setting whose control needs the full width, such as a path.
+pub fn field(ui: &mut egui::Ui, label: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
+    ui.scope(|ui| row_text(ui, label, hint));
+    ui.add_space(2.);
+    control(ui);
+}
+
+/// An on/off switch. `label` is what screen readers say.
+pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
+    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(42., 24.), egui::Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let enabled = ui.is_enabled();
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *on, label)
+    });
+    let t = ui.ctx().animate_bool_responsive(response.id, *on);
+    let painter = ui.painter();
+    let track = if *on {
+        ACCENT
+    } else if response.hovered() {
+        Color32::from_rgb(70, 77, 91)
+    } else {
+        Color32::from_rgb(56, 62, 74)
+    };
+    painter.rect_filled(rect, 12, track);
+    painter.circle_filled(
+        egui::pos2(
+            egui::lerp((rect.left() + 12.)..=(rect.right() - 12.), t),
+            rect.center().y,
+        ),
+        9.,
+        if *on { BACKGROUND } else { TEXT },
+    );
+    focus_ring(ui, &response, rect.expand(3.), 14);
+    response
+}
+
+fn focus_ring(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect, radius: u8) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(1.5, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// Pick one of a few: options side by side on one track. Returns the option
+/// clicked. `current` is `None` when none of them applies.
+pub fn segmented(ui: &mut egui::Ui, options: &[&str], current: Option<usize>) -> Option<usize> {
+    let mut picked = None;
+    let (font, pad) = (semibold(13.5), 14.);
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap((*label).to_owned(), font.clone(), TEXT)
+                .size()
+                .x
+                + pad * 2.
+        })
+        .collect();
+    let size = egui::vec2(widths.iter().sum::<f32>() + 6., 36.);
+    let (track, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().rect_filled(track, 9, SURFACE_HIGH);
+    let mut left = track.left() + 3.;
+    for (index, (label, width)) in options.iter().zip(widths).enumerate() {
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(left, track.top() + 3.),
+            egui::vec2(width, track.height() - 6.),
+        );
+        left += width;
+        let response = ui.interact(
+            rect,
+            ui.id().with((track.min.x as i32, *label)),
+            egui::Sense::click(),
+        );
+        let active = current == Some(index);
+        let enabled = ui.is_enabled();
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::RadioButton, enabled, active, *label)
+        });
+        if active {
+            ui.painter().rect_filled(rect, 7, TEXT);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, 7, HOVER);
+        }
+        focus_ring(ui, &response, rect, 7);
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            font.clone(),
+            if active {
+                BACKGROUND
+            } else if response.hovered() {
+                TEXT
+            } else {
+                MUTED
+            },
+        );
+        if response.clicked() {
+            picked = Some(index);
+        }
+    }
+    picked
+}
+
+/// Text in a small box of its own height, whatever the row's height is.
+fn pill(ui: &mut egui::Ui, text: &str, color: Color32, fill: Color32, line: Color32, radius: u8) {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), semibold(12.5), color);
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2((galley.size().x + 16.).max(26.), 24.),
+        egui::Sense::hover(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+    ui.painter().rect(
+        rect,
+        radius,
+        fill,
+        egui::Stroke::new(1., line),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2., galley, color);
+}
+
+/// A key as it looks on a keyboard.
+pub fn keycap(ui: &mut egui::Ui, key: &str) {
+    pill(ui, key, TEXT, SURFACE_HIGH, HOVER, 5);
+}
+
+/// A short status in a coloured pill.
+pub fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
+    pill(
+        ui,
+        text,
+        color,
+        color.gamma_multiply(0.14),
+        Color32::TRANSPARENT,
+        12,
+    );
+}
+
+/// Quiet explaining text.
+pub fn note(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).size(13.).color(MUTED));
+}
+
+/// A download or folder size people can read.
+pub fn size(bytes: u64) -> String {
+    let bytes = bytes as f64;
+    if bytes < 1024. {
+        format!("{bytes} B")
+    } else if bytes < 1048576. {
+        format!("{:.0} KB", bytes / 1024.)
+    } else if bytes < 1073741824. {
+        format!("{:.1} MB", bytes / 1048576.)
+    } else {
+        format!("{:.1} GB", bytes / 1073741824.)
+    }
 }
 
 /// Section heading inside a page.
@@ -857,3 +1173,19 @@ pub fn empty_state(
 }
 
 pub use egui_phosphor::regular as glyph;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sizes_read_naturally() {
+        for (bytes, text) in [
+            (0, "0 B"),
+            (900, "900 B"),
+            (20 * 1024, "20 KB"),
+            (5 * 1048576 + 524288, "5.5 MB"),
+            (3 * 1073741824, "3.0 GB"),
+        ] {
+            assert_eq!(super::size(bytes), text);
+        }
+    }
+}

@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use sa_client::{
     launch::{Launch, Session},
     settings::{Renderer, Settings},
@@ -1048,17 +1048,38 @@ impl Launcher {
         }
     }
     fn resources(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Resources");
-        ui.label(RichText::new("Inspect your mods and downloaded resources.").color(MUTED));
-        ui.horizontal_wrapped(|ui| {
-            for (index, label) in ["Local mods", "Server resources", "Download cache"]
-                .iter()
-                .enumerate()
-            {
-                ui.selectable_value(&mut self.resource_tab, index, *label);
-            }
-        });
-        ui.separator();
+        let (mut inspect, mut open) = (false, false);
+        shell::page_header(
+            ui,
+            "Mods",
+            "Mods on this PC and what SARE downloaded from servers.",
+            |ui| {
+                open = ui
+                    .add(shell::icon_button(
+                        shell::glyph::FOLDER_OPEN,
+                        "Open mods folder",
+                    ))
+                    .on_hover_text("Add a mod by putting its folder here, then Refresh")
+                    .clicked();
+                inspect = ui
+                    .add_enabled(
+                        self.worker.is_none() && self.resource_tab != 1,
+                        shell::icon_button(shell::glyph::ARROWS_CLOCKWISE, "Refresh"),
+                    )
+                    .clicked();
+            },
+        );
+        if open {
+            open_folder(local_mods::root(), &mut self.message);
+        }
+        if let Some(tab) = shell::segmented(
+            ui,
+            &["Local mods", "Server resources", "Download cache"],
+            Some(self.resource_tab),
+        ) {
+            self.resource_tab = tab;
+        }
+        ui.add_space(8.);
         if let Some(error) = &self.resource_error {
             ui.colored_label(
                 ACCENT,
@@ -1068,22 +1089,6 @@ impl Launcher {
                 ui.label(error);
             });
         }
-        let mut inspect = false;
-        ui.horizontal(|ui| {
-            inspect = ui
-                .add_enabled(
-                    self.worker.is_none() && self.resource_tab != 1,
-                    egui::Button::new("Refresh resources"),
-                )
-                .clicked();
-            if ui
-                .button("Open mods folder")
-                .on_hover_text("Add a mod by putting its folder here, then Refresh")
-                .clicked()
-            {
-                open_folder(local_mods::root(), &mut self.message);
-            }
-        });
         if self.worker.is_none()
             && (inspect
                 || (self.resource_error.is_none()
@@ -1115,192 +1120,324 @@ impl Launcher {
         }
         match self.resource_tab {
             0 => {
-                if self.mods_inspected && self.mods.is_empty() {
-                    surface(ui, |ui| {
-                        ui.label("No local native mods found.");
-                        ui.small(
-                            "Add compatible resources to the client's mods folder, then refresh.",
-                        );
-                    });
+                if self.mods_inspected
+                    && self.mods.is_empty()
+                    && shell::empty_state(
+                        ui,
+                        shell::glyph::PUZZLE_PIECE,
+                        "No mods yet",
+                        "Put a mod's folder in SARE's mods folder, then press Refresh.",
+                        Some("Open mods folder"),
+                    )
+                {
+                    open_folder(local_mods::root(), &mut self.message);
                 }
                 for entry in &self.mods {
-                    surface(ui, |ui| {
-                        ui.label(RichText::new(&entry.name).strong());
-                        ui.label(format!(
-                            "{} / {} / {}",
-                            entry.kind,
-                            entry.status,
-                            entry
-                                .bytes
-                                .map(|bytes| format!("{:.2} MiB", bytes as f64 / 1048576.))
-                                .unwrap_or_else(|| "Size unavailable".into())
-                        ));
+                    shell::card(ui, |ui| {
+                        let bytes = entry
+                            .bytes
+                            .map_or_else(|| "size unknown".into(), shell::size);
+                        shell::setting(
+                            ui,
+                            &entry.name,
+                            &format!("{} · {bytes}", entry.kind),
+                            |ui| {
+                                let color = if entry.error.is_some() {
+                                    shell::palette::DANGER
+                                } else {
+                                    MUTED
+                                };
+                                shell::badge(ui, &entry.status, color);
+                            },
+                        );
                         if let Some(error) = &entry.error {
-                            ui.collapsing("Inspection error", |ui| {
-                                ui.colored_label(Color32::LIGHT_RED, error);
+                            ui.collapsing("What went wrong", |ui| {
+                                ui.colored_label(shell::palette::DANGER, error);
                             });
                         }
                     });
                 }
-                ui.small("Manifest status is shown here. Asset compatibility is validated by the game when it loads a resource.");
+                if !self.mods.is_empty() {
+                    shell::note(
+                        ui,
+                        "SARE checks that a mod really works when the game loads it.",
+                    );
+                }
             }
             1 => {
-                surface(ui, |ui| {
-                    ui.label(if self.child.is_some() {
-                        "Session resource details are available in the game."
-                    } else {
-                        "No active session started by this launcher."
-                    });
-                    ui.small("The runtime does not export its active resource inventory to the launcher. Open /mods in the game to inspect names, types, validation errors and download progress.");
-                });
+                let (heading, body) = if self.child.is_some() {
+                    (
+                        "A game is running",
+                        "Type /mods in the game to see the server's resources, their downloads and any errors.",
+                    )
+                } else {
+                    (
+                        "Not on a server",
+                        "Join a server and type /mods in the game to see its resources, their downloads and any errors.",
+                    )
+                };
+                shell::empty_state(ui, shell::glyph::HARD_DRIVES, heading, body, None);
             }
             _ => {
                 if let Some(plan) = self.cache.clone() {
-                    ui.label(
-                        RichText::new(format!(
-                            "{:.2} MiB total cache usage",
-                            plan.bytes as f64 / 1048576.
-                        ))
-                        .strong(),
-                    );
-                    ui.small("Includes reusable download blobs and cached session resources.");
-                    if plan.packs.is_empty() {
-                        ui.label("No cached session inventories found.");
-                    }
-                    for pack in &plan.packs {
-                        surface(ui, |ui| {
-                            ui.label(
-                                RichText::new(if pack.names.is_empty() {
-                                    pack.fingerprint.chars().take(12).collect()
-                                } else {
-                                    pack.names.join(", ")
-                                })
-                                .strong(),
-                            );
-                            ui.label(format!(
-                                "Native server resource cache / {:.2} MiB / {}",
-                                pack.bytes as f64 / 1048576.,
-                                if pack.complete {
-                                    "Inventory recorded"
-                                } else {
-                                    "Incomplete or invalid inventory"
-                                }
-                            ));
-                            ui.collapsing("Version details", |ui| {ui.label(&pack.fingerprint);ui.small("A recorded inventory does not indicate that this resource is currently active.");});
-                        });
-                    }
-                    ui.separator();
-                    ui.label("Cleanup removes only the previewed download cache. Required resources download again next time.");
-                    if plan.busy || self.child.is_some() {
-                        ui.colored_label(ACCENT, "Close all game sessions before cleanup. Active resources are protected.");
-                    }
-                    if ui
-                        .add_enabled(
-                            !plan.busy
-                                && self.worker.is_none()
-                                && self.child.is_none()
-                                && plan.bytes > 0,
-                            egui::Button::new("Delete previewed cached downloads"),
-                        )
-                        .clicked()
-                    {
-                        self.work(move || {
-                            Ok(Work::Cleared(sa_net::resources::cleanup_cache(
-                                &sa_client::cache_dir(),
-                                &plan,
-                            )?))
-                        });
-                    }
-                    ui.small("Local mods and original game files are preserved.");
-                    ui.separator();
-                    let total: u64 = self.server_worlds.iter().map(|w| w.bytes).sum();
-                    ui.label(
-                        RichText::new(format!(
-                            "Worlds downloaded from servers: {} / {:.1} MiB",
-                            self.server_worlds.len(),
-                            total as f64 / 1048576.
-                        ))
-                        .strong(),
-                    );
-                    ui.small("SARE keeps the 8 most recent. They download again when you join that server.");
-                    for world in &self.server_worlds {
-                        // `<world id>-<hash>`: show the id.
-                        let id = world
-                            .folder
-                            .rsplit_once('-')
-                            .map_or(world.folder.as_str(), |(id, _)| id);
-                        ui.label(format!("{id} / {:.1} MiB", world.bytes as f64 / 1048576.));
-                    }
-                    if ui
-                        .add_enabled(
-                            self.worker.is_none() && self.child.is_none() && total > 0,
-                            egui::Button::new("Delete downloaded server worlds"),
-                        )
-                        .clicked()
-                    {
-                        self.work(move || {
-                            Ok(Work::Cleared(sa_net::resources::clear_worlds(
-                                &sa_client::cache_dir(),
-                            )?))
-                        });
-                    }
+                    self.download_cache(ui, plan);
                 }
             }
         }
     }
-    fn settings_ui(&mut self, ui: &mut egui::Ui) {
-        let before = serde_json::to_value((&self.settings, &self.config)).ok();
-        ui.heading("Settings");
-        ui.label(
-            RichText::new("Changes to game settings apply on the next game launch.").color(MUTED),
-        );
-        ui.add_enabled_ui(self.child.is_none(), |ui| {
-            if ui.add(primary("Save client settings")).clicked() {
-                let result = (|| -> anyhow::Result<()> {
-                    let _guard = sa_client::launch::RuntimeGuard::acquire()?;
-                    self.config.save()?;
-                    self.settings.sanitize();
-                    self.settings.save()
-                })();
-                self.message = match result {
-                    Ok(()) => "Client settings saved.".into(),
-                    Err(e) => format!("Could not save settings: {e}"),
+    fn download_cache(&mut self, ui: &mut egui::Ui, plan: sa_net::resources::CachePlan) {
+        let idle = self.worker.is_none() && self.child.is_none();
+        let (mut clear_cache, mut clear_worlds) = (false, false);
+        shell::group(ui, "Server mods", |ui| {
+            shell::setting(
+                ui,
+                &format!("{} used", shell::size(plan.bytes)),
+                "Deleting frees the space. Mods a server needs download again next time. Your own mods and game files are kept.",
+                |ui| {
+                    clear_cache = ui
+                        .add_enabled(
+                            !plan.busy && idle && plan.bytes > 0,
+                            egui::Button::new("Delete cached downloads"),
+                        )
+                        .clicked();
+                },
+            );
+            if plan.busy || self.child.is_some() {
+                ui.colored_label(ACCENT, "Close all game sessions before deleting.");
+            }
+            for pack in &plan.packs {
+                shell::row_line(ui);
+                let name = if pack.names.is_empty() {
+                    pack.fingerprint.chars().take(12).collect()
+                } else {
+                    pack.names.join(", ")
                 };
-                self.settings_message = Some(self.message.clone());
+                shell::setting(ui, &name, &shell::size(pack.bytes), |ui| {
+                    if !pack.complete {
+                        shell::badge(ui, "Incomplete", ACCENT);
+                    }
+                });
+                ui.push_id(&pack.fingerprint, |ui| {
+                    ui.collapsing("Version details", |ui| ui.label(&pack.fingerprint));
+                });
             }
         });
-        if let Some(message) = &self.settings_message {
-            ui.label(message);
+        let total: u64 = self.server_worlds.iter().map(|w| w.bytes).sum();
+        shell::group(ui, "Server worlds", |ui| {
+            shell::setting(
+                ui,
+                &format!("{} used", shell::size(total)),
+                "SARE keeps the 8 most recent. They download again when you join that server.",
+                |ui| {
+                    clear_worlds = ui
+                        .add_enabled(
+                            idle && total > 0,
+                            egui::Button::new("Delete downloaded server worlds"),
+                        )
+                        .clicked();
+                },
+            );
+            for world in &self.server_worlds {
+                // `<world id>-<hash>`: show the id.
+                let id = world
+                    .folder
+                    .rsplit_once('-')
+                    .map_or(world.folder.as_str(), |(id, _)| id);
+                shell::row_line(ui);
+                shell::setting(ui, id, &shell::size(world.bytes), |_| {});
+            }
+        });
+        if clear_cache {
+            self.work(move || {
+                Ok(Work::Cleared(sa_net::resources::cleanup_cache(
+                    &sa_client::cache_dir(),
+                    &plan,
+                )?))
+            });
+        } else if clear_worlds {
+            self.work(move || {
+                Ok(Work::Cleared(sa_net::resources::clear_worlds(
+                    &sa_client::cache_dir(),
+                )?))
+            });
         }
-        ui.add_space(8.);
-        ui.label(RichText::new("Friends").strong().size(21.));
-        ui.label("SARE directory for friends and online status");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.config.directory)
-                .hint_text(if friends::DEFAULT_DIRECTORY.is_empty() {
-                    "https://... (none is set up yet)"
-                } else {
-                    friends::DEFAULT_DIRECTORY
-                })
-                .desired_width(ui.available_width().min(720.))
-                .margin(egui::vec2(12., 11.)),
+    }
+    fn settings_ui(&mut self, ui: &mut egui::Ui) {
+        let before = serde_json::to_value((&self.settings, &self.config)).ok();
+        ui.set_max_width(ui.available_width().min(shell::READING_WIDTH));
+        let idle = self.child.is_none();
+        let mut save = false;
+        shell::page_header(
+            ui,
+            "Settings",
+            if idle {
+                "Game settings apply the next time you start a game."
+            } else {
+                "Close the running game to change game settings."
+            },
+            |ui| {
+                save = ui.add_enabled(idle, primary("Save changes")).clicked();
+                if let Some(message) = &self.settings_message {
+                    ui.label(RichText::new(message).color(MUTED));
+                }
+            },
         );
-        ui.small("Leave empty for the official directory. Anyone can run their own (docs/sare-directory.md).");
-        ui.add_space(8.);
-        ui.label(RichText::new("Installation").strong().size(21.));
-        ui.label("Original PC San Andreas folder");
-        let mut text = self.config.game_dir.to_string_lossy().into_owned();
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut text)
-                    .desired_width(ui.available_width().min(720.))
-                    .margin(egui::vec2(12., 11.)),
-            )
-            .changed()
-        {
-            self.config.game_dir = text.into();
-            self.validation = None;
+        if save {
+            let result = (|| -> anyhow::Result<()> {
+                let _guard = sa_client::launch::RuntimeGuard::acquire()?;
+                self.config.save()?;
+                self.settings.sanitize();
+                self.settings.save()
+            })();
+            self.message = match result {
+                Ok(()) => "Settings saved.".into(),
+                Err(e) => format!("Could not save settings: {e}"),
+            };
+            self.settings_message = Some(self.message.clone());
         }
+        shell::group(ui, "Player", |ui| {
+            shell::setting(
+                ui,
+                "Name",
+                "What friends and other players on servers see.",
+                |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.config.player)
+                            .hint_text("Player")
+                            .desired_width(240.)
+                            .margin(egui::vec2(12., 9.))
+                            .char_limit(24),
+                    );
+                },
+            );
+        });
+        shell::group(ui, "Display", |ui| {
+            ui.add_enabled_ui(idle, |ui| self.display_settings(ui));
+        });
+        shell::group(ui, "San Andreas", |ui| self.installation_settings(ui));
+        shell::group(ui, "Downloads and updates", |ui| {
+            ui.add_enabled_ui(idle, |ui| {
+                shell::setting(
+                    ui,
+                    "Download server mods",
+                    "Get the mods a server needs automatically when you join.",
+                    |ui| {
+                        shell::toggle(
+                            ui,
+                            &mut self.settings.auto_mod_downloads,
+                            "Download server mods",
+                        );
+                    },
+                );
+            });
+            shell::row_line(ui);
+            let mut automatic = !self.config.disable_auto_updates;
+            let mut changed = false;
+            shell::setting(
+                ui,
+                "Keep SARE up to date",
+                "New versions come from GitHub and install after the game closes.",
+                |ui| {
+                    changed = shell::toggle(ui, &mut automatic, "Keep SARE up to date").changed();
+                },
+            );
+            if changed {
+                self.config.disable_auto_updates = !automatic;
+                if let Err(error) = self.config.save() {
+                    self.message = format!("Could not save update preference: {error}");
+                }
+            }
+            shell::row_line(ui);
+            self.updates_ui(ui);
+        });
+        shell::group(ui, "Appearance", |ui| self.artwork_settings(ui));
+        shell::group(ui, "Friends", |ui| {
+            shell::field(
+                ui,
+                "SARE directory",
+                "The service that shows which friends are online. Leave it empty to use the official one.",
+                |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.config.directory)
+                            .hint_text(if friends::DEFAULT_DIRECTORY.is_empty() {
+                                "https://... (none is set up yet)"
+                            } else {
+                                friends::DEFAULT_DIRECTORY
+                            })
+                            .desired_width(f32::INFINITY)
+                            .margin(egui::vec2(12., 11.)),
+                    );
+                },
+            );
+        });
+        if before != serde_json::to_value((&self.settings, &self.config)).ok() {
+            self.settings_message = None;
+        }
+    }
+    fn display_settings(&mut self, ui: &mut egui::Ui) {
+        const PRESETS: [&str; 4] = ["Performance", "Balanced", "Quality", "Ultra"];
+        shell::setting(ui, "Graphics", "Performance suits weaker PCs.", |ui| {
+            let current = PRESETS.iter().position(|p| *p == self.settings.preset());
+            if let Some(index) = shell::segmented(ui, &PRESETS, current) {
+                self.settings.apply_preset(index);
+            }
+        });
+        shell::row_line(ui);
+        shell::setting(ui, "Fullscreen", "", |ui| {
+            shell::toggle(ui, &mut self.settings.fullscreen, "Fullscreen");
+        });
+        shell::row_line(ui);
+        shell::setting(
+            ui,
+            "VSync",
+            "Stops tearing by matching your screen's refresh rate.",
+            |ui| {
+                shell::toggle(ui, &mut self.settings.vsync, "VSync");
+            },
+        );
+        shell::row_line(ui);
+        shell::setting(
+            ui,
+            "Renderer",
+            "Leave this on Automatic unless the game will not start.",
+            |ui| {
+                egui::ComboBox::from_id_salt("renderer")
+                    .selected_text(self.settings.renderer.name())
+                    .show_ui(ui, |ui| {
+                        for value in [Renderer::Auto, Renderer::Vulkan, Renderer::DirectX12] {
+                            if cfg!(windows) || value != Renderer::DirectX12 {
+                                ui.selectable_value(
+                                    &mut self.settings.renderer,
+                                    value,
+                                    value.name(),
+                                );
+                            }
+                        }
+                    });
+            },
+        );
+    }
+    fn installation_settings(&mut self, ui: &mut egui::Ui) {
+        let mut text = self.config.game_dir.to_string_lossy().into_owned();
+        shell::field(
+            ui,
+            "Game folder",
+            "Only needed for San Andreas free roam. Point it at your own PC copy; SARE never changes it.",
+            |ui| {
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut text)
+                            .hint_text("No folder chosen")
+                            .desired_width(f32::INFINITY)
+                            .margin(egui::vec2(12., 11.)),
+                    )
+                    .changed()
+                {
+                    self.config.game_dir = text.into();
+                    self.validation = None;
+                }
+            },
+        );
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(self.worker.is_none(), egui::Button::new("Choose folder..."))
@@ -1316,8 +1453,8 @@ impl Launcher {
             }
             if ui
                 .add_enabled(
-                    self.worker.is_none(),
-                    egui::Button::new("Validate installation"),
+                    self.worker.is_none() && !self.config.game_dir.as_os_str().is_empty(),
+                    egui::Button::new("Check folder"),
                 )
                 .clicked()
             {
@@ -1326,108 +1463,50 @@ impl Launcher {
         });
         if let Some((path, report)) = &self.validation {
             if path == &self.config.game_dir && report.ready() {
-                ui.colored_label(ACCENT, "Installation validated. Ready to play.");
+                ui.colored_label(shell::palette::SUCCESS, "Found the game. Ready to play.");
             }
             for error in &report.errors {
-                ui.colored_label(Color32::LIGHT_RED, error);
+                ui.colored_label(shell::palette::DANGER, error);
             }
             for warning in &report.warnings {
                 ui.colored_label(ACCENT, warning);
             }
         }
-        ui.separator();
-        ui.label(RichText::new("Display").strong().size(21.));
-        ui.add_enabled_ui(self.child.is_none(), |ui| {
-            ui.label("Renderer (game restart required)");
-            egui::ComboBox::from_id_salt("renderer")
-                .selected_text(self.settings.renderer.name())
-                .show_ui(ui, |ui| {
-                    for value in [Renderer::Auto, Renderer::Vulkan, Renderer::DirectX12] {
-                        if cfg!(windows) || value != Renderer::DirectX12 {
-                            ui.selectable_value(&mut self.settings.renderer, value, value.name());
-                        }
-                    }
-                });
-            ui.checkbox(&mut self.settings.fullscreen, "Fullscreen");
-            ui.checkbox(&mut self.settings.vsync, "VSync");
-            ui.label("Graphics profile");
-            ui.horizontal_wrapped(|ui| {
-                for (index, name) in ["Performance", "Balanced", "Quality", "Ultra"]
-                    .iter()
-                    .enumerate()
-                {
-                    if ui
-                        .add(egui::Button::new(*name).selected(self.settings.preset() == *name))
-                        .clicked()
-                    {
-                        self.settings.apply_preset(index);
-                    }
-                }
-            });
-            ui.label(format!("Current profile: {}", self.settings.preset()))
-                .on_hover_text(
-                    "More graphics, audio and gameplay controls are available in the game.",
-                );
-        });
-        ui.separator();
-        ui.label(RichText::new("Downloads").strong().size(21.));
-        ui.add_enabled_ui(self.child.is_none(), |ui| {
-            ui.checkbox(
-                &mut self.settings.auto_mod_downloads,
-                "Automatically download required server mods",
-            );
-        });
-        ui.collapsing("Client updates", |ui| {
-            let mut automatic = !self.config.disable_auto_updates;
-            if ui
-                .checkbox(
-                    &mut automatic,
-                    "Automatically update this client from GitHub",
-                )
-                .changed()
-            {
-                self.config.disable_auto_updates = !automatic;
-                if let Err(error) = self.config.save() {
-                    self.message = format!("Could not save update preference: {error}");
-                }
-            }
-            self.updates_ui(ui);
-        });
-        ui.separator();
-        ui.label(RichText::new("Appearance").strong().size(21.));
-        ui.label("San Andreas cover art");
-        ui.label(
-            RichText::new(
-                "Choose your own gameplay screenshot (PNG). Optional and stored only on this PC.",
-            )
-            .color(MUTED),
+    }
+    fn artwork_settings(&mut self, ui: &mut egui::Ui) {
+        let (mut choose, mut reset) = (false, false);
+        shell::setting(
+            ui,
+            "San Andreas cover",
+            "Use your own screenshot (PNG). It stays on this PC.",
+            |ui| {
+                choose = ui
+                    .add_enabled(self.worker.is_none(), egui::Button::new("Choose image..."))
+                    .clicked();
+                reset = self.config.hero_image.is_some() && ui.button("Use default").clicked();
+            },
         );
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(self.worker.is_none(), egui::Button::new("Choose image..."))
-                .clicked()
+        if choose {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("PNG image", &["png"])
+                .pick_file()
             {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PNG image", &["png"])
-                    .pick_file()
-                {
-                    self.work(move || Ok(Work::Artwork(path.clone(), artwork::load(&path)?)));
-                }
+                self.work(move || Ok(Work::Artwork(path.clone(), artwork::load(&path)?)));
             }
-            if self.config.hero_image.is_some() && ui.button("Use default background").clicked() {
-                self.config.hero_image = None;
-                self.hero = None;
-                self.message = match self.config.save() {
-                    Ok(()) => "Default background restored.".into(),
-                    Err(e) => format!("Could not save artwork setting: {e}"),
-                };
-            }
-        });
-        if self.config.hero_image.is_some() && self.hero.is_none() {
-            ui.colored_label(ACCENT,"Artwork unavailable. Using the default background; choose the image again to restore it.");
         }
-        if before != serde_json::to_value((&self.settings, &self.config)).ok() {
-            self.settings_message = None;
+        if reset {
+            self.config.hero_image = None;
+            self.hero = None;
+            self.message = match self.config.save() {
+                Ok(()) => "Default cover restored.".into(),
+                Err(e) => format!("Could not save artwork setting: {e}"),
+            };
+        }
+        if self.config.hero_image.is_some() && self.hero.is_none() {
+            ui.colored_label(
+                ACCENT,
+                "That image could not be opened, so the default is shown. Choose it again to restore it.",
+            );
         }
     }
     fn flush_update_settings(&mut self) -> bool {
@@ -1449,50 +1528,92 @@ impl Launcher {
         }
     }
     fn updates_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label(&self.updates.status);
-        if !self.updates.last_result.is_empty() {
-            ui.small(&self.updates.last_result);
-        }
-        if ui
-            .add_enabled(
-                self.updates.available() && !self.updates.busy() && !self.updates.restarting,
-                egui::Button::new(if self.updates.has_staged() {
-                    "Install update and restart"
-                } else {
-                    "Check and download update"
-                }),
-            )
-            .clicked()
-        {
+        let mut install = false;
+        shell::setting(
+            ui,
+            &format!("SARE {}", sa_client::VERSION),
+            &self.updates.status,
+            |ui| {
+                install = ui
+                    .add_enabled(
+                        self.updates.available()
+                            && !self.updates.busy()
+                            && !self.updates.restarting,
+                        egui::Button::new(if self.updates.has_staged() {
+                            "Install update and restart"
+                        } else {
+                            "Check for updates"
+                        }),
+                    )
+                    .clicked();
+            },
+        );
+        if install {
             let postpone = self.child.is_some() || !self.flush_update_settings();
             self.updates.manual_install(postpone, ui.ctx());
         }
-        ui.small("Updates replace client program files after the game closes. Local mods, settings, saves and the original game are kept.");
+        if !self.updates.last_result.is_empty() {
+            shell::note(ui, &self.updates.last_result);
+        }
     }
     fn help(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Help");
-        ui.label(RichText::new("Controls").strong().size(21.));
-        ui.label("Tab / D-pad: focus. Enter / A: choose. Esc / B: back to Home.");
-        ui.label("In game: F7 cars, F8 characters, F6 wardrobe. More controls in Pause.");
-        ui.separator();
-        ui.label(RichText::new("Diagnostics").strong().size(21.));
-        ui.label("Offline play needs no account. Saved positions are checked when the game loads.");
-        ui.label("Reports use the last observed runtime GPU and renderer.");
-        ui.collapsing("System details", |ui| {
-            if self.details.is_empty() {
-                ui.label("No launcher background errors recorded this session.");
-            } else {
-                ui.label(&self.details);
+        ui.set_max_width(ui.available_width().min(shell::READING_WIDTH));
+        shell::title(ui, "Help");
+        shell::group(ui, "Keys in the game", |ui| {
+            for (index, (what, keys)) in [
+                ("Your car", &["F9"][..]),
+                ("Car menu", &["F7"]),
+                ("Character menu", &["F8"]),
+                ("Wardrobe", &["F6"]),
+                ("Pause, with all other controls", &["Esc"]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if index > 0 {
+                    shell::row_line(ui);
+                }
+                key_row(ui, what, keys);
             }
         });
+        shell::group(ui, "Keys in SARE Client", |ui| {
+            key_row(ui, "Move between buttons", &["Tab", "D-pad"]);
+            shell::row_line(ui);
+            key_row(ui, "Choose", &["Enter", "A"]);
+            shell::row_line(ui);
+            key_row(ui, "Back to Home", &["Esc", "B"]);
+        });
+        shell::group(ui, "Something not working?", |ui| self.diagnostics(ui));
+        shell::group(ui, "About SARE", |ui| {
+            self.updates_ui(ui);
+            shell::row_line(ui);
+            shell::setting(
+                ui,
+                "Open source",
+                &format!(
+                    "Build {} · network protocol {}",
+                    sa_client::BUILD_ID,
+                    sa_net::VERSION
+                ),
+                |ui| {
+                    ui.hyperlink_to("SARE on GitHub", "https://github.com/LordM8YT/SARE");
+                },
+            );
+            shell::row_line(ui);
+            shell::note(ui, "Unofficial fan project, not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. San Andreas free roam requires your own copy of the PC game; no game files are included.");
+        });
+    }
+    fn diagnostics(&mut self, ui: &mut egui::Ui) {
+        shell::note(ui, "Make a report and share it when you ask for help. Join codes, passwords and personal paths are removed, and nothing is sent unless you send it.");
+        ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Preview diagnostic report").clicked() {
+            if ui.button("Make a report").clicked() {
                 self.update_report();
             }
             if ui.button("Open logs folder").clicked() {
                 open_folder(sa_client::config_dir().join("logs"), &mut self.message);
             }
-            if !self.report.is_empty() && ui.button("Save reviewed report...").clicked() {
+            if !self.report.is_empty() && ui.button("Save report...").clicked() {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_file_name("SARE-report.txt")
                     .save_file()
@@ -1519,7 +1640,6 @@ impl Launcher {
                 }
             }
         });
-        ui.label("Review before sharing. Join codes, credentials and personal paths are removed from the excerpt. No report is uploaded automatically.");
         if !self.report.is_empty() {
             ui.add(
                 egui::TextEdit::multiline(&mut self.report)
@@ -1528,22 +1648,18 @@ impl Launcher {
                     .code_editor(),
             );
         }
-        ui.separator();
-        ui.label(RichText::new("About").strong().size(21.));
-        ui.label(format!(
-            "SARE {} / build {} / network protocol {}",
-            sa_client::VERSION,
-            sa_client::BUILD_ID,
-            sa_net::VERSION
-        ));
-        ui.label("Unofficial fan project, not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Requires your own copy of the PC game; no game files are included.");
-        self.updates_ui(ui);
-        ui.label("Use a complete client package containing both launcher and runtime. Packaged clients update from tested GitHub releases; source builds use Git/Cargo.");
-        ui.hyperlink_to(
-            "Project and download information",
-            "https://github.com/LordM8YT/SARE",
-        );
+        if !self.details.is_empty() {
+            ui.collapsing("Errors this session", |ui| ui.label(&self.details));
+        }
     }
+}
+/// A Help row: what it does, and the keys for it.
+fn key_row(ui: &mut egui::Ui, what: &str, keys: &[&str]) {
+    shell::setting(ui, what, "", |ui| {
+        for key in keys.iter().rev() {
+            shell::keycap(ui, key);
+        }
+    });
 }
 fn input(ui: &mut egui::Ui, value: &mut String, hint: &str) -> egui::Response {
     input_limit(ui, value, hint, 1024)
@@ -1567,14 +1683,7 @@ fn primary(label: &str) -> egui::Button<'_> {
     .min_size(egui::vec2(100., 38.))
 }
 fn surface(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new()
-        .fill(SURFACE)
-        .corner_radius(6)
-        .inner_margin(20)
-        .show(ui, |ui| {
-            ui.set_min_width((ui.available_width() - 1.).max(0.));
-            content(ui);
-        });
+    shell::card(ui, content);
 }
 fn log_error(error: &str) {
     if cfg!(test) {
@@ -1700,34 +1809,29 @@ impl Launcher {
             .frame(
                 egui::Frame::new()
                     .fill(BACKGROUND)
-                    .inner_margin(egui::Margin::symmetric(24, 10)),
+                    .inner_margin(egui::Margin::symmetric(24, 4)),
             )
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(format!("SARE v{}", sa_client::VERSION))
-                            .strong()
-                            .color(TEXT),
-                    );
-                    ui.label(
-                        RichText::new(format!("Build {}", sa_client::BUILD_ID))
-                            .small()
-                            .monospace()
+                        RichText::new(format!("SARE {}", sa_client::VERSION))
+                            .size(12.5)
                             .color(MUTED),
                     )
-                    .on_hover_text("Build ID of this running client. Development builds can share a version; use this ID when reporting an issue.");
-                    ui.separator();
+                    .on_hover_text(format!(
+                        "Build {}. Include it when you report a problem.",
+                        sa_client::BUILD_ID
+                    ));
                     if self.worker.is_some() {
+                        ui.separator();
                         ui.spinner();
                     }
-                    let status = if self.message.is_empty() {
-                        "Ready to configure"
-                    } else {
-                        &self.message
-                    };
-                    let compact: String = status.chars().take(100).collect();
-                    ui.label(RichText::new(compact).small())
-                        .on_hover_text(status);
+                    if !self.message.is_empty() {
+                        ui.separator();
+                        let compact: String = self.message.chars().take(100).collect();
+                        ui.label(RichText::new(compact).size(12.5))
+                            .on_hover_text(&self.message);
+                    }
                     if self.updates.busy() || self.updates.has_staged() {
                         ui.separator();
                         ui.label(RichText::new(&self.updates.status).small().color(ACCENT));
@@ -1786,27 +1890,30 @@ impl Launcher {
                         left: 28,
                         right: 28,
                         top: 10,
-                        bottom: 28,
+                        bottom: 0,
                     }),
             )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt(("launcher-body", self.page as u8))
                     .auto_shrink([false, false])
-                    .show(ui, |ui| match self.page {
-                        Page::Home => self.home(ui),
-                        Page::Multiplayer => self.multiplayer(ui),
-                        Page::Resources => self.resources(ui),
-                        Page::Settings => self.settings_ui(ui),
-                        Page::Help => self.help(ui),
-                        Page::Discover => self.discover(ui),
-                        Page::Library => self.library(ui),
-                        Page::Friends => self.friends(ui),
-                        Page::Messages => self.messages(ui),
-                        Page::Profile => self.profile(ui),
-                        Page::Create => self.create(ui),
-                        Page::Details => self.experience_page(ui),
-                        Page::Creator => self.creator_page(ui),
+                    .show(ui, |ui| {
+                        match self.page {
+                            Page::Home => self.home(ui),
+                            Page::Multiplayer => self.multiplayer(ui),
+                            Page::Resources => self.resources(ui),
+                            Page::Settings => self.settings_ui(ui),
+                            Page::Help => self.help(ui),
+                            Page::Discover => self.discover(ui),
+                            Page::Library => self.library(ui),
+                            Page::Friends => self.friends(ui),
+                            Page::Messages => self.messages(ui),
+                            Page::Profile => self.profile(ui),
+                            Page::Create => self.create(ui),
+                            Page::Details => self.experience_page(ui),
+                            Page::Creator => self.creator_page(ui),
+                        }
+                        ui.add_space(28.);
                     });
             });
         if self.worker.is_some()
