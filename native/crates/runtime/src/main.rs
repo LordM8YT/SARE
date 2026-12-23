@@ -712,6 +712,7 @@ impl State {
         self.car_render_pose = None;
         self.leave_passenger();
         self.driving = true;
+        self.pack.car_stowed = false;
         self.network_car_spawned = true;
     }
     async fn new(
@@ -2873,6 +2874,7 @@ impl State {
                     }
                     self.car_render_pose = None;
                     self.driving = true;
+                    self.pack.car_stowed = false;
                     // Same as F9 and F: peers keep seeing this car after its owner exits.
                     self.network_car_spawned = true;
                     self.menu.has_played = true;
@@ -5198,6 +5200,7 @@ impl ApplicationHandler for App {
                             if index < state.menu.cars.len() {
                                 state.apply_menu_action(Some(menu::Action::Car(index)));
                                 assert!(state.driving, "catalog car spawn failed");
+                                assert!(!state.pack.car_stowed, "a car from the menu is invisible");
                                 state.menu.open(menu::Page::Cars);
                             }
                         } else if state.menu.page == Some(menu::Page::Peds) {

@@ -256,7 +256,8 @@ pub fn parse(
                     key: batch_key,
                     vertices: Vec::new(),
                     alpha,
-                    animated: false,
+                    // Moved every frame, so the engine keeps its vertices.
+                    animated: true,
                     uv_animation: None,
                     map_door: None,
                     mlo_entity: None,
@@ -386,6 +387,9 @@ mod tests {
                 spec.model
             );
             assert_eq!(scene.vehicle_handling, spec.handling.unwrap());
+            // A batch that is not animated stays where it was built: the car
+            // drives off and nothing is drawn.
+            assert!(scene.batches.iter().all(|b| b.animated));
             for batch in &scene.batches {
                 assert!(scene.textures.contains_key(&batch.key));
             }
