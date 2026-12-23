@@ -937,16 +937,54 @@ def dirt(m, x0, x1, y0, y1, z, wide=0.8, dark=0.42):
         m.tris('plain_glass', q, np.zeros((6, 2)), c, NOCOL)
 
 
-def stairs(m, x, y, z0, z1, width, turn=0.0, run=0.3, mat=PAVING, colour=WHITE, deep=0.6):
-    """Steps up along +y (turned) from the middle of the bottom edge."""
+def stairs(m, x, y, z0, z1, width, turn=0.0, run=0.3, mat=PAVING, colour=WHITE, deep=0.6, ground=None):
+    """Steps up along +y (turned) from the middle of the bottom edge.
+    ground: height function; the steps then stand on it instead of hanging free."""
     n = max(1, math.ceil((z1 - z0) / 0.19 - 0.05))
     rise = (z1 - z0) / n
     g = Mesh()
     for k in range(n):
         low = -deep if k == 0 else max(-deep, (k - 1) * rise - 0.4)
+        if ground:
+            u, v = rot2(turn) @ (0, (k + 0.5) * run)
+            low = min(low, float(ground(x + u, y + v)) - z0 - 0.6)
         g.box(mat, (0, (k + 0.5) * run, low), (width, run, (k + 1) * rise - low), colour=colour, faces='sewt', grade=(0.72, 1.0))
     m.add(g, (x, y, z0), turn)
     return n * run
+
+
+def wall_stairs(m, x, y, z0, z1, width, to, ground, colour=WHITE, landing=1.6, iron=DARK, kind='iron', out=1):
+    """Stairs along a wall that faces `out` (+1: +y) at y. They start at x, climb
+    towards `to` (+1: +x) and end on a landing level with the top of the wall.
+    Returns the middle of the landing, where the wall's own railing needs a gate."""
+    mid = y + out * (width / 2 + 0.03)
+    end = x + to * stairs(m, x, mid, z0, z1, width, -90 * to, colour=colour, ground=ground)
+    far = end + to * landing
+    low = min(float(ground(e, mid)) for e in (end, far)) - 0.6
+    m.box(PAVING, ((end + far) / 2, mid, low), (landing, width, z1 - low), colour=colour, grade=(0.72, 1.0))
+    edge = y + out * width
+    rail(m, [(x, edge, z0), (end, edge, z1), (far, edge, z1), (far, y, z1)], 1.0, iron, kind)
+    return (end + far) / 2
+
+
+def gated(path, gates):
+    """Cut the gates (x, y, z, width) out of a railing's path; gives the pieces."""
+    out, piece = [], [path[0]]
+    for a, b in zip(path, path[1:]):
+        p, q = np.asarray(a, float), np.asarray(b, float)
+        n = float(np.linalg.norm(q - p))
+        cuts = []
+        for x, y, z, width in gates:
+            t = float((np.array((x, y, z)) - p) @ (q - p)) / n
+            if 0 < t < n and np.linalg.norm(p + (q - p) * t / n - (x, y, z)) < 0.5:
+                cuts.append((max(0.0, t - width / 2), min(n, t + width / 2)))
+        for t0, t1 in sorted(cuts):
+            piece.append(tuple(p + (q - p) * t0 / n))
+            out.append(piece)
+            piece = [tuple(p + (q - p) * t1 / n)]
+        piece.append(b)
+    out.append(piece)
+    return [p for p in out if math.dist(p[0], p[-1]) > 0.15 or len(p) > 2]
 
 
 def rail(m, path, high=1.0, colour=DARK, kind='iron', posts=2.0):
@@ -2393,8 +2431,8 @@ def family_house(world, site, name, group, r, width=24.0):
     # behind the house
     deck_z = f - 0.1
     b0, b1 = -half + 0.8, half - 0.8
-    if not uphill:
-        top = site.span(b0, b1, y1 + 0.5, y1 + 9)[1]
+    top = site.span(b0, b1, y1 + 0.5, y1 + 9)[1]
+    if not uphill and top < f + 0.3:                            # else the hill stands in the garden
         if fall > 3.6:                                          # steep: a balcony, and a pool terrace one floor down
             m.box(BOARDS, (cx, y1 + 1.4, deck_z - 0.16), (x1 - x0, 2.8, 0.16), colour='#b98f62', faces='nsewtb')
             rail(m, [(x0, y1 + 0.05, deck_z), (x0, y1 + 2.75, deck_z), (x1, y1 + 2.75, deck_z), (x1, y1 + 0.05, deck_z)], 1.0, trim, posts=2.6)
@@ -2412,11 +2450,11 @@ def family_house(world, site, name, group, r, width=24.0):
                 site.prop(world, 'ho_lounger', hx + 5.6 + k * 1.1 if hx < 0 else hx - 5.6 - k * 1.1, y2 - 3.2, deck_z, r.uniform(-12, 12))
             site.prop(world, 'ho_parasol', hx + (4.9 if hx < 0 else -4.9), y2 - 2.0, deck_z)
         deck(m, site, b0, b1, y1 + 0.02, y2, deck_z, hole, PAVING if hole else GRASS, '#e0d5c2' if hole else LAWN)
-        zf = max(deck_z, top)
         if fall > 1.6:
             rail(m, [(b0 + 0.1, y1 + 1, deck_z), (b0 + 0.1, y2 - 0.1, deck_z), (b1 - 0.1, y2 - 0.1, deck_z), (b1 - 0.1, y1 + 1, deck_z)], 1.0, '#e9e4d8', posts=3)
         else:
-            planks(m, [(b0, y1 - 1, zf), (b0, y2, zf), (b1, y2, zf), (b1, y1 - 1, zf)], 1.7, r.choice(('#c9b592', '#b08a62', '#e4dfd2')))
+            line = [(b0, y) for y in lines(y1 - 1, y2, 2.2)] + [(x, y2) for x in lines(b0, b1, 2.2)[1:]] + [(b1, y) for y in lines(y1 - 1, y2, 2.2)[-2::-1]]
+            planks(m, [(x, y, max(deck_z, float(site.h(x, y)))) for x, y in line], 1.7, r.choice(('#c9b592', '#b08a62', '#e4dfd2')))
         site.prop(world, 'ho_grill', b1 - 1.4, y1 + 1.6, deck_z, 200)
         if hole:
             site.prop(world, 'ho_dining', b0 + 3.0, y1 + 1.9, deck_z, r.uniform(-8, 8))
@@ -2518,7 +2556,7 @@ class Villa:
         self.name, self.site, self.style, self.colour, self.accent = name, site, style, colour, accent
         self.view, self.seed = view, seed
         self.m = Mesh()
-        self.blocks, self.fixed = [], []
+        self.blocks, self.fixed, self.gates = [], [], []        # gates: (x, y, z, width) left open in railings
 
     def block(self, x0, x1, y0, y1, z0, z1, roof='flat', colour=None, mat=STUCCO, legs=False, glass=True):
         self.blocks.append((x0, x1, y0, y1, z0, z1, roof, colour or self.colour, mat, legs, glass))
@@ -2606,7 +2644,8 @@ class Villa:
                 else:
                     e, s = y0, min([b[2] for b in above], default=y1)
                 if abs(e - s) > 0.6:
-                    rail(m, [(x0, s, z), (x0, e, z), (x1, e, z), (x1, s, z)], 1.05, '#e6e9e8' if modern else self.accent, 'glass' if modern else 'iron', 2.6)
+                    for path in gated([(x0, s, z), (x0, e, z), (x1, e, z), (x1, s, z)], self.gates):
+                        rail(m, path, 1.05, '#e6e9e8' if modern else self.accent, 'glass' if modern else 'iron', 2.6)
             elif roof == 'hip':
                 hip(m, x0, x1, y0, y1, z1, 0.19 * min(x1 - x0, y1 - y0) + 0.3, 0.75, TILE, '#ffffff', '#f4ead6')
             elif roof == 'gable':
@@ -2714,7 +2753,8 @@ def terrace(v, x0, x1, y0, y1, z, hole=None, edges='', garden=False, kind=None):
     c = {'n': ((x1, y1), (x0, y1)), 's': ((x0, y0), (x1, y0)), 'e': ((x1, y0), (x1, y1)), 'w': ((x0, y1), (x0, y0))}
     for e in edges:
         a, b = c[e]
-        rail(m, [(*a, z + 0.01), (*b, z + 0.01)], 1.05, '#e6e9e8' if v.style == 'modern' else v.accent, kind or ('glass' if v.style == 'modern' else 'iron'), 2.6)
+        for path in gated([(*a, z + 0.01), (*b, z + 0.01)], v.gates):
+            rail(m, path, 1.05, '#e6e9e8' if v.style == 'modern' else v.accent, kind or ('glass' if v.style == 'modern' else 'iron'), 2.6)
 
 
 def greens(world, v, *things):
@@ -2740,12 +2780,13 @@ def crest_villas(world, used):
     terrace(v, -12, 12, 1.8, 9, 0.18, edges='ew')
     driveway(v.m, v.site, 2.6, 8.6, 1.9, 0.18)
     street_wall(v, -13, 12, 5.6, 6.4)
+    x = wall_stairs(v.m, 4.6, 31, -7.2, -3.4, 1.6, 1, v.site.h, '#e2d7c4', iron='#e6e9e8', kind='glass')
+    v.gates.append((x, 31, -3.4, 1.4))
     terrace(v, -13, 13, 21, 31, -3.4, (-8, 6, 26, 30.6), 'new')
     pool_side(world, v, -11.5, 11.5, 21, 25.6, -3.4)
     terrace(v, -13, 13, 31, 35, -7.2, garden=True)
-    stairs(v.m, 11.8, 27.2, -7.2, -3.4, 1.6, 180, colour='#e2d7c4')
     greens(world, v, ('lounger', 8.6, 28.5, -3.4), ('lounger', 9.9, 28.5, -3.4), ('parasol', 11.2, 28, -3.4), ('palm_tall', -11.5, 24, -3.4), ('palm_low', 11, 3.4, 0.2),
-           ('agave', -4, 3, 0.2), ('agave', -6, 3.4, 0.2), ('cypress', -9, 33, -7.2), ('cypress', -5, 33, -7.2), ('cypress', -1, 33, -7.2), ('bush', 4, 33, -7.2), ('chair_white', -8, 19.5, 0.22), ('chair_white', -6.5, 19.5, 0.22))
+           ('agave', -4, 3, 0.2), ('agave', -6, 3.4, 0.2), ('cypress', -9, 33, -7.2), ('cypress', -5, 33, -7.2), ('cypress', -1, 33, -7.2), ('bush', 2.4, 34, -7.2), ('chair_white', -8, 19.5, 0.22), ('chair_white', -6.5, 19.5, 0.22))
     v.site.mark(world, 'home.crest_1', -1.5, 8.2, 0.2)
     v.finish(world)
 
@@ -2859,8 +2900,10 @@ def crest_villas(world, used):
     v.opening('s', 1, 0.5, 0.03, 1.4, 2.5, 'door_glass', '#3b3f42')
     v.build()
     driveway(v.m, v.site, -12.2, -6.2, 5, 0.4)
+    v.gates.append((0.5, 7.5, 3.6, 2.2))
     terrace(v, -5.4, 11, 7.5, 13, 3.6, edges='s')
-    stairs(v.m, 0.5, 2.1, float(v.site.h(0.5, 2.1)) + 0.02, 3.6, 2.2, colour='#dcd2c0')
+    foot = float(v.site.h(0.5, 2.1)) + 0.02
+    stairs(v.m, 0.5, 2.1, foot, 3.6, 2.2, run=5.4 / max(1, math.ceil((3.6 - foot) / 0.19 - 0.05)), colour='#dcd2c0', ground=v.site.h)
     terrace(v, -13, 13, 22, 33, 3.6, (-9, 3, 27.6, 32.6), 'new')
     pool_side(world, v, -11.5, 11.5, 22, 27.2, 3.6)
     greens(world, v, ('olive', 8, 10, 3.6, 0, 0.9), ('olive', -3.6, 10, 3.6, 40, 0.8), ('agave', 4, 8.6, 3.6), ('olive', 10, 3.5, None, 80), ('lounger', 5, 30, 3.6), ('lounger', 6.4, 30, 3.6), ('lounger', 7.8, 30, 3.6), ('parasol', 9.4, 30, 3.6),
@@ -3005,19 +3048,23 @@ def hill_houses(world, used):
             door = -g * 0.9
             v.opening('s', 0, gate, 0.03, 5.2, 2.5, 'slats' if modern else 'garage', '#ffffff' if modern else '#8a5a3a')
             v.opening('s', 0, door, 0.03, 1.4, 2.4, 'door', r.choice(DOORS))
+            p0, p1 = y1 + 3.4, y1 + 13.2
+            low = f - 3.6                                   # the pool: one floor down, or level where the hill is high
+            if site.span(-12.5, 12.5, p0, p1)[1] > low:
+                low = f + 0.02
+                v.gates.append((0.0, p0, low, 6.0))
             v.build()
             terrace(v, -w0 - 1, w1 + 1, 1.8, y0, f - 0.02, edges='ew')
             driveway(v.m, site, gate - 3, gate + 3, 1.9, f - 0.02)
             street_wall(v, -w0 - 1.2, w1 + 1.2, gate, 6.4)
-            p0, p1 = y1 + 3.4, y1 + 13.2
             hx = -g * r.uniform(2, 4)
-            terrace(v, -12.5, 12.5, p0, p1, f - 3.6, (hx - 5, hx + 5, p1 - 5, p1 - 0.8), 'new')
-            pool_side(world, v, -11.4, 11.4, p0, p1 - 5.4, f - 3.6)
+            terrace(v, -12.5, 12.5, p0, p1, low, (hx - 5, hx + 5, p1 - 5, p1 - 0.8), 'new')
+            pool_side(world, v, -11.4, 11.4, p0, p1 - 5.4, low)
             palms = ('palm_tall', 'palm_low', 'cypress', 'olive', 'citrus')
             greens(world, v, *((r.choice(palms), -g * x, r.uniform(2.8, 4.4), f, r.uniform(0, 360), 0.85) for x in (5.2, 9.4)),
                    *(('bloom', -g * x, 1.9, f - 0.1, r.uniform(0, 360)) for x in (3.2, 7.4)),
-                   *(('lounger', hx - g * 0 + g * (6.2 + q * 1.3), p1 - 2.6, f - 3.6, r.uniform(-6, 6)) for q in range(2)), ('parasol', hx + g * 7.6, p1 - 4.2, f - 3.6),
-                   (r.choice(palms), -11, p1 - 1.4, f - 3.6), (r.choice(palms), 11.2, p1 - 1.2, f - 3.6))
+                   *(('lounger', hx - g * 0 + g * (6.2 + q * 1.3), p1 - 2.6, low, r.uniform(-6, 6)) for q in range(2)), ('parasol', hx + g * 7.6, p1 - 4.2, low),
+                   (r.choice(palms), -11, p1 - 1.4, low), (r.choice(palms), 11.2, p1 - 1.2, low))
             site.mark(world, f'home.hill_{count}', door, y0 - 0.9, f)
             v.finish(world)
     print(f'  The Crest: {count} more villas')
@@ -3049,6 +3096,7 @@ def mansion(world, used):
     v.block(13, 26, 20, 31, f, f + 4.2, 'hip')
     v.block(-28, -17, 4, 14, f - 0.6, f + 2.9, 'hip')           # four cars
     v.block(-24, 24, 22, 33, f - 3.9, f - 0.1, 'terrace')
+    v.gates += [(22.4, 33, f + 0.02, 1.9), (22.0, 48, f - 4.0, 1.6)]            # where the garden stairs come up
     v.opening('s', 0, 0, 0.03, 2.6, 3.4, 'door', '#6f3f28')
     for k in range(2):
         v.opening('e', 3, 6.6 + k * 4.7, 0.03, 4.1, 2.4, 'garage', '#7a5a34')
@@ -3093,8 +3141,8 @@ def mansion(world, used):
     d = f - 4.0
     terrace(v, -27, 27, 33, 48, d, (-13, 13, 38, 45), 'new')
     terrace(v, -24, 24, 48, 56, d - 3.4, garden=True)
-    stairs(m, 25.8, 33.02 + 0.3 * 20, d, f + 0.02, 1.9, 180, colour='#e9dcc2')
-    stairs(m, 25.4, 48.1 + 0.3 * 18, d - 3.4, d, 1.6, 180, colour='#e9dcc2')
+    stairs(m, 22.4, 33.15 + 0.3 * 22, d, f + 0.02, 1.9, 180, colour='#e9dcc2', deep=4.2)
+    stairs(m, 22.0, 48.0 + 0.3 * 18, d - 3.4, d, 1.6, 180, colour='#e9dcc2', deep=3.6)
     for x, y, z in ((-21, 41, d), (21, 41, d)):                 # pavilions beside the pool
         for sx in (-2, 2):
             for sy in (-2, 2):
@@ -3228,10 +3276,14 @@ def observatory(world):
     m.box(STUCCO, (bx, (py + by - 7) / 2 - 0.1, f + 6.0), (13.4, by - 7 - py + 0.6, 1.3), colour=white, faces='nsewtb')
     m.box('plain', (bx, (py + by - 7) / 2 - 0.1, f + 7.3), (13.9, by - 7 - py + 1.0, 0.22), colour=stone, role=NOCOL)
     m.quad(SIGN.name, (bx - 6.2, py - 0.43, f + 6.22), (bx + 6.2, py - 0.43, f + 6.22), (bx + 6.2, py - 0.43, f + 7.16), (bx - 6.2, py - 0.43, f + 7.16), SIGN.uv('observatory'), role=NOCOL)
+    m.box(PAVING, (bx, (py - 8) / 2, -0.4), (12.8, py + 8, t + 0.4), colour='#e6dac4')          # the terrace reaches the front door
     stairs(m, bx, py - 0.6, f - 0.02, f + 0.32, 10, colour=stone)
     # up to the roof walk, on the north side
-    run = 0.3 * math.ceil((f + 6.0 - 0.06) / 0.19 - 0.05)
-    stairs(m, bx + 11.0 + run, by + 8.0, 0.06, f + 6.0, 1.8, 90, colour=stone)
+    # and over its parapet: a landing level with the coping, a few steps down inside
+    top = f + 7.1
+    run = 0.3 * math.ceil((top - 0.06) / 0.19 - 0.05)
+    wall_stairs(m, bx + 11.0 + run, by + 7.1, 0.06, top, 1.8, -1, lambda a, b: 0.0, stone, 2.2, bronze)
+    stairs(m, bx + 9.9, by + 6.95 - 1.8, f + 6.0, top, 2.0, colour=stone, deep=0.05)
     # a sundial with a bronze ring in the middle of the terrace
     cx, cy = -12, -28
     m.prism(PAVING, Point(cx, cy).buffer(3.4, 6), t - 0.1, t + 0.3, PAVING, stone, stone)
@@ -3324,14 +3376,15 @@ def radio_mast(world):
     low, high = site.span(-9, 9, 14, 30)
     f = high + 0.2
     deck(m, site, -9, 9, 14, 30, f, None, PAVING, '#c9bfae')
-    run = 0.3 * math.ceil((f - float(site.h(6, 1))) / 0.19)
-    top_y = 13.9
-    # a stair up the bank in flights with landings
-    y0 = max(1.0, top_y - run)
-    z0 = float(site.h(6, y0)) + 0.02 if y0 > 1.0 else f - (top_y - y0) / 0.3 * 0.19
-    stairs(m, 6, y0, max(z0, float(site.h(6, y0))), f, 1.6, run=(top_y - y0) / max(1, math.ceil((f - max(z0, float(site.h(6, y0)))) / 0.19 - 0.05)), colour='#bdb3a2', deep=1.6)
-    rail(m, [(-8.8, 14.2, f), (4.9, 14.2, f)], 2.2, '#9aa3a2', 'chain', 3)
-    rail(m, [(7.1, 14.2, f), (8.8, 14.2, f), (8.8, 29.8, f), (-8.8, 29.8, f), (-8.8, 14.2, f)], 2.2, '#9aa3a2', 'chain', 3)
+    # up the bank from the road, then along the wall to a gate in the fence
+    base = site.span(8, 9.8, 11, 14)[1] + 0.1
+    low = float(site.h(9, 1.0)) + 0.02
+    n = max(1, math.ceil((base - low) / 0.19 - 0.05))
+    stairs(m, 9, 1.0, low, base, 1.6, run=10.0 / n, colour='#bdb3a2', ground=site.h)
+    m.box(PAVING, (9, 12.5, base - 4), (2.0, 3.0, 4), colour='#bdb3a2')
+    gate = wall_stairs(m, 8, 14, base, f, 1.6, -1, site.h, '#bdb3a2', iron='#9aa3a2', out=-1)
+    for path in gated([(-8.8, 14.2, f), (8.8, 14.2, f), (8.8, 29.8, f), (-8.8, 29.8, f), (-8.8, 14.2, f)], [(gate, 14.2, f, 1.5)]):
+        rail(m, path, 2.2, '#9aa3a2', 'chain', 3)
     # lattice mast, red and white
     cx, cy, tall = -2.5, 23.0, 52.0
     levels = 13
@@ -3397,6 +3450,17 @@ def viewpoint(world, name, road, along, side, width, depth, used):
     site.prop(world, 'ho_lamp', -hw + 1.0, depth - 1.0, f)
     site.mark(world, f'place.{name}', 0, depth - 1.8, f, 90)
     site.place(world, f'ho_{name}', m, 'The Crest/Viewpoints')
+
+
+def hill_lots():
+    """The lots taken along the hill roads, found by building them into a world that is thrown away."""
+    world, far = World(), Site.far
+    world.model = lambda name, mesh, **more: name
+    Site.far = Mesh()
+    used = [P.lot_polygon('observatory', 8), P.lot_polygon('letters', 6)]
+    crest_villas(world, used)
+    Site.far = far
+    return used + [roadside('Observatory Road', 212, -1).area(-12, 12, 0.5, 32)]
 
 
 def build(world):

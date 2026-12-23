@@ -2282,7 +2282,10 @@ def container_ship():
             for s in (-1, 1):
                 y = s * (w / 2 + 1.35)
                 strip(m, 'rail', (hx - hw / 2 - 1.2, y, z + 3.0), (hx + hw / 2 + 1.2, y, z + 3.0), 1.05, solid=True)
-                strip(m, 'rail', (hx + s * (hw / 2 + 1.2), -w / 2 - 1.3, z + 3.0), (hx + s * (hw / 2 + 1.2), w / 2 + 1.3, z + 3.0), 1.05, solid=True)
+                x, end = hx + s * (hw / 2 + 1.2), w / 2 + 1.3
+                gate = (2.4, 3.9) if k % 2 == 0 else (-4.5, -3.0)   # the stairs come up here, on the front
+                for a, b in ((-end, gate[0]), (gate[1], end)) if s > 0 and k < 4 else ((-end, end),):
+                    strip(m, 'rail', (x, a, z + 3.0), (x, b, z + 3.0), 1.05, solid=True)
     core(m, hw, 24, deck, deck + 14.5, at=(hx, 0))
     z = deck + 17.4                                             # bridge with wings over the full beam
     span = 27.6
@@ -2303,9 +2306,16 @@ def container_ship():
         m.tube('plain', [(hx - 12.2, y, deck + 22.8), (hx - 12.6, y, deck + 24.6)], 0.38, 7, '#2a2a2b')
     # stairs up the front of the house to the fourth deck: a lookout for climbers
     for k in range(4):
-        zz, y = deck + 0.02 + k * 2.9 + (0.1 if k else 0), 12.0 + 0.9
-        x0, turn = (hx + 3.8, 90) if k % 2 == 0 else (hx - 3.8, 270)
-        stairs(m, (x0, y + 0.05, zz), turn, 0.9, 2.9 if k else 2.98, 5.4, '#c9ccc0')
+        z0, z1 = deck + (k * 2.9 + 0.1 if k else 0.02), deck + 3.0 + k * 2.9
+        x = hx + hw / 2 + 1.3                                   # edge of the walkways; two lanes outside it
+        foot, turn, lane, land = (-3.0, 0, x + 1.6, 3.15) if k % 2 == 0 else (2.4, 180, x + 0.55, -3.75)
+        stairs(m, (lane, foot, z0), turn, 0.9, z1 - z0, 5.4, '#c9ccc0')
+        m.box('wo_steel', (x + 1.05, land, z1 - 0.14), (2.1, 1.5, 0.14), colour='#cfd2c6')
+        far = land + (0.75 if k % 2 == 0 else -0.75)
+        strip(m, 'rail', (x + 2.1, land - 0.75, z1), (x + 2.1, land + 0.75, z1), 1.05, solid=True)
+        strip(m, 'rail', (x, far, z1), (x + 2.1, far, z1), 1.05, solid=True)
+        for y in (land - 0.65, land + 0.65):
+            bar(m, (x + 2.0, y, deck), (x + 2.0, y, z1 - 0.1), 0.14, '#c9ccc0')
     # foredeck: mast, winches, anchor chain, vents
     f = deck + 1.0
     beam_lattice(m, (57, 0, f - 0.4), (57, 0, f + 13), 1.1, white, 2.2)

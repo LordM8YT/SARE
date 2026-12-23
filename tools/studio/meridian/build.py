@@ -18,6 +18,7 @@ import time
 
 import kit
 import plan
+import settle
 
 PARTS = ['backdrop', 'ground', 'downtown', 'shore', 'homes', 'works', 'street', 'places']
 
@@ -64,6 +65,7 @@ def main():
             world.join(made.get(name) or kept(name))
     if 'street' in names:
         part('street', world)
+    settle.settle(world)
     x, y = 160.0, -35.0
     spawn = (x, y, plan.height(x, y) + 0.4)
     backdrop = 'models/backdrop.glb'

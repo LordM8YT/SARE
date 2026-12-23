@@ -26,6 +26,8 @@ you want to keep your own changes.
 | `street.py` | Trees, lamps, parked cars and street furniture |
 | `places*.py` | Roleplay places with interiors: police, hospital, bank, garage, shops |
 | `radar.py`, `server.py` | The map players see, and the places in the SARE RP scripts |
+| `settle.py` | Moves plants and small things onto the ground that was really built |
+| `check_roads.py` | Finds anything that lies on a road, and holes in it |
 | `look.py` | Pictures from the real engine, to check your work |
 
 To make your own city, start with `plan.py`: change the roads and lots, build

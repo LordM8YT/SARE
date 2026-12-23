@@ -785,6 +785,21 @@ def land(x, y):
     return plan.height(x, y) + KERB
 
 
+def seat(m, x, y, turn, w, d):
+    """Sets a plot on sloping ground: a retaining wall holds it up where the ground
+    falls away. False where the hill would stand in its garden."""
+    u, v = np.meshgrid(np.linspace(-w / 2, w / 2, 7), np.linspace(0, d, 9))
+    a = math.radians(turn)
+    ground = land(x + u * math.cos(a) - v * math.sin(a), y + u * math.sin(a) + v * math.cos(a)) - land(x, y)
+    if ground.max() > .7:
+        return False
+    if ground.min() < -.3:
+        low = float(ground.min()) - .5
+        slab(m, -w / 2, 0, w / 2, d, low, -.02, '#b7ad9d', 'sh_concrete', 'nsewt', grade=(.7, 1))
+        solid(m, -w / 2, 0, w / 2, d, low, -.02)
+    return True
+
+
 def faded(m, keep=0.62, lift=0.03):
     """Sun-bleached: pulls every vertex colour towards its own grey. The engine
     shows colours stronger than they are painted, so all of Palm Shore passes here."""
@@ -1026,7 +1041,8 @@ def flats(r, w, d, floors):
     wall, trim = WALLS[r.integers(len(WALLS))], '#f5efe0'
     second = shade(wall, .82)
     foot(m, w, d), forecourt(m, w)
-    h0, stairs = 2.9, 1.5
+    h0, lane = 2.9, 1.2
+    stairs = lane * 2 + .1
     x0, x1 = -w / 2, w / 2 - stairs                         # the stair runs along the right side
     top = h0 + (floors - 1) * FLOOR
     width = x1 - x0
@@ -1051,16 +1067,24 @@ def flats(r, w, d, floors):
                 band = r.integers(0, 6)
                 m.quad('sh_cloth', (c + u, -1.52, z + .35), (c + u + .8, -1.52, z + .35), (c + u + .8, -1.52, z + 1.14),
                        (c + u, -1.52, z + 1.14), (band / 8 + .01, 0, (band + 1) / 8 - .01, .9), role=NOCOL)
-    # outside stair: one flight a floor, landings at the doors
+    # outside stair: one flight a floor, up one lane and back up the other, landings at the doors
     for f in range(1, floors):
         z0, z1 = (0 if f == 1 else h0 + (f - 2) * FLOOR), h0 + (f - 1) * FLOOR
         run = min(6.2, d - 2.8)
         ya, yb = (1.2, 1.2 + run) if f % 2 else (1.2 + run, 1.2)
-        steps(m, x1 + .1, x1 + stairs, ya, z0, yb, z1, '#cfc5b4')
+        a, b = (x1 + stairs - lane, x1 + stairs) if f % 2 else (x1 + .1, x1 + .1 + lane)
+        steps(m, a, b, ya, z0, yb, z1, '#cfc5b4')
         lo, hi = (yb, yb + 1.4) if f % 2 else (yb - 1.4, yb)
         slab(m, x1, lo, x1 + stairs, hi, z1 - .16, z1, '#e6ddcc', faces='nsewtb')
         solid(m, x1, lo, x1 + stairs, hi, z1 - .16, z1)
-        railing(m, [(x1 + stairs, ya), (x1 + stairs, yb)], [z0, z1], 'bars', metal)
+        out = x1 + stairs - .03
+        far = hi - .03 if f % 2 else lo + .03
+        railing(m, [(b - .03, ya), (b - .03, yb)], [z0, z1], 'bars', metal)
+        railing(m, [(out, yb), (out, far), (x1, far)], z1, 'bars', metal)
+        if f == floors - 1:                                 # nothing goes on from the last landing
+            near = lo + .03 if f % 2 else hi - .03
+            gap = (x1, a) if f % 2 else (b, out)
+            railing(m, [(gap[0], near), (gap[1], near)], z1, 'bars', metal)
         side_x = x1 + .03
         m.wall('sh_panes', (side_x, (lo + hi) / 2 - .45), (side_x, (lo + hi) / 2 + .45), z1, z1 + 2.05, pane('door'),
                r.choice(['#d98a6c', '#7fb0ae', '#e8d9a8']), NOCOL)
@@ -1077,9 +1101,12 @@ def flats(r, w, d, floors):
 
 def cafe(r, w, d, name='cafe'):
     """One floor, a terrace in front and a roof terrace under slats."""
+    plot = Mesh()
+    foot(plot, w, d), forecourt(plot, w, 5.2, '#c98d6c')
+    lane = 1.3                                              # kept free along the right side for the stairs to the roof
+    w -= lane
     m = Mesh()
     wall, trim = r.choice(['#f3e3c3', '#efb79f', '#a7d3cc']), '#7a4b34'
-    foot(m, w, d), forecourt(m, w, 5.2, '#c98d6c')
     front = 3.0
     h = 3.7
     n = max(2, int(w / 4.2))
@@ -1091,7 +1118,7 @@ def cafe(r, w, d, name='cafe'):
     railing(m, [(-w / 2 + .1, front), (-w / 2 + .1, -.6), (-1.6, -.6)], .03, 'bars', '#4b3a30')
     railing(m, [(1.6, -.6), (w / 2 - .1, -.6), (w / 2 - .1, front)], .03, 'bars', '#4b3a30')
     slab(m, -w / 2 + .15, front + .15, w / 2 - .15, d - .15, h, h + .05, '#b98f68', 'sh_boards', 't')
-    railing(m, [(-w / 2 + .1, d - .1), (-w / 2 + .1, front + .1), (w / 2 - .1, front + .1), (w / 2 - .1, d - .1), (-w / 2 + .1, d - .1)],
+    railing(m, [(w / 2 - .1, d - .3), (w / 2 - .1, d - .1), (-w / 2 + .1, d - .1), (-w / 2 + .1, front + .1), (w / 2 - .1, front + .1), (w / 2 - .1, d - 1.6)],
             h + .05, 'rail', '#f2efe6')
     solid(m, -w / 2, front, w / 2, d, h, h + .05)
     posts = [(-w / 2 + 1, front + 1.3), (w / 2 - 1, front + 1.3), (-w / 2 + 1, d - 1.2), (w / 2 - 1, d - 1.2)]
@@ -1100,9 +1127,16 @@ def cafe(r, w, d, name='cafe'):
     for k in range(int((w - 2) / .55)):
         x = -w / 2 + 1 + k * .55
         slab(m, x, front + .9, x + .12, d - .8, h + 2.7, h + 2.86, trim, 'sh_boards', 'ewtb')
-    # stairs to the roof at the back
-    steps(m, w / 2 + .05, w / 2 + 1.25, d - .4 - 6.2, 0, d - .4, h, '#b98f68', 'sh_boards')
-    return m, wall
+    # stairs to the roof
+    a, b = w / 2, w / 2 + 1.25
+    steps(m, a + .05, b, d - 7.6, 0, d - 1.6, h + .05, '#b98f68', 'sh_boards')
+    slab(m, a, d - 1.6, b, d - .3, h - .13, h + .05, '#b98f68', 'sh_boards')
+    solid(m, a, d - 1.6, b, d - .3, h - .13, h + .05)
+    slab(m, b - .14, d - .44, b, d - .3, -.4, h - .13, trim, 'sh_boards', 'nsew')
+    slab(m, b - .14, d - 1.6, b, d - 1.46, -.4, h - .13, trim, 'sh_boards', 'nsew')
+    railing(m, [(b - .03, d - 7.6), (b - .03, d - 1.6), (b - .03, d - .33), (a, d - .33)], [0, h + .05, h + .05, h + .05], 'rail', '#f2efe6')
+    plot.add(m, (-lane / 2, 0, 0))
+    return plot, wall
 
 
 # --- Bungalows and courts ---------------------------------------------------------------
@@ -1171,7 +1205,8 @@ def bungalow(r, w, d):
     # path, drive, garage
     gx = mirror * (w / 2 - drive / 2 - .3)
     lane = '#c9bfae'
-    slab(m, gate - .6, -.6, gate + .6, py - .6, -.4, .05, lane, 'sh_concrete')
+    slab(m, gate - .6, -.6, gate + .6, py - .6, -1.2, .05, lane, 'sh_concrete')
+    solid(m, gate - .6, -.6, gate + .6, py - .6, -1.2, .05)
     slab(m, gx - drive / 2 + .3, -.6, gx + drive / 2 - .3, y0 + 4.0, -.4, .05, lane, 'sh_concrete')
     ga, gb = gx - drive / 2 + .05, gx + drive / 2 - .05
     if r.random() < .65:
@@ -2110,8 +2145,10 @@ def fill_yards(town, parcels, r):
                 corner = np.array(plot.exterior.coords)[:4]
                 if np.ptp(plan.height(corner[:, 0], corner[:, 1])) > .9:
                     continue
-                parcels.used.append(plot.buffer(.5))
                 mesh, wall = make(r, w, d)
+                if not seat(mesh, x, y, t, w, d):
+                    continue
+                parcels.used.append(plot.buffer(.5))
                 town.gather('yards', mesh, x, y, t, 'Back yards', plot if make in (lock_ups, cottage) else None, wall, 5)
                 if make is pool_yard:
                     town.props('sh_lounger', x, y, t, [(-w / 2 + 1.4, 4 + q * 2.0, 90, .1) for q in range(3)])
@@ -2330,7 +2367,7 @@ def coaster():
         slab(m, x - .1, -4.9, x + .1, -4.7, 0, 4.6, white, 'plain', 'nsew')
     m.quad('sh_tiles', (-37, -9.5, 4.5), (-21.5, -9.5, 4.5), (-21.5, -6.8, 5.8), (-37, -6.8, 5.8), colour='#d9604c', role=NOCOL)
     m.quad('sh_tiles', (-21.5, -4.2, 4.5), (-37, -4.2, 4.5), (-37, -6.8, 5.8), (-21.5, -6.8, 5.8), colour='#d9604c', role=NOCOL)
-    steps(m, -21.9, -20.4, -9.0, 0, -7.6, 1.0, '#c9a67c', 'sh_boards')
+    steps(m, -33.4, -31.2, -10.6, 0, -9.0, 1.0, '#c9a67c', 'sh_boards')
     railing(m, [(-20.2, -8.9), (39, -8.9), (39, 8.6), (-39, 8.6), (-39, -8.9), (-36.1, -8.9)], 0, 'picket', '#3b9aa3', cap=False)
     return m
 
@@ -2769,7 +2806,7 @@ def beach_bar(r, k):
     sign(m, 'beachbar' if k % 2 == 0 else 'ice', 0, -3.15, 2.9, 4.6)
     railing(m, [(-1.2, -4.9), (-6.9, -4.9), (-6.9, 3.9)], .25, 'bars', '#8f6b48')
     railing(m, [(1.2, -4.9), (6.9, -4.9), (6.9, 3.9)], .25, 'bars', '#8f6b48')
-    steps(m, -1.2, 1.2, -6.8, -1.0, -5, .25, '#c9a67c', 'sh_boards')
+    steps(m, -1.2, 1.2, -7.7, -1.85, -5, .25, '#c9a67c', 'sh_boards')      # the lowest ones are under the sand
     m.quad('sh_boards', (-1.2, 7.5, .2), (1.2, 7.5, .2), (1.2, 4, .25), (-1.2, 4, .25), colour='#c9a67c')
     for q in range(3):                                      # boards for hire against the wall
         m.quad('plain', (3.3, .5 + q * .7, .3), (3.3, .95 + q * .7, .3), (3.45, .95 + q * .7, 2.5), (3.45, .5 + q * .7, 2.5),
@@ -3886,7 +3923,7 @@ def build_streets(town):
                ('Plaza Street', 1), ('Plaza Street', -1), ('Third Street', 1), ('Third Street', -1), ('Pier Street', 1), ('Pier Street', -1),
                ('Heron Street', 1), ('Heron Street', -1), ('Market Street', 1), ('Market Street', -1), ('Linden Street', 1),
                ('Sunset Street', 1), ('Sunset Street', -1), ('Orchard Lane', 1), ('Orchard Lane', -1)]
-    counter = {'n': 0}
+    counter, empty = {'n': 0}, 0
 
     def back(s):
         counter['n'] += 1
@@ -3907,9 +3944,14 @@ def build_streets(town):
             else:
                 kind = 'bungalow'
                 mesh, wall, green = bungalow(r, w, d)
+            if not seat(mesh, x, y, turn, w, d):
+                empty += 1
+                continue
             town.gather('houses', mesh, x, y, turn, name, rect(x, y, turn, w * .9, d * .9), wall)
             for g in green:
                 town.props(('sh_flowers', 'sh_agave', 'sh_flowers', 'sh_agave', 'sh_palm2')[r.integers(5)], x, y, turn, [g])
+
+    print(f'  Palm Shore: {empty} plots too steep to build on')
 
     # along the lanes behind them
     makers = [(lock_ups, 15, 6.5), (back_parking, 19, 13), (cottage, 10, 11), (pool_yard, 12, 12), (vegetable_plot, 11, 10), (lock_ups, 11, 6.5),
@@ -3929,6 +3971,8 @@ def build_streets(town):
                 fits = [q for q in makers if q[2] <= d and abs(q[1] - w) < 3] or [makers[4]]
                 make = fits[r.integers(len(fits))][0]
                 mesh, wall = make(r, w, d)
+                if not seat(mesh, x, y, turn, w, d):
+                    continue
                 town.gather('back_lots', mesh, x, y, turn, 'Alleys', rect(x, y, turn, w, d) if make in (lock_ups, cottage) else None, wall, 7)
                 if make is pool_yard:
                     town.props('sh_lounger', x, y, turn, [(-w / 2 + 1.4, 4 + k * 2.3, 90, .1) for k in range(2)])
