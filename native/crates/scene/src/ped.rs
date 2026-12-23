@@ -253,7 +253,7 @@ impl Ped {
                 Texture {
                     width: 1,
                     height: 1,
-                    rgba: vec![255; 4],
+                    rgba: vec![255; 4].into(),
                     has_alpha: false,
                 }
             } else {
@@ -496,7 +496,7 @@ mod tests {
                 Texture {
                     width: 1,
                     height: 1,
-                    rgba: vec![10, 20, 30, 255],
+                    rgba: vec![10, 20, 30, 255].into(),
                     has_alpha: false,
                 },
             );
@@ -512,7 +512,7 @@ mod tests {
                     } else {
                         [255; 4]
                     };
-                    assert_eq!(scene.textures[&batch.key].rgba, expected);
+                    assert_eq!(*scene.textures[&batch.key].rgba, expected);
                 }
             }
         }

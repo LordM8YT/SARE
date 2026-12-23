@@ -808,7 +808,7 @@ fn car_scene(
             Texture {
                 width: 1,
                 height: 1,
-                rgba: vec![255; 4],
+                rgba: vec![255; 4].into(),
                 has_alpha: false,
             }
         } else {
@@ -1240,7 +1240,7 @@ impl WorldLoader {
             Texture {
                 width: 1,
                 height: 1,
-                rgba: vec![255; 4],
+                rgba: vec![255; 4].into(),
                 has_alpha: false,
             },
         );
@@ -1320,7 +1320,7 @@ impl WorldLoader {
                         Texture {
                             width: 1,
                             height: 1,
-                            rgba: vec![190, 175, 160, 255],
+                            rgba: vec![190, 175, 160, 255].into(),
                             has_alpha: false,
                         }
                     }
@@ -1457,7 +1457,7 @@ pub fn load_weapon_model(game: &Path, model: &str, txd: &str) -> Result<Scene> {
             _ => Texture {
                 width: 1,
                 height: 1,
-                rgba: vec![255; 4],
+                rgba: vec![255; 4].into(),
                 has_alpha: false,
             },
         };
@@ -1581,7 +1581,7 @@ pub fn load_prologue(game: &Path) -> Result<Scene> {
                 Texture {
                     width: 1,
                     height: 1,
-                    rgba: vec![255; 4],
+                    rgba: vec![255; 4].into(),
                     has_alpha: false,
                 },
             );
@@ -1780,7 +1780,7 @@ mod streaming_tests {
             Texture {
                 width: 1,
                 height: 1,
-                rgba: vec![255; 4],
+                rgba: vec![255; 4].into(),
                 has_alpha: false,
             },
         );
@@ -1923,7 +1923,7 @@ mod streaming_tests {
                         Texture {
                             width: 1,
                             height: 1,
-                            rgba: vec![255; 4],
+                            rgba: vec![255; 4].into(),
                             has_alpha: false,
                         },
                     );
@@ -1990,7 +1990,7 @@ mod streaming_tests {
                         Ok(Texture {
                             width: 1,
                             height: 1,
-                            rgba: vec![10, 20, 30, 64],
+                            rgba: vec![10, 20, 30, 64].into(),
                             has_alpha: true,
                         })
                     },

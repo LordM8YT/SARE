@@ -258,7 +258,13 @@ how far each one reaches:
 Use `GROUND_` for terrain, water, main roads and landmarks people should
 see from far away. Use `FAR_` for cheap stand-ins, for example one plain box
 per city block. `COL_` and `NOCOL_` still go first (`NOCOL_GROUND_Lines`).
-Small worlds leave out `FAR_` objects.
+Small worlds leave out `FAR_` objects. `GROUND_` meshes do not count towards
+the 2 km, so a wide sea or mountains round a small town do not make it stream.
+The names also work inside models placed in a Studio layout (`layout.json`);
+SARE Studio itself shows the near detail only.
+
+Models that use the same image file (one `tex/brick.png` beside many `.glb`
+files) share one copy of it in memory.
 
 ### Props placed many times
 

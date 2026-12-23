@@ -42,7 +42,7 @@ fn read_png(path: &Path) -> Result<Texture> {
     Ok(Texture {
         width: info.width,
         height: info.height,
-        rgba,
+        rgba: rgba.into(),
         has_alpha: false,
     })
 }
@@ -62,7 +62,7 @@ fn pad(image: &Texture, margin: u32) -> Texture {
     Texture {
         width: w,
         height: h,
-        rgba,
+        rgba: rgba.into(),
         has_alpha: false,
     }
 }
@@ -101,7 +101,7 @@ fn crop_scale(
     Ok(Texture {
         width: width * scale,
         height: height * scale,
-        rgba,
+        rgba: rgba.into(),
         has_alpha: false,
     })
 }

@@ -8,10 +8,10 @@
 //! other file and checks it before trusting a single path in it.
 use super::*;
 
-pub const MAX_WORLD_FILES: usize = 1024;
+pub const MAX_WORLD_FILES: usize = 4096;
 pub const MAX_WORLD_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_WORLD_FILE_BYTES: usize = 64 * 1024 * 1024;
-const MAX_INVENTORY_BYTES: usize = 256 * 1024;
+const MAX_INVENTORY_BYTES: usize = 1024 * 1024;
 /// Worlds of other servers kept on disk before the oldest are removed.
 const KEEP_WORLDS: usize = 8;
 const COMPLETE: &str = ".complete";

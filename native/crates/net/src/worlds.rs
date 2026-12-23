@@ -214,7 +214,7 @@ pub(crate) mod service {
     /// Signed requests more than this far from the directory's clock are refused.
     const CLOCK_SLACK: u64 = 300;
     const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
-    const MAX_ENTRIES: usize = 1024;
+    const MAX_ENTRIES: usize = 4096;
     const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
     /// One creator may publish or unpublish this often.
     const PUBLISH_EVERY: u64 = 30;

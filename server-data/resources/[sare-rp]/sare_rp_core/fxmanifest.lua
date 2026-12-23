@@ -10,6 +10,7 @@ dependency 'sarebox'
 shared_scripts {
   'shared/locations.lua',
   'shared/locations-fjordvik.lua',
+  'shared/locations-meridian.lua',
   'shared/maps.lua',
   'shared/config.lua',
   'shared/places.lua',

@@ -202,7 +202,7 @@ Click **Workspace** in the Explorer. Under *Sharing*:
 - **Export world…** (also *File → Export world (ZIP)…*) saves the world,
   then packs its folder into `exports/<id>-<version>.zip` beside the
   content folder. Hidden files (the autosave) stay out; Discover's limits
-  (1024 files, 256 MiB) are checked first. The window shows the ZIP's size
+  (4096 files, 256 MiB) are checked first. The window shows the ZIP's size
   and SHA-256, **Copy Discover entry** copies the ready-made entry for
   `community/worlds.json` (only the download link is left to fill in), and
   **Open folder** shows the ZIP. The same steps are written to a

@@ -951,38 +951,46 @@ fn rp_town_job_resources_plug_into_the_job_tools() {
     });
 }
 
-/// A place of SARE RP Fjordvik, read from the generated Lua so the test follows
-/// make_fjordvik.py: `key = { x = .., y = .., z = .. }` or `key = vector4(..)`.
-fn fjordvik_place(file: &str, key: &str) -> [f32; 3] {
-    let text = std::fs::read_to_string(
+/// A file of the SARE RP resources, as written by the map's build script.
+fn rp_file(file: &str) -> String {
+    std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../server-data/resources/[sare-rp]")
             .join(file),
     )
-    .unwrap();
-    let section = text.split("['sare-rp-fjordvik'] = {").nth(1).unwrap();
+    .unwrap()
+}
+
+/// The numbers in a line of generated Lua (`x = 1.5`, `vector4(1.5, ..)`).
+fn numbers(line: &str) -> Vec<f32> {
+    line.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .filter_map(|n| n.parse().ok())
+        .collect()
+}
+
+/// A place of a Studio-made map, read from the generated Lua so the test follows
+/// the map: `key = { x = .., y = .., z = .. }` or `key = vector4(..)`.
+fn map_place(pack: &str, file: &str, key: &str) -> [f32; 3] {
+    let text = rp_file(file);
+    let section = text.split(&format!("['{pack}'] = {{")).nth(1).unwrap();
     let line = section
         .lines()
         .find(|l| l.trim_start().starts_with(&format!("{key} =")))
         .unwrap_or_else(|| panic!("{key} in {file}"));
-    let numbers: Vec<f32> = line
-        .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-        .filter_map(|n| n.parse().ok())
-        .collect();
-    let n = if line.contains("vector4") {
-        &numbers[1..]
-    } else {
-        &numbers[..]
-    };
+    let (_, value) = line.split_once('=').unwrap();
+    let n = numbers(value.trim_start().trim_start_matches("vector4"));
     [n[0], n[1], n[2]]
 }
 
-#[test]
-fn rp_fjordvik_uses_its_own_spawns_places_and_job_sites() {
+/// Boots the RP scripts on content pack sare-rp-`name` and checks that spawns, the
+/// bank and the police desk are that map's own.
+fn uses_its_own_places(name: &str) {
+    let pack = format!("sare-rp-{name}");
+    let content_pack = format!("sets content_pack {pack}");
     let mut server = Sarebox::boot_with(
-        "sare-rp-fjordvik",
+        &pack,
         &[
-            "sets content_pack sare-rp-fjordvik",
+            content_pack.as_str(),
             "ensure mapmanager",
             "ensure chat",
             "ensure spawnmanager",
@@ -1010,18 +1018,25 @@ fn rp_fjordvik_uses_its_own_spawns_places_and_job_sites() {
             .unwrap();
         },
     );
-    // The map resource holds Fjordvik's 24 spawn points and none of Town's.
+    // The map resource holds this map's 24 spawn points and none of the others'.
+    let map = rp_file(&format!("sare-rp-map/{name}.lua"));
+    let first = map.lines().find(|l| l.starts_with("spawnpoint")).unwrap();
+    let x = numbers(first.split_once('{').unwrap().1)[0].floor();
     server.run("spawnpoints");
     let output = server.output();
-    assert!(output.contains("24 spawn points, first x=2500"), "{output}");
+    assert!(
+        output.contains(&format!("24 spawn points, first x={x}")),
+        "{output}"
+    );
     let mut anna = server.join();
     make_character(&mut server, &mut anna);
 
-    // The client learns the map from the server: the Fjordvik bank shows its hint.
-    let bank = fjordvik_place("sare_rp_core/shared/locations-fjordvik.lua", "bank");
+    // The client learns the map from the server: this map's bank shows its hint.
+    let locations = format!("sare_rp_core/shared/locations-{name}.lua");
+    let bank = map_place(&pack, &locations, "bank");
     assert!(
         (bank[0] - BANK[0]).hypot(bank[1] - BANK[1]) > 50.0,
-        "Fjordvik's bank is not Town's"
+        "the bank of {pack} is not Town's"
     );
     go(&mut server, &mut anna, bank);
     server.until(&mut [&mut anna], "the bank hint", |_, p| {
@@ -1029,17 +1044,27 @@ fn rp_fjordvik_uses_its_own_spawns_places_and_job_sites() {
     });
     interact(&mut server, &mut anna, "Bank");
 
-    // Jobs use their Fjordvik block: police duty at the station desk.
+    // Jobs use the map's block: police duty at the station desk.
     let id = server.id(&anna);
     server.run(&format!("setjob {id} police 1"));
     server.until(&mut [&mut anna], "the job", |_, p| {
         hud(p[0]).contains("LSPD - Officer (off duty)")
     });
-    let desk = fjordvik_place("sare_job_police/config.lua", "duty");
+    let desk = map_place(&pack, "sare_job_police/config.lua", "duty");
     go(&mut server, &mut anna, desk);
     interact(&mut server, &mut anna, "LSPD");
     pick(&mut server, &mut anna, "Go on duty");
     server.until(&mut [&mut anna], "on duty", |_, p| {
         hud(p[0]).contains("LSPD - Officer") && !hud(p[0]).contains("off duty")
     });
+}
+
+#[test]
+fn rp_fjordvik_uses_its_own_spawns_places_and_job_sites() {
+    uses_its_own_places("fjordvik");
+}
+
+#[test]
+fn rp_meridian_uses_its_own_spawns_places_and_job_sites() {
+    uses_its_own_places("meridian");
 }

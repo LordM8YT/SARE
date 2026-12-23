@@ -18,7 +18,7 @@ use glam::{Mat4, Vec3};
 use sa_assets::Texture;
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Largest model file read, in bytes.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -127,6 +127,14 @@ pub struct Moving {
 }
 impl Model {
     /// Move every vertex by `offset` (glTF/runtime space).
+    /// What is drawn close by: everything except `FAR_` stand-ins.
+    pub fn near(&self) -> impl Iterator<Item = &Batch> {
+        self.drawn
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.reach.get(*i) != Some(&Reach::Far))
+            .map(|(_, b)| b)
+    }
     pub fn translated(&self, offset: Vec3) -> (Vec<Batch>, Vec<Batch>) {
         let shift = |batches: &[Batch]| {
             batches
@@ -270,9 +278,26 @@ impl Model {
 /// Load a `.glb` or `.gltf` file. Texture keys start with `key_prefix`, so
 /// two models never share a texture by accident.
 pub fn load(path: &Path, key_prefix: &str) -> Result<Model> {
+    load_with(path, key_prefix, None)
+}
+
+/// Pictures beside `.gltf` files that were read already, by path. Models read
+/// with the same one get the same texture under the same key, so a building
+/// kit's wall is read once, kept once and drawn together.
+pub type SharedImages = HashMap<PathBuf, Texture>;
+/// How the key of such a texture starts; its path follows.
+pub const SHARED_KEY: &str = "file:";
+
+/// [`load`], sharing the pictures beside the model with others in `images`.
+pub fn load_sharing(path: &Path, key_prefix: &str, images: &mut SharedImages) -> Result<Model> {
+    load_with(path, key_prefix, Some(images))
+}
+
+fn load_with(path: &Path, key_prefix: &str, images: Option<&mut SharedImages>) -> Result<Model> {
     let bytes = read_file(path)?;
     let folder = path.parent().unwrap_or(Path::new("."));
-    parse(&bytes, folder, key_prefix).with_context(|| format!("loading {}", path.display()))
+    parse_sharing(&bytes, folder, key_prefix, images)
+        .with_context(|| format!("loading {}", path.display()))
 }
 
 /// Read a model file, refusing files over [`MAX_FILE_BYTES`].
@@ -338,6 +363,15 @@ pub(crate) fn open_document(bytes: &[u8], folder: &Path) -> Result<(gltf::Gltf, 
 }
 
 pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
+    parse_sharing(bytes, folder, key_prefix, None)
+}
+
+fn parse_sharing(
+    bytes: &[u8],
+    folder: &Path,
+    key_prefix: &str,
+    mut shared: Option<&mut SharedImages>,
+) -> Result<Model> {
     let (gltf, buffers) = open_document(bytes, folder)?;
     // A broken animation never stops the model itself from loading.
     let animation =
@@ -363,7 +397,7 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
         Texture {
             width: 1,
             height: 1,
-            rgba: vec![255; 4],
+            rgba: vec![255; 4].into(),
             has_alpha: false,
         },
     );
@@ -476,9 +510,21 @@ pub fn parse(bytes: &[u8], folder: &Path, key_prefix: &str) -> Result<Model> {
                 uv_set = info.tex_coord();
                 let image = info.texture().source();
                 let entry = images.entry(image.index()).or_insert_with(|| {
-                    match decode_image(&image, &buffers, folder) {
+                    let beside = match (&shared, image.source()) {
+                        (Some(_), gltf::image::Source::Uri { uri, .. }) => Some(folder.join(uri)),
+                        _ => None,
+                    };
+                    let known = match (&shared, &beside) {
+                        (Some(shared), Some(path)) => shared.get(path).cloned(),
+                        _ => None,
+                    };
+                    match known.map_or_else(|| decode_image(&image, &buffers, folder), Ok) {
                         Ok(texture) => {
-                            let key = format!("{key_prefix}:image{}", image.index());
+                            let mut key = format!("{key_prefix}:image{}", image.index());
+                            if let (Some(shared), Some(path)) = (&mut shared, beside) {
+                                key = format!("{SHARED_KEY}{}", path.display());
+                                shared.insert(path, texture.clone());
+                            }
                             model.textures.insert(key.clone(), texture);
                             Some(key)
                         }

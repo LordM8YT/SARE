@@ -139,7 +139,7 @@ fn point_lights(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     return sum;
 }
 fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>) -> vec4<f32> {
-    let density = 0.00045 * max(camera.environment.w, 1.0);
+    let density = 0.00045 * max(camera.environment.w, 0.2);
     let haze = (1.0 - exp(-distance(input.world_position, camera.eye.xyz) * density)) * camera.environment.x;
     let lit = wet_ground(color.rgb * light, input.world_position, normal);
     return vec4<f32>(mix(lit, camera.sky.rgb, haze), color.a);

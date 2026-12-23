@@ -310,7 +310,7 @@ fn radar_pieces(texture: &crate::Texture, bounds: &RadarBounds) -> Vec<crate::Ra
                 texture: crate::Texture {
                     width: x1 - x0,
                     height: y1 - y0,
-                    rgba,
+                    rgba: rgba.into(),
                     has_alpha: texture.has_alpha,
                 },
             });
@@ -572,6 +572,9 @@ pub fn place_layout(
         }
         if visible {
             model.triangles += source.triangles;
+            // `reach` may be shorter than `drawn`: the rest is `Near`.
+            model.reach.resize(model.drawn.len(), Reach::Near);
+            model.reach.extend(&source.reach);
             model.drawn.extend(drawn);
             for (key, texture) in &source.textures {
                 model
@@ -617,6 +620,7 @@ pub struct AssetResolver {
     >,
     /// Saved models being put together now: one inside itself is refused.
     composing: Vec<world_layout::AssetRef>,
+    images: gltf_model::SharedImages,
 }
 impl AssetResolver {
     /// Resolve `self:` paths in `own_folder` and `pack:` ids in the usual
@@ -634,6 +638,7 @@ impl AssetResolver {
             pack_dirs,
             cache: HashMap::new(),
             composing: Vec::new(),
+            images: HashMap::new(),
         }
     }
     pub fn own_folder(&self) -> &Path {
@@ -679,6 +684,7 @@ impl AssetResolver {
     /// Forget cached models, so files changed on disk load again.
     pub fn clear(&mut self) {
         self.cache.clear();
+        self.images.clear();
     }
     /// Forget one cached model (a saved model that was just written).
     pub fn forget(&mut self, asset: &world_layout::AssetRef) {
@@ -699,7 +705,7 @@ impl AssetResolver {
         }
         Ok(model)
     }
-    fn load(&self, asset: &world_layout::AssetRef) -> Result<gltf_model::Model> {
+    fn load(&mut self, asset: &world_layout::AssetRef) -> Result<gltf_model::Model> {
         match self.path(asset)? {
             None => {
                 let world_layout::AssetRef::Builtin(name) = asset else {
@@ -710,8 +716,40 @@ impl AssetResolver {
             }
             Some(path) => {
                 ensure!(path.is_file(), "{} does not exist", path.display());
-                gltf_model::load(&path, &format!("asset:{asset}"))
+                let mut model =
+                    gltf_model::load_sharing(&path, &format!("asset:{asset}"), &mut self.images)?;
+                share_textures(&mut model);
+                Ok(model)
             }
+        }
+    }
+}
+
+/// Name a model's textures after what is in them, so models that use the same
+/// image (a building kit's brick wall, say) share one texture and are drawn
+/// together instead of once per model.
+fn share_textures(model: &mut gltf_model::Model) {
+    use std::hash::{Hash, Hasher};
+    let mut names = HashMap::new();
+    for (key, texture) in std::mem::take(&mut model.textures) {
+        if key.starts_with(gltf_model::SHARED_KEY) {
+            model.textures.insert(key, texture);
+            continue;
+        }
+        let mut hash = std::hash::DefaultHasher::new();
+        (texture.width, texture.height, &texture.rgba[..]).hash(&mut hash);
+        let shared = format!("image:{:016x}", hash.finish());
+        names.insert(key, shared.clone());
+        model.textures.insert(shared, texture);
+    }
+    let still = model.drawn.iter_mut().chain(&mut model.collision);
+    let moving = model
+        .animation
+        .iter_mut()
+        .flat_map(|m| m.still.iter_mut().chain(m.parts.iter_mut().flatten()));
+    for batch in still.chain(moving) {
+        if let Some(shared) = names.get(&batch.key) {
+            batch.key.clone_from(shared);
         }
     }
 }
@@ -797,7 +835,14 @@ impl Streamed {
     /// geometry moves out of the model so it is kept only once.
     fn build(model: &mut gltf_model::Model) -> Option<Self> {
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for v in model.drawn.iter().flat_map(|b| &b.vertices) {
+        // Ground, sea and mountains (`GROUND_`) are drawn to the horizon
+        // either way, so a wide backdrop does not make a small town stream.
+        let detail = model
+            .drawn
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| model.reach.get(*i) != Some(&Reach::Always));
+        for v in detail.flat_map(|(_, b)| &b.vertices) {
             lo = [lo[0].min(v.position[0]), lo[1].min(v.position[2])];
             hi = [hi[0].max(v.position[0]), hi[1].max(v.position[2])];
         }
@@ -999,6 +1044,45 @@ mod tests {
     }
 
     #[test]
+    fn layout_objects_keep_their_far_stand_ins_and_ground() {
+        use crate::gltf_model::{Model, Reach};
+        let layout = crate::world_layout::Layout::from_json(
+            r#"{"format":"sare-world-layout","version":2,"next_id":3,"nodes":[
+                {"id":1,"name":"a","asset":"builtin:cube"},
+                {"id":2,"name":"b","asset":"self:house.gltf"}]}"#,
+        )
+        .unwrap();
+        let batch = |key: &str| crate::Batch {
+            key: key.into(),
+            ..crate::builtin_assets::model("cube")
+                .unwrap()
+                .drawn
+                .remove(0)
+        };
+        let mut assets = super::AssetResolver::new(std::path::Path::new("."));
+        let house = Model {
+            drawn: vec![batch("detail"), batch("far"), batch("ground")],
+            reach: vec![Reach::Near, Reach::Far, Reach::Always],
+            ..Default::default()
+        };
+        let near: Vec<_> = house.near().map(|b| b.key.as_str()).collect();
+        assert_eq!(near, ["detail", "ground"]);
+        let asset = layout.nodes[1].asset.clone().unwrap();
+        assets.cache.insert(asset, Ok(std::sync::Arc::new(house)));
+        let mut model = Model::default();
+        assert_eq!(
+            super::place_layout(&mut model, &layout, &mut assets).placed,
+            2
+        );
+        let cube = model.drawn.len() - 3;
+        assert!(model.reach[..cube].iter().all(|r| *r == Reach::Near));
+        assert_eq!(
+            model.reach[cube..],
+            [Reach::Near, Reach::Far, Reach::Always]
+        );
+    }
+
+    #[test]
     fn big_batches_are_cut_into_map_cells() {
         let vertex = |x: f32, z: f32| crate::Vertex {
             position: [x, 0.0, z],
@@ -1088,7 +1172,7 @@ mod tests {
         let texture = crate::Texture {
             width: 1500,
             height: 600,
-            rgba: vec![255; 1500 * 600 * 4],
+            rgba: vec![255; 1500 * 600 * 4].into(),
             has_alpha: false,
         };
         let bounds = RadarBounds {
