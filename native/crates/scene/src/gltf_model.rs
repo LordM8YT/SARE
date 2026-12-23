@@ -296,7 +296,8 @@ pub fn load_sharing(path: &Path, key_prefix: &str, images: &mut SharedImages) ->
 fn load_with(path: &Path, key_prefix: &str, images: Option<&mut SharedImages>) -> Result<Model> {
     let bytes = read_file(path)?;
     let folder = path.parent().unwrap_or(Path::new("."));
-    parse_sharing(&bytes, folder, key_prefix, images).with_context(|| format!("loading {}", path.display()))
+    parse_sharing(&bytes, folder, key_prefix, images)
+        .with_context(|| format!("loading {}", path.display()))
 }
 
 /// Read a model file, refusing files over [`MAX_FILE_BYTES`].

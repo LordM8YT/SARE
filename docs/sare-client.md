@@ -65,7 +65,7 @@ on their own:
 2. **Download the world on join (done).** A server on a content pack
    (`sets content_pack`, or a player hosting in a pack) shares that pack's
    folder: `Share::add_world` lists its files (scenes, textures, JSON, Lua,
-   text; hidden files and other types are left out; up to 1024 files and
+   text; hidden files and other types are left out; up to 4096 files and
    256 MiB). A joining player who is in another world asks with
    `WorldQuery`, fetches the inventory by hash, checks every path and hash,
    and stores the world in `server-worlds/<id>-<hash>/` beside the mod cache,

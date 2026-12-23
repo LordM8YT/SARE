@@ -2338,7 +2338,7 @@ def bank(world, road, side, taken, used):
 
 def vista_heights(world, used):
     """Houses wherever a lot fits along the lanes, and along Northgate Avenue."""
-    taken = P.taken()
+    taken = P.taken().union(box(-800, 240, -300, 330))      # Palm Shore's last row of houses
     shapely.prepare(taken)
     count = 0
     for road, side, start, stop, width in (

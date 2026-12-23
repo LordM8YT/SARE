@@ -212,7 +212,7 @@ nothing on its own disk, so it still runs on Render's free plan.
 - **Checks.** The request is signed and at most five minutes old; the ZIP
   must have the signed size and SHA-256, hold exactly one world whose
   `content.json` has the signed id, and stay within Discover's limits
-  (256 MiB, 1024 files). An update must raise the version. One creator may
+  (256 MiB, 4096 files). An update must raise the version. One creator may
   publish once every 30 seconds and have up to 25 worlds; the catalog holds
   up to 500. One world is published at a time; others are told to retry.
 - **Reports** become an issue labelled `report` in the repository.

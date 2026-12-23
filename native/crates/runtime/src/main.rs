@@ -3406,7 +3406,10 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
         .map(|fields| {
             let v: Vec<f32> = fields[1..]
                 .iter()
-                .map(|n| n.parse().expect("--smoke-views: a view is a name and numbers"))
+                .map(|n| {
+                    n.parse()
+                        .expect("--smoke-views: a view is a name and numbers")
+                })
                 .collect();
             assert!(
                 v.len() == 6 || v.len() == 7,
@@ -4624,10 +4627,7 @@ impl ApplicationHandler for App {
                 }
                 if self.smoke_signs && !self.smoke_views.is_empty() {
                     // Props use the level of detail for the place looked from.
-                    let here = [
-                        ORIGIN[0] + state.position.x,
-                        ORIGIN[1] - state.position.z,
-                    ];
+                    let here = [ORIGIN[0] + state.position.x, ORIGIN[1] - state.position.z];
                     let loading = self.smoke_frames == 2
                         && (state.loading() || streaming::distance(here, state.region) > 140.0);
                     if rendered && !loading {
@@ -6854,9 +6854,9 @@ fn run() -> Result<()> {
         smoke_car: args.iter().any(|a| a == "--smoke-car"),
         smoke_idle_car: args.iter().any(|a| a == "--smoke-idle-car"),
         idle_car_start: None,
-        smoke_signs: args
-            .iter()
-            .any(|a| a == "--smoke-signs" || a == "--smoke-culling" || a.starts_with("--smoke-view")),
+        smoke_signs: args.iter().any(|a| {
+            a == "--smoke-signs" || a == "--smoke-culling" || a.starts_with("--smoke-view")
+        }),
         smoke_views: smoke_views(&args),
         smoke_view: args
             .windows(2)

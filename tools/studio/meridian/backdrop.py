@@ -94,5 +94,5 @@ def build(world):
                  ((-1060, -960), (-1060, 960))):
         for p, q in ((a, b), (b, a)):
             m.wall('plain', p, q, -30, 260, role=COL)
-    m.save(f'{OUT}/models/backdrop.gltf', horizon=True)
+    m.save(f'{OUT}/models/backdrop.glb', horizon=True)
     print(f'  backdrop: {m.triangles():,} triangles')

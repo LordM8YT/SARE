@@ -66,12 +66,13 @@ def main():
         part('street', world)
     x, y = 160.0, -35.0
     spawn = (x, y, plan.height(x, y) + 0.4)
-    backdrop = 'models/backdrop.gltf'
+    backdrop = 'models/backdrop.glb'
     # Clear afternoon light in Studio and alone; servers run their own clock.
     settings = {'hour': 16, 'weather': 'clear', 'fog': 0.42,
                 'look': {'exposure': 1.0, 'contrast': 1.12, 'saturation': 1.12, 'warmth': 0.12, 'bloom': 1.0,
                          'vignette': 0.08}}
     world.write(settings, spawn, backdrop)
+    shutil.copy(os.path.join(kit.HERE, 'cover.png'), kit.OUT)
     world.report()
     if len(names) == len(PARTS):
         for extra in ('radar', 'server'):

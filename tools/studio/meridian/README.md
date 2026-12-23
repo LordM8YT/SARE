@@ -1,0 +1,32 @@
+# SARE RP Port Meridian
+
+A made-up sunny coast city for roleplay servers (20 to 48 players), written as
+Python. The scripts make every model, texture and sign themselves: nothing is
+downloaded, and streets, names and brands are invented.
+
+```
+pip install numpy scipy shapely pillow
+python3 tools/studio/meridian/build.py                  # the whole world, 1-2 minutes
+python3 tools/studio/meridian/build.py --update street  # one part again, the rest kept
+```
+
+The result is the content pack `content/sare-rp-meridian`: open it in SARE
+Studio to move and change things, or host it with the server template
+`sare-rp-meridian`. Building again overwrites it, so copy the folder first if
+you want to keep your own changes.
+
+| File | What it makes |
+| --- | --- |
+| `plan.py` | The town plan everything follows: coast, heights, roads, districts, lots |
+| `kit.py` | The building kit: materials, meshes, and the world file |
+| `ground.py`, `backdrop.py` | Streets, square, park, beach, freeway; sky, sea and mountains |
+| `downtown.py`, `downtown_courts.py` | Towers, shop streets and the courtyards behind them |
+| `shore.py`, `homes.py` | Beach town, pier, marina; houses, suburb and villas |
+| `works.py` | Port, industry and the dry flats |
+| `street.py` | Trees, lamps, parked cars and street furniture |
+| `places*.py` | Roleplay places with interiors: police, hospital, bank, garage, shops |
+| `radar.py`, `server.py` | The map players see, and the places in the SARE RP scripts |
+| `look.py` | Pictures from the real engine, to check your work |
+
+To make your own city, start with `plan.py`: change the roads and lots, build
+the `ground` part and look at it before anything else.

@@ -158,6 +158,9 @@ cleared and an error message appears in the menu.
   in downtown Los Santos that were previously missing and left a large hole.
 - `--smoke-view eyeX,eyeY,eyeZ,targetX,targetY,targetZ --capture-dir <directory>`
   captures an image from a fixed camera in the starting area to check the map.
+- `--smoke-views <file> --capture-dir <directory>`: many pictures from one
+  load. Each line is `name eyeX eyeY eyeZ targetX targetY targetZ [hour]` and
+  saves `name.png`, without the HUD.
 - An area that reaches the geometry budget (30,000 placements / 4 million triangles)
   still loads: nearest details first, with the most distant scenery omitted.
 - The next area is centered ahead of a moving car (up to 120 m), so the car

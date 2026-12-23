@@ -2,7 +2,7 @@
 SARE Studio world they go into. Needs numpy, scipy, shapely and Pillow.
 
 - `material(name, size, make)`  a tiling texture `size` metres across
-- `Mesh`                        polygons, boxes, walls, tubes -> one .gltf model
+- `Mesh`                        polygons, boxes, walls, tubes -> one .glb model
 - `World`                       places models, props and lights, writes the pack
 
 Axes are Blender's: x east, y north, z up, metres. Colours are what you see
@@ -13,6 +13,7 @@ import json
 import math
 import os
 import shutil
+import struct
 
 import numpy as np
 import shapely
@@ -368,7 +369,7 @@ class Mesh:
         return p.min(0), p.max(0)
 
     def save(self, path, horizon=False, far=None):
-        """Write path (.gltf) with a .bin and shared PNGs in tex/ beside it.
+        """Write path (.glb), with shared PNGs in tex/ beside it.
         far: a second mesh drawn in place of this one more than 700 m away.
         horizon: name the meshes GROUND_, drawn at any distance (backdrop only)."""
         folder = os.path.dirname(path)
@@ -427,15 +428,16 @@ class Mesh:
                 {'attributes': attr, 'indices': index, 'material': slots[mat]}]})
             doc['nodes'].append({'name': label, 'mesh': len(doc['meshes']) - 1})
             doc['scenes'][0]['nodes'].append(len(doc['nodes']) - 1)
-        name = os.path.splitext(os.path.basename(path))[0]
-        doc['buffers'] = [{'uri': name + '.bin', 'byteLength': len(blob)}]
+        doc['buffers'] = [{'byteLength': len(blob)}]
         for k in ('images', 'textures'):
             if not doc[k]:
                 del doc[k]
-        with open(os.path.join(folder, name + '.bin'), 'wb') as f:
-            f.write(blob)
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(doc, f, separators=(',', ':'))
+        text = json.dumps(doc, separators=(',', ':')).encode()
+        text += b' ' * (-len(text) % 4)
+        blob += bytes(-len(blob) % 4)
+        with open(path, 'wb') as f:
+            f.write(struct.pack('<4sIII4s', b'glTF', 2, 28 + len(text) + len(blob), len(text), b'JSON') + text
+                    + struct.pack('<I4s', len(blob), b'BIN\0') + blob)
 
 
 # --- The world -----------------------------------------------------------------
@@ -489,13 +491,13 @@ class World:
         self.cameras.update(other.cameras)
 
     def model(self, name, mesh, horizon=False):
-        """Store a mesh as models/<name>.gltf. Place it as often as you like.
+        """Store a mesh as models/<name>.glb. Place it as often as you like.
         horizon: ground that is drawn at any distance."""
         if name in self.models:
             raise ValueError(f'model {name} is already there')
         low, high = mesh.bounds()
         far = mesh.far() if high[2] - low[2] > FAR_HEIGHT and not horizon else None
-        mesh.save(os.path.join(OUT, 'models', name + '.gltf'), horizon, far)
+        mesh.save(os.path.join(OUT, 'models', name + '.glb'), horizon, far)
         self.models[name] = mesh.triangles()
         self.far[name] = far.triangles() if far else 0
         return name
@@ -504,7 +506,7 @@ class World:
         """A copy of a model as one Studio object. light: see `light`."""
         s = [scale] * 3 if np.isscalar(scale) else list(scale)
         more = {'light': light} if light else {}
-        return self._node(name or model, group, asset=f'self:models/{model}.gltf',
+        return self._node(name or model, group, asset=f'self:models/{model}.glb',
                           transform={'position': [round(float(v), 3) for v in at], 'rotation': [0, 0, round(turn, 2)],
                                      'scale': s}, **more)
 
@@ -519,7 +521,7 @@ class World:
             raise ValueError(f'prop {name} is already there')
         files = []
         for k, mesh in enumerate(levels):
-            files.append(f'models/prop_{name}-{k}.gltf')
+            files.append(f'models/prop_{name}-{k}.glb')
             mesh.save(os.path.join(OUT, files[-1]))
         self.prop_models[name] = (len(self.prop_models), files, [m.triangles() for m in levels])
         return name
@@ -560,7 +562,7 @@ class World:
         for n in self.nodes:
             a = n.get('asset', '')
             if a.startswith('self:models/'):
-                m = a[12:-5]
+                m = a[12:-4]
                 placed[m] = placed.get(m, 0) + 1
         world = sum(self.models[m] * k for m, k in placed.items())
         near = sum(self.prop_models[i[0]][2][0] for i in self.instances)

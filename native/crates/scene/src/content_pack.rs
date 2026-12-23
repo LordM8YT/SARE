@@ -716,11 +716,8 @@ impl AssetResolver {
             }
             Some(path) => {
                 ensure!(path.is_file(), "{} does not exist", path.display());
-                let mut model = gltf_model::load_sharing(
-                    &path,
-                    &format!("asset:{asset}"),
-                    &mut self.images,
-                )?;
+                let mut model =
+                    gltf_model::load_sharing(&path, &format!("asset:{asset}"), &mut self.images)?;
                 share_textures(&mut model);
                 Ok(model)
             }
@@ -1057,7 +1054,10 @@ mod tests {
         .unwrap();
         let batch = |key: &str| crate::Batch {
             key: key.into(),
-            ..crate::builtin_assets::model("cube").unwrap().drawn.remove(0)
+            ..crate::builtin_assets::model("cube")
+                .unwrap()
+                .drawn
+                .remove(0)
         };
         let mut assets = super::AssetResolver::new(std::path::Path::new("."));
         let house = Model {
@@ -1070,10 +1070,16 @@ mod tests {
         let asset = layout.nodes[1].asset.clone().unwrap();
         assets.cache.insert(asset, Ok(std::sync::Arc::new(house)));
         let mut model = Model::default();
-        assert_eq!(super::place_layout(&mut model, &layout, &mut assets).placed, 2);
+        assert_eq!(
+            super::place_layout(&mut model, &layout, &mut assets).placed,
+            2
+        );
         let cube = model.drawn.len() - 3;
         assert!(model.reach[..cube].iter().all(|r| *r == Reach::Near));
-        assert_eq!(model.reach[cube..], [Reach::Near, Reach::Far, Reach::Always]);
+        assert_eq!(
+            model.reach[cube..],
+            [Reach::Near, Reach::Far, Reach::Always]
+        );
     }
 
     #[test]
