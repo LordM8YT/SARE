@@ -18,15 +18,18 @@ download/verification progress also appears in its footer.
 ## Publishing
 
 The `native.yml` workflow builds/tests/packages Windows, Linux, Apple Silicon
-macOS and Intel macOS. A push to `main` publishes only after all four jobs succeed, using the narrowly scoped
+macOS and Intel macOS. A push to `main` publishes once all four jobs have ended and the Windows
+and Linux ones succeeded, using the narrowly scoped
 `contents: write` permission in the publishing job. PRs/other branches cannot publish.
 An advanced main commit cancels older builds, and publishing checks main's SHA.
 
-Each release uses `client-<full commit SHA>` and contains four platform ZIPs.
+Each release uses `client-<full commit SHA>` and contains the Windows and Linux ZIPs.
+It also has each Mac ZIP whose job passed; GitHub does not always have a Mac runner free. Macs without a
+package in the latest release stay on their version until a later release has one.
 macOS packages are architecture-specific: `macos-aarch64` and `macos-x86_64`.
 Assets upload to a draft before it becomes latest. A rerun preserves an already
 published release's assets; an interrupted draft can be completed by rerunning CI.
-A failed build publishes no update. Tags must not be moved or published assets
+A failed Windows or Linux build publishes no update. Tags must not be moved or published assets
 replaced; fix forward with a new main commit.
 
 ## Verification and install boundaries

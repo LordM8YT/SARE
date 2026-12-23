@@ -106,7 +106,9 @@ jobs:
           command: check ${{ matrix.checks }}
   publish-client:
     needs: native
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Also when a Mac job failed or got no runner: a package only exists when its
+    # own job passed, and the script below requires the Windows and Linux ones.
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,10 +131,11 @@ jobs:
           test -f client-packages/SARE-windows-test.zip
           test -f client-packages/SARE-Setup.exe
           test -f client-packages/SARE-linux-test.zip
-          test -f client-packages/SARE-macos-aarch64-test.zip
-          test -f client-packages/SARE-macos-x86_64-test.zip
           test -f client-packages/SARE-server-windows.zip
           test -f client-packages/SARE-server-linux.zip
+          shopt -s nullglob
+          mac=(client-packages/SARE-macos-*-test.zip)
+          [ ${#mac[@]} -eq 2 ] || echo "::warning::Published without every Mac package: ${mac[*]:-none}"
           tag="client-$GITHUB_SHA"
           # A rerun of an already-published commit must not mutate release assets.
           existing=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
@@ -145,7 +148,7 @@ jobs:
           fi
           gh release upload "$tag" --clobber client-packages/SARE-Setup.exe client-packages/SARE-windows-test.zip client-packages/SARE-linux-test.zip \
             client-packages/SARE-server-windows.zip client-packages/SARE-server-linux.zip \
-            client-packages/SARE-macos-aarch64-test.zip client-packages/SARE-macos-x86_64-test.zip
+            "${mac[@]}"
           gh release edit "$tag" --draft=false --latest
           if [ -n "$DISCORD_WEBHOOK_URL" ]; then
             base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
