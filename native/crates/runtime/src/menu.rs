@@ -428,7 +428,7 @@ impl Menu {
                 ("Field of view", format!("{:.0} degrees", s.fov), "Wider views show more of the world. Applies to the gameplay camera."),
                 ("Window mode", if s.fullscreen { "Borderless fullscreen".into() } else { "Windowed".into() }, "Borderless fullscreen uses your desktop resolution."),
                 ("VSync", on(s.vsync), "Synchronize presentation with your display to reduce tearing. No frame generation is used."),
-                ("Renderer", s.renderer.name().into(), "Vulkan works on Windows and Linux. DirectX 12 is Windows-only. Requires restart. OpenGL is not supported in this build."),
+                ("Renderer", s.renderer.name().into(), "Automatic uses Metal on a Mac. Vulkan works on Windows and Linux. DirectX 12 is Windows-only. Requires restart. OpenGL is not supported in this build."),
                 ("Frame rate limit", if s.fps_limit == 0 { "Unlimited".into() } else { format!("{} FPS", s.fps_limit) }, "Caps rendered frames to reduce power usage. VSync can impose a lower limit. Frame generation is not used."),
             ],
             SettingsTab::Graphics => vec![
@@ -502,18 +502,7 @@ impl Menu {
             (SettingsTab::Display, 2) => s.fullscreen = !s.fullscreen,
             (SettingsTab::Display, 3) => s.vsync = !s.vsync,
             (SettingsTab::Display, 4) => {
-                let renderers = if cfg!(target_os = "windows") {
-                    vec![
-                        crate::settings::Renderer::Auto,
-                        crate::settings::Renderer::Vulkan,
-                        crate::settings::Renderer::DirectX12,
-                    ]
-                } else {
-                    vec![
-                        crate::settings::Renderer::Auto,
-                        crate::settings::Renderer::Vulkan,
-                    ]
-                };
+                let renderers = crate::settings::Renderer::AVAILABLE;
                 let index = renderers.iter().position(|r| *r == s.renderer).unwrap_or(0);
                 s.renderer = renderers
                     [(index + if left { renderers.len() - 1 } else { 1 }) % renderers.len()];

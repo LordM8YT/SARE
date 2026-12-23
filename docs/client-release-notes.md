@@ -1,6 +1,8 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Version 0.61.0 — SARE Studio update:
+- Cars you pick in the car menu show up again in SARE worlds. They were there and could be driven, but were invisible.
+- Mac: worlds start again when the renderer was set to Vulkan, which a Mac does not have ("Failed to create surface for any enabled backend"). SARE now goes back to Automatic (Metal) by itself, and settings only show the renderers your computer can use.
 - SARE Studio: clearer dialogs. New world shows the folder it will use, Open world lists each world once with its folder, and the controls (F1) are grouped with key caps. Esc or a click outside cancels a dialog, and keys like Delete no longer change the world behind an open dialog.
 - SARE Studio: calmer, clearer panels. One set of icons, buttons that look like buttons, and gold only on the active tools. The ribbon is lower and keeps its height when you change tab, so there is more room for the world. In the Explorer, show and lock wait at the right edge until you point at a row, and stay visible on hidden or locked objects. Part shapes have their own Shapes button.
 - In game: chat and what server scripts show (notifications, key hints, progress, menus and forms) match the new HUD. They no longer cover each other: chat is at the top left, notifications sit under the clock and key hints above the speed. Long script menus scroll instead of running off the screen, and yes/no questions are switches.

@@ -712,6 +712,7 @@ impl State {
         self.car_render_pose = None;
         self.leave_passenger();
         self.driving = true;
+        self.pack.car_stowed = false;
         self.network_car_spawned = true;
     }
     async fn new(
@@ -734,6 +735,11 @@ impl State {
                 "dx12" => settings::Renderer::DirectX12,
                 other => anyhow::bail!("Unknown renderer {other}. Use auto, vulkan or dx12. OpenGL is not supported by this build."),
             };
+            anyhow::ensure!(
+                settings::Renderer::AVAILABLE.contains(&startup_settings.renderer),
+                "The {} renderer does not exist on this system. Use --renderer auto.",
+                pair[1]
+            );
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: startup_settings.renderer.backends(),
@@ -2868,6 +2874,7 @@ impl State {
                     }
                     self.car_render_pose = None;
                     self.driving = true;
+                    self.pack.car_stowed = false;
                     // Same as F9 and F: peers keep seeing this car after its owner exits.
                     self.network_car_spawned = true;
                     self.menu.has_played = true;
@@ -5193,6 +5200,7 @@ impl ApplicationHandler for App {
                             if index < state.menu.cars.len() {
                                 state.apply_menu_action(Some(menu::Action::Car(index)));
                                 assert!(state.driving, "catalog car spawn failed");
+                                assert!(!state.pack.car_stowed, "a car from the menu is invisible");
                                 state.menu.open(menu::Page::Cars);
                             }
                         } else if state.menu.page == Some(menu::Page::Peds) {

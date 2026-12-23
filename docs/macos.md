@@ -24,4 +24,4 @@ Alternatively set `GTA_SA_DIR` to the original installation directory. The launc
 
 Original installation paths are resolved case-insensitively, including Windows path separators in GTA manifests. Use a Metal-capable GPU. Settings are stored in `~/Library/Application Support/SAFreeroam/settings.json`, or `$XDG_CONFIG_HOME/sa-freeroam/settings.json` if XDG_CONFIG_HOME is set.
 
-Metal has been exercised on Apple Silicon Macs. Compilation and basic startup are verified; gameplay testing continues. `--renderer auto`, `--renderer vulkan` (unavailable on macOS) and `--renderer dx12` (Windows-only) override the saved renderer for startup. Changing the renderer in Display settings requires restarting.
+Metal has been exercised on Apple Silicon Macs. Compilation and basic startup are verified; gameplay testing continues. macOS always uses Metal through the Automatic renderer: `--renderer vulkan` and `--renderer dx12` are refused, and a saved choice of either goes back to Automatic.

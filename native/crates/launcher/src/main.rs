@@ -1404,14 +1404,8 @@ impl Launcher {
                 egui::ComboBox::from_id_salt("renderer")
                     .selected_text(self.settings.renderer.name())
                     .show_ui(ui, |ui| {
-                        for value in [Renderer::Auto, Renderer::Vulkan, Renderer::DirectX12] {
-                            if cfg!(windows) || value != Renderer::DirectX12 {
-                                ui.selectable_value(
-                                    &mut self.settings.renderer,
-                                    value,
-                                    value.name(),
-                                );
-                            }
+                        for &value in Renderer::AVAILABLE {
+                            ui.selectable_value(&mut self.settings.renderer, value, value.name());
                         }
                     });
             },
