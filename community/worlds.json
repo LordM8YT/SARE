@@ -1,4 +1,17 @@
 {
   "version": 1,
-  "worlds": []
+  "worlds": [
+    {
+      "id": "sare-rp-meridian",
+      "name": "SARE RP Port Meridian",
+      "author": "SARE contributors",
+      "description": "A sunny coast city for roleplay: downtown towers, a beach with a pier, a port, villas in the hills and a dry edge of town. Made for SARE Studio: open it there and change anything.",
+      "version": "0.1.0",
+      "license": "CC0-1.0",
+      "download": "https://github.com/LordM8YT/SARE/releases/download/community-sare-rp-meridian-0.1.0/sare-rp-meridian-0.1.0.zip",
+      "sha256": "e989532629680e8ac7d58a99928a169ca67db2fa09d31a51b0a461a43daee7d5",
+      "bytes": 68055125,
+      "cover": "https://raw.githubusercontent.com/LordM8YT/SARE/main/tools/studio/meridian/cover.png"
+    }
+  ]
 }
