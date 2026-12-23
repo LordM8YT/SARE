@@ -1357,6 +1357,13 @@ def rock_cuts(mesh, heights, road, clear):
                     mesh.tris(mat, [corner[o] for o in order], [t[o] for o in order], k[list(order)])
 
 
+def hill_lots():
+    """The ground that houses along the hill roads need: no rock wall or guard
+    rail may cross their gates. Homes decide it as they build, so ask them."""
+    import homes
+    return homes.hill_lots() + [P.lot_polygon(k) for k in P.LOTS]
+
+
 def guard_rail(mesh, line, z):
     """A steel barrier along ground points: rail, posts and a wall that stops cars."""
     p = np.column_stack([line, z])
@@ -1722,6 +1729,28 @@ def lathe(mesh, mat, at, profile, sides=12, colour='#ffffff', role=SOLID, turn=0
         run += h
 
 
+def under_ground(p, margin=0.8):
+    """Lowers the corners of big triangles (n * 3, 3) until no point of them is above
+    the real ground: a road in a notch of the hill would disappear under them."""
+    corners, where = np.unique(p[:, :2].round(3), axis=0, return_inverse=True)
+    where = where.reshape(-1, 3)
+    z = np.zeros(len(corners))
+    z[where.ravel()] = p[:, 2]
+    n = 8
+    w = np.array([(a, b, n - a - b) for a in range(n + 1) for b in range(n + 1 - a)]) / n
+    xy = np.einsum('kc,tcd->tkd', w, corners[where])
+    real = P.height(xy[..., 0], xy[..., 1]) - margin
+    for _ in range(12):
+        over = np.maximum(z[where] @ w.T - real, 0)         # at every sample; its corners share it by weight
+        k = over.argmax(1)
+        near = w[k]
+        push = over.max(1)[:, None] * near / (near ** 2).sum(1)[:, None]
+        down = np.zeros(len(z))
+        np.maximum.at(down, where.ravel(), push.ravel())
+        z -= down
+    p[:, 2] = z[where.ravel()]
+
+
 def far_land(world, holes):
     """The city's ground as seen from far away, joined to the backdrop: the
     engine stops drawing placed models past a distance. It lies just below the
@@ -1745,6 +1774,8 @@ def far_land(world, holes):
             hollow = shapely.distance(holes, shapely.points(x, y)) < 1.45 * cell
             return P.height(x, y) - down - 13 * hollow
         m.poly('gr_land', part, z, cell=cell, tint=tint, role=NOCOL)
+    for p, _, _ in m.parts[NOCOL, 'gr_land']:
+        under_ground(p)
     world.place(world.model('ground_far', m, horizon=True), (0, 0, 0), group='Ground', name='Ground far away')
 
 
@@ -2975,11 +3006,12 @@ def build(world):
     skirts(m, heights, wild, rim, 5.0)
     clear = unary_union([streets, net.dirt, P.freeway(), P.ramps(), *(P.lot_polygon(k) for k in P.LOTS)])
     roads = unary_union([q.strip for q in net.roads])
+    homes = hill_lots()
     for road in net.roads:
         if road.kind == 'hill':
-            others = unary_union([q.strip for q in net.roads if q is not road] + [q.shape for q in lay_bys])
+            others = unary_union([q.strip for q in net.roads if q is not road] + [q.shape for q in lay_bys] + homes)
             rock_cuts(m, heights, road, others)
-    rails(m, heights, net, unary_union([q.shape for q in lay_bys] + [
+    rails(m, heights, net, unary_union([q.shape for q in lay_bys] + homes + [
         a.strip.intersection(b.strip) for n, a in enumerate(net.roads) for b in net.roads[n + 1:] if a.strip.intersects(b.strip)]).buffer(6))
     boulders(m, heights, wild, clear)
     outcrops(m, heights, wild, clear)
