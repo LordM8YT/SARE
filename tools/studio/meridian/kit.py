@@ -488,13 +488,14 @@ class World:
         self.markers.update(other.markers)
         self.cameras.update(other.cameras)
 
-    def model(self, name, mesh):
-        """Store a mesh as models/<name>.gltf. Place it as often as you like."""
+    def model(self, name, mesh, horizon=False):
+        """Store a mesh as models/<name>.gltf. Place it as often as you like.
+        horizon: ground that is drawn at any distance."""
         if name in self.models:
             raise ValueError(f'model {name} is already there')
         low, high = mesh.bounds()
-        far = mesh.far() if high[2] - low[2] > FAR_HEIGHT else None
-        mesh.save(os.path.join(OUT, 'models', name + '.gltf'), far=far)
+        far = mesh.far() if high[2] - low[2] > FAR_HEIGHT and not horizon else None
+        mesh.save(os.path.join(OUT, 'models', name + '.gltf'), horizon, far)
         self.models[name] = mesh.triangles()
         self.far[name] = far.triangles() if far else 0
         return name

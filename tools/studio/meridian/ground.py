@@ -9,7 +9,6 @@ with this file's small local changes; `lift` is how far pavements and land
 stand above it. Markings and wear are thin see-through decals: `Surface.drape`
 cuts them along the triangles below, so they follow any slope.
 """
-import json
 import math
 import os
 
@@ -21,7 +20,7 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import linemerge, unary_union
 
 import plan as P
-from kit import COL, NOCOL, OUT, SOLID, Mesh, cloud, image, material, noise, rgb
+from kit import COL, NOCOL, SOLID, Mesh, cloud, image, material, noise, rgb
 
 CELL = 10.0
 KERB = 0.15
@@ -965,15 +964,22 @@ def wear(ink, road, run, rng):
 # --- Blocks and land -------------------------------------------------------------------
 
 def land_colour(x, y, z):
-    """What grows on open land: golden grass, olive scrub, bare soil."""
+    """What grows on open land: golden grass, olive scrub in the damp folds,
+    red and chalky soil where nothing grows."""
     a, b = P.fbm(x, y, 130, 71, 4), P.fbm(x, y, 34, 72, 3)
+    wet, soil = P.fbm(x, y, 210, 74, 3), P.fbm(x, y, 75, 75, 4)
     dry = smooth((x - 450) / 160) * smooth((y - 120) / 160)
-    c = mix('#c3b595', '#8b8a6c', smooth((a - 0.40) * 5 + (b - 0.5) * 2.4) * (1 - 0.65 * dry))
-    c = c * (1 - 0.6 * smooth((b - 0.55) * 5) * (1 - 0.5 * dry))[:, None] + mix('#b99e7c', '#b99e7c', a) * \
-        (0.6 * smooth((b - 0.55) * 5) * (1 - 0.5 * dry))[:, None]
-    low = smooth((3.6 - z) / 2.2) * (x < WEST_QUAY)
-    c = c * (1 - low)[:, None] + rgb('#ddc79c') * low[:, None]
-    return c * (0.86 + 0.28 * P.fbm(x, y, 60, 73, 3))[:, None]
+
+    def over(c, colour, t):
+        t = np.clip(t, 0, 1)[:, None]
+        return c * (1 - t) + rgb(colour) * t
+    c = mix('#cdb989', '#8d8c66', smooth((a - 0.40) * 5 + (b - 0.5) * 2.4) * (1 - 0.65 * dry))
+    c = over(c, '#7b8262', 0.70 * smooth((wet - 0.50) * 6 + (b - 0.5) * 2) * (1 - 0.9 * dry))
+    c = over(c, '#b3906f', 0.65 * smooth((soil - 0.57) * 8 + (b - 0.5) * 2))
+    c = over(c, '#dccfb4', 0.55 * smooth((0.36 - soil) * 9 + (b - 0.5) * 2))
+    c = over(c, '#b99e7c', 0.45 * smooth((b - 0.58) * 6))
+    c = over(c, '#ddc79c', smooth((3.6 - z) / 2.2) * (x < WEST_QUAY))
+    return c * (0.80 + 0.40 * P.fbm(x, y, 60, 73, 3))[:, None]
 
 
 def dirtied(x, y, seed=81, deep=0.22):
@@ -996,6 +1002,145 @@ MIX = {'Downtown': ('slabs', {'concrete': 4, 'dark': 3, 'pavers': 2}),
        'Under': ('concrete', {'dark': 6, 'dirt': 1}),
        'Vista Heights': ('lawn', {'lawn': 5, 'scrub': 2}),
        'Dry Flats': ('dirt', {'yellow': 1})}
+
+
+def between(x0, y0, x1, y1):
+    return box(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+
+
+# Open places with a plan of their own: (name, surface, shape). Later ones lie
+# over earlier ones; street.py furnishes them and keeps weeds off them.
+QUAY_LANE = unary_union([between(235, -646, 512, -637), between(361, -637, 369, -545)])
+MEET = between(300, -694, 428, -604)                        # the car-meet lot on South Quay
+TRUCKS = between(255, -694, 293, -604)                      # food trucks
+YARD = between(436, -694, 502, -652)                        # boats on the hard
+QUAY_GREENS = [between(246, -598, 355, -553), between(375, -598, 503, -580), between(436, -630, 502, -604)]
+QUAY_WALK = unary_union([between(230, -712, 520, -698), between(230, -712, 251, -650)])
+MARKET_HALL = between(384, -576, 494, -553)                 # the old customs shed, now a market
+UNDERDECK = between(100.5, -284, 219.5, -196)               # skate park below the freeway
+PARKING = between(-40, -250, 78, -198)
+GARDEN = between(242, -250, 358, -198)
+DEPOT = between(382, -250, 505, -198)
+OVERPASS = unary_union([between(-338, -296, -84, -243), between(-338, -243, -119, -216)])      # the green strip in Midtown
+OVERPASS_WALK = [(-339, -226), (-300, -240), (-262, -268), (-222, -271), (-180, -282), (-130, -274), (-84, -286)]
+COURT = between(-236, -291, -208, -276)
+SWAP = between(572, -247, 696, -198)                        # the swap meet beside the impound yard
+SITES = [
+    ('overpass', 'lawn', OVERPASS), ('swap', 'gravel', SWAP),
+    ('overpass_walk', 'gravel', LineString(P.curve([tuple(map(float, q)) for q in OVERPASS_WALK], 4.0)).buffer(1.7).simplify(0.05)),
+    ('court', 'pale', COURT),
+    ('plate', 'warm', between(186, -712, 520, -549)),
+    ('walk', 'pavers', QUAY_WALK), ('trucks', 'gravel', TRUCKS), ('yard', 'concrete', YARD),
+    ('hall', 'slabs', MARKET_HALL.buffer(4, join_style='mitre')),
+    *((f'green_{k}', 'lawn', q) for k, q in enumerate(QUAY_GREENS)),
+    ('meet_edge', 'pale', unary_union([MEET, QUAY_LANE]).buffer(0.45, join_style='mitre')), ('meet', 'dark', MEET), ('lane', 'dark', QUAY_LANE),
+    ('skate', 'pale', UNDERDECK), ('parking', 'dark', PARKING), ('garden', 'lawn', GARDEN),
+    ('garden_path', 'gravel', unary_union([between(242, -226, 358, -222), between(298, -250, 302, -198)])),
+    ('depot', 'concrete', DEPOT),
+]
+
+
+def sites_area():
+    return unary_union([q for _, _, q in SITES])
+
+
+def lay_sites(mesh, heights, land):
+    """The floors of all SITES, each cut out of those below it."""
+    left = land
+    for name, surface, shape in reversed(SITES):
+        floor(mesh, heights, surface, shape.intersection(left), deep=0.16)
+        left = left.difference(shape)
+    for shape in (*QUAY_GREENS, GARDEN, OVERPASS.difference(COURT)):
+        edging(mesh, heights, shape.intersection(land))
+
+
+def edging(mesh, heights, shape, colour='#d9d0be'):
+    """A low kerb round a lawn."""
+    for c in rings(shape.buffer(-0.12, join_style='mitre')):
+        c, _ = cut_ring(c)
+        path = np.column_stack([c, heights.land(c[:, 0], c[:, 1])])
+        mesh.sweep('gr_concrete', path, [(0.12, -0.1), (0.12, 0.13), (-0.12, 0.13), (-0.12, -0.1)], colour, closed=True)
+
+
+def stroke(ink, a, b, width=0.1, row='white', level=1, alpha=0.9):
+    """A painted line from a to b."""
+    a, b = np.array(a, float), np.array(b, float)
+    long = np.linalg.norm(b - a)
+    n = np.array([-(b - a)[1], (b - a)[0]]) / long * width / 2
+    v0, v1 = ROW[row]
+    u = long / STRIP_LENGTH
+    ink.quad((a - n, b - n, b + n, a + n), ((0, v1), (u, v1), (u, v0), (0, v0)), 'gr_strips', alpha, level=level)
+
+
+def bay_row(x0, x1, y, deep, wide=2.75):
+    """Parking bays along x, open at y and `deep` metres deep (minus: south):
+    the middle of every bay."""
+    n = int((x1 - x0) // wide)
+    first = (x0 + x1 - n * wide) / 2
+    return [(first + (k + 0.5) * wide, y + deep / 2) for k in range(n)]
+
+
+# Rows of bays: (x0, x1, open edge y, depth). street.py parks cars in them.
+MEET_ROWS = [(304, 359, -609.5, 5.2), (371, 424, -609.5, 5.2), (308, 420, -636.5, 5.2), (308, 420, -626.1, -5.2), (308, 420, -646.5, -5.2)]
+PARKING_ROWS = [(-36, 74, -245, -5.0), (-30, 14, -224.5, 5.0), (-30, 14, -214.5, -5.0), (28, 70, -224.5, 5.0), (28, 70, -214.5, -5.0)]
+
+
+def paint_sites(ink):
+    """Bays, arrows and tyre marks on the lots that SITES lays."""
+    rng = np.random.default_rng(31)
+    for x0, x1, y, deep in MEET_ROWS + PARKING_ROWS:
+        spots = bay_row(x0, x1, y, deep)
+        for x in [q[0] - 1.375 for q in spots] + [spots[-1][0] + 1.375]:
+            stroke(ink, (x, y), (x, y + deep), 0.1)
+        for x, mid in spots:
+            if rng.random() < 0.45:
+                ink.stamp('oil', x, mid, 1.2, rng.uniform(1.2, 2.4), (0, 1), 1, rng.uniform(0.3, 0.7))
+    # the show floor: a ring for burnouts, slanted bays round it, a chequered line
+    cx, cy = 364, -674
+    ring = [(cx + 13 * math.cos(a), cy + 13 * math.sin(a)) for a in np.linspace(0, math.tau, 33)]
+    for a, b in zip(ring, ring[1:]):
+        stroke(ink, a, b, 0.22, 'yellow', 2)
+    for a in np.arange(16) * math.tau / 16:              # a sun in the middle of the ring
+        c, q = np.array([cx, cy]), np.array([math.cos(a), math.sin(a)])
+        stroke(ink, c + q * 8.2, c + q * (10.6 if round(a * 16 / math.tau) % 2 else 11.6), 0.5, 'white', 2)
+    for k in range(9):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(5, 10.5)
+        ink.stamp('skid', cx + r * math.cos(a), cy + r * math.sin(a), 1.9, rng.uniform(7, 12), (-math.sin(a), math.cos(a)), 1, 0.9)
+    for side in (-1, 1):
+        for k in range(12):
+            x = cx + side * (19 + 3.4 * k)
+            for y0, y1 in ((-690, -684.4), (-664, -658.4)):
+                stroke(ink, (x, y0), (x + side * 1.6, y1), 0.1)
+    for k in range(16):
+        for j in (0, 1):
+            if (k + j) % 2:
+                stroke(ink, (432 - 0.5 - j, -646 + k * 0.56), (432 - 0.5 - j, -645.44 + k * 0.56), 1.0, 'white', 2)
+    for x, up in ((262, (1, 0)), (470, (-1, 0))):
+        ink.stamp('straight', x, -643.7 if up[0] > 0 else -639.3, 1.3, 4, up)
+    for x0, x1 in ((240, 356), (374, 508)):
+        stroke(ink, (x0, -641.5), (x1, -641.5), 0.12, 'dash')
+    x0, y0, x1, y1 = COURT.buffer(-0.6).bounds              # the ball court
+    mid = (x0 + x1) / 2
+    lines = [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)), ((mid, y0), (mid, y1))]
+    for x, d in ((x0, 1), (x1, -1)):
+        y = (y0 + y1) / 2
+        lines += [((x, y - 2.45), (x + d * 5.8, y - 2.45)), ((x + d * 5.8, y - 2.45), (x + d * 5.8, y + 2.45)), ((x + d * 5.8, y + 2.45), (x, y + 2.45))]
+        arc = [(x + d * (1.6 + 6.6 * math.cos(a)), y + 6.6 * math.sin(a)) for a in np.linspace(-1.5, 1.5, 13)]
+        lines += zip(arc, arc[1:])
+    ring = [(mid + 1.8 * math.cos(a), (y0 + y1) / 2 + 1.8 * math.sin(a)) for a in np.linspace(0, math.tau, 13)]
+    for a, b in (*lines, *zip(ring, ring[1:])):
+        stroke(ink, a, b, 0.09, 'yellow')
+    ink.stamp('slow', 363, -570, 2.0, 3.6, (0, -1))
+    for x, y, up in ((21, -205, (0, -1)), (-34, -232, (0, 1)), (74, -232, (0, 1)), (21, -232, (0, -1))):
+        ink.stamp('straight', x, y, 1.2, 3.4, up)
+    for area, n in ((MEET, 40), (PARKING, 26), (DEPOT, 26), (UNDERDECK, 16), (YARD, 10)):
+        x0, y0, x1, y1 = area.bounds
+        for _ in range(n):
+            x, y = rng.uniform(x0 + 3, x1 - 3), rng.uniform(y0 + 3, y1 - 3)
+            name = ('patch', 'crack', 'web', 'oil', 'manhole')[rng.choice(5, p=(0.3, 0.3, 0.15, 0.2, 0.05))]
+            w = 0.8 if name == 'manhole' else rng.uniform(1.6, 4)
+            ink.stamp(name, x, y, w, w, rng.normal(0, 1, 2) if name in ('crack', 'web') else (0, 1), 0, rng.uniform(0.4, 0.8))
 
 
 def block_style(block):
@@ -1050,18 +1195,20 @@ def blocks(mesh, heights, shapes, keep_out):
     """City blocks. Returns the open land that `hills` lays."""
     wild = []
     rng = np.random.default_rng(23)
+    lay_sites(mesh, heights, unary_union(shapes).difference(keep_out))
+    sites = sites_area()
     for block in shapes:
         style = block_style(block)
         if style == 'Hills' or block.area > 300000:
             port, marina = box(520, -900, 913.5, -500), box(WEST_QUAY, -900, 520, -500)
             floor(mesh, heights, 'concrete', block.intersection(port))
-            floor(mesh, heights, 'warm', block.intersection(marina))
+            floor(mesh, heights, 'warm', block.intersection(marina).difference(sites))
             wild.append(block.difference(unary_union([port, marina])))
             continue
         if block.contains(Point(P.LOTS['park'][:2])) or block.contains(Point(P.LOTS['square'][:2])):
             continue                                        # these have their own builders
         front, rest = MIX[style]
-        ground = block.difference(keep_out)
+        ground = block.difference(keep_out).difference(sites)
         if style == 'Under':                                # old tar below the freeway
             deck = P.freeway().buffer(2.5)
             floor(mesh, heights, 'dark', ground.intersection(deck), deep=0.3)
@@ -1240,6 +1387,47 @@ def boulders(mesh, heights, land, clear, count=170):
         size = rng.uniform(0.5, 1.4) ** 2 * 1.5
         boulder(mesh, (x, y, z + size * 0.12), size, rng)
         done += 1
+
+
+# Footpaths up the hills, each a line of points.
+TRAILS = [
+    [(-392, 696), (-378, 726), (-392, 752), (-352, 772), (-300, 781), (-236, 778), (-188, 752), (-168, 712), (-181, 646)],
+    [(56, 700), (40, 690), (28, 665), (22, 650)], [(56, 700), (62, 728), (58, 752)],
+    [(243, 505), (262, 540), (300, 566), (318, 610), (302, 660), (306, 688)],
+    [(388, 402), (420, 440), (404, 490), (440, 540), (470, 610), (452, 680)],
+    [(-592, 672), (-610, 720), (-560, 770), (-480, 790), (-404, 800)],
+    [(-34, 474), (-70, 520), (-52, 580), (-84, 630), (-82, 662)],
+]
+
+
+def trails():
+    return [Line(P.curve([(float(x), float(y)) for x, y in q], 6.0)) for q in TRAILS]
+
+
+def outcrops(mesh, heights, land, clear, count=58):
+    """Ribs of bare rock breaking through the hills: a few big slabs leaning
+    the same way with rubble at their feet."""
+    rng = np.random.default_rng(43)
+    x0, y0, x1, y1 = land.bounds
+    keep = clear.union(unary_union([LineString(q.line).buffer(1.5) for q in trails()]))
+    done = []
+    for _ in range(count * 60):
+        x, y = rng.uniform(x0, x1), rng.uniform(max(y0, 350), y1)
+        if len(done) >= count:
+            break
+        if not land.contains(Point(x, y)) or keep.distance(Point(x, y)) < 9 or any(math.dist(q, (x, y)) < 30 for q in done):
+            continue
+        if P.fbm(np.array([x]), np.array([y]), 90, 79, 2)[0] < 0.50:
+            continue
+        done.append((x, y))
+        way = 0.6 + 0.5 * math.sin(x / 200)                 # the strata run one way across a hill
+        tone = ('#efe0c8', '#d9d2c4', '#f0d6b4')[int(rng.integers(3))]
+        for k in range(int(rng.integers(3, 7))):
+            along, off = rng.normal(0, 4.5), rng.normal(0, 1.4)
+            px, py = x + along * math.cos(way) - off * math.sin(way), y + along * math.sin(way) + off * math.cos(way)
+            size = rng.uniform(1.3, 3.4) * (1 - 0.05 * abs(along))
+            z = float(heights.top(np.array([px]), np.array([py]))[0])
+            boulder(mesh, (px, py, z + size * 0.05), size, rng, tone)
 
 
 def boulder(mesh, at, size, rng, colour='#cfc6b6', mat='gr_rock'):
@@ -1494,7 +1682,7 @@ def lathe(mesh, mat, at, profile, sides=12, colour='#ffffff', role=SOLID, turn=0
         run += h
 
 
-def far_land(holes):
+def far_land(world, holes):
     """The city's ground as seen from far away, joined to the backdrop: the
     engine stops drawing placed models past a distance. It lies just below the
     real ground, so it also shows through no gap between two pieces."""
@@ -1517,39 +1705,7 @@ def far_land(holes):
             hollow = shapely.distance(holes, shapely.points(x, y)) < 1.45 * cell
             return P.height(x, y) - down - 13 * hollow
         m.poly('gr_land', part, z, cell=cell, tint=tint, role=NOCOL)
-    folder = os.path.join(OUT, 'models')
-    m.save(os.path.join(folder, 'ground_far.gltf'), horizon=True)
-    join_scene(os.path.join(folder, 'backdrop.gltf'), os.path.join(folder, 'ground_far.gltf'))
-
-
-def join_scene(path, other):
-    """Add the meshes of one .gltf to another in the same folder: only the
-    world's own scene (the backdrop) is drawn to the horizon."""
-    with open(path, encoding='utf-8') as f, open(other, encoding='utf-8') as g:
-        doc, more = json.load(f), json.load(g)
-    at = {k: len(doc.get(k, [])) for k in ('buffers', 'bufferViews', 'accessors', 'images', 'textures', 'materials', 'meshes', 'nodes')}
-    for view in more['bufferViews']:
-        view['buffer'] += at['buffers']
-    for a in more['accessors']:
-        a['bufferView'] += at['bufferViews']
-    for t in more.get('textures', []):
-        t['source'] += at['images']
-    for q in more['materials']:
-        picture = q['pbrMetallicRoughness'].get('baseColorTexture')
-        if picture:
-            picture['index'] += at['textures']
-    for q in more['meshes']:
-        for part in q['primitives']:
-            part['attributes'] = {k: v + at['accessors'] for k, v in part['attributes'].items()}
-            part['indices'] += at['accessors']
-            part['material'] += at['materials']
-    for q in more['nodes']:
-        q['mesh'] += at['meshes']
-    for k in at:
-        doc.setdefault(k, []).extend(more.get(k, []))
-    doc['scenes'][0]['nodes'] += [at['nodes'] + i for i in range(len(more['nodes']))]
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(doc, f, separators=(',', ':'))
+    world.place(world.model('ground_far', m, horizon=True), (0, 0, 0), group='Ground', name='Ground far away')
 
 
 # --- The elevated freeway ------------------------------------------------------------------
@@ -1851,7 +2007,10 @@ def piers(mesh, f, net, heights):
                 for lat, g in zip((-reach, reach), low):
                     p = f.at([at], lat)[0]
                     column = [(0.85, 0), (0.85, 0.35), (0.72, 0.5), (0.72, top - 1.3 - g + 0.6)]
-                    lathe(mesh, 'gr_concrete', (*p, g - 0.6), column, 8, ['#7d766a', '#a59d8e', '#c4bcac'], turn=turn + 22.5)
+                    coat = ['#7d766a', '#a59d8e', '#c4bcac']
+                    if UNDERDECK.buffer(4).contains(Point(p)):      # the skaters have painted theirs
+                        coat = ['#3b3f4a', '#f6ead0', ('#e4704e', '#4f9a9c', '#f0c25a', '#7a5a8c')[int(p[0] + 2 * p[1]) % 4]]
+                    lathe(mesh, 'gr_concrete', (*p, g - 0.6), column, 8, coat, turn=turn + 22.5)
         d += 36
 
 
@@ -2182,17 +2341,29 @@ WALKS = [
     [PLAZA, (-180, 178), (-140, 184), (-99, 196), (-76, 197)],
     [(-341, 78), (-318, 96), (-300, 110)], [(-77, 78), (-98, 95), (-112, 110)],
     [(-341, 318), (-300, 303), (-282, 291)], [(-77, 318), (-108, 304), (-128, 291)],
-    [(-140, 184), (-132, 240), (-128, 291)]]
+    [(-140, 184), (-132, 240), (-128, 291)],
+    # to the band shell and the playground
+    [(-216, 140), (-190, 128), (-168, 137), (-150, 136), (-126, 128), (-112, 110)], [(-150, 136), (-146, 160), (-140, 184)],
+    [(-216, 140), (-240, 126), (-262, 122), (-290, 118), (-300, 110)], [(-262, 134), (-262, 160)]]
+SHELL = (-168, 160)                                         # the band shell, open to the south-west
+PLAYGROUND = (-262, 134)
+MEADOW = ((-232, 268), (-172, 268), (-120, 150), (-150, 116), (-285, 210), (-262, 180), (-240, 112))    # picnic tables
+
+
+def shell_floor():
+    """Gravel in front of the band shell, where people sit."""
+    return wedge(0, 19, 175, 275, SHELL).union(Point(SHELL).buffer(6.5))
 
 
 def park_paths():
     lines = [LineString(P.curve([tuple(map(float, p)) for p in w], 4.0)).buffer(1.7) for w in WALKS]
-    return unary_union([*lines, Point(PLAZA).buffer(15)]).buffer(1.2).buffer(-1.2).difference(POND.buffer(0.6)).simplify(0.05)
+    return unary_union([*lines, Point(PLAZA).buffer(15), shell_floor()]).buffer(1.2).buffer(-1.2).difference(POND.buffer(0.6)).simplify(0.05)
 
 
 def park_keep_clear():
     """Where nobody should plant a tree in the park: water, paths, garden."""
-    return unary_union([park_paths(), POND, LineString(BRIDGE).buffer(3)]).buffer(1.0)
+    return unary_union([park_paths(), POND, LineString(BRIDGE).buffer(3), Point(PLAYGROUND).buffer(12.5),
+                        *(Point(q).buffer(3) for q in MEADOW)]).buffer(1.0)
 
 
 class Pond:
@@ -2300,7 +2471,8 @@ def park(mesh, heights, block, pond):
     paths = park_paths().intersection(block)
     edging = paths.buffer(0.22).intersection(block).difference(paths).difference(POND)
     margin = POND.buffer(0.9)                               # stones along the water
-    lawn = block.difference(unary_union([paths, edging, margin]))
+    soft = Point(PLAYGROUND).buffer(11.5, quad_segs=8).difference(paths.union(edging))       # rubber ground to play on
+    lawn = block.difference(unary_union([paths, edging, margin, soft]))
     rng = np.random.default_rng(151)
     ring = [Point(PLAZA).buffer(q, quad_segs=10) for q in (15, 11.2, 7.6, 6.9, 3.4)]
     beds = ring[1].difference(ring[2])
@@ -2310,12 +2482,17 @@ def park(mesh, heights, block, pond):
     beds = beds.difference(gaps)
 
     def grass(x, y):
-        k = mix('#c9cfae', '#d8c99a', smooth((P.fbm(x, y, 42, 152, 3) - 0.45) * 4))
+        k = mix('#bccb9c', '#dccb94', smooth((P.fbm(x, y, 42, 152, 3) - 0.45) * 5))
         d = shapely.distance(paths, shapely.points(x, y))
         return k * (0.80 + 0.20 * smooth(d / 5))[:, None] * dirtied(x, y, 153, 0.12)[:, None]
     mesh.poly('gr_lawn', lawn, heights.land, cell=7, tint=grass)
     mesh.poly('gr_gravel', paths.difference(ring[0]), heights.land, '#e2d8c6', cell=10, tint=lambda x, y: dirtied(x, y, 154, 0.12))
     mesh.poly('gr_concrete', edging, heights.land, '#e6dcc8', cell=10)
+    drop = Point(PLAYGROUND[0] - 3, PLAYGROUND[1] - 2).buffer(5.5, quad_segs=7)
+    for shape, colour in ((soft.intersection(drop), '#e0a95c'), (soft.difference(drop), '#5f9aa0')):
+        mesh.poly('gr_asphalt', shape, heights.land, colour, cell=10)
+    edging_ring = soft.boundary.buffer(0.14).difference(paths)
+    mesh.poly('gr_concrete', edging_ring, lambda u, v: heights.land(u, v) + 0.03, '#efe5d2', role=NOCOL)
     circle = ring[0].intersection(paths)
     mesh.poly('gr_pavers', circle.difference(unary_union([beds, ring[2]])), heights.land, '#dcc8ac')
     mesh.poly('gr_pavers', ring[2].difference(ring[3]), heights.land, '#8f8578')
@@ -2364,7 +2541,7 @@ def park(mesh, heights, block, pond):
             mesh.poly('plain', lily, pond.level + 0.03, '#5f7d43', NOCOL)
     timber_bridge(mesh, heights)
     # beds of flowers where paths meet
-    for x, y, q in ((-205, 118, 4.5), (-290, 134, 4), (-118, 134, 4), (-292, 250, 4.5), (-222, 283, 4.5), (-176, 283, 4), (-120, 212, 3.6)):
+    for x, y, q in ((-205, 118, 4.5), (-306, 134, 3.4), (-104, 128, 3.4), (-292, 250, 4.5), (-222, 283, 4.5), (-176, 283, 4), (-120, 212, 3.6)):
         shape = Point(x, y).buffer(q, quad_segs=5).difference(paths.buffer(0.8))
         for piece in parts(shape):
             mesh.poly('gr_land', piece, lambda u, v: heights.land(u, v) + 0.05, '#7d6850', role=NOCOL, cell=4)
@@ -2415,7 +2592,8 @@ def wedge(r0, r1, a0, a1, at, step=7.5):
 
 def meridian_square(mesh, heights):
     """Paving round a compass star, a tiered fountain, raised gardens and a
-    stepped terrace. A brass line runs due north through it: the meridian."""
+    stepped terrace. A mosaic path runs due north through it: the meridian.
+    street.py adds the trees, tables, stalls and lights."""
     x, y, w, d, _ = P.LOTS['square']
     ground = float(P.height(x, y)) + KERB
     centre = np.array([x, y], float)
@@ -2451,6 +2629,20 @@ def meridian_square(mesh, heights):
     beds = [wedge(24.0, 31.5, a + 13, a + 77, centre) for a in (0, 90, 180, 270)]
     left = left.difference(unary_union(beds))
     lay(disc(33.5).difference(disc(32.7)), 'dark')
+    # the meridian: a path of diamonds from the southern edge to the terrace
+    for y0, y1 in ((y - 54, y - 22), (y + 22, y + 40)):
+        path = box(x - 2.3, y0, x + 2.3, y1)
+        for k, q in enumerate(np.arange(y0 + 2, y1 - 1.9, 4.0)):
+            for r, colour in ((0.75, 'cream'), (1.45, 'dark'), (2.0, 'clay')):
+                lay(Polygon([(x - r, q), (x, q - r), (x + r, q), (x, q + r)]).intersection(path), colour, 45)
+        lay(box(x - 2.0, y0, x + 2.0, y1), 'cream', 90)
+        lay(path, 'dark')
+    # the arms to east and west, and the shady rooms where the trees stand
+    for side in (-1, 1):
+        lay(between(x + side * 22, y - 1.5, x + side * 60, y + 1.5), 'sand', 90)
+        for shape in (between(x + side * 7.4, y - 49, x + side * 17, y - 30), between(x + side * 44, y - 13, x + side * 56, y + 21)):
+            lay(shape.difference(shape.buffer(-0.35, join_style='mitre')).difference(disc(33.5)), 'dark')
+            lay(shape.difference(disc(33.5)), 'clay', 45)
     # the field: a grid of dark bands
     lines = [LineString([(x + q, y - 80), (x + q, y + 80)]) for q in range(-48, 49, 12)] + \
             [LineString([(x - 80, y + q), (x + 80, y + q)]) for q in range(-48, 49, 12)]
@@ -2460,13 +2652,7 @@ def meridian_square(mesh, heights):
     lay(bands, 'sand')
     checks = [box(x + 12 * i, y + 12 * j, x + 12 * i + 12, y + 12 * j + 12) for i in range(-5, 5) for j in range(-5, 5) if (i + j) % 2]
     lay(unary_union(checks), 'cream', 90)
-    lay(lot, 'pale')
-    # the meridian, brass let into the stone
-    for y0, y1 in ((y - 53, y - 10), (y + 10, y + 38)):
-        mesh.poly('plain', box(x - 0.09, y0, x + 0.09, y1), ground + 0.02, '#94784a', NOCOL)
-        for q in np.arange(math.ceil(y0), y1, 1.0):
-            reach = 0.9 if round(q - y) % 5 == 0 else 0.42
-            mesh.poly('plain', box(x - reach, q - 0.04, x + reach, q + 0.04), ground + 0.02, '#94784a', NOCOL)
+    lay(lot, 'sand')
     # raised gardens
     for q in beds:
         body = q.buffer(-0.05)
@@ -2664,6 +2850,7 @@ def build(world):
     rails(m, heights, net, unary_union([q.shape for q in lay_bys] + [
         a.strip.intersection(b.strip) for n, a in enumerate(net.roads) for b in net.roads[n + 1:] if a.strip.intersects(b.strip)]).buffer(6))
     boulders(m, heights, wild, clear)
+    outcrops(m, heights, wild, clear)
     surf = Ink()
     beach(m, surf, heights, coast)
     surf.lay(m, Surface(m, {'gr_sand'}), 0.03)
@@ -2673,15 +2860,18 @@ def build(world):
     markings(ink, net)
     lay_by_walls(m, heights, lay_bys, ink)
     lots = [q for q in parts(rest) if block_style(q) == 'Under']
-    beneath(ink, f, unary_union(lots))
-    ink.lay(m, Surface(m, {'gr_asphalt', 'gr_concrete', 'gr_slabs'}))
-    trails = Ink()
+    beneath(ink, f, unary_union(lots).difference(UNDERDECK))
+    paint_sites(ink)
+    ink.lay(m, Surface(m, {'gr_asphalt', 'gr_concrete', 'gr_slabs', 'gr_gravel', 'gr_pavers'}))
+    worn = Ink()
     for road in net.roads:
         if road.kind == 'dirt':
-            trails.ribbon(road, 0, road.length, -road.half - 0.8, road.half + 0.8, 'track', 0, 1.0, '#f0e0c8', step=12)
-    trails.lay(m, Surface(m, {'gr_land'}))
+            worn.ribbon(road, 0, road.length, -road.half - 0.8, road.half + 0.8, 'track', 0, 1.0, '#f0e0c8', step=12)
+    for path in trails():
+        worn.ribbon(path, 0, path.length, -1.1, 1.1, 'track', 0, 0.80, '#fff4e2', step=5)
+    worn.lay(m, Surface(m, {'gr_land'}))
     tiles(world, m)
-    far_land(unary_union([POND.buffer(4), f.band(CUTTING - 40, f.length - 10, -DECK - 4, DECK + 4)]))
+    far_land(world, unary_union([POND.buffer(4), f.band(CUTTING - 40, f.length - 10, -DECK - 4, DECK + 4)]))
     road = Mesh()
     freeway(road, f, ramps, net, heights)
     sections(world, road)

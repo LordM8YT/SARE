@@ -1,5 +1,71 @@
 """Police, hospital, City Hall, bank and fire station."""
+import random
+
+import downtown as dt
+import places_kit
 from places_kit import *
+from shapely.geometry import LineString
+
+
+# --- Shared by the five: brighter rooms, forecourts, wall paintings ------------------
+
+def room(m, x0, y0, x1, y1, high, floor=('pl_tile', '#d9d2c4'), ceiling=('pl_tile', '#aaa498'), lamps=None):
+    """A room of the kit under a darker ceiling, so that its lamps shine."""
+    places_kit.room(m, x0, y0, x1, y1, high, floor, ceiling, lamps)
+
+
+def grow(s, name, u, v, scale=1.0, z=YARD, turn=None):
+    """A plant or car of the street part on this lot."""
+    x, y, h = s.at(u, v, z)
+    s.world.prop(name, x, y, h, s.turn + (turn if turn is not None else (u * 37 + v * 11) % 360), scale)
+
+
+def bed_of(s, u0, v0, u1, v1, trees=(), low=('bush', 'flowers_red', 'agave'), rim='#d8cdb8', high=0.45):
+    """A raised bed behind a stone rim: low plants in rows, trees on the middle line."""
+    y, c = s.yard, box(u0, v0, u1, v1)
+    y.prism('pl_stone', ring(c, 0, 0.3), -0.4, high, 'pl_stone', rim, rim, grade=(0.6, 1))
+    y.poly('plain', c.buffer(-0.28, join_style='mitre'), high - 0.1, '#6d7f45')
+    y.box('plain', ((u0 + u1) / 2, (v0 + v1) / 2, 0), (u1 - u0, v1 - v0, high), role=COL)
+    long = u1 - u0 >= v1 - v0
+    n = max(1, round(max(u1 - u0, v1 - v0) / 1.7))
+    for k in range(n):
+        t = (k + 0.5) / n
+        q = (u0 + (u1 - u0) * t, (v0 + v1) / 2 + 0.25 * (-1) ** k) if long else ((u0 + u1) / 2 + 0.25 * (-1) ** k, v0 + (v1 - v0) * t)
+        grow(s, low[k % len(low)], *q, 0.85, high - 0.12)
+    for k, name in enumerate(trees):
+        t = (k + 0.5) / len(trees)
+        q = (u0 + (u1 - u0) * t, (v0 + v1) / 2) if long else ((u0 + u1) / 2, v0 + (v1 - v0) * t)
+        grow(s, name, *q, 0.95 - 0.08 * (k % 2), high - 0.15)
+
+
+def wall_painting(m, a, b, z0, z1, design, seed=1):
+    """One of Downtown's murals on an inside wall, seen with a on the left, framed."""
+    F = dt.Face(m, a, b)
+    F.box('plain', -0.08, F.length + 0.08, z0 - 0.08, z1 + 0.08, 0, 0.04, '#4a3a2c', 'fudlr')
+    dt.mural(F, 'pl_stucco', 0, F.length, z0, z1, random.Random(seed), 0.07, design)
+
+
+def panelling(m, x0, x1, y, z1, colour=WOOD, step=0.32):
+    """Upright timber slats in front of a wall that looks to -y."""
+    m.box('pl_wood', ((x0 + x1) / 2, y, FLOOR), (x1 - x0, 0.06, z1 - FLOOR), colour=rgb(colour) * 0.55, role=NOCOL, faces='nsewt')
+    n = int((x1 - x0) / step)
+    for k in range(n):
+        m.box('pl_wood', (x0 + (k + 0.5) * (x1 - x0) / n, y - 0.06, FLOOR), (step * 0.62, 0.08, z1 - FLOOR), colour=colour, role=NOCOL, faces='sew', grade=(0.85, 1.1))
+
+
+def lamp_post(m, x, y, colour='#fff3d0', high=3.2, iron='#2b3438'):
+    """A post with a globe."""
+    m.tube('plain', [(x, y, -0.2), (x, y, 0.3), (x, y, 0.5), (x, y, high)], [0.2, 0.17, 0.07, 0.05], 8, iron)
+    m.tube('plain', [(x, y, high - 0.02), (x, y, high + 0.12), (x, y, high + 0.36), (x, y, high + 0.5)], [0.09, 0.24, 0.24, 0.06], 8, colour)
+    m.box('plain', (x, y, 0), (0.25, 0.25, high), role=COL)
+
+
+def steel_name(m, name, x, y, z, wide, back):
+    """A sign on legs standing on a roof."""
+    for k in range(4):
+        u = x - wide / 2 + 0.6 + k * (wide - 1.2) / 3
+        m.box('plain', (u, y + 0.16, z), (0.14, 0.14, 1.3 + wide * SIGNS.ratio(name)), colour='#5a6468', role=NOCOL, faces='nsew')
+    sign(m, name, x, y, z + 0.9 + wide * SIGNS.ratio(name) / 2, wide, back=back)
 
 
 def cell_block(m, x0, y0, count, wide, deep, high):
@@ -36,12 +102,26 @@ def police(world):
                 *[(a, a + 1.0, 2.5, 3.2, 'window') for a in (23.4, 27.6, 31.8)], *row(35, 43, 2, 1.4, 2.0, 3.1)],
           left=row(2, 22, 5, 1.5, 1.0, 2.9), right=row(1, 13, 2, 1.7, 1.0, 2.9))
     hip_roof(m, x0, y0, x1, y1, H + 0.5, 4.2, 0.9)
+    # the upper floor of offices rises through the tiled roof
+    shell(m, -34, -26.5, -11, -10, 8.0, z0=4.0, out=wallc, inn=None, front=row(1.5, 21.5, 6, 1.5, 6.0, 7.4, 'blind'), back=row(1.5, 21.5, 6, 1.5, 6.0, 7.4, 'blind'),
+          left=row(2, 14.5, 3, 1.5, 6.0, 7.4, 'blind'), right=row(2, 14.5, 3, 1.5, 6.0, 7.4, 'blind'))
+    hip_roof(m, -34, -26.5, -11, -10, 8.0, 3.2, 0.8)
+    m.tube('plain', [(-15, -14, 9.5), (-15, -14, 15.5)], [0.07, 0.04], 5, '#8d9498')
+    for k in range(4):
+        m.box('plain', (-15, -14, 12.5 + k * 0.8), (1.5 - 0.25 * k, 0.05, 0.05), 40 * k, '#8d9498', NOCOL)
     arcade(m, (-36, -35), (-8, -35), 3.65, 7, 2.9, 3.15, 0.6, wallc)
+    # a mission gable over the way in, with the badge
+    line = [(-6.4, 0), (6.4, 0), (6.4, 1.3), (5.0, 1.5), (4.1, 2.9), (2.7, 3.1)]
+    crest = [(2.7 * math.cos(t), 3.1 + 1.5 * math.sin(t)) for t in np.linspace(0, math.pi, 9)[1:-1]]
+    gable = Polygon(line + crest + [(-u, v) for u, v in line[:1:-1]])
+    upright(m, 'pl_stucco', gable, (-22, -35.0, 3.6), 0, 0.6, wallc[1])
+    upright(m, 'plain', gable.difference(gable.buffer(-0.24)).difference(box(-9, -1, 9, 0.2)), (-22, -35.7, 3.6), 0, 0.12, '#a8674a', NOCOL)
+    poster(m, 'star', -22, -35.74, 6.55, 1.7, atlas=SIGNS)
     for x, turn in ((-36, 0), (-8.6, 0)):
         m.box('pl_stucco', (x + 0.3, -32.4, -0.6), (0.6, 4.8, 4.25), colour=wallc[1], grade=(0.6, 1))
     slope(m, 'pl_rooftile', [(-36.7, -35.8, 3.62), (-7.3, -35.8, 3.62), (-7.3, -28.5, 4.9), (-36.7, -28.5, 4.9)])
     m.poly('pl_wood', box(-36, -35, -8, -30), 3.55, '#8a6a4c', NOCOL)
-    sign(m, 'police', -22, -35.3, 4.35, 12, back='#142342')
+    sign(m, 'police', -22, -35.76, 4.75, 9.6, back='#142342')
     # --- bell tower at the corner
     tower = box(-2, -31, 5, -24)
     m.prism('pl_stucco', tower, -0.7, 11.5, None, wallc[1], grade=(0.62, 1.0))
@@ -61,7 +141,7 @@ def police(world):
     tile = ('pl_tile', '#c4b8a4')
     a, b = y0 + 0.3, y1 - 0.3
     room(i, -45.7, a, -30, -16, H, ('pl_wood', '#a98f76'), lamps=(3, 3))
-    room(i, -30, a, -14, -16, H, tile, lamps=(3, 3))
+    room(i, -30, a, -14, -16, H, tile, lamps=(4, 3))
     room(i, -14, a, -2.3, -23, H, ('pl_wood', '#a98f76'), lamps=(2, 1))
     room(i, -14, -23, -2.3, -16, H, ('pl_tile', '#9aa3a6'), lamps=(1, 1))
     room(i, -45.7, -16, -2.3, -13.4, H, tile, lamps=(8, 1))
@@ -81,7 +161,8 @@ def police(world):
     # reception
     i.add(counter(6.5, '#4a5f80', '#22304a'), (-22, -20.5, FLOOR))
     i.add(desk(), (-24, -18.4, FLOOR), 180)
-    poster(i, 'star', -22, -16.12, 2.2, 1.4, atlas=SIGNS)
+    panelling(i, -26.0, -18.0, -16.13, H - 0.1, '#5a4a3c')
+    poster(i, 'star', -22, -16.3, 2.25, 1.5, atlas=SIGNS)
     sign(i, 'reception', -22, -20.55, 3.08, 2.2)
     i.add(chairs(4, '#3b5a83'), (-16, -28.9, FLOOR), 180)
     i.add(chairs(3, '#3b5a83'), (-28, -28.9, FLOOR), 180)
@@ -92,6 +173,13 @@ def police(world):
     i.poly('plain', box(-23.6, -29.6, -20.4, -21.4), FLOOR + 0.02, '#3c4c62', NOCOL)
     i.add(cabinet('vending', 0.98, 1.95, 0.8), (-14.6, -19, FLOOR), -90)
     poster(i, 'notices', -29.88, -21, 1.8, 2.0, 90)
+    for k in range(5):                              # officers of the year, by the briefing room
+        poster(i, f'art{k % 4}', -29.88, -28.9 + k * 0.75, 1.75, 0.5, 90)
+    i.add(table(0.9, 0.9, '#5a4a3c'), (-18.6, -28.9, FLOOR))
+    for u in (-24.7, -19.3):                        # a queue rail to the desk
+        for v in (-27.6, -25.0, -22.4):
+            i.tube('plain', [(u, v, FLOOR), (u, v, 1.0)], 0.03, 5, '#c9a64e')
+        i.tube('plain', [(u, -27.6, 0.95), (u, -26.3, 0.78), (u, -25.0, 0.95), (u, -23.7, 0.78), (u, -22.4, 0.95)], 0.025, 4, '#22304a')
     poster(i, 'map', -14.12, -22, 1.8, 2.2, -90)
     # offices
     for x in (-42.5, -38.5, -34.5):
@@ -142,18 +230,69 @@ def police(world):
     s.yard.box('pl_stucco', (12.4, -33, -0.3), (2.4, 2.4, 3.0), colour=wallc[1], grade=(0.6, 1))
     s.yard.wall('plain_glass', (11.3, -34.23), (13.5, -34.23), 1.2, 2.2, colour=(0.2, 0.3, 0.36, 0.95), role=NOCOL)
     hip_roof(s.yard, 11.2, -34.2, 13.6, -31.8, 2.7, 0.7, 0.35)
-    stalls(s.yard, -30, 34.5, 14)
-    stalls(s.yard, 48.0, -20, 9, 90)
-    stalls(s.yard, -1.0, 2.0, 5)
-    for x, kind, paint in ((-28.6, 'police', '#f2f2ee'), (-20.2, 'police', '#f2f2ee'), (-3.4, 'suv', '#20242a')):
-        s.yard.add(car(kind, paint), (x, 37, YARD), 180)
-    s.yard.add(bin_box(), (-40, -4.6, YARD))
-    for x in (-44, -34, 40):
-        s.yard.add(planter(5), (x, -38.5 if x < 0 else -34, 0))
-    s.yard.add(flagpole('#1d2f52'), (-10, -39, YARD))
-    s.yard.add(flagpole('#1d6f7a'), (-34, -39, YARD))
-    for x in (-27, -17):
-        s.yard.add(bench(), (x, -36.4, YARD))
+    y = s.yard
+    y.poly('pl_concrete', box(-48.8, 9.5, 49, 34), YARD + 0.02, '#7e7f82', NOCOL, cell=12)     # the lane is asphalt
+    y.poly('pl_concrete', box(9.5, -29, 48.8, 9.5), YARD + 0.02, '#7e7f82', NOCOL, cell=12)
+    for u, v, t in ((18, -18, 0), (18, 4, 0), (30, 27, 90), (-10, 27, 90), (24, -18, 180)):
+        arrow(y, u, v, t)
+    stalls(y, -30, 34.5, 14)
+    stalls(y, 48.0, -20, 9, 90)
+    stalls(y, -1.0, 2.0, 5)
+    bed_of(s, 27.6, -22, 30.4, 3, ('olive_tree', 'fan_palm', 'olive_tree', 'fan_palm'), ('agave', 'bush'))
+    for x in (13, 24):                              # edges of the way in
+        y.poly('plain', box(x - 0.07, -28, x + 0.07, 8), YARD + 0.05, '#e2b52c', NOCOL)
+    for k in range(9):
+        y.poly('plain', box(-44 + k * 8, 21.4, -41 + k * 8, 21.55), YARD + 0.05, WHITE, NOCOL)
+    # a roof with sun panels over the patrol cars
+    y.box('plain', (-13.2, 38.0, 3.0), (34.5, 6.6, 0.18), colour='#d8d4c8', role='solid', faces='nsewtb')
+    for k in range(6):
+        for v in (35.6, 40.6):
+            y.box('plain', (-29.6 + k * 6.56, v, 0), (0.18, 0.18, 3.0), colour='#5a6468')
+        y.box('plain', (-29.2 + k * 6.4, 38.0, 3.2), (5.6, 5.4, 0.06), colour='#24364c', role=NOCOL)
+    y.add(car('police', '#f2f2ee'), (-28.6, 37, YARD), 180)
+    for name, u, v, t in (('suv_black', -20.2, 37, 180), ('suv_white', -14.6, 37, 0), ('sedan_white', -6.2, 37, 180), ('van_white', 2.2, 37, 180),
+                          ('sedan_black', 45.2, -12.8, 90), ('suv_black', 45.2, -4.4, 90), ('sedan_navy', 3.2, 4.4, 180)):
+        grow(s, name, u, v, 1.0, YARD, t)
+    # a landing place for the helicopter
+    pad = Point(36, 19)
+    y.poly('pl_concrete', pad.buffer(8.5, quad_segs=6), YARD + 0.05, '#5f6468', NOCOL)
+    y.poly('plain', pad.buffer(7.6, quad_segs=6).difference(pad.buffer(7.2, quad_segs=6)), YARD + 0.08, '#f2c51d', NOCOL)
+    for q in (box(33.9, 16.2, 34.9, 21.8), box(37.1, 16.2, 38.1, 21.8), box(34.9, 18.5, 37.1, 19.5)):
+        y.poly('plain', q, YARD + 0.08, WHITE, NOCOL)
+    for k in range(8):
+        t = k * math.tau / 8
+        y.box('plain', (36 + 8.2 * math.cos(t), 19 + 8.2 * math.sin(t), 0), (0.25, 0.25, 0.22), colour='#7fd0a0', role=NOCOL)
+    # impounded cars behind mesh, stores and a kennel run along the west wall
+    fence(y, [(-49, 6), (-37, 6), (-37, 24), (-49, 24)], 2.4)
+    for name, u, v, t in (('lowrider_wine', -45.5, 10, 96), ('pickup_red', -44.5, 14.6, 84), ('hatchback_grey', -45.2, 19.2, 92)):
+        grow(s, name, u, v, 1.0, YARD, t)
+    for k, c in enumerate(('#5b7a93', '#8f9a90')):
+        y.box('pl_metal', (-46.5, 28.6 + k * 3.4, -0.2), (6.0, 2.5, 2.8), colour=c, grade=(0.65, 1))
+        y.box('plain', (-43.46, 28.6 + k * 3.4, 0.1), (0.05, 2.1, 2.3), colour=rgb(c) * 0.7, role=NOCOL)
+    bed_of(s, -34, 3, -16, 6.5, ('olive_tree', 'olive_tree', 'olive_tree'))
+    bed_of(s, 11.5, 12.5, 24, 16, ('olive_tree', 'olive_tree'))
+    y.add(table(2.0, 0.9), (-9.5, 5.2, YARD))
+    y.add(bench(), (-9.5, 6.4, YARD))
+    y.add(bench(), (-9.5, 4.0, YARD), 180)
+    y.add(bin_box(), (-40, -4.6, YARD))
+    for x, v in ((8.4, 10), (-36, 30), (26, 30), (44, 8)):
+        lamp_post(y, x, v, high=5.0)
+    # --- forecourt: beds with palms, flags, blue lamps, visitors' cars
+    bed_of(s, -45.5, -41, -34.5, -37.6, ('fan_palm', 'fan_palm_young', 'fan_palm'), ('agave', 'flowers_red', 'bush'))
+    bed_of(s, -9.5, -41, 6.5, -37.6, ('fan_palm', 'fan_palm_young', 'fan_palm'), ('agave', 'flowers_red', 'bush'))
+    y.poly('pl_concrete', box(29, -41.5, 49.5, -30.6), YARD + 0.02, '#8b8b8c', NOCOL)
+    stalls(y, 30.5, -36, 6)
+    y.add(car('police', '#f2f2ee'), (32.1, -33.4, YARD), 180)
+    for name, u in (('sedan_silver', 37.6), ('suv_sand', 43.2)):
+        grow(s, name, u, -33.4, 1.0, YARD, 0)
+    y.add(flagpole('#1d2f52', 10), (-12.6, -39, YARD))
+    y.add(flagpole('#1d6f7a', 10), (-31.4, -39, YARD))
+    for x in (-25.6, -18.4):
+        lamp_post(y, x, -37.2, '#3f78d8', 2.9)
+    for x in (-28.5, -15.5):
+        y.add(bench(), (x, -36.4, YARD))
+    for x in (-24.5, -22.8, -21.2, -19.5):
+        y.add(bollard('#1d2f52'), (x, -41.2, YARD))
     s.mark('duty.police', -22, -21.8)
     s.mark('police.armory', -41, -8.2)
     s.mark('police.garage', 20, -8, 0, YARD)
@@ -162,7 +301,8 @@ def police(world):
     for u, v in ((-22, -23), (-29.7, -14.6), (-38, -23), (-10, -9.6)):
         s.lamp(u, v, H)
     s.lamp(20, 10, 6, '#fff0d0', 12)
-    s.camera('police_street', (-6, -56, 1.9), (-20, -28, 4.6), 16)
+    s.lamp(-22, -36.5, 3.2, '#a8c4ff', 10)
+    s.camera('police_street', (-4, -58, 1.9), (-20, -28, 5.0), 16)
     s.finish([box(x0, y0, x1, y1), tower], '#d9a066')
 
 
@@ -173,7 +313,8 @@ def hospital(world):
     H, white, teal = 3.6, ('pl_stucco', '#f4f3ee'), '#0f8288'
     x0, y0, x1, y1 = -36, -24, 32, 8
     s.pave(box(-56, -50, 56, 50), '#b9b7b1')
-    s.pave(box(-12, -49, 16, -24), '#e0d6c2', 'pl_tile', YARD + 0.02)
+    s.pave(box(-12, -49, 16, -24), '#c4a88c', 'pl_tile', YARD + 0.02)
+    s.pave(box(-3.5, -49, 5.5, -24), '#e2d6c0', 'pl_tile', YARD + 0.04)
     for a, b in ((-34, -24), (-14, 18), (28, 38)):
         s.approach(a, b)
     m = s.shell
@@ -191,7 +332,7 @@ def hospital(world):
         shell(m, tx0, ty0, tx1, ty1, z + 3.4, z0=z, out=white, inn=None, eave=0.12, front=glass(15, 0.5, 59.5) if k % 5 < 5 else (),
               back=glass(15, 0.5, 59.5), left=glass(4, 1, 19), right=glass(4, 1, 19))
         m.prism('plain', ring(box(tx0, ty0, tx1, ty1), 0.45, 0), z + 3.12, z + 3.36, 'plain', '#e3e6e2', '#e3e6e2', NOCOL, bottom=True)
-        for x in (-32, -8.0, 28):                   # vertical fins break the long front
+        for x in (-32, 12.0, 28):                   # vertical fins break the long front
             m.box('plain', (x, ty0 - 0.35, z), (0.5, 0.7, 3.4), colour=teal, role=NOCOL)
     top = H + 0.6 + 17
     flat_roof(m, box(tx0, ty0, tx1, ty1), top, 0.9, white)
@@ -199,7 +340,7 @@ def hospital(world):
     m.box('pl_stucco', (20, -13.5, H + 0.6), (9, 5, 21.5), colour=teal, grade=(0.8, 1))
     m.box('plain', (20, -13.5, top + 4.5), (9.3, 5.3, 0.25), colour=WHITE, role=NOCOL)
     poster(m, 'H', 20, -16.1, top + 1.2, 5.0, atlas=SIGNS)
-    sign(m, 'hospital', -8, -12.6, top - 0.3, 24, back=WHITE)
+    steel_name(m, 'hospital', -10, -11.4, top + 0.5, 26, WHITE)
     # helipad
     cylinder(m, 'pl_concrete', -20, -1, top, top + 0.5, 8, '#7f8286', segs=5)
     m.prism('plain', Point(-20, -1).buffer(7).difference(Point(-20, -1).buffer(6.6)), top + 0.5, top + 0.53, 'plain', '#f2c51d', '#f2c51d', NOCOL)
@@ -215,6 +356,11 @@ def hospital(world):
             cylinder(m, 'pl_stucco', x, y, -0.5, 4.3, 0.3, WHITE, grade=(0.6, 1))
     sign(m, 'emergency', -31, -43.15, 4.55, 5.4, back='#c8202a')
     sign(m, 'emergency', -31.3, -24.1, 3.3, 3.0, back='#c8202a')
+    # sun shades in front of the wards, warm timber round the way in
+    for k in range(5):
+        for x in np.arange(tx0 + 3.0, 14, 4.0):
+            m.box('plain', (x, ty0 - 0.3, H + 1.0 + k * 3.4), (0.12, 0.5, 2.5), colour='#d9a978' if (k + int(x)) % 3 else teal, role=NOCOL, faces='nsew')
+    m.box('pl_wood', (1, -24.12, 3.0), (17, 0.12, 1.1), colour='#b98a5e', role=NOCOL)
     # main entrance canopy
     m.prism('plain', box(-6, -31, 8, -24), 3.7, 4.1, 'plain', teal, teal, SOLID, bottom=True)
     for x in (-5, 7):
@@ -237,7 +383,15 @@ def hospital(world):
               [door(8, 2.0, kind='double'), (13, 19, 1.0, 2.4, 'shop'), door(24, 2.0, kind='double'), door(40, 2.0, kind='double'), door(58, 1.6)])
     inner((-4, -8.6), (-4, b), H)
     inner((13, -8.6), (13, b), H)
-    i.add(counter(7, '#e9e4d8', teal), (-1, -16.2, FLOOR))
+    i.add(counter(7, '#c79a6c', teal), (-1, -16.2, FLOOR))
+    panelling(i, -5.4, 3.4, -11.53, H - 0.1, '#b98a5e')
+    poster(i, 'H', -1, -11.72, 2.35, 1.5, atlas=SIGNS)
+    # lines on the floor lead to the wards, as in every hospital
+    for colour, line in (('#c8202a', [(-2.3, -23.4), (-2.3, -18.2), (-9.3, -18.2), (-9.3, -10.4), (-27.4, -10.4), (-27.4, -8.8)]),
+                         ('#2f7fc0', [(4.2, -23.4), (4.2, -18.2), (6.8, -18.2), (6.8, -10.3), (4.3, -10.3), (4.3, -8.8)]),
+                         ('#e0a92c', [(-2.0, -23.4), (-2.0, -17.9), (-9.0, -17.9), (-9.0, -10.0), (-11.7, -10.0), (-11.7, -8.8)])):
+        i.poly('plain', LineString(line).buffer(0.09, cap_style='flat', join_style='mitre'), FLOOR + 0.045, colour, NOCOL)
+    wall_painting(i, (9.88, -21.2), (9.88, -23.4), 0.9, 3.0, dt.mural_blooms)
     for x in (-2.8, 1.2):
         i.add(desk('#e9e4d8'), (x, -14.3, FLOOR), 180)
     sign(i, 'reception', -1, -16.2, 3.2, 2.6, back=teal)
@@ -245,20 +399,25 @@ def hospital(world):
     i.add(plant(1.9), (-10.8, -22.8, FLOOR))
     i.add(plant(1.9), (8.9, -22.8, FLOOR))
     i.add(cabinet('vending', 0.98, 1.95, 0.8), (9.4, -12.3, FLOOR), -90)
+    for x, v in ((-8.4, -12.1), (6.9, -12.1)):      # wheelchairs wait by the wall
+        for d in (-0.3, 0.3):
+            i.tube('plain', [(x + d - 0.03, v, FLOOR + 0.3), (x + d + 0.03, v, FLOOR + 0.3)], 0.3, 10, '#30363a')
+        i.box('plain', (x, v, FLOOR + 0.42), (0.5, 0.48, 0.08), colour='#2f7f86', role=NOCOL)
+        i.box('plain', (x, v + 0.24, FLOOR + 0.45), (0.5, 0.06, 0.5), colour='#2f7f86', role=NOCOL)
     # waiting room
     for y, turn in ((-21.8, 180), (-18.2, 0), (-17.2, 180), (-13.4, 0)):
         for x in (16.5, 21, 25.5):
             i.add(chairs(5, '#3a9a92' if x != 21 else '#e58a4e'), (x, y, FLOOR), turn)
     i.add(table(1.2, 0.6), (30.6, -20, FLOOR), 90)
     i.add(plant(1.7), (31, -23, FLOOR))
-    poster(i, 'art0', 31.62, -14, 1.9, 1.5, -90)
+    wall_painting(i, (27.3, -11.52), (31.3, -11.52), 0.9, 3.1, dt.mural_whale)
     for k, x in enumerate((13.5, 18, 26)):
         poster(i, f'art{k + 1}', x, -11.55, 1.95, 1.3)
     sign(i, 'waiting', 9.88, -18, 3.22, 2.4, -90)
     for x in (-6.5, 4.5):
         i.box('pl_stucco', (x, -18.5, 0), (0.6, 0.6, H), colour='#a9ccc6', grade=(0.7, 1))
         i.add(chairs(4, '#e58a4e'), (x, -19.2, FLOOR), 180)
-    i.poly('plain', box(-1.9, -23.2, 3.9, -18.4), FLOOR + 0.02, '#4f7f80', NOCOL)
+    i.poly('plain', box(-1.6, -23.2, 3.6, -18.8), FLOOR + 0.02, '#5f8f8e', NOCOL)
     # examination bays by the ambulance door
     for k, x in enumerate((-24.5, -20, -15.5)):
         i.add(bed(), (x, -20.8, FLOOR), 180)
@@ -276,6 +435,17 @@ def hospital(world):
     for x in (-25.2, -20, -14.8, -7.2):
         i.add(bed(), (x, -7.2 + 0.1, FLOOR), 180)
         i.add(curtain(2.6), (x - 1.6, -7.0, FLOOR), 90)
+    # coloured floor under the beds, linen and trolleys between them
+    for v0, v1 in ((3.4, b - 0.1), (-8.4, -5.0)):
+        i.poly('pl_tile', box(x0 + 0.4, v0, -4.2, v1), FLOOR + 0.02, '#a9cfc9', NOCOL)
+    for x, v, c in ((-24.5, 1.6, '#e58a4e'), (-8.4, 1.0, '#3a9a92'), (-9.0, -3.0, '#e9e4d8'), (-27.0, -2.0, '#3a9a92')):
+        i.box('plain', (x, v, FLOOR + 0.12), (0.9, 0.55, 0.75), colour=c, role=NOCOL, grade=(0.75, 1))
+        i.box('plain', (x, v, FLOOR + 0.92), (0.95, 0.6, 0.05), colour=STEEL, role=NOCOL)
+        i.box('plain', (x, v, FLOOR + 0.97), (0.5, 0.4, 0.2), colour=WHITE, role=NOCOL)
+        i.box('plain', (x, v, 0), (0.95, 0.6, 1.0), role=COL)
+    i.add(chairs(4, '#e58a4e'), (-4.5, -0.5, FLOOR), -90)
+    wall_painting(i, (-4.12, 5.6), (-4.12, 2.2), 1.2, 3.1, dt.mural_blooms, 4)
+    wall_painting(i, (x0 + 0.42, -2.9), (x0 + 0.42, 2.6), 1.0, 3.1, dt.mural_sunset, 6)
     # the nurses' island
     i.add(counter(6, '#e9e4d8', teal), (-16, -2.2, FLOOR))
     i.add(counter(6, '#e9e4d8', teal), (-16, 1.2, FLOOR), 180)
@@ -316,13 +486,23 @@ def hospital(world):
     for x, kind, paint in ((-46.4 - 1.4, 'sedan', '#8a9299'), (-34.2, 'suv', '#e6e2d6'), (-9, 'compact', '#3f7f86'), (24.6, 'sedan', '#7b2f2f')):
         y.add(car(kind, paint), (x, 42.7, YARD), 180)
     y.add(car('ambulance', '#f7f7f4'), (-45, -30, YARD), 0)
-    for u0, u1, v0, v1 in ((-22, -14, -48, -28), (18, 27, -48, -27)):
-        y.prism('pl_stone', ring(box(u0, v0, u1, v1), 0, 0.35), -0.3, 0.45, 'pl_stone', '#d8cdb8', '#d8cdb8', grade=(0.6, 1))
-        y.poly('plain', box(u0, v0, u1, v1).buffer(-0.3), 0.3, '#6f8448')
-        for k in range(6):
-            y.add(planter(2.0), (u0 + 2 + (k % 2) * (u1 - u0 - 4), v0 + 3 + k * 2.9, 0.12), 90 * (k % 2))
-    for x in (-9, -3, 9, 14):
-        y.add(bench(), (x, -34, YARD), 180 if x == -3 else 0)
+    for u0, u1 in ((-22, -14), (18, 27)):           # green rooms beside the way in
+        bed_of(s, u0, -48, u1, -44, ('olive_tree', 'olive_tree'))
+        bed_of(s, u0, -30.5, u1, -27.5, ('olive_tree',), ('flowers_pink', 'bush'))
+        for x, t in ((u0 + 0.6, -90), (u1 - 0.6, 90)):
+            y.add(bench(), (x, -38, YARD), t)
+        grow(s, 'jacaranda_tree', (u0 + u1) / 2, -37.5, 0.75)
+        y.prism('pl_stone', ring(Point((u0 + u1) / 2, -37.5).buffer(1.2, quad_segs=3), 0, 0.3), -0.2, 0.42, 'pl_stone', '#d8cdb8', '#d8cdb8')
+    for x in (-10.2, 14.2):
+        for v in (-46, -40, -34):
+            grow(s, 'fan_palm', x, v, 0.8)
+            lamp_post(y, x, v + 3, '#fff6e0', 3.0, '#5f7f80')
+    for x in (-6.5, 8.5):
+        y.add(bench(), (x, -38, YARD), 90 if x < 0 else -90)
+    for name, u, t in (('taxi_cab', 30.4, 0), ('sedan_silver', 36.0, 180)):
+        grow(s, name, u, -40, 1.0, YARD, t)
+    for k in range(5):                              # bollards keep the forecourt for walkers
+        y.add(bollard('#0f8288'), (-3.2 + k * 2.1, -48.6, YARD))
     y.add(totem('hospital', high=6.0, colour=teal), (-19, -49, 0))
     y.add(bin_box('#3f7f86'), (40, 12, YARD), 90)
     s.mark('ems.reception', -1, -17.6)
@@ -385,20 +565,25 @@ def city_hall(world):
     poster(m, 'clock', 0, -26.5, 10.7, 1.9)
     # dome on a drum with windows
     cylinder(m, 'pl_stone', 0, -4, 9.0, 10.6, 7.4, stone[1], segs=6)
-    cylinder(m, 'pl_stucco', 0, -4, 10.6, 14.4, 6.0, '#f3e8d0', segs=6)
+    cylinder(m, 'pl_stone', 0, -4, 10.6, 13.6, 6.7, '#f0e4ca', segs=6)
+    cylinder(m, 'pl_stucco', 0, -4, 13.6, 18.4, 6.0, '#f3e8d0', segs=6)
     for k in range(12):
         a = math.tau * (k + 0.5) / 12
         side = Mesh()
-        picture(side, GOODS, f'glass{k % 4}', (-0.7, 0), (0.7, 0), 11.3, 13.5)
-        side.tube('plain', [(1.55, 0.1, 10.6), (1.55, 0.1, 14.3)], 0.22, 6, '#f6eeda', NOCOL, False)
+        picture(side, GOODS, f'glass{k % 4}', (-0.7, 0), (0.7, 0), 14.6, 17.4)
+        side.tube('plain', [(1.55, 0.1, 13.6), (1.55, 0.1, 18.3)], 0.24, 6, '#f6eeda', NOCOL, False)
         m.add(side, (6.02 * math.sin(a), -4 - 6.02 * math.cos(a), 0), math.degrees(a))
-    p = [(0, -4, 14.4), (0, -4, 14.8), *[(0, -4, 14.8 + 5.4 * math.sin(t)) for t in np.linspace(0.1, 1.45, 7)]]
+    p = [(0, -4, 18.4), (0, -4, 18.9), *[(0, -4, 18.9 + 6.2 * math.sin(t)) for t in np.linspace(0.1, 1.45, 7)]]
     m.tube('plain', p, [6.5, 6.5, *[6.1 * math.cos(t) for t in np.linspace(0.1, 1.45, 7)]], 24, '#5e9a8a', SOLID, True)
-    m.tube('plain', [(0, -4, 20), (0, -4, 21.6), (0, -4, 21.8), (0, -4, 22.6), (0, -4, 25)], [0.9, 0.8, 1.0, 0.25, 0.03], 8, '#e8d9a8')
+    m.tube('plain', [(0, -4, 24.9), (0, -4, 26.6), (0, -4, 26.8), (0, -4, 27.8), (0, -4, 31)], [0.9, 0.8, 1.0, 0.25, 0.03], 8, '#e8d9a8')
+    for x, c in ((-8.4, '#1d6f7a'), (-2.8, '#b8863a'), (2.8, '#b8863a'), (8.4, '#1d6f7a')):     # banners behind the pillars
+        m.box('plain', (x, -20.42, 4.0), (1.3, 0.05, 3.6), colour=c, role=NOCOL)
+        m.box('plain', (x, -20.47, 4.3), (0.9, 0.04, 0.9), colour='#f4ead0', role=NOCOL)
+        m.box('plain', (x, -20.47, 6.3), (0.9, 0.04, 0.35), colour='#f4ead0', role=NOCOL)
     # --- rooms: hall in the middle, wings at the sides
     a, b = Y0 + 0.5, Y1 - 0.5
     marble = ('pl_tile', '#e4d6bb')
-    room(i, -12, a, 12, b, H, marble, lamps=(3, 4))
+    room(i, -12, a, 12, b, H, marble)
     room(i, X0 + 0.5, a, -12, b, H, ('pl_wood', '#8f7560'), lamps=(3, 4))
     room(i, 12, a, X1 - 0.5, b, H, ('pl_wood', '#8f7560'), lamps=(3, 4))
     inner((-12, a), (-12, b), H, [(4, 6.4, FLOOR, 3.0, 'double'), (14, 16.4, FLOOR, 3.0, 'open')])
@@ -406,18 +591,41 @@ def city_hall(world):
     for x in (-8, 8):
         for v in (-13, -5, 3):
             column(i, x, v, FLOOR, H - 0.4, 0.45, 'pl_stucco', '#f1e3c6')
-    i.poly('plain', box(-1.6, a, 1.6, -0.5), FLOOR + 0.02, '#7d3f3a', NOCOL)
+    # dark borders and a compass rose in the marble
+    floor = box(-12, a, 12, b)
+    i.poly('pl_tile', ring(floor, -1.2, 0.5), FLOOR + 0.02, '#8f6a50', NOCOL)
+    rose = Point(0, -9.2)
+    i.poly('pl_tile', rose.buffer(3.6, quad_segs=6).difference(rose.buffer(3.2, quad_segs=6)), FLOOR + 0.03, '#8f6a50', NOCOL)
+    for k in range(8):
+        far, t = (3.1 if k % 2 == 0 else 2.0), k * math.tau / 8
+        for side, c in ((-1, '#2f6f74'), (1, '#c99a4a')):
+            q = [(0, 0), (far * math.sin(t), far * math.cos(t)), (0.75 * math.sin(t + side * 0.39), 0.75 * math.cos(t + side * 0.39))]
+            i.poly('plain', translate(Polygon(q), 0, -9.2), FLOOR + 0.03 + 0.02 * (k % 2 == 0), c, NOCOL)
+    # wall pillars, a skirting and a moulding break the long walls
+    for side in (-1, 1):
+        for v in (-17.6, -9.9, -2.9, 3.6, 9.6):
+            i.box('pl_stucco', (side * 11.8, v, 0), (0.28, 0.8, H), colour='#f6ead0', role=NOCOL, grade=(0.75, 1))
+            i.box('plain', (side * 11.75, v, H - 0.9), (0.42, 1.0, 0.25), colour='#c9a95e', role=NOCOL)
+        i.box('plain', (side * 11.84, (a + b) / 2, H - 0.42), (0.3, b - a, 0.3), colour='#f8eed8', role=NOCOL)
+    wall_painting(i, (-11.9, -9.2), (-11.9, -6.0), 1.6, 3.9, dt.mural_arcs)
+    wall_painting(i, (11.9, -6.0), (11.9, -9.2), 1.6, 3.9, dt.mural_whale)
+    # daylight from the dome falls through a glass ceiling
+    i.box('plain', (0, -9.2, H - 0.12), (7.0, 6.4, 0.1), colour='#fffdf0', role=NOCOL, faces='b')
+    for k in range(6):
+        i.box('plain', (-3.5 + 1.4 * k, -9.2, H - 0.2), (0.09, 6.4, 0.1), colour='#7a6a48', role=NOCOL)
+    for k in range(5):
+        i.box('plain', (0, -12.4 + 1.6 * k, H - 0.2), (7.0, 0.09, 0.1), colour='#7a6a48', role=NOCOL)
     for v in (-13, -5, 3):                          # beams, and brass lamps on chains
         i.box('pl_stucco', (0, v, H - 0.45), (24, 0.6, 0.46), colour='#e2d3b2', role=NOCOL, faces='nsb', grade=(0.8, 0.7))
-    for v in (-9, -1):
+    for v in (-1,):
         i.tube('plain', [(0, v, H), (0, v, 4.4)], 0.03, 4, '#8a7440')
         i.tube('plain', [(0, v, 3.95), (0, v, 4.05), (0, v, 4.4)], [0.75, 0.95, 0.3], 12, '#fff2d0')
     i.add(counter(9, WOOD, '#e9dfc8', high=1.1), (0, 2.2, FLOOR))
     for x in (-3, 0, 3):
         i.add(desk(WOOD), (x, 4.6, FLOOR), 180)
-    poster(i, 'map', 0, b - 0.04, 3.4, 5.5)
+    panelling(i, -6.2, 6.2, b - 0.05, H - 0.3, '#7a5a42')
+    wall_painting(i, (-4.6, b - 0.2), (4.6, b - 0.2), 1.7, 4.9, dt.mural_sunset, 5)
     for x in (-5.5, 5.5):
-        poster(i, 'art0' if x < 0 else 'art2', x, b - 0.04, 3.3, 2.2)
         i.add(plant(2.2), (x * 1.9, b - 0.7, FLOOR))
         i.add(plant(2.2), (x * 1.9, a + 0.8, FLOOR))
         i.add(bench(), (x * 1.75, -9, FLOOR), -90 if x > 0 else 90)
@@ -451,6 +659,16 @@ def city_hall(world):
     # --- terrace
     for x in (-20, 20):
         y.add(flagpole('#1d6f7a' if x < 0 else '#b8863a', 11), (x, -36, YARD))
+    for x in (-15.4, 15.4):                         # the city's founders in bronze, either side of the steps
+        y.box('pl_stone', (x, -33, -0.3), (1.9, 1.9, 2.1), colour=lime, grade=(0.6, 1))
+        y.box('plain', (x, -33, 1.8), (2.2, 2.2, 0.16), colour='#f4ecd8', role=NOCOL)
+        bronze(y, x, -33, 1.96, -1 if x < 0 else 1)
+    for x in (-34, -24, 24, 34):
+        y.box('pl_stone', (x, -24, -0.3), (1.5, 1.5, 0.85), colour=lime, grade=(0.6, 1))
+        grow(s, 'cypress_tree', x, -24, 0.8, 0.5)
+    for x in (-9, 9):
+        for v in (-39, -30.5):
+            lamp_post(y, x, v)
     for x in (-38, -28, 28, 38):
         y.prism('pl_stone', ring(box(x - 4, -36, x + 4, -26), 0, 0.4), -0.3, 0.5, 'pl_stone', lime, lime, grade=(0.6, 1))
         y.poly('plain', box(x - 3.7, -35.7, x + 3.7, -26.3), 0.35, '#74894c')
@@ -466,11 +684,21 @@ def city_hall(world):
     s.finish(box(X0, Y0, X1, Y1).union(box(-12, -26, 12, -20)), '#e3cf9f')
 
 
+def bronze(m, x, y, z, side):
+    """A standing figure in a long coat, one arm raised, nearly twice life size."""
+    c = '#5c6b55'
+    m.tube('plain', [(x, y, z), (x, y, z + 0.5), (x, y, z + 1.5), (x, y, z + 2.2), (x, y, z + 2.45), (x, y, z + 2.6)], [0.42, 0.46, 0.30, 0.42, 0.34, 0.12], 8, c)
+    m.tube('plain', [(x, y, z + 2.55), (x, y, z + 2.7), (x, y, z + 2.95), (x, y, z + 3.1)], [0.12, 0.2, 0.2, 0.08], 8, c)
+    m.tube('plain', [(x - side * 0.38, y, z + 2.35), (x - side * 0.75, y - 0.2, z + 2.6), (x - side * 1.05, y - 0.35, z + 3.05)], [0.14, 0.11, 0.08], 6, c)
+    m.tube('plain', [(x + side * 0.38, y, z + 2.35), (x + side * 0.55, y - 0.1, z + 1.85), (x + side * 0.3, y - 0.35, z + 1.6)], [0.14, 0.12, 0.09], 6, c)
+    m.box('plain', (x, y, z), (0.8, 0.8, 3.0), role=COL)
+
+
 def bank(world):
     s = Site(world, 'bank', 'Halyard Bank')
     paint = ('pl_stucco', '#f0e4ca', '#7d9488')
     inner = functools.partial(partition, s.inside, finish=paint, back=paint)
-    stone, green, brass = ('pl_stone', '#e3d8c2'), '#12382f', '#c9a64e'
+    stone, green, brass = ('pl_stone', '#e3d8c2'), '#1f5a4b', '#c9a64e'
     s.pave(box(-24, -30, 24, 30), '#beb8ad')
     s.pave(box(-20, -29.9, 20, -24), '#d9cdb6', 'pl_tile', YARD + 0.02)
     s.approach(-20, 20, colour='#c4b9a5')
@@ -512,14 +740,36 @@ def bank(world):
     for x in (-7, -3.6, -0.2):
         i.add(desk(WOOD), (x, -5.7 + 0.3, FLOOR), 180)
     sign(i, 'vault', 0, 1.1, 3.6, 2.4, back=brass)
-    i.poly('plain', box(-1.8, a, 1.8, -9.5), FLOOR + 0.02, '#1c5144', NOCOL)
+    border = box(x0 + 1.5, a + 1.0, x1 - 1.5, -9.0)     # a dark frame and a brass star in the floor
+    i.poly('pl_tile', border.difference(border.buffer(-0.55, join_style='mitre')), FLOOR + 0.02, '#4f7a6b', NOCOL)
+    star = lambda r, k, turn: Polygon([(((r if j % 2 == 0 else r * k) * math.cos(j * math.pi / 8 + turn)),
+                                        -15.6 + (r if j % 2 == 0 else r * k) * math.sin(j * math.pi / 8 + turn)) for j in range(16)])
+    disc = Point(0, -15.6).buffer(3.4, quad_segs=8)
+    i.poly('pl_tile', disc.difference(star(3.1, 0.5, 0)), FLOOR + 0.02, '#4f7a6b', NOCOL)
+    i.poly('pl_tile', star(3.1, 0.5, 0), FLOOR + 0.02, '#d9b768', NOCOL)
+    for x in (x0 + 0.62, x1 - 0.62):                # piers with brass caps along the walls
+        for v in (-21.5, -14.6, -9.4, -5.45):
+            i.box('pl_stone', (x, v, 0), (0.3, 0.8, H), colour='#efe0bf', role=NOCOL, grade=(0.7, 1))
+            i.box('plain', (x, v, H - 0.75), (0.36, 0.95, 0.22), colour=brass, role=NOCOL)
+    for v0, v1, x0_, x1_ in ((-5.3, -5.09, x0 + 0.5, -7), (-5.3, -5.09, 7, x1 - 0.5)):
+        i.box('plain', ((x0_ + x1_) / 2, (v0 + v1) / 2, 3.0), (x1_ - x0_, 0.12, 0.14), colour=brass, role=NOCOL)
+    wall_painting(i, (-17.6, -5.1), (-8.2, -5.1), 3.35, 5.6, dt.mural_sunset, 2)
+    wall_painting(i, (8.2, -5.1), (17.6, -5.1), 3.35, 5.6, dt.mural_arcs, 5)
+    i.box('pl_stone', (0, 1.02, 4.1), (13.6, 0.12, 1.5), colour='#efe0bf', role=NOCOL)
+    sign(i, 'bank', 0, 0.94, 4.4, 5.6, back=green)
+    for x in (-6.2, 0, 6.2):                        # ring lamps on rods
+        for v in (-17.8, -11.2):
+            hoop = [(x + 0.95 * math.cos(t), v + 0.95 * math.sin(t), 4.35) for t in np.linspace(0, math.tau, 13)]
+            i.tube('plain', hoop, 0.09, 5, '#fff3cf', NOCOL)
+            for k in (0, 4, 8):
+                i.tube('plain', [hoop[k], (x, v, H)], 0.02, 3, brass, NOCOL)
     for x in (-10, 10):
         i.add(sofa('#1f5548', 2.4), (x, -20.8, FLOOR), 180)
         i.add(sofa('#1f5548', 2.4), (x, -17.4, FLOOR))
         i.add(table(1.2, 0.7, WOOD), (x, -19.1, FLOOR))
         i.add(plant(2.0, brass), (x * 1.75, -22.6, FLOOR))
         column(i, x * 0.62, -13.5, FLOOR, H, 0.36, 'pl_stucco', '#e9d9b4')
-    for v in (-7.2, -9.0):
+    for v in (-7.2, -8.4):
         i.add(cash_machine(), (18.1, v, FLOOR), -90)
     poster(i, 'art1', x0 + 0.54, -12, 2.7, 2.2, 90)
     poster(i, 'art3', x1 - 0.54, -12, 2.7, 2.2, -90)
@@ -577,7 +827,10 @@ def fire(world):
     s = Site(world, 'fire', 'Fire station')
     paint = ('pl_stucco', '#f1ead9', '#b98a7c')
     inner = functools.partial(partition, s.inside, finish=paint, back=paint)
-    brick, red, cream = ('pl_brick', '#ffffff'), '#a3231d', '#efe3c8'
+    brick, red, cream, brass = ('pl_brick', '#ffffff'), '#a3231d', '#efe3c8', '#c9a64e'
+    hose = Mesh()                                   # one rolled hose, its coupling in the middle
+    hose.box('plain', (0, 0, -0.38), (0.76, 0.1, 0.76), colour='#d8c48e', role=NOCOL, grade=(0.75, 1))
+    hose.box('plain', (0, 0, -0.12), (0.24, 0.16, 0.24), colour=brass, role=NOCOL)
     s.pave(box(-42, -42, 42, 42), '#bcb8b0')
     s.approach(-24, 6)
     m, i = s.shell, s.inside
@@ -585,7 +838,7 @@ def fire(world):
     x0, y0, x1, y1, H = -26, -18, 4, 8, 5.6
     gates = [(1.6 + k * 9.6, 9.2 + k * 9.6, FLOOR, 4.6, 'roller') for k in range(3)]
     shell(m, x0, y0, x1, y1, 7.6, t=0.4, out=brick, inn=paint, ceiling=H, front=gates, frame=red,
-          back=row(2, 28, 5, 2.4, 2.2, 4.2), left=row(3, 23, 4, 2.0, 2.0, 4.0))
+          back=row(2, 28, 5, 2.4, 2.2, 4.2), left=row(3, 23, 4, 2.0, 2.0, 4.0), right=[door(22.6, 1.6, kind='open')])
     for k in range(3):                              # cream surrounds and bay numbers
         c = x0 + 5.4 + k * 9.6
         for d in (-4.25, 4.25):
@@ -597,7 +850,8 @@ def fire(world):
     # --- house on the right: gear room, day room; sleeping floor above
     hx0, hx1, hy0, hy1 = 4, 20, -15, 8
     shell(m, hx0, hy0, hx1, hy1, 3.9, out=brick, inn=paint, ceiling=3.5, foot=('pl_stone', cream, 0.6), frame=WHITE,
-          front=[(1.2, 3.8, 0.9, 2.8, 'window'), door(6.2, 1.7), *row(8.5, 15.5, 2, 2.2, 0.9, 2.8)], right=row(2, 21, 5, 1.8, 0.9, 2.8), back=[*row(1, 9, 2, 1.8, 0.9, 2.8), door(13.5, 1.6)])
+          front=[(1.2, 3.8, 0.9, 2.8, 'window'), door(6.2, 1.7), *row(8.5, 15.5, 2, 2.2, 0.9, 2.8)], right=row(2, 21, 5, 1.8, 0.9, 2.8), back=[*row(1, 9, 2, 1.8, 0.9, 2.8), door(13.5, 1.6)],
+          left=[door(3.4, 1.6)])                    # straight from the day room to the engines
     blinds = lambda n, a, b: row(a, b, n, 1.6, 4.9, 6.8, 'blind')
     shell(m, hx0, hy0, hx1, hy1, 7.8, z0=3.9, out=brick, inn=None, front=blinds(5, 0.5, 15.5), right=blinds(6, 1, 22), back=blinds(5, 0.5, 15.5))
     m.prism('pl_stone', ring(box(hx0, hy0, hx1, hy1), 0.12, 0), 3.8, 4.15, 'pl_stone', cream, cream, NOCOL)
@@ -631,6 +885,24 @@ def fire(world):
     for k in range(7):                              # turnout coats on hooks
         i.box('pl_stucco', (x0 + 0.62, -12 + k * 0.6, 1.0), (0.3, 0.45, 0.95), colour='#c99a3c' if k % 3 else '#3a3a3c', role=NOCOL, grade=(0.7, 1))
         i.box('plain', (x0 + 0.62, -12 + k * 0.6, 2.05), (0.3, 0.3, 0.2), colour=red, role=NOCOL)
+    i.box('plain', (x0 + 0.46, -5, 4.45), (0.05, 24.5, 0.45), colour=red, role=NOCOL)
+    i.box('plain', (x1 - 0.46, -5, 4.45), (0.05, 24.5, 0.45), colour=red, role=NOCOL)
+    for v in (-11.5, -4.5, 2.5):                    # rolled hoses on racks
+        for k in range(3):
+            i.add(hose, (x1 - 0.62, v + (k - 1) * 0.95, 1.75), 90)
+        i.box('plain', (x1 - 0.6, v, 1.0), (0.3, 3.0, 0.08), colour=STEEL, role=NOCOL)
+    wall_painting(i, (x1 - 0.42, 0.9), (x1 - 0.42, -2.9), 1.15, 2.75, dt.mural_whale, 3)
+    for k in range(3):                              # which engine stands where
+        c = x0 + 5.4 + k * 9.6
+        i.box('plain', (c, y1 - 0.47, 4.35), (1.3, 0.08, 1.1), colour=red, role=NOCOL)
+        poster(i, '123'[k], c, y1 - 0.54, 4.5, 0.75, atlas=SIGNS)
+    keep = box(x0 + 21.9, -15.0, x0 + 27.3, y1 - 2.4)   # the empty bay: a red frame and a hatched end
+    i.poly('plain', keep.difference(keep.buffer(-0.3, join_style='mitre')), FLOOR + 0.02, red, NOCOL)
+    for k in range(6):
+        i.poly('plain', box(x0 + 22.4 + k * 0.8, 3.4, x0 + 22.8 + k * 0.8, 5.0), FLOOR + 0.02, red, NOCOL)
+    i.tube('plain', [(x1 - 1.6, -15.2, FLOOR), (x1 - 1.6, -15.2, H)], 0.05, 8, brass)
+    i.poly('plain', Point(x1 - 1.6, -15.2).buffer(0.8, quad_segs=4), FLOOR + 0.04, '#2f3336', NOCOL)
+    i.poly('plain', Point(x1 - 1.6, -15.2).buffer(0.55, quad_segs=4), H - 0.03, '#23282b', NOCOL)
     i.add(counter(3.4, red, cream), (10.5, -9.5, FLOOR))
     i.add(desk(), (10.5, -7.6, FLOOR), 180)
     i.add(chairs(3, '#8e2f2a'), (17.6, -14.2, FLOOR), 180)
@@ -654,6 +926,9 @@ def fire(world):
         s.yard.add(car(kind, paint), (x, -33.3, YARD))
     s.yard.add(flagpole(red, 10), (9, -21, YARD))
     s.yard.add(planter(5, 0.9), (15.5, -16.4, 0))
+    bed_of(s, 7.5, -40.5, 20.5, -35.5, trees=('fan_palm', 'jacaranda_tree'))
+    for x in (x0 - 1.2, x1 + 1.0):
+        lamp_post(s.yard, x, -26, high=4.2)
     s.yard.add(bench(), (7.2, -16.2, YARD))
     fence(s.yard, [(20, 7.8), (41.6, 7.8), (41.6, 41.6), (-41.6, 41.6), (-41.6, 7.8), (-26, 7.8)], 2.0)
     s.yard.add(bin_box('#8e2f2a'), (24, 11, YARD))

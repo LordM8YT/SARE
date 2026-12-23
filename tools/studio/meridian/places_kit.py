@@ -166,7 +166,7 @@ def _blind(m, line, s0, s1, lo, hi, kind, t, frame):
         r = (int(line.a[0] * 7 + line.a[1] * 3 + a * 11 + lo * 5) + k) % 11
         name = 'glass_lit' if r == 7 else f'glass{r % 4}'
         picture(m, GOODS, name, line.at(a, 0.16, 0)[:2], line.at(b, 0.16, 0)[:2], lo, hi)
-    _bar(m, line, s0 - 0.08, s1 + 0.08, lo - 0.1, lo, -0.04, 0.16, '#d9d1c0')
+    m.box('plain', line.at((s0 + s1) / 2, -0.04, lo - 0.1), (s1 - s0 + 0.16, 0.16, 0.1), line.turn, '#d9d1c0', NOCOL, faces='stb')
 
 
 def _leaves(m, line, s0, s1, lo, hi, kind, t, frame):
@@ -264,6 +264,8 @@ def room(m, x0, y0, x1, y1, high, floor=('pl_tile', '#d9d2c4'), ceiling=('pl_til
     if lamps:
         for i in range(lamps[0]):
             for j in range(lamps[1]):
+                m.box('plain', (x0 + (x1 - x0) * (i + 0.5) / lamps[0], y0 + (y1 - y0) * (j + 0.5) / lamps[1], high - 0.05),
+                      (1.74, 0.86, 0.04), colour='#7d8184', role=NOCOL, faces='b')      # a grey frame, or white is lost on white
                 m.box('plain', (x0 + (x1 - x0) * (i + 0.5) / lamps[0], y0 + (y1 - y0) * (j + 0.5) / lamps[1], high - 0.07),
                       (1.5, 0.62, 0.05), colour='#fffffa', role=NOCOL, faces='nsewb', grade=(1, 0.5))
 
@@ -1055,10 +1057,14 @@ class Site:
         self.world.cameras[name] = (' '.join(f'{v:.1f}' if i < 2 else f'={v:.1f}' for q in p for i, v in enumerate(q)), hour)
 
     def lamp(self, u, v, z, colour='#ffe2b8', radius=11.0, size=0.35):
-        if 'pl_lamp' not in self.world.models:
-            self.world.model('pl_lamp', Mesh().box('plain', (0, 0, 0), (0.5, 0.5, 0.08), colour='#fffbe8', role=NOCOL))
-        self.world.place('pl_lamp', self.at(u, v, z - 0.1), self.turn, self.group, 'Lamp',
-                         World.light(colour, size, radius, (0, 0, -0.25)))
+        # The engine lays a pool of light at the lit object's foot: the object
+        # stands on the floor with its lamp up under the ceiling.
+        up = round(z - 0.1 - FLOOR, 2)
+        name = f'pl_lamp{round(up * 100)}'
+        if name not in self.world.models:
+            self.world.model(name, Mesh().box('plain', (0, 0, up), (0.5, 0.5, 0.08), colour='#fffbe8', role=NOCOL))
+        self.world.place(name, self.at(u, v, FLOOR), self.turn, self.group, 'Lamp',
+                         World.light(colour, size, radius, (0, 0, up - 0.25)))
 
     def pave(self, shape, colour='#b3b1ac', mat='pl_concrete', z=YARD, dark=0.0):
         sheet(self.yard, shape, z, (mat, colour), dark, 1.5)

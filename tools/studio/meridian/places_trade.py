@@ -4,6 +4,16 @@ from places_kit import *
 TURNS = {'clothes': 0}          # its street is at the back of the lot in the plan
 
 
+def green_edge(s, x0, x1, v, seed=0, tree='fan_palm', plants=('agave', 'flowers_red', 'scrub_green', 'agave', 'scrub_olive')):
+    """A kerbed strip of planting along a forecourt, with a tree at its end."""
+    s.yard.box('pl_concrete', ((x0 + x1) / 2, v, -0.4), (x1 - x0, 1.5, 0.4 + YARD + 0.24), colour='#d8d2c4')
+    s.yard.box('pl_concrete', ((x0 + x1) / 2, v, YARD), (x1 - x0 - 0.3, 1.2, 0.262), colour='#8a7152', role=NOCOL, faces='t')
+    for k, u in enumerate(np.arange(x0 + 0.9, x1 - 0.5, 1.7)):
+        s.world.prop(plants[(k + seed) % len(plants)], *s.at(u, v + 0.15 * (-1) ** k, YARD + 0.24), (k * 73 + seed * 31) % 360, 0.75 + 0.1 * (k % 3))
+    if tree:
+        s.world.prop(tree, *s.at(x0 + 1.2 if seed % 2 else x1 - 1.2, v, YARD + 0.2), seed * 50, 0.85)
+
+
 def garage(world):
     s = Site(world, 'garage', 'Harborlight Parking')
     m, i = s.shell, s.inside
@@ -63,6 +73,20 @@ def garage(world):
                 m.box('pl_concrete', (x, v, -0.5), (0.55, 0.55, top + 0.45), colour='#c9c5bb', faces='nsew')
                 for k in range(3):
                     m.box('plain', (x, v, YARD + 0.03 + k * UP), (0.6, 0.6, 1.0), colour='#e2b52c', role=NOCOL, faces='nsew', grade=(0.6, 1))
+    # each deck has its colour: a band and a number on the columns by the ramp, tubes of light under the slabs
+    for k, tone in enumerate(('#d95f4a', '#3f8fa8', '#f2c14e')):
+        z = YARD + 0.03 + k * UP
+        for x in (-8, 8):
+            for v in (-14.2, 17.8):
+                m.box('plain', (x, v, z + 1.5), (0.6, 0.6, 0.9), colour=tone, role=NOCOL, faces='nsew')
+                for turn, d in ((0, -0.32), (180, 0.32)):
+                    poster(m, '123'[k], x, v + d, z + 1.95, 0.62, turn, SIGNS)
+        for x in range(-36, 37, 12):
+            for v in (-28, -14, 1, 16, 30):
+                if abs(x) > 8 and not (x > 30 and v > 24):
+                    m.box('plain', (x, v, z + UP - SLAB - 0.12), (1.7, 0.22, 0.08), colour='#fffff0', role=NOCOL, faces='nsewb')
+        for v in (-24.0, 9.6):                      # a fire main along the ceiling
+            m.tube('plain', [(-X + 0.4, v, z + UP - SLAB - 0.42), (X - 8, v, z + UP - SLAB - 0.42)], 0.07, 5, '#a8342a')
     # parapets; the front has the way in
     for k in range(4):
         z = YARD + 0.03 + k * UP
@@ -121,11 +145,21 @@ def garage(world):
     m.box('pl_stucco', (-X + 4, Y0 - 0.5, 0), (5.5, 0.6, top + 5), colour=blue, grade=(0.8, 1))
     poster(m, 'P', -X + 4, Y0 - 0.86, top + 1.6, 5.0, atlas=SIGNS)
     # parked cars, and lamps on the roof
-    cars = [('sedan', '#8c2f2b'), ('suv', '#3d4348'), ('compact', '#d9b04a'), ('pickup', '#47657a'), ('sports', '#c8c4b8'), ('sedan', '#2f5a57'), ('compact', '#ddd8cb')]
-    for n, (k, c, v) in enumerate(((0, 3, 1), (0, 8, 1), (1, 2, 1), (1, 6, 1), (2, 10, 1), (3, 4, 1), (3, 9, 1), (0, 24, 0), (1, 5, 0), (3, 20, 0))):
-        kind, paint = cars[n % 7]
-        u = -42 + (c + 0.5) * 2.75
-        i.add(car(kind, paint), (u, 37.1 if v else -37.1, YARD + 0.03 + k * UP), 180 if v else 0)
+    # (the city's own parked cars: they thin out with distance)
+    kinds = ('sedan_white', 'suv_black', 'hatchback_white', 'pickup_white', 'sedan_silver', 'sedan_navy', 'hatchback_grey', 'suv_white', 'sedan_black', 'suv_sand')
+    spots = [(-42 + (c + 0.5) * 2.75, 37.1 if v else -37.1, k, 180 if v else 0) for k, c, v in (
+        (0, 3, 1), (0, 8, 1), (0, 11, 1), (0, 24, 0), (0, 1, 0), (1, 6, 1), (1, 9, 0), (2, 10, 1), (3, 4, 1))]
+    spots += [(x + (c - 4) * 2.75, v, k, t) for k, x, v, t, c in (          # in the middle islands
+        (0, -24, -16.9, 180, 1), (0, -24, -16.9, 180, 6), (0, -24, -11.5, 0, 3), (0, -24, -11.5, 0, 7), (0, -24, 15.1, 180, 4),
+        (0, -24, 20.5, 0, 5), (0, 24, -16.9, 180, 2), (0, 24, -11.5, 0, 4), (0, 24, 15.1, 180, 3), (0, 24, 20.5, 0, 1),
+        (1, -24, -16.9, 180, 4), (1, -24, -11.5, 0, 2), (1, 24, 15.1, 180, 5), (2, -24, 15.1, 180, 3), (3, -24, -16.9, 180, 6), (3, 24, 15.1, 180, 2))]
+    for n, (u, v, k, t) in enumerate(spots):
+        world.prop(kinds[(n * 7 + k) % 10], *s.at(u, v, YARD + 0.05 + k * UP), s.turn + t)
+    for x in (-24, 24):                             # kerbed ends to the islands, striped, with a post
+        for v in (-14.2, 17.8):
+            for e in (-13.3, 13.3):
+                i.box('pl_concrete', (x + e, v, YARD), (1.4, 10.0, 0.19), colour='#d8d4c8', faces='nsewt')
+                i.box('plain', (x + e, v, YARD + 0.2), (1.0, 9.6, 0.02), colour='#e2b52c', role=NOCOL, faces='t')
     for x in (-24, 24):
         m.tube('plain', [(x, 5, top), (x, 5, top + 5.5)], 0.09, 5, '#d8d6ce')
         m.box('plain', (x, 5, top + 5.5), (2.4, 0.4, 0.14), colour='#fbf8ea', role=NOCOL)
@@ -190,6 +224,14 @@ def dealer(world):
     sign(i, 'sales', 0, -4.6, 3.2, 1.8)
     i.add(sofa('#4a4f55', 2.6), (-3, -13.6, FLOOR), 180)
     i.add(sofa('#4a4f55', 2.6), (3.4, -13.6, FLOOR), 180)
+    for x in (-3, 3.4):                             # a low table and a rug before each sofa
+        i.poly('plain', box(x - 1.9, -13.2, x + 1.9, -10.6), FLOOR + 0.025, '#a9b0b2', NOCOL)
+        i.poly('plain', box(x - 1.7, -13.0, x + 1.7, -10.8), FLOOR + 0.045, '#7f8a8f', NOCOL)
+        i.add(round_table('#f2f0ea', 0.45, 0), (x, -11.9, FLOOR))
+    for x, v in ((-15.6, -12.2), (-12.6, -11), (13, -11), (22.4, -12.2)):    # price boards by the cars
+        i.box('plain', (x, v, FLOOR), (0.08, 0.08, 1.15), colour='#26292d', role=NOCOL)
+        i.box('plain', (x, v - 0.02, FLOOR + 1.1), (0.7, 0.06, 0.5), colour='#f4f3ee', role=NOCOL)
+        i.box('plain', (x, v - 0.06, FLOOR + 1.42), (0.7, 0.04, 0.18), colour='#c8452f', role=NOCOL)
     for x in (-5.5, 5.8, -25, 25):
         i.add(plant(2.0, '#e9e6de'), (x, -14.6 if abs(x) < 9 else -1, FLOOR))
     for x in (-22, -15, 15.5, 22):
@@ -218,6 +260,8 @@ def dealer(world):
     stalls(y, 8, 25.5, 8)
     y.add(car('towtruck', '#d9822b'), (11.8 + 0.2, 28, YARD), 180)
     y.add(bin_box('#4a5a60'), (-22, 10.6, YARD))
+    green_edge(s, -32.4, -15.4, -31.2, 3, None)
+    green_edge(s, 15.4, 28.6, -31.2, 4)
     s.mark('dealer', 0, -5.9)
     s.mark('dealer.delivery', 0, -27, 180, YARD)
     for u, v in ((-14, -8), (14, -8), (0, -8)):
@@ -294,6 +338,21 @@ def clothes(world):
             for j in range(3):
                 i.box('plain', (x - 0.8 + (k % 4) * 0.53, v - 0.26 + (k // 4) * 0.5, FLOOR + 0.76 + j * 0.07), (0.4, 0.34, 0.06),
                       colour=('#c8452f', '#efe3cc', '#2f6f78', '#e0a93a', '#d98aa0')[(k + j) % 5], role=NOCOL)
+    for k in range(26):                             # oak slats behind the till side and round the picture
+        i.box('pl_wood', (-4.4 + k * 0.24, 4.44, FLOOR), (0.09, 0.06, H - 0.35), colour='#b98f63', role=NOCOL, faces='swe')
+    for x0_, v0, x1_, v1, c in ((-1.9, -5.0, 1.9, 2.2, '#d9b7ab'), (-1.6, -4.7, 1.6, 1.9, '#f1e4d6')):
+        i.poly('plain', box(x0_, v0, x1_, v1), FLOOR + (0.02 if c == '#d9b7ab' else 0.04), c, NOCOL)
+    for x in (-0.7, 0.7):                           # lamps on cords over the tables, a rail of light over each window
+        for v in (-3.2, 0.6):
+            i.tube('plain', [(x, v, H), (x, v, 2.5)], 0.015, 3, DARK)
+            i.tube('plain', [(x, v, 2.14), (x, v, 2.36), (x, v, 2.5)], [0.3, 0.2, 0.05], 9, rose)
+            i.poly('plain', Point(x, v).buffer(0.26, quad_segs=2), 2.15, '#fff2d0', NOCOL)
+    for x in (-7.8, 7.8):
+        i.box('plain', (x, a + 1.6, H - 0.2), (7.4, 0.08, 0.08), colour=DARK, role=NOCOL)
+        for k in range(6):
+            i.box('plain', (x - 3.2 + k * 1.28, a + 1.5, H - 0.42), (0.13, 0.13, 0.24), 0, '#fff2d0', NOCOL)
+    for v, k in ((-7.6, 2), (0.8, 3)):
+        poster(i, f'art{k}', x1 - 0.33, v, 2.1, 1.3, -90)
     i.add(counter(3.6, OAK, '#fbf3e6'), (8.4, 1.0, FLOOR), -90)
     i.add(cabinet('screen', 0.5, 0.4, 0.1, DARK), (8.4, 0.4, FLOOR + 1.06), -90)
     i.add(wall_shelf(4, 'shelf_a', 2.2, OAK), (x1 - 0.55, 1.0, FLOOR), -90)
@@ -339,6 +398,23 @@ def shop(world):
     room(i, x0 + 0.3, a, x1 - 0.3, b, H, ('pl_tile', '#dcd9d2'), lamps=(5, 4))
     for k, x in enumerate((-4.2, -0.9, 2.4, 5.7)):
         i.add(gondola(7.2, 'shelf_a' if k % 2 else 'shelf_b', 'shelf_b' if k % 2 else 'shelf_a'), (x, 6.0, FLOOR), 90)
+    for k, x in enumerate((-2.55, 0.75, 4.05)):     # numbered boards over the aisles
+        c = (navy, '#c8452f', '#1f7a5a')[k]
+        i.box('plain', (x, 4.2, 2.55), (1.7, 0.08, 0.5), colour=c, role=NOCOL)
+        for d in (-0.7, 0.7):
+            i.box('plain', (x + d, 4.2, 3.05), (0.02, 0.02, 0.25), colour=DARK, role=NOCOL)
+        poster(i, '123'[k], x - 0.55, 4.15, 2.8, 0.42, 0, SIGNS)
+        i.box('plain', (x + 0.25, 4.15, 2.74), (0.8, 0.02, 0.1), colour='#f4f1e6', role=NOCOL)
+    for k, x in enumerate((-4.2, -0.9, 2.4, 5.7)):  # stacked offers at the ends of the shelves
+        i.box('plain', (x, 1.9, FLOOR), (0.95, 0.75, 0.12), colour=DARK, role=NOCOL)
+        for j in range(4):
+            i.box('plain', (x, 1.9, FLOOR + 0.12 + j * 0.25), (0.9 - 0.13 * j, 0.7 - 0.1 * j, 0.24), 6 * (j % 2), (yellow, '#c8452f', '#2f8f96', '#e8894a')[(k + j) % 4], NOCOL)
+    for line_ in (((x1 - 0.31, a), (x1 - 0.31, b)), ((x0 + 0.31, b), (x0 + 0.31, a)), ((x1 - 0.3, b - 0.01), (x0 + 0.3, b - 0.01))):
+        i.wall('plain', *line_, 2.72, 3.0, colour=navy, role=NOCOL)
+        i.wall('plain', *line_, 2.62, 2.70, colour=yellow, role=NOCOL)
+    for x in (-10, 9.5):                            # mats inside the doors, an island of baskets
+        i.box('plain', (x, 0.4, FLOOR), (0.6, 0.45, 0.55), colour='#c8452f', role=NOCOL)
+    i.poly('plain', box(-1.4, a, 1.4, a + 1.6), FLOOR + 0.03, '#3a3f45', NOCOL)
     i.add(cabinet('fridge', 16, 2.2, 0.8, '#3a4048'), (1.5, b - 0.45, FLOOR))
     i.box('plain', (1.5, b - 0.5, 2.36), (16, 0.75, 0.4), colour=navy, role=NOCOL)
     i.add(wall_shelf(11, 'shelf_a', 2.0), (x1 - 0.58, 6.2, FLOOR), -90)
@@ -364,6 +440,10 @@ def shop(world):
     y.add(cash_machine(), (-11.8, y0 - 0.42, YARD + 0.05))
     y.add(totem('shop', high=8, colour=navy), (-17.5, -14.5, 0), 20)
     y.add(bin_box(), (16.5, 9, YARD), 90)
+    green_edge(s, -15.6, -7.4, -16.0, 1)
+    green_edge(s, 7.4, 19.4, -16.0, 2)
+    for u, v, turn, name in ((5.2, y0 - 0.5, 0, 'news_box_red'), (5.9, y0 - 0.5, 0, 'news_box_blue'), (-5.5, y0 - 0.6, 0, 'bin'), (-17.6, 2.0, 90, 'bikes'), (17.2, 1.4, 90, 'sedan_silver')):
+        world.prop(name, *s.at(u, v, YARD + (0.05 if v < 0 and v > -4 else 0)), s.turn + turn)
     y.add(planter(4, 0.9), (17, -4, 0), 90)
     s.mark('shop_247', -7.9, 2.6, 270)
     s.mark('atm.shop', -11.8, y0 - 1.6, 0, YARD + 0.05)
@@ -425,6 +505,24 @@ def club(world):
             for (ro, ma), chunks in part.parts.items():
                 for p, uv, c in chunks:
                     i.tris(ma, np.column_stack([p[:, 0] + x, 14.78 - p[:, 2], p[:, 1] + FLOOR + 0.3 + z - 0.1]), uv, c, ro)
+    i.box('plain', (0, b - 0.06, 0.9), (9.4, 0.1, 2.5), colour='#20262b', role=NOCOL)
+    sign(i, 'club', 0, b - 0.14, 2.75, 5.2, back=teal)
+    for k in range(9):                              # slim lit bars round the stage and along the beams
+        i.box('plain', (-4.4 + k * 1.1, b - 0.14, 0.5), (0.07, 0.05, 1.7), colour=glow[k % 5], role=NOCOL)
+    for v, c in ((2.5, '#ff9f8a'), (7.5, '#c79bff'), (12.5, '#7fd9d9')):
+        i.box('plain', (0, v - 0.17, H - 0.4), (30, 0.05, 0.07), colour=c, role=NOCOL)
+    for x in (-6.4, 6.4):                           # round columns at the corners of the floor
+        for v in (4.4, 13.4):
+            cylinder(i, 'pl_stucco', x, v, FLOOR, H, 0.32, '#f4ecdd')
+            cylinder(i, 'plain', x, v, FLOOR + 1.1, FLOOR + 1.35, 0.35, teal, NOCOL)
+    for k, (x, v) in enumerate(((-5.6, 1.3), (5.6, 1.3), (9.2, 3.2), (-6.6, 9), (8.9, 9.2), (9.2, 14.2))):     # high tables to lean on
+        i.add(round_table('#f3e6cb', 1.05, 3, (coral, teal)[k % 2]), (x, v, FLOOR), k * 40)
+        cylinder(i, 'plain', x, v, FLOOR + 1.06, FLOOR + 1.2, 0.07, '#ffe6b0', NOCOL)
+    i.poly('plain', box(-1.7, -1.5, 1.7, 4.4), FLOOR + 0.025, '#8f4a4a', NOCOL)          # a runner from the door to the floor
+    for x in (-1.95, 1.95):
+        for v in (0.6, 2.4, 4.2):
+            cylinder(i, 'plain', x, v, FLOOR, FLOOR + 1.0, 0.05, '#d9b45a', NOCOL)
+        i.tube('plain', [(x, 0.6 + 1.8 * q, FLOOR + 0.92 - 0.22 * abs(math.sin(math.pi * q))) for q in np.linspace(0, 2, 9)], 0.03, 4, '#8f2f3a')
     ball = [(0, 9, H - 0.55 + 0.42 * math.cos(t)) for t in np.linspace(0.15, 3.0, 7)]
     i.tube('plain', ball, [0.42 * math.sin(t) for t in np.linspace(0.15, 3.0, 7)], 10, '#dfe9ec')
     for v in (3.2, 7.4, 11.6):
@@ -541,6 +639,17 @@ def mechanic(world):
     for k in range(12):
         y.add(tyres(3 + k * 5 % 4), (6 + (k % 6) * 0.8, 31.5 + (k // 6) * 0.85, YARD))
     y.add(totem('mechanic', high=7.5, colour=orange), (8.5, -31, 0))
+    y.poly('pl_concrete', box(-32, -29, 5, -8.4), YARD + 0.02, '#85827b', NOCOL, cell=8)      # oily tarmac with a lane to each bay
+    for k in range(3):
+        for e in (-3, 3):
+            y.poly('plain', box(-27.6 + 9 * k + e - 0.06, -19, -27.6 + 9 * k + e + 0.06, -8.6), YARD + 0.045, '#e2b52c', NOCOL)
+    green_edge(s, -41, -27.6, -33.8, 5)
+    green_edge(s, 13, 27, -33.8, 6)
+    green_edge(s, 28.5, 41, -33.8, 7, None)
+    stalls(y, -41.6 + 5.2, -26, 6, 90)
+    for name, u, v, turn in (('pickup_grey', -39, -24.4, 90), ('sedan_navy', -39, -13.4, 90), ('hatchback_red', 0.6, -12.5, 170), ('suv_sand', 27.4, -3.4, 180), ('van_silver', 36.0, -3.4, 0),
+                             ('wo_wreck_hood', -9.6, -13.6, 95), ('wo_tyres', -33.6, -7.4, 0), ('wo_tyres', -34.5, -7.6, 0), ('wo_tyres', -34.0, -8.4, 30), ('wo_drum_blue', 5.2, -7, 0), ('wo_drum_rust', 5.9, -7.3, 0)):
+        world.prop(name, *s.at(u, v, YARD), s.turn + turn)
     y.add(bin_box('#5b6a4a'), (8, 11, YARD))
     for k in range(4):
         y.add(bollard(), (-31.6 + k * 9, -7.0, YARD))
@@ -624,6 +733,10 @@ def courier(world):
         y.add(car('suv' if paint_ != '#c4302b' else 'pickup', paint_), (x, -33.6, YARD))
     for k, (x, v, c) in enumerate(((-41, 18, '#a8512f'), (-41, 25.5, '#2f6a7a'), (-37.6, 31, '#8a8f3f'))):
         y.box('pl_metal', (x, v, 0), (2.4, 6.1, 2.6) if k < 2 else (12, 2.4, 2.6), colour=c, grade=(0.6, 1))
+    for k, name in ((3, 'van_white'), (4, 'van_white'), (7, 'van_silver'), (10, 'van_white')):
+        world.prop(name, *s.at(-40.4 + 3.2 * k, -33.4, YARD), s.turn + 180 * (k % 2))
+    for u in (-44.8, -0.5, 11.2, 45):
+        world.prop('fan_palm', *s.at(u, -35.6, YARD), u * 9, 0.85)
     y.add(pallet(9), (29.2, 10.5, YARD))
     y.add(pallet(10, 0.9), (31, 10.7, YARD), 12)
     y.add(totem('courier', high=8, colour=red), (12.4, -35, 0))
@@ -687,6 +800,17 @@ def taxi(world):
     i.add(sofa('#7a6a52', 2.4), (8.1, 2.6, FLOOR), -90)
     i.add(counter(3, OAK, DARK), (4, b - 0.45, FLOOR))
     poster(i, 'art0', 5.6, b - 0.03, 2.1, 1.0)
+    for k in range(18):                             # the cabs' chequer runs across the floor and along the desk
+        for j in range(2):
+            i.poly('plain', box(x0 + 0.5 + k, -7.4 + j, x0 + 1.5 + k, -6.4 + j), FLOOR + 0.02, yellow if (k + j) % 2 else black, NOCOL)
+    for x in (-8.4, -6.4, -4.4):
+        i.tube('plain', [(x, -4.2, H), (x, -4.2, 2.55)], 0.015, 3, DARK)
+        i.tube('plain', [(x, -4.2, 2.2), (x, -4.2, 2.32), (x, -4.2, 2.55)], [0.22, 0.24, 0.05], 8, yellow)
+    i.box('plain', (-4.6, -1.66, 2.62), (5.4, 0.06, 0.55), colour=black, role=NOCOL)     # board of cabs out on the road
+    for k in range(8):
+        i.box('plain', (-6.9 + k * 0.66, -1.71, 2.7), (0.5, 0.03, 0.38), colour=('#f4f1e6', yellow, '#7fb58a')[k * 5 % 3], role=NOCOL)
+    poster(i, 'art1', x1 - 0.33, -4.6, 2.0, 1.4, -90)
+    i.add(round_table('#f3eddc', 0.45, 0), (4.8, -7.7, FLOOR))
     # --- the rank: a long shelter over the cabs, wash bay behind
     y = s.yard
     y.prism('plain', box(12, -20, 31, -13.4), 3.3, 3.6, 'plain', yellow, yellow, SOLID, bottom=True)
@@ -708,6 +832,8 @@ def taxi(world):
     for x in (-33, -14):
         y.add(planter(3.4, 0.9), (x, -28.6, 0))
     y.add(planter(6, 0.9), (4, -28.6, 0))
+    for u, v in ((-33, -24), (-33, 4), (33.4, -26), (33.4, 6)):
+        world.prop('fan_palm', *s.at(u, v, YARD), u * 7, 0.9)
     y.add(totem('taxi', high=7, colour=black), (-14.5, -26, 0))
     y.add(cash_machine(), (-10.0, y0 - 0.45, YARD + 0.06))
     y.add(bin_box('#8a7a3a'), (0, 8, YARD))

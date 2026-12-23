@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, box
 
+import places_tex                               # its plaster: `pl_stucco` for painted walls
 import plan
 from kit import COL, MATERIALS, NOCOL, SOLID, Mesh, World, cloud, image, material, rgb, rot2
 
@@ -109,8 +110,8 @@ def concrete_picture():
     crack = np.abs(cloud(n, 5, 5, 33) - 0.5)
     a *= 1 - 0.38 * np.clip(1 - crack / 0.0022, 0, 1) * (cloud(n, 3, 3, 34) > 0.56)
     for k in (0, 512):
-        a[k:k + 4] *= 0.66
-        a[:, k:k + 4] *= 0.66
+        a[k:k + 3] *= 0.80
+        a[:, k:k + 3] *= 0.80
     out = grey(a) * np.array([1.0, 0.985, 0.955])
     return mix(out, (0.22, 0.20, 0.18), np.clip((cloud(n, 9, 6, 35) - 0.60) * 2.2, 0, 0.26))
 
@@ -424,7 +425,7 @@ def cutouts_picture():
 SERIF, SANS, MONO = 'liberation/LiberationSerif-Bold', 'liberation/LiberationSans-Bold', 'dejavu/DejaVuSans-Bold'
 SIGNS = {
     'port': (512, 88, '#1d3f5c', '#f4f1e6', ['PORT MERIDIAN', 'TERMINAL 2 - GATE A'], SANS),
-    'customs': (512, 56, '#e9e4d4', '#23405a', ['CUSTOMS & PORT OFFICE'], SERIF),
+    'customs': (512, 40, '#e9e4d4', '#23405a', ['CUSTOMS & PORT OFFICE'], SERIF),
     'tideway': (512, 88, '#d9dcd6', '#b13a22', ['TIDEWAY FREIGHT'], SANS),
     'coldstar': (512, 88, '#22577a', '#eef4f4', ['COLDSTAR STORAGE'], MONO),
     'brewery': (512, 128, '#1f2d24', '#e6c67a', ['DRYDOCK', 'BREWING COMPANY'], SERIF),
@@ -433,22 +434,35 @@ SIGNS = {
     'lofts': (512, 88, '#20262b', '#f0ece0', ['BOILERHOUSE STUDIOS'], MONO),
     'storage': (512, 88, '#e07b1c', '#fff8ea', ['LOCKHAVEN', 'SELF STORAGE'], SANS),
     'diner': (512, 128, '#c2272d', '#fff3d8', ["DOTTIE'S", 'DINER - OPEN 24 HOURS'], SERIF),
-    'laundry': (256, 56, '#2f8fa8', '#ffffff', ['SUDS LAUNDRY'], SANS),
-    'pawn': (256, 56, '#f0c21c', '#1d1d1d', ['PAWN & LOAN'], SANS),
-    'noodle': (256, 56, '#a31f1f', '#ffe9a8', ['LUCKY NOODLE'], SERIF),
-    'liquor': (256, 56, '#1f6b3a', '#fff6d8', ['EAST LIQUOR'], SANS),
-    'tattoo': (256, 56, '#16161a', '#ef5a8a', ['BLACK TIDE TATTOO'], SERIF),
-    'thrift': (256, 56, '#6c4a86', '#fdf0d0', ['SECOND SPIN'], MONO),
+    'laundry': (256, 40, '#2f8fa8', '#ffffff', ['SUDS LAUNDRY'], SANS),
+    'pawn': (256, 40, '#f0c21c', '#1d1d1d', ['PAWN & LOAN'], SANS),
+    'noodle': (256, 40, '#a31f1f', '#ffe9a8', ['LUCKY NOODLE'], SERIF),
+    'liquor': (256, 40, '#1f6b3a', '#fff6d8', ['EAST LIQUOR'], SANS),
+    'tattoo': (256, 40, '#16161a', '#ef5a8a', ['BLACK TIDE TATTOO'], SERIF),
+    'thrift': (256, 40, '#6c4a86', '#fdf0d0', ['SECOND SPIN'], MONO),
     'bar': (512, 128, '#5a1f1a', '#ffd98a', ['THE', 'DRY WELL', 'COLD BEER - POOL'], SERIF),
-    'trailers': (512, 128, '#4c7a74', '#fff4d6', ['CACTUS ROW', 'MOBILE HOME PARK'], SERIF),
+    'trailers': (512, 88, '#4c7a74', '#fff4d6', ['CACTUS ROW', 'MOBILE HOME PARK'], SERIF),
     'airfield': (512, 88, '#d8d2c0', '#2c4a66', ['HOLLOW CREEK AIRFIELD'], SANS),
-    'scrap': (512, 128, '#e8dcc0', '#a8281c', ['BIG LOU SCRAP', 'CASH FOR CARS'], SANS),
-    'works': (256, 56, '#d6d2c6', '#2b2b2b', ['COLLINS WELDING'], SANS),
-    'glass': (256, 56, '#31506b', '#f2f2ea', ['EASTSIDE GLASS'], SANS),
-    'tyres': (256, 56, '#1c1c1c', '#f3c51e', ['TREAD TYRES'], MONO),
-    'taco': (256, 56, '#e94f37', '#fff2cc', ['TACO LUNA'], SERIF),
-    'burger': (256, 56, '#2d6a6a', '#ffd76a', ['BURGER BARGE'], SANS),
-    'coffee': (256, 56, '#3b2a22', '#f0dcc0', ['SLOW DRIP'], SERIF),
+    'scrap': (512, 88, '#e8dcc0', '#a8281c', ['BIG LOU SCRAP', 'CASH FOR CARS'], SANS),
+    'works': (256, 40, '#d6d2c6', '#2b2b2b', ['COLLINS WELDING'], SANS),
+    'glass': (256, 40, '#31506b', '#f2f2ea', ['EASTSIDE GLASS'], SANS),
+    'tyres': (256, 40, '#1c1c1c', '#f3c51e', ['TREAD TYRES'], MONO),
+    'taco': (256, 40, '#e94f37', '#fff2cc', ['TACO LUNA'], SERIF),
+    'burger': (256, 40, '#2d6a6a', '#ffd76a', ['BURGER BARGE'], SANS),
+    'coffee': (256, 40, '#3b2a22', '#f0dcc0', ['SLOW DRIP'], SERIF),
+    'rivet': (256, 40, '#26343a', '#f0b45a', ['THE RIVET TAPROOM'], SERIF),
+    'print': (256, 40, '#ece4d2', '#7a2f2a', ['HARLOW PRINTWORKS'], SERIF),
+    'timber': (256, 40, '#2f5a3c', '#f5e6bd', ['COAST TIMBER'], SANS),
+    'readymix': (256, 40, '#e6e2d8', '#1f5c78', ['BAYSIDE READY-MIX'], SANS),
+    'bodyshop': (256, 40, '#3a2b56', '#ffcf4a', ["TITO'S BODY SHOP"], SANS),
+    'gym': (256, 40, '#8f241e', '#fff4dc', ['IRON PIER BOXING'], SANS),
+    'carwash': (256, 40, '#1f86b5', '#ffffff', ['BUBBLE BAY CAR WASH'], SANS),
+    'cafe': (256, 40, '#d9822b', '#fff8e2', ['LONG HAUL CAFE'], MONO),
+    'records': (256, 40, '#1c1c22', '#f28fae', ['WAX & WIRE RECORDS'], MONO),
+    'rooms': (256, 40, '#214a42', '#f3e3b0', ['HOTEL FULTON - ROOMS'], SERIF),
+    'bonded': (256, 40, '#39424a', '#e8d9a6', ['BONDED STORES 11-12'], SANS),
+    'motel': (256, 40, '#f3e3c4', '#b3433a', ['DESERT ROSE MOTEL'], SERIF),
+    'lastgas': (256, 40, '#e2d8bf', '#8c3a2c', ['LAST CHANCE GAS'], SANS),
     'danger': (128, 88, '#f0c21c', '#1d1d1d', ['DANGER', 'FLAMMABLE'], SANS),
     'visitors': (128, 88, '#f2f2ee', '#b1261e', ['STOP', 'REPORT', 'TO GATE'], SANS),
     'lease': (128, 88, '#f4f4f0', '#1d4c8c', ['FOR', 'LEASE'], SANS),
@@ -790,14 +804,14 @@ def rails_round(m, x, y, z, r, sides=16, skip=()):
                   (x + r * math.cos(a[k + 1]), y + r * math.sin(a[k + 1]), z), 1.05)
 
 
-def wheel(m, x, y, z, r, wide, colour='#1b1b1c', hub='#8f8c86', sides=9):
-    """A tyre whose axle runs along y."""
+def wheel(m, x, y, z, r, wide, colour='#1b1b1c', hub='#8f8c86', sides=9, discs=(-1, 1)):
+    """A tyre whose axle runs along y; discs: which of its two faces show."""
     a = np.linspace(0, math.tau, sides + 1)
     c, s = r * np.cos(a), r * np.sin(a)
     for k in range(sides):
         m.quad('plain', (x + c[k], y + wide / 2, z + s[k]), (x + c[k], y - wide / 2, z + s[k]),
                (x + c[k + 1], y - wide / 2, z + s[k + 1]), (x + c[k + 1], y + wide / 2, z + s[k + 1]), colour=colour, role=NOCOL)
-        for t in (-1, 1):
+        for t in discs:
             m.tris('plain', [(x + c[k], y + t * wide / 2, z + s[k]), (x + c[k + 1], y + t * wide / 2, z + s[k + 1]),
                              (x, y + t * wide / 2, z)], np.zeros((3, 2)), colour, NOCOL)
             h = 0.52
@@ -823,7 +837,7 @@ def frustum(m, mat, low, high, z0, z1, colour='#ffffff', faces='nsewt', role=NOC
 def yard(m, shape, tint=None, mat='wo_concrete', colour='#ffffff', cell=8, lift=YARD, role=SOLID):
     """Paving that follows the ground, its kerb hidden in the block's grass."""
     def spots(x, y):
-        k = 0.80 + 0.30 * plan.fbm(x, y, 34, 71, 3)
+        k = 0.62 + 0.62 * plan.fbm(x, y, 42, 71, 3)
         return k if tint is None else k * tint(x, y)
     m.poly(mat, shape, lambda x, y: plan.height(x, y) + lift, colour, role, cell=cell, tint=spots)
     return m
@@ -899,9 +913,10 @@ def container(length, side, colour, detail=0):
         frame = tuple(rgb(colour) * 0.62)
         for s in (-1, 1):
             for t in (-1, 1):
-                m.box('plain', (s * (x - 0.08), t * (y - 0.08), 0), (0.17, 0.17, TALL), colour=frame, role=NOCOL, faces='nsew')
+                m.box('plain', (s * (x - 0.08), t * (y - 0.08), 0), (0.17, 0.17, TALL), colour=frame, role=NOCOL,
+                      faces=('e' if s > 0 else 'w') + ('n' if t > 0 else 's'))
             for z in (0.0, TALL - 0.12):
-                m.box('plain', (0, s * (y - 0.03), z), (length, 0.07, 0.12), colour=frame, role=NOCOL, faces='nst')
+                m.box('plain', (0, s * (y - 0.03), z), (length, 0.07, 0.12), colour=frame, role=NOCOL, faces='nt' if s > 0 else 'st')
         m.box('plain', (0, 0, 0), (length, WIDE, TALL), role=COL, faces='nsewt')
     return m
 
@@ -955,17 +970,19 @@ def car_shell(m, colour, glass=False, squash=1.0, van=False, roof=True):
         top = 1.42 * h
     pane = '#2b3338' if glass else '#0e0d0c'
     frustum(m, 'plain', low, high, 0.94 * h, top, pane, faces='nsew')
+    if van:                                                     # closed panels behind the front doors
+        frustum(m, 'wo_steel', (-2.22, 0.1, -0.88, 0.88), (-2.14, 0.0, -0.80, 0.80), 0.94 * h, top, c, faces='nsw')
     if roof:
         x0, x1, y0, y1 = high
         m.box('wo_steel', ((x0 + x1) / 2, 0, top - 0.03), (x1 - x0 + 0.1, y1 - y0 + 0.1, 0.07), colour=c, role=NOCOL)
         for s, t in ((0, 2), (0, 3), (1, 2), (1, 3)):
-            bar(m, (low[s], low[t], 0.92 * h), (high[s], high[t], top), 0.09, c)
+            bar(m, (low[s], low[t], 0.92 * h), (high[s], high[t], top), 0.09, c, sides=3)
         mid = (low[0] * 0.5 + low[1] * 0.5, (high[0] + high[1]) / 2)
         for t in (2, 3):
-            bar(m, (mid[0], low[t] * 1.01, 0.92 * h), (mid[1], high[t] * 1.01, top), 0.09, c)
+            bar(m, (mid[0], low[t] * 1.01, 0.92 * h), (mid[1], high[t] * 1.01, top), 0.09, c, sides=3)
     for s in (-1, 1):                                           # empty lamps and a bumper hanging on
-        m.box('plain', (2.27, s * 0.62, 0.62 * h), (0.12, 0.34, 0.17), colour='#cfc9b4', role=NOCOL, faces='nset')
-        m.box('plain', (-2.27, s * 0.68, 0.64 * h), (0.10, 0.26, 0.15), colour='#6d1d17', role=NOCOL, faces='nswt')
+        m.box('plain', (2.27, s * 0.62, 0.62 * h), (0.12, 0.34, 0.17), colour='#cfc9b4', role=NOCOL, faces='et')
+        m.box('plain', (-2.27, s * 0.68, 0.64 * h), (0.10, 0.26, 0.15), colour='#6d1d17', role=NOCOL, faces='wt')
     m.box('plain', (2.34, 0.08, 0.36), (0.12, 1.7, 0.16), 3, '#8f8c86', NOCOL)
     return m
 
@@ -979,7 +996,7 @@ def wreck(kind, colour, detail=0):
             if kind == 'blocks' and k != 1:
                 m.box('wo_concrete', (x, y, 0), (0.42, 0.3, 0.34), 8 * k, '#b5b0a6', NOCOL, faces='nsew')
             elif not (kind == 'burnt' and k == 0):
-                wheel(m, x, y, 0.27, 0.30, 0.2)
+                wheel(m, x, y, 0.27, 0.30, 0.2, sides=8, discs=(np.sign(y),))
         if kind == 'hood':                                      # bonnet up, engine showing
             m.quad('wo_steel', (0.95, -0.8, 0.95), (0.95, 0.8, 0.95), (1.55, 0.8, 1.85), (1.55, -0.8, 1.85), colour=colour, role=NOCOL)
             m.box('plain', (1.55, 0, 0.8), (0.8, 0.7, 0.22), colour='#3a3733', role=NOCOL)
@@ -987,9 +1004,9 @@ def wreck(kind, colour, detail=0):
         m.box('plain', (-0.4, 0, 0.95), (1.9, 1.5, 1.0 if van else 0.45), role=COL)
     else:
         frustum(m, 'plain', (-2.3, 2.3, -0.9, 0.9), (-2.2, 2.2, -0.84, 0.84), 0.2, 0.94, tuple(rgb(colour) * 0.72))
-        frustum(m, 'plain', (-1.7, 0.9, -0.82, 0.82), (-1.1, 0.3, -0.64, 0.64), 0.94, 1.95 if van else 1.42, '#14120f', faces='nsew')
-        m.quad('plain', *[(px, py, 1.95 if van else 1.42) for px, py in ((-1.1, -0.64), (0.3, -0.64), (0.3, 0.64), (-1.1, 0.64))],
-               colour=tuple(rgb(colour) * 0.8), role=NOCOL)
+        low, high, top = ((-2.2, 1.2, -0.85, 0.85), (-2.12, 0.75, -0.78, 0.78), 1.95) if van else ((-1.65, 0.85, -0.8, 0.8), (-1.1, 0.25, -0.64, 0.64), 1.42)
+        frustum(m, 'plain', low, high, 0.94, top - 0.1, tuple(rgb(colour) * 0.62) if van else '#2b3134', faces='nsew')
+        m.box('plain', ((high[0] + high[1]) / 2, 0, top - 0.1), (high[1] - high[0] + 0.2, 1.5, 0.1), colour=tuple(rgb(colour) * 0.8), role=NOCOL, faces='nsewt')
     return m
 
 
@@ -1000,7 +1017,7 @@ def parked(colour, van=False, detail=0):
     m = car_shell(Mesh(), colour, glass=True, van=van)
     for x in (1.45, -1.4):
         for y in (-0.8, 0.8):
-            wheel(m, x, y, 0.32, 0.32, 0.22, hub='#b9bbb8')
+            wheel(m, x, y, 0.32, 0.32, 0.22, hub='#b9bbb8', sides=8, discs=(np.sign(y),))
     m.box('plain', (0, 0, 0), (4.5, 1.8, 0.95), role=COL)
     m.box('plain', (-0.4, 0, 0.95), (1.9, 1.5, 1.0 if van else 0.45), role=COL)
     return m
@@ -1067,10 +1084,10 @@ def pallets(detail=0):
     for k in range(6 if detail == 0 else 1):
         z, turn = k * 0.145, (k * 37 % 9) - 4
         if detail == 0:
-            m.box('wo_wood', (0, 0, z + 0.10), (1.2, 1.0, 0.035), turn, '#d8c4a2', NOCOL)
-            for y in (-0.45, 0, 0.45):
+            m.box('wo_wood', (0, 0, z + 0.10), (1.2, 1.0, 0.035), turn, '#d8c4a2', NOCOL, faces='nsewt')
+            for y in (-0.45, 0.45):
                 q = rot2(turn) @ (0, y)
-                m.box('wo_wood', (q[0], q[1], z), (1.2, 0.1, 0.1), turn, '#a6917a', NOCOL, faces='nsew')
+                m.box('wo_wood', (q[0], q[1], z), (1.2, 0.1, 0.1), turn, '#a6917a', NOCOL, faces='new' if y > 0 else 'sew')
         else:
             m.box('wo_wood', (0, 0, 0), (1.2, 1.0, 0.87), 0, '#9c8058', NOCOL, faces='nsewt')
     if detail == 0:
@@ -1093,7 +1110,7 @@ def tyre_stack(detail=0):
     m = Mesh()
     for k in range(4):
         x, y = 0.05 * math.sin(k * 2.4), 0.05 * math.cos(k * 3.1)
-        drum(m, 'plain', x, y, k * 0.2, k * 0.2 + 0.18, 0.33, 9 if detail == 0 else 5, '#1f1e1e', NOCOL, roof='#121111')
+        drum(m, 'plain', x, y, k * 0.2, k * 0.2 + 0.18, 0.33, 8 if detail == 0 else 5, '#1f1e1e', NOCOL, roof='#121111')
     if detail == 0:
         m.box('plain', (0, 0, 0), (0.6, 0.6, 0.8), role=COL)
     return m
@@ -1107,7 +1124,7 @@ def crates(detail=0):
             for u in (-1, 1):
                 for v in (-1, 1):
                     q = rot2(t) @ (u * s / 2, v * s / 2)
-                    m.box('wo_wood', (x + q[0], y + q[1], z), (0.1, 0.1, s + 0.02), t, '#a68f70', NOCOL, faces='nsewt')
+                    m.box('wo_wood', (x + q[0], y + q[1], z), (0.1, 0.1, s + 0.02), t, '#a68f70', NOCOL, faces='nsew')
             m.box('plain', (x, y, z), (s, s, s), t, role=COL)
     return m
 
@@ -1250,6 +1267,16 @@ def make_props(world):
     add('skip_yellow', skip, '#e0bb72')
     add('skip_blue', skip, '#8fa9bf')
     add('dumpster', dumpster)
+    add('lorry_tideway', lorry, '#d8957f', 'box', 'tideway')
+    add('lorry_white', lorry, '#9db9cc', 'box', 'coldstar')
+    add('hauler_red', lorry, '#e6c678', 'red', None)
+    add('hauler_blue', lorry, '#e6c678', 'navy', None)
+    add('cabin_white', cabin, '#e6e2d6')
+    add('cabin_blue', cabin, '#9db5c4')
+    add('van', parked, '#d9dcd8', True)
+    add('timber', timber)
+    add('tote', tote)
+    add('cable_drum', cable_drum)
 
 # --- Vehicles and machines ------------------------------------------------------------
 
@@ -1272,29 +1299,6 @@ def lorry_trailer(colour, brand=None):
     if brand:
         for s in (1, -1):
             sign(m, brand, (s * 1.25, -s * 4.2), (s * 1.25, s * 4.2), 1.7, out=0.03)
-    return m
-
-
-def lorry_cab(colour):
-    """A tractor unit, nose towards +y."""
-    m = Mesh()
-    m.box('plain', (0, -0.6, 0.6), (1.1, 5.6, 0.35), colour='#26282a', role=NOCOL)
-    frustum(m, 'wo_steel', (-1.2, 1.2, 0.5, 2.7), (-1.2, 1.2, 0.55, 2.6), 0.55, 1.75, colour)
-    frustum(m, 'plain', (-1.18, 1.18, 0.6, 2.58), (-1.1, 1.1, 0.7, 2.3), 1.75, 2.75, '#222a30', 'nsew')
-    frustum(m, 'wo_steel', (-1.16, 1.16, 0.5, 2.4), (-1.0, 1.0, 0.6, 1.7), 2.75, 3.4, colour)
-    for x in (-1.12, 1.12):
-        bar(m, (x, 0.68, 1.7), (x, 0.74, 2.8), 0.16, colour)
-        bar(m, (x, 2.56, 1.7), (x * 0.95, 2.3, 2.8), 0.12, colour)
-        m.tube('plain', [(x * 0.92, 0.25, 0.8), (x * 0.92, 0.25, 3.5)], 0.08, 6, '#b9bbba', caps=False)
-        m.box('plain', (x * 0.7, 2.66, 0.85), (0.4, 0.1, 0.25), colour='#f0ecd8', role=NOCOL)
-    m.box('plain', (0, 2.68, 1.0), (1.0, 0.08, 0.6), colour='#1c1e20', role=NOCOL)
-    m.box('plain', (0, 2.7, 0.35), (2.4, 0.25, 0.4), colour='#8f9290', role=NOCOL)
-    for x, y in ((-1.0, 1.8), (1.0, 1.8), (-0.95, -1.6), (0.95, -1.6), (-0.95, -2.7), (0.95, -2.7)):
-        w = Mesh()
-        wheel(w, 0, 0, 0, 0.5, 0.4)
-        m.add(w, (x, y, 0.5), 90)
-    m.box('plain', (0, 1.6, 0), (2.4, 2.2, 3.2), role=COL)
-    m.box('plain', (0, -1.6, 0), (2.2, 3.6, 1.0), role=COL)
     return m
 
 
@@ -1490,6 +1494,521 @@ def scrap_crane():
         c, s = math.cos(a), math.sin(a)
         m.tube('plain', [(13 + 0.2 * c, 0.35 + 0.2 * s, 6.2), (13 + 1.0 * c, 0.35 + 1.0 * s, 5.4), (13 + 0.35 * c, 0.35 + 0.35 * s, 4.5)],
                [0.12, 0.2, 0.04], 4, '#4a3428', caps=False)
+    return m
+
+
+# --- Small works, yards and yard machinery ------------------------------------------------
+
+BRICKS = ['#f0e2d6', '#e2cdbd', '#efdccb', '#d9c3b4', '#f2e6d4', '#e6d3c6']
+STUCCO = ['#efe4cf', '#c9d3cb', '#e8c9a4', '#d3d6d6', '#e3b8a2', '#b9c4cc']
+TINS = ['#b9c6c4', '#d8c7ae', '#a9b9c4', '#cdb3a2', '#c9d0c0', '#dccf9f']
+DOORS = ['#d9b0a0', '#a9bfcc', '#c9ccb4', '#e6d2a0', '#b9c9b2', '#dcdcd6']
+
+
+def unit(w, d, bays, seed=0, wall=None, mat=None, roof='flat', name=None, floors=1, h=5.4, awning=None, sides='ew'):
+    """A small works or shop. bays: one letter for each along the front: R roller
+    door, D door, E glazed entrance, W window, G shop window, L loading dock,
+    '.' bare wall. roof: flat, gable or bow. Upper floors are flats and offices.
+    mat None: brick or painted render, by the seed."""
+    m, r = Mesh(), np.random.default_rng(seed)
+    mat = mat or ('wo_brick', 'pl_stucco', 'wo_brick', 'pl_stucco', 'pl_stucco')[seed % 5]
+    wall = wall or {'wo_brick': BRICKS, 'pl_stucco': STUCCO}.get(mat, TINS)[seed % 6]
+    step, front = w / len(bays), []
+    for k, bay in enumerate(bays):
+        c = step * (k + 0.5)
+        wide, z0, z1, cell = {'R': (3.8, 0, 3.9, 'roll_rust' if (seed + k) % 4 == 1 else 'roll'), 'D': (1.1, 0, 2.2, 'door'),
+                              'E': (1.9, 0, 2.8, 'door_glass'), 'W': (min(step - 0.9, 2.6), 1.2, 2.9, ('sash', 'sash_dirty')[(seed + k) % 2]),
+                              'G': (min(step - 0.7, 5.0), 0.55, 2.9, 'shop'), 'L': (3.0, 1.15, 4.2, 'dock'), '.': (0, 0, 0, None)}[bay]
+        if wide:
+            front.append((c - wide / 2, c + wide / 2, z0, z1, cell, *((DOORS[(seed * 2 + k) % 6],) if bay == 'R' else ())))
+    low = 4.1 if floors > 1 else h
+    back = [(1.2, 2.3, 0, 2.2, 'door'), *even(w - 3.5, max(1, int(w // 7)), 1.9, 1.7, 3.0, ['sash_dirty', 'louvre', 'boarded'])]
+    back[1:] = [(a + 3.2, b + 3.2, *q) for a, b, *q in back[1:]]
+    side = even(d, max(1, int(d // 6)), 2.0, 1.7, 3.2, ['sash_dirty', 'sash'])
+    holes = {'s': front, 'n': back, **{q: side for q in sides}}
+    if roof == 'gable':
+        shed(m, w, d, h, d * 0.16 + 0.4, wall, ('#b7a596', '#a9b0ae', '#c2a592')[seed % 3], holes, plinth=0.9, sink=-3, mat=mat, vents=1 + seed % 2,
+             plinth_colour='#d8d2c6')
+        top = h
+    else:
+        shell(m, mat, w, d, -3, low, holes, whole=(-3, 99), colour=wall, depth=0.26, sill='#cfc6b6', dirt=1.3)
+        top = low + 3.5 * (floors - 1)
+        for f in range(1, floors):
+            z = low + 3.5 * (f - 1)
+            n = max(2, round(w / 3.4))
+            rows = even(w, n, 1.5, z + 0.9, z + 2.6, ['home', 'home_curtain', 'home', 'home_lit', 'home'])
+            shell(m, mat, w, d, z, z + 3.5, {'s': rows, 'n': rows, 'e': even(d, 2, 1.4, z + 0.9, z + 2.6, ['home', 'home_curtain'])}, whole=(-3, top),
+                  colour=wall, depth=0.22, sill='#d9cfbf', dirt=0)
+        core(m, w, d, -2, top)
+        if floors > 1:
+            m.box('wo_concrete', (0, 0, low - 0.15), (w + 0.36, d + 0.36, 0.28), colour='#cfc4b2', role=NOCOL, faces='nsewtb')
+            for f in range(1, floors):                          # a fire escape down the back
+                z, a = low + 3.5 * (f - 1) + 0.3, w * 0.22
+                m.box('wo_steel', (a, d / 2 + 0.7, z), (4.2, 1.3, 0.08), colour='#5b5f60', role=NOCOL)
+                strip(m, 'rail', (a + 2.1, d / 2 + 1.34, z), (a - 2.1, d / 2 + 1.34, z), 1.0, '#7d8182')
+                for e in (-2.0, 2.0):
+                    bar(m, (a + e, d / 2 + 1.3, z - 0.1), (a + e, d / 2, z - 0.8), 0.08, '#5b5f60')
+                if f > 1:                                       # flights between the landings, a drop ladder below
+                    bar(m, (a - 1.7, d / 2 + 0.95, z - 3.4), (a + 1.5, d / 2 + 0.95, z), 0.3, '#6b6f70')
+                else:
+                    for e in (-1.8, -1.4):
+                        bar(m, (a + e, d / 2 + 1.2, z - 3.0), (a + e, d / 2 + 1.2, z + 1.0), 0.05, '#6b6f70')
+    if roof == 'flat':
+        shell(m, mat, w, d, top, top + 0.8, colour=wall, dirt=0)
+        cornice(m, w, d, top + 0.55, ('#cfc6b6', '#d9cfbd', '#b9aa9a')[seed % 3], 0.26, 0.34)
+        m.box('wo_concrete', (0, 0, top), (w, d, 0.1), colour='#8f8a80', faces='t')
+        for k in range(2 + int(w > 16)):                        # plant, a skylight, a stack
+            x, y = (k + 0.5) / (2 + int(w > 16)) * w - w / 2 + r.normal(0, 0.8), r.normal(0, d * 0.12)
+            if (k + seed) % 3 == 2:
+                m.tube('wo_steel', [(x, y, top), (x, y, top + 2.4)], 0.24, 6, '#b0a69c')
+            else:
+                m.box('wo_steel', (x, y, top + 0.1), (1.5 + r.random(), 1.4 + 0.6 * r.random(), 0.9 + 0.5 * r.random()), colour='#c4c6c0', role=NOCOL, faces='nsewt')
+    elif roof == 'bow':
+        a = np.linspace(0, math.pi, 7)
+        arc = [(-(d / 2 + 0.3) * math.cos(t), h - 0.05 + d * 0.21 * math.sin(t)) for t in a]
+        for (y0, z0), (y1, z1) in zip(arc, arc[1:]):
+            m.quad('wo_sheet', (-w / 2 - 0.3, y0, z0), (w / 2 + 0.3, y0, z0), (w / 2 + 0.3, y1, z1), (-w / 2 - 0.3, y1, z1), colour=('#b9b0a4', '#a9b0ae')[seed % 2])
+            for s in (-1, 1):
+                tri = [(s * w / 2, y0, h - 0.1), (s * w / 2, y1, h - 0.1), (s * w / 2, y1, z1), (s * w / 2, y0, z0)]
+                uv = [(q[1] / 5, -q[2] / 5) for q in tri]
+                order = (0, 1, 2, 0, 2, 3) if s > 0 else (0, 2, 1, 0, 3, 2)
+                m.tris(mat, [tri[q] for q in order], [uv[q] for q in order], tuple(rgb(wall) * 0.86))
+    for k, s in enumerate((-1, 1)):                             # the side walls: a painted foot, pipe, meters, a cooler
+        if 'we'[k] not in sides and roof != 'gable':
+            continue
+        a, b = np.array((s * w / 2, -s * d / 2)), np.array((s * w / 2, s * d / 2))
+        if mat == 'pl_stucco':
+            foot = tuple(rgb(DOORS[(seed + 1) % 6]) * 0.75)
+            m.wall('pl_stucco', a + (s * 0.03, 0), b + (s * 0.03, 0), -1.5, 1.15, colour=foot, role=NOCOL, grade=(0.7, 1.0))
+        m.box('plain', (s * (w / 2 + 0.07), -d * 0.42, -0.5), (0.12, 0.12, top + 0.3), colour='#8a857c', role=NOCOL, faces='nsew')
+        m.box('wo_steel', (s * (w / 2 + 0.17), -d * 0.36, 0.8), (0.34, 0.9, 1.1), colour='#a9b0a8', role=NOCOL)
+        m.box('plain', (s * (w / 2 + 0.05), -d * 0.36 + 0.3, 1.9), (0.08, 0.08, min(top, 4.6) - 1.9), colour='#8a857c', role=NOCOL, faces='nsew')
+        if (seed + k) % 2:
+            m.box('wo_steel', (s * (w / 2 + 0.35), d * 0.3, 3.4), (0.7, 1.0, 0.75), colour='#d0d2cc', role=NOCOL)
+        key = name or ('brewery', 'timber', 'print', 'storage', None, None)[(seed * 5 + k) % 6]
+        if key and d > 9:                                       # paint on the wall: whose place it is, or an old advert
+            cell, wide = sign_cells()[key], min(d * 0.62, 4.4 if floors > 1 else 9)
+            high, c, u = wide * cell[3] / cell[2], (a + b) / 2 + (s * 0.035, 0), (b - a) / d * wide / 2
+            z = low - high - 0.2
+            if z > 3.2 and mat != 'wo_sheet':
+                m.quad('wo_signs', (*(c - u), z), (*(c + u), z), (*(c + u), z + high), (*(c - u), z + high), cut_uv(sign_cells(), key), '#e6dccb', NOCOL)
+    for k, x in enumerate((-w * 0.41, w * 0.06, w * 0.44)):     # the back: downpipes, coolers, a flue
+        m.box('plain', (x, d / 2 + 0.07, -0.5), (0.12, 0.12, top + 0.3), colour='#8a857c', role=NOCOL, faces='new')
+        if k < 2:
+            m.box('wo_steel', (x + 1.6, d / 2 + 0.3, 3.0 if k else 1.0), (0.9, 0.6, 0.7), colour='#c9cbc6', role=NOCOL)
+    y = -d / 2
+    if name:
+        wide = min(w * 0.62, 7.0)
+        sign(m, name, (-wide / 2, y), (wide / 2, y), (low - wide * 0.172 - (0.2 if roof == 'flat' and floors == 1 else 0.35)), out=0.14)
+    if awning:
+        for k, bay in enumerate(bays):
+            if bay in 'GE':
+                x, s = -w / 2 + step * (k + 0.5), min(step - 0.4, 5.4) / 2
+                m.quad('plain', (x - s, y - 1.3, 2.75), (x + s, y - 1.3, 2.75), (x + s, y - 0.02, 3.2), (x - s, y - 0.02, 3.2), colour=awning, role=NOCOL)
+                m.wall('plain', (x - s, y - 1.3), (x + s, y - 1.3), 2.52, 2.75, colour='#efe6d2', role=NOCOL)
+    for k, bay in enumerate(bays):
+        x = -w / 2 + step * (k + 0.5)
+        if bay == 'R':                                          # guard posts, a lamp over the door
+            for s in (-2.15, 2.15):
+                m.box('plain', (x + s, y - 0.3, -0.3), (0.2, 0.2, 1.25), colour='#d9a94a', role=NOCOL, faces='nsewt')
+            m.box('plain', (x, y - 0.25, 4.05), (0.5, 0.5, 0.14), colour='#3b4142', role=NOCOL)
+        elif bay == 'L':
+            m.box('wo_sheet', (x, y - 1.2, 4.6), (4.4, 2.4, 0.14), colour='#d8c8a8', role=NOCOL)
+            for s in (-1.35, 1.35):
+                m.box('plain', (x + s, y - 0.12, 0.35), (0.3, 0.26, 0.55), colour='#17181a', role=NOCOL)
+        elif bay in 'DE':
+            m.box('wo_concrete', (x, y - 0.5, -0.6), (1.7, 1.0, 0.62), colour='#c9c4b8')
+    return m
+
+
+def front_height(x, y, turn, w, d):
+    """The floor for a building there: level with the highest point before its front."""
+    r_ = rot2(turn)
+    return max(plan.height(*(np.array((x, y)) + r_ @ (u * w / 2, -d / 2 - 0.5))) for u in (-1, 0, 1)) + YARD
+
+
+def terrace(s, name, turn, units, colour='#a8745c', light=0):
+    """Neighbouring `unit`s as one model. units: (x, y, w, d, bays, more settings)."""
+    m, first, spots = Mesh(), None, []
+    for k, (x, y, w, d, bays, more) in enumerate(units):
+        z = front_height(x, y, turn, w, d)
+        first = first or (x, y, z)
+        m.add(unit(w, d, bays, **more), (x - first[0], y - first[1], z - first[2]), turn)
+        shape = affinity.translate(affinity.rotate(box(-w / 2, -d / 2, w / 2, d / 2), turn, origin=(0, 0)), x, y)
+        s.world.footprints.append((shape, colour))
+        if k == light:
+            q = rot2(turn) @ (0, -d / 2 - 2)
+            spots = (x - first[0] + q[0], y - first[1] + q[1], z - first[2] + 3.4)
+    s.put(name, m, *first[:2], z=first[2], light=lamp(offset=spots))
+
+
+def lean_to(w, d, high, seed, back=True, wall='#b9b0a4', roof='#b7a596'):
+    """A tin roof on posts, open to the south, with a working day's mess under it."""
+    m, r = Mesh(), np.random.default_rng(seed)
+    x, y = w / 2, d / 2
+    roof_sheet(m, (-x - 0.3, -y - 0.5, high - 0.7), (x + 0.3, -y - 0.5, high - 0.7), (x + 0.3, y, high), (-x - 0.3, y, high), roof, 0.12)
+    m.quad('wo_sheet', (-x - 0.3, y, high - 0.13), (x + 0.3, y, high - 0.13), (x + 0.3, -y - 0.5, high - 0.83), (-x - 0.3, -y - 0.5, high - 0.83),
+           colour=tuple(rgb(roof) * 0.45), role=NOCOL)
+    n = max(2, round(w / 4.5) + 1)
+    for u in np.linspace(-x, x, n):
+        m.box('wo_steel', (u, -y, -1), (0.16, 0.16, high + 0.25), colour='#8a7f70', faces='nsew')
+    if back:
+        m.wall('wo_sheet', (-x, y - 0.05), (x, y - 0.05), -1.0, high - 0.1, colour=wall, grade=(0.5, 0.8))
+        m.wall('wo_sheet', (x, y), (-x, y), -1.0, high - 0.1, colour=wall, grade=(0.6, 1.0))
+    for k in range(int(w // 2.6)):                              # benches, racks of bar and pipe, boxes
+        u, kind = -x + 1.5 + k * 2.6, r.integers(4)
+        if kind == 0:
+            m.box('wo_wood', (u, y - 0.7, 0), (2.0, 0.8, 0.92), colour='#b99a72', faces='nsewt', grade=(0.5, 1.0))
+            m.box('plain', (u + 0.4, y - 0.7, 0.92), (0.5, 0.4, 0.4), colour=('#a8432f', '#3c6f8a', '#6d7478')[r.integers(3)], role=NOCOL)
+        elif kind == 1:
+            for z in (0.3, 1.1, 1.9):
+                m.box('wo_steel', (u, y - 0.6, z), (2.3, 0.7, 0.24), colour=('#a07a64', '#8b8f8d', '#b08a78')[r.integers(3)], role=NOCOL, faces='sewt')
+            m.box('plain', (u, y - 0.6, 0), (2.3, 0.7, 2.1), role=COL)
+        elif kind == 2:
+            s = 0.8 + 0.4 * r.random()
+            m.box('wo_wood', (u, y - 1.0, 0), (s, s, s), r.random() * 40, '#c9ad84', faces='nsewt', grade=(0.6, 1.0))
+    return m
+
+
+def yard_wall(m, points, high=2.5, gaps=(), mat='wo_brick', colour='#e6d6c8'):
+    """A solid wall round a yard with a coping, stepped down the slope."""
+    line = LineString(points)
+    if gaps:
+        line = line.difference(shapely.union_all(list(gaps)))
+    for piece in shapely.get_parts(line):
+        c = list(piece.coords)
+        for a, b in zip(c, c[1:]):
+            n = max(1, round(math.dist(a, b) / 9.0))
+            p = np.linspace(a, b, n + 1)
+            for q, e in zip(p, p[1:]):
+                mid, z = (q + e) / 2, max(plan.height(*q), plan.height(*e)) + YARD
+                turn = math.degrees(math.atan2(*(e - q)[::-1]))
+                wide = math.dist(q, e)
+                m.box(mat, (*mid, z - 0.9), (wide, 0.3, high + 0.9), turn, colour, faces='nsew', grade=(0.62, 1.0))
+                m.box('wo_concrete', (*mid, z + high), (wide + 0.06, 0.46, 0.12), turn, '#cfc6b6', NOCOL)
+    return m
+
+
+def gate(m, a, b, high=2.4, colour='#5f7f86'):
+    """Gate posts at a and b and a mesh gate slid back behind the fence, past b."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = (b - a) / math.dist(a, b)
+    n = np.array((-d[1], d[0])) * 0.25
+    for q in (a, b):
+        z = plan.height(*q)
+        m.box('wo_steel', (*q, z - 0.4), (0.3, 0.3, high + 0.9), colour=colour, grade=(0.7, 1.0))
+    p, q = b + n, b + n + d * math.dist(a, b) * 0.9
+    z = plan.height(*b) + YARD
+    strip(m, 'mesh', (*p, z + 0.1), (*q, z + 0.1), high - 0.2, solid=True)
+    for u, v in (((*p, z + 0.12), (*q, z + 0.12)), ((*p, z + high - 0.1), (*q, z + high - 0.1)), ((*q, z + 0.1), (*q, z + high - 0.1))):
+        bar(m, u, v, 0.09, colour)
+
+
+def apron(m, shape, colour='#9b9892', cell=8, lift=0.05):
+    """A darker lane or patch laid on a `yard` with the same cell."""
+    m.poly('wo_concrete', shape, lambda x, y: plan.height(x, y) + YARD + lift, colour, NOCOL, cell=cell, turn=90,
+           tint=lambda x, y: 0.82 + 0.34 * plan.fbm(x, y, 22, 17, 3))
+
+
+def pipe_bridge(m, points, high, truss=True, colours=('#c9ccc4', '#d9b870', '#b98f7c')):
+    """Pipes on trestles; points are (x, y), high the height above the sea."""
+    p = [np.array(q, float) for q in points]
+    for a, b in zip(p, p[1:]):
+        d = (b - a) / math.dist(a, b)
+        n = np.array((-d[1], d[0]))
+        for k, colour in enumerate(colours):
+            o = n * (k - 1) * 0.62
+            m.tube('wo_steel', [(*(a + o), high + 0.35), (*(b + o), high + 0.35)], (0.24, 0.17, 0.2)[k % 3], 6, colour, caps=False)
+        for s in (-1.1, 1.1):
+            if truss:
+                strip(m, 'truss', (*(a + n * s), high - 0.1), (*(b + n * s), high - 0.1), 1.3, '#a5a79f')
+            else:
+                bar(m, (*(a + n * s), high), (*(b + n * s), high), 0.2, '#8f928d')
+    for k, q in enumerate(p):
+        z = plan.height(*q)
+        if high - z < 1.5:
+            continue
+        d = (p[min(k + 1, len(p) - 1)] - p[max(k - 1, 0)])
+        n = np.array((-d[1], d[0])) / np.linalg.norm(d)
+        for s in (-1.05, 1.05):
+            m.box('wo_steel', (*(q + n * s), z - 0.6), (0.3, 0.3, high - z + 0.6), colour='#8f928d', faces='nsew', grade=(0.7, 1.0))
+        bar(m, (*(q - n * 1.4), high), (*(q + n * 1.4), high), 0.26, '#8f928d')
+        bar(m, (*(q - n * 1.05), z + 1), (*(q + n * 1.05), high - 0.4), 0.12, '#8f928d', sides=3)
+
+
+def silos(count, r, h, colours, name=None):
+    """Hopper silos in a row on one steel frame, a walkway over them and an elevator leg."""
+    m = Mesh()
+    step = r * 2 + 0.5
+    x0 = -(count - 1) * step / 2
+    for k in range(count):
+        x, c = x0 + k * step, colours[k % len(colours)]
+        drum(m, 'wo_steel', x, 0, 2.6, 5.2, 0.45, 12, c, NOCOL, roof=None, r1=r)
+        drum(m, 'wo_steel', x, 0, 5.2, 5.2 + h, r, 12, c, NOCOL, roof='#d4d4cc', dome=0.9)
+        drum(m, 'plain', x, 0, 5.2 + h * 0.5, 5.4 + h * 0.5, r + 0.06, 12, tuple(rgb(c) * 0.7), NOCOL, roof=None, dirt=False)
+        for u in (-0.72, 0.72):
+            for v in (-0.72, 0.72):
+                m.box('wo_steel', (x + u * r, v * r, -1), (0.26, 0.26, 6.6), colour='#8f928d', faces='nsew')
+        m.box('plain', (x, 0, 5.0), (1.7 * r, 1.7 * r, h), role=COL)
+    top, x1 = 5.2 + h + 0.95, x0 + (count - 1) * step
+    m.box('wo_steel', ((x0 + x1) / 2, 0, top), (x1 - x0 + 2 * r, 1.1, 0.1), colour='#8f928d', role=NOCOL)
+    for v in (-0.55, 0.55):
+        strip(m, 'rail', (x0 - r, v, top + 0.1), (x1 + r, v, top + 0.1), 1.0)
+    m.box('wo_steel', (x1 + r + 0.9, 0, -0.5), (1.0, 1.0, top + 2.6), colour='#d8c8a8', grade=(0.7, 1.0))
+    bar(m, (x1 + r + 0.6, 0, top + 1.9), (x1, 0, top - 0.4), 0.4, '#c9c9c4')
+    if name:
+        wide = min(x1 - x0 + 1.2 * r, 9)
+        sign(m, name, (-wide / 2, -r - 0.04), (wide / 2, -r - 0.04), 5.2 + h * 0.62, out=0.1)
+    return m
+
+
+def goliath(span, high, long=7.0, colour='#d9b45a'):
+    """A travelling gantry crane; it spans x and runs along y."""
+    m = Mesh()
+    for s in (-1, 1):
+        for v in (-1, 1):
+            bar(m, (s * span / 2, v * long / 2, 0.5), (s * span / 2, v * 1.0, high), 0.5, colour)
+            m.box('plain', (s * span / 2, v * long / 2, 0), (0.6, 1.6, 0.7), colour='#33302c')
+        bar(m, (s * span / 2, -long / 2, 1.0), (s * span / 2, long / 2, 1.0), 0.4, colour)
+        m.box('plain', (s * span / 2, 0, 0), (0.6, long, 2.2), role=COL)
+        strip(m, 'truss', (-span / 2 - 1, s, high), (span / 2 + 1, s, high), 1.9, colour)
+        for z in (high, high + 1.9):
+            bar(m, (-span / 2 - 1, s, z), (span / 2 + 1, s, z), 0.24, colour)
+    x = span * 0.16
+    m.box('wo_steel', (x, 0, high + 1.9), (2.4, 2.8, 1.1), colour='#c9ccc4', role=NOCOL)
+    frustum(m, 'plain', (x - 3.6, x - 1.8, -0.9, 0.9), (x - 3.6, x - 1.8, -0.9, 0.9), high - 2.2, high - 0.1, '#2b3a42')
+    for u in (-0.3, 0.3):
+        bar(m, (x + u, 0, high + 1.9), (x + u, 0, high - 4.6), 0.06, '#2a2a2a', sides=3)
+    m.box('plain', (x, 0, high - 5.2), (0.7, 0.4, 0.7), colour='#3a3632', role=NOCOL)
+    return m
+
+
+def gas_holder(r, h):
+    """A town-gas holder: a riveted drum inside its guide frame."""
+    m = Mesh()
+    drum(m, 'wo_concrete', 0, 0, -3, 0.9, r + 0.5, 20, '#c9bfae', roof='#b9b2a4')
+    drum(m, 'wo_steel', 0, 0, 0.9, h * 0.72, r, 20, '#a9b7a4', roof='#b7c2b0', dome=1.2)
+    a = np.arange(9) * math.tau / 8
+    q = [(math.cos(t) * (r + 0.9), math.sin(t) * (r + 0.9)) for t in a]
+    for (x, y), (u, v) in zip(q, q[1:]):
+        m.box('wo_steel', (x, y, -3), (0.45, 0.45, h + 3), colour='#8d9a88', faces='nsewt')
+        for z in (h * 0.5, h - 0.3):
+            bar(m, (x, y, z), (u, v, z), 0.3, '#8d9a88')
+        bar(m, (x, y, h * 0.5), (u, v, h - 0.3), 0.1, '#8d9a88', sides=3)
+    return m
+
+
+def flat_tank(long, r, colour, legs=1.0):
+    """A lying tank along x on concrete cradles."""
+    m = Mesh()
+    z, x = legs + r, long / 2
+    m.tube('wo_steel', [(-x, 0, z), (-x + 0.4, 0, z), (x - 0.4, 0, z), (x, 0, z)], [r * 0.6, r, r, r * 0.6], 12, colour, SOLID)
+    for u in (-x * 0.6, x * 0.6):
+        m.box('wo_concrete', (u, 0, -1), (0.6, r * 1.8, legs + 1.35), colour='#cfc8ba', faces='nsewt')
+    m.box('plain', (0, 0, z + r - 0.1), (0.9, 0.9, 0.4), colour='#6f7270', role=NOCOL)
+    m.tube('wo_steel', [(x * 0.3, 0, z + r), (x * 0.3, 0, z + r + 0.7), (x * 0.3, r + 0.5, z + r + 0.7), (x * 0.3, r + 0.5, -0.4)], 0.1, 5, '#c9b48c')
+    return m
+
+
+def substation():
+    """A small switchyard: two transformers under a gantry of insulators."""
+    m = Mesh()
+    m.box('wo_concrete', (0, 0, -1.5), (13, 9, 1.65), colour='#cfcabd')
+    for x in (-3, 3):
+        m.box('wo_steel', (x, -0.8, 0.15), (2.4, 1.7, 2.1), colour='#a9b7a8')
+        for s in (-1, 1):
+            for k in range(4):
+                m.box('wo_steel', (x - 0.9 + 0.6 * k, -0.8 + s * 1.15, 0.5), (0.16, 0.5, 1.5), colour='#94a294', role=NOCOL, faces='nsewt')
+        for k in (-0.7, 0, 0.7):
+            drum(m, 'plain', x + k, -0.8, 2.25, 3.1, 0.13, 6, '#8a4a34', NOCOL, roof='#d8d4c8', r1=0.08, dirt=False)
+            bar(m, (x + k, -0.8, 3.1), (x + k, 2.6, 5.4), 0.04, '#2a2a2a', sides=3)
+    for x in (-5.6, 0, 5.6):
+        bar(m, (x, 2.6, 0), (x, 2.6, 6.8), 0.24, '#9aa0a0')
+    for z in (5.5, 6.7):
+        bar(m, (-5.8, 2.6, z), (5.8, 2.6, z), 0.2, '#9aa0a0')
+    m.box('wo_steel', (0, 3.6, 0.15), (3.4, 1.0, 2.0), colour='#c4c9bd')
+    sign(m, 'danger', (-1.2, 3.1), (0, 3.1), 0.9, out=0.05)
+    return m
+
+
+def bunkers(count, wide=6.0, deep=7.0, high=2.6):
+    """Concrete bays, open to the south, heaped with sand, gravel and stone."""
+    m = Mesh()
+    x0 = -count * wide / 2
+    for k in range(count + 1):
+        m.box('wo_concrete', (x0 + k * wide, 0, -1), (0.4, deep, high + 1), colour='#cfc9bb', grade=(0.6, 1.0), faces='nsewt')
+    m.box('wo_concrete', (0, deep / 2, -1), (count * wide + 0.4, 0.4, high + 1.3), colour='#cfc9bb', grade=(0.6, 1.0), faces='nsewt')
+    for k in range(count):
+        colour = ('#d9bd8c', '#a9a59c', '#c98f70', '#7d7a76')[k % 4]
+        x, z = x0 + (k + 0.5) * wide, high * (0.75 + 0.13 * (k * 2 % 3))
+        heap = Mesh()
+        drum(heap, 'wo_concrete', 0, 0, -0.4, z, wide * 0.52, 9, colour, roof=colour, r1=0.5, dome=0.2)
+        for chunks in heap.parts.values():                      # kept between the walls
+            for p, _, _ in chunks:
+                np.clip(p[:, 0], -wide / 2 + 0.2, wide / 2 - 0.2, out=p[:, 0])
+        m.add(heap, (x, deep * 0.08, 0), scale=(1, 1.05, 1))
+    return m
+
+
+def car_wash():
+    """A tunnel wash to drive through, south to north: arches, brushes, a pay post."""
+    m = Mesh()
+    w, d, h = 9.0, 22.0, 5.0
+    mouth = [(2.0, 7.0, 0, 3.7, None)]
+    side = even(d, 5, 3.2, 1.0, 3.2, ['strip'])
+    shell(m, 'wo_steel', w, d, -2, h, {'s': mouth, 'n': mouth, 'e': side, 'w': side}, colour='#d9ecf2', depth=0.3, dirt=0.8, pane=SOLID)
+    for x in (-2.7, 2.7):                                       # inside walls and what turns on them
+        s = -1 if x > 0 else 1
+        a, b = ((x, d / 2 - 0.3), (x, -d / 2 + 0.3))[::s]
+        m.wall('wo_steel', a, b, 0, 3.8, colour='#7fa9bb', grade=(0.5, 0.9))
+        for k, y in enumerate((-6.5, -2.0, 2.5, 7.0)):
+            drum(m, 'plain', x + s * 0.45, y, 0.25, 3.1, 0.42, 8, ('#d9574a', '#3f8fb8', '#e6b23e')[k % 3], NOCOL, roof='#5b6466', dirt=False)
+    m.box('wo_steel', (0, 0, 3.75), (5.4, d - 0.6, 0.1), colour='#8fb4c2', role=NOCOL, faces='b')
+    for y in (-8.5, 0, 8.5):
+        m.box('plain', (0, y, 3.62), (3.4, 0.3, 0.1), colour='#fffbe8', role=NOCOL)
+    m.box('wo_concrete', (0, 0, -0.5), (5.4, d + 1.4, 0.55), colour='#b9bdbb')
+    m.box('wo_steel', (0, 0, h), (w + 0.4, d + 0.4, 0.14), colour='#cfd6d6')
+    for y in (-d / 2, d / 2):
+        for k, colour in enumerate(('#1f86b5', '#e6b23e', '#d9574a')):
+            m.box('plain', (0, y, h - 0.15 + 0.38 * k), (w + 0.7 - k * 0.5, 0.5, 0.36), colour=colour, role=NOCOL)
+    sign(m, 'carwash', (-4.0, -d / 2 - 0.26), (4.0, -d / 2 - 0.26), h + 1.0)
+    m.box('plain', (-3.6, -d / 2 - 3.4, -0.3), (0.5, 0.5, 1.7), colour='#1f86b5')
+    return m
+
+
+def canopy(w, d, high, colour='#2f5a7a', key=None):
+    """A flat steel roof over lanes, on two rows of posts."""
+    m = Mesh()
+    m.box('wo_steel', (0, 0, high), (w, d, 0.9), colour=colour)
+    m.box('plain', (0, 0, high - 0.05), (w - 0.5, d - 0.5, 0.06), colour='#8d9698', role=NOCOL, faces='b')
+    for x in np.linspace(-w / 2 + 1, w / 2 - 1, max(2, round(w / 9) + 1)):
+        for y in (-d / 2 + 1, d / 2 - 1):
+            m.box('wo_steel', (x, y, -0.6), (0.4, 0.4, high + 0.6), colour='#e6e2d6', faces='nsew', grade=(0.6, 1.0))
+            m.box('plain', (x, y, 0), (0.5, 0.5, 1.1), colour='#d9a928', role=NOCOL, faces='nsew')
+    if key:
+        wide = min(w - 1, 9)
+        sign(m, key, (wide / 2, d / 2), (-wide / 2, d / 2), high + 0.05, height=0.8)
+    return m
+
+
+# Bigger things that stand about in numbers, with levels of detail
+
+
+def tyre(m, x, y, r, wide, sides=8):
+    """A lorry wheel, its axle along x, its face to the outside."""
+    a, s = np.linspace(0, math.tau, sides + 1), 1 if x > 0 else -1
+    c, z = r * np.cos(a), r + r * np.sin(a)
+    x0, x1 = x - s * wide / 2, x + s * wide / 2
+    for k in range(sides):
+        q = [(x0, y + c[k], z[k]), (x1, y + c[k], z[k]), (x1, y + c[k + 1], z[k + 1]), (x0, y + c[k + 1], z[k + 1])]
+        m.quad('plain', *(q[::-1] if s > 0 else q), colour='#1c1c1d', role=NOCOL)
+        for f, o, colour in ((1.0, 0, '#1c1c1d'), (0.55, 0.02, '#9a9790')):
+            t = [(x1 + s * o, y + c[k] * f, r + (z[k] - r) * f), (x1 + s * o, y + c[k + 1] * f, r + (z[k + 1] - r) * f), (x1 + s * o, y, r)]
+            m.tris('plain', t if s > 0 else t[::-1], np.zeros((3, 2)), colour, NOCOL)
+
+
+def tractor(m, colour, low=False):
+    """A lorry's front, nose towards +y; low: the port's one-man terminal tractor."""
+    m.box('plain', (0, -0.6, 0.6), (1.1, 5.6, 0.35), colour='#26282a', role=NOCOL)
+    x0, high = (0.1, 2.9) if low else (1.2, 3.4)
+    frustum(m, 'wo_steel', (-1.2, x0, 0.5, 2.7), (-1.2, x0, 0.55, 2.6), 0.55, 1.75, colour)
+    frustum(m, 'plain', (-1.18, x0 - 0.02, 0.6, 2.58), (-1.1, x0 - 0.1, 0.7, 2.3), 1.75, 2.75, '#222a30', 'nsew')
+    frustum(m, 'wo_steel', (-1.16, x0 - 0.04, 0.5, 2.4), (-1.0, x0 - 0.2, 0.6, 1.7), 2.75, high, colour)
+    m.box('plain', (0, 2.7, 0.35), (2.4, 0.25, 0.5), colour='#8f9290', role=NOCOL, faces='nsewt')
+    m.box('plain', ((x0 - 1.2) / 2, 2.68, 1.0), (1.0, 0.06, 0.55), colour='#1c1e20', role=NOCOL, faces='n')
+    for x in (-0.85, 0.85):
+        m.box('plain', (x, 2.72, 0.85), (0.4, 0.1, 0.25), colour='#f0ecd8', role=NOCOL, faces='nt')
+    for x, y in ((-1.05, 1.8), (1.05, 1.8), (-0.95, -2.0), (0.95, -2.0)):
+        tyre(m, x, y, 0.5, 0.4)
+
+
+def lorry(colour, body, brand=None, detail=0):
+    """Tractor unit and trailer in one, 16 m, nose towards +y, its middle at 0.
+    body: 'box', or a container's paint for a chassis with a box on it."""
+    m, carries = Mesh(), body != 'box'
+    if detail:
+        m.box('plain', (0, 6.2, 0.4), (2.4, 2.2, 1.35), colour=colour, role=NOCOL, faces='nsewt')
+        m.box('plain', (0, 6.1, 1.75), (2.3, 1.9, 1.0), colour='#222a30', role=NOCOL, faces='nsew')
+        m.box('plain', (0, 5.9, 2.75), (2.2, 1.7, 0.6), colour=colour, role=NOCOL, faces='nsewt')
+        if carries:
+            m.add(container(L40, 'side1', PAINT[body], 1), (0, -2.0, 1.2), 90)
+        else:
+            m.box('plain', (0, -1.6, 1.1), (2.5, 12.6, 2.85), colour='#dcdad2', role=NOCOL, faces='nsewt')
+        return m
+    front = Mesh()
+    tractor(front, colour, low=carries)
+    m.add(front, (0, 4.6, 0))
+    m.box('plain', (0, -1.8, 0.95), (2.2, 12.4, 0.2), colour='#2a2b2c', role=NOCOL)
+    if carries:
+        m.add(container(L40, 'side1', PAINT[body]), (0, -2.0, 1.17), 90, role=NOCOL)
+    else:
+        shell(m, 'wo_sheet', 2.5, 12.6, 1.15, 3.95, colour='#e6e3da', dirt=0, at=(0, -1.6), role=NOCOL)
+        m.box('wo_steel', (0, -1.6, 3.95), (2.5, 12.6, 0.02), colour='#d4d4ce', role=NOCOL, faces='t')
+        m.quad('wo_container', (-1.2, -7.93, 1.2), (1.2, -7.93, 1.2), (1.2, -7.93, 3.9), (-1.2, -7.93, 3.9), cut_uv(BOX, 'doors'), '#e6e3da', NOCOL)
+        for s in ((1, -1) if brand else ()):
+            sign(m, brand, (s * 1.25, -1.6 - s * 4.2), (s * 1.25, -1.6 + s * 4.2), 1.7, out=0.03)
+    for y in (-6.6, -5.4):
+        for x in (-1.0, 1.0):
+            tyre(m, x, y, 0.5, 0.5)
+    m.box('plain', (0, -1.6, 0), (2.5, 12.6, 3.9), role=COL)
+    m.box('plain', (0, 5.9, 0), (2.4, 2.4, 3.2), role=COL)
+    return m
+
+
+def cabin(colour, detail=0):
+    """A site cabin, 6 x 2.5 m, door and window to the south."""
+    m = Mesh()
+    m.box('wo_steel', (0, 0, 0.12), (6, 2.5, 2.6), colour=colour, role=NOCOL, faces='nsew', grade=(0.72, 1.0))
+    m.box('wo_steel', (0, 0, 2.72), (6.2, 2.7, 0.14), colour='#e9e6dc', role=NOCOL, faces='nsewt')
+    if detail == 0:
+        for key, a, b, z0, z1 in (('door', -2.4, -1.5, 0.15, 2.2), ('office', -0.8, 1.0, 1.05, 2.05), ('office_lit', 1.3, 2.7, 1.05, 2.05)):
+            m.wall('wo_openings', (a, -1.28), (b, -1.28), z0, z1, cut_uv(OPEN, key), role=NOCOL)
+            m.box('plain', ((a + b) / 2, -1.33, z1 + 0.04), (b - a + 0.16, 0.16, 0.06), colour='#4b5254', role=NOCOL)
+        m.wall('wo_openings', (0.7, 1.28), (-0.9, 1.28), 1.05, 2.05, cut_uv(OPEN, 'office'), role=NOCOL)
+        m.box('wo_steel', (-1.95, -1.65, 0), (1.2, 0.8, 0.15), colour='#8f9594', role=NOCOL)
+        m.box('plain', (2.2, 1.45, 1.4), (0.8, 0.4, 0.6), colour='#c9cbc6', role=NOCOL)
+        m.box('plain', (0, 0, 0), (6, 2.5, 2.8), role=COL)
+    return m
+
+
+def timber(detail=0):
+    """Sawn timber stacked on bearers, 5 m long."""
+    m = Mesh()
+    for k in range(3 if detail == 0 else 1):
+        for x in ((-0.62, 0.62) if detail == 0 else (0,)):
+            z = 0.12 + k * 0.86
+            size = (5.0 - 0.3 * k, 1.12, 0.74) if detail == 0 else (5.0, 2.4, 2.5)
+            m.box('wo_wood', (0.12 * k, x, z), size, 0, ('#efd3a0', '#e2bf8a', '#f2dcb4')[(k + int(x > 0)) % 3], NOCOL, faces='nsewt', grade=(0.72, 1.0))
+        if detail == 0:
+            for u in (-1.6, 1.6):
+                m.box('wo_wood', (u, 0, k * 0.86), (0.12, 2.4, 0.12), colour='#7d6a54', role=NOCOL, faces='nsew')
+    if detail == 0:
+        m.box('plain', (0, 0, 0), (5, 2.4, 2.6), role=COL)
+    return m
+
+
+def tote(detail=0):
+    """A white liquid tote in its cage on a pallet."""
+    m = Mesh()
+    m.box('wo_wood', (0, 0, 0), (1.2, 1.0, 0.16), colour='#a6917a', role=NOCOL, faces='nsewt')
+    m.box('wo_steel', (0, 0, 0.16), (1.14, 0.94, 0.95), colour='#eef0ea', role=NOCOL, faces='nsewt', grade=(0.75, 1.0))
+    if detail == 0:
+        for s in (-1, 1):
+            strip(m, 'rail', (-0.6 * s, 0.5 * -s, 0.16), (0.6 * s, 0.5 * -s, 0.16), 1.0, '#b9bfc0')
+            strip(m, 'rail', (0.6 * s, -0.5 * s, 0.16), (0.6 * s, 0.5 * s, 0.16), 1.0, '#b9bfc0')
+        m.box('plain', (0, 0, 1.1), (0.3, 0.3, 0.1), colour='#2f5d86', role=NOCOL)
+        m.box('plain', (0, 0, 0), (1.2, 1.0, 1.15), role=COL)
+    return m
+
+
+def cable_drum(detail=0):
+    """A big wooden cable reel on its rims."""
+    m = Mesh()
+    for y in (-0.55, 0.55):
+        wheel(m, 0, y, 0.95, 0.95, 0.12, '#c9a87a', '#8d7358', 12 if detail == 0 else 6)
+    if detail == 0:
+        m.tube('plain', [(0, -0.5, 0.95), (0, 0.5, 0.95)], 0.6, 8, '#2b3a4a', caps=False)
+        m.box('plain', (0, 0, 0), (1.7, 1.2, 1.9), role=COL)
     return m
 
 
@@ -1722,7 +2241,7 @@ def stack_yard(world):
     """The container maze: bays of 12 m with walkable gaps, car lanes every third bay."""
     r = np.random.default_rng(77)
     names = [f'wo_box40_{k}' for k in PAINT]
-    rows = (-678.4, -675.8, -670.6, -668.0, -665.4, -660.0, -657.4, -652.0, -649.4, -646.8, -641.4, -638.8)
+    rows = (-679.0, -676.4, -668.2, -665.6, -663.0, -654.8, -652.2, -644.0, -641.4, -638.8)      # car lanes between them
     west = [560 + k * 14.0 + (k // 3) * 4.5 for k in range(10)]
     east = [728 + k * 14.0 + (k // 3) * 4.5 for k in range(10)]
     for bay, x in enumerate([q for q in west if q < 694] + [q for q in east if q < 880]):
@@ -1944,11 +2463,11 @@ def port_office():
         if k == 0:
             row = [h for h in row if not 14.6 < (h[0] + h[1]) / 2 < 19.4] + [(15.4, 18.6, 0, 2.9, 'door_glass')]
         ends = even(d, 3, 2.6, z + 1.0, z + 2.7, ['office', 'office_lit', 'office'])
-        shell(m, 'wo_steel', w, d, z if k else -1.5, z + 3.6, {'s': row, 'n': row if k else even(w, 9, 2.7, 1.0, 2.7, ['office']), 'e': ends, 'w': ends},
+        shell(m, 'pl_stucco', w, d, z if k else -1.5, z + 3.6, {'s': row, 'n': row if k else even(w, 9, 2.7, 1.0, 2.7, ['office']), 'e': ends, 'w': ends},
               colour='#f3e8d2' if k else '#dccbb4', whole=(-1.5, 10.8), sill='#d8d2c4')
         m.box('wo_concrete', (0, 0, z + 3.45), (w + 0.5, d + 0.5, 0.28), colour='#e9e3d3', role=NOCOL)
     m.box('wo_concrete', (0, 0, 10.8), (w, d, 0.1), colour='#8f8a80')
-    shell(m, 'wo_steel', w, d, 10.8, 11.6, colour='#f3e8d2', dirt=0)
+    shell(m, 'pl_stucco', w, d, 10.8, 11.6, colour='#f3e8d2', dirt=0)
     shell(m, 'wo_concrete', 9, 7, 10.8, 14.4, {q: [(0.5, 8.5 if q in 'sn' else 6.5, 12.0, 13.6, 'strip')] for q in 'senw'}, at=(9, 1),
           colour='#e9e3d3', dirt=0)
     m.box('wo_steel', (9, 1, 14.4), (10.4, 8.4, 0.3), colour='#7f9cae')
@@ -2008,14 +2527,11 @@ def port_yards(world):
           foot=(56, 40), colour='#9db4c0', light=lamp('#dfeaff', 1.2, 12, (-8, -23, 5)))
     s.put('wo_port_office', port_office(), 700, -574, 0, foot=(34, 13), colour='#d9c9a4', light=lamp(offset=(0, -8, 3)))
     red, blue = lorry_trailer('#e6e3da', 'tideway'), lorry_trailer('#9db9cc', 'coldstar')
-    cab = lorry_cab('#d8957f')
-    world.model('wo_lorry_cab', cab)
-    for x, y, turn, mesh, name in ((667, -480.2, 180, red, 'red'), (687, -480.2, 180, red, 'red'), (707, -480.2, 180, red, 'red'),
-                                   (838, -487.2, 180, blue, 'blue'), (846, -487.2, 180, blue, 'blue'), (735, -534, 90, blue, 'blue'),
-                                   (868, -530, 90, red, 'red')):
+    for x, y, turn, mesh, name in ((667, -480.2, 180, red, 'red'), (707, -480.2, 180, red, 'red'),
+                                   (838, -487.2, 180, blue, 'blue')):
         s.put(f'wo_trailer_{name}', mesh, x, y, turn)
-    for x, y, turn in ((687, -489.0, 180), (846, -496.0, 180), (725.8, -534, 90), (878, -512, 0)):
-        world.place('wo_lorry_cab', (x, y, QUAY), turn, s.group)
+    for x, y, turn, name in ((687, -481.8, 180, 'tideway'), (846, -488.8, 180, 'white'), (876, -512, 0, 'white')):
+        world.prop(f'wo_lorry_{name}', x, y, QUAY, turn)
     s.put('wo_forklift', forklift('#e6bf62'), 717, -486, 200)
     world.place('wo_forklift', (752, -466, QUAY), 40, s.group)
     r = np.random.default_rng(8)
@@ -2028,7 +2544,7 @@ def port_yards(world):
     world.prop('wo_open_blue', 775, -574, QUAY, 90)
     world.prop('wo_open_brown', 768, -580, QUAY, 180)
     for k in range(34):
-        x, y = ((540 + 6 * r.random(), -580 + 145 * r.random()), (660 + 215 * r.random(), -434.5), (745 + 34 * r.random(), -449.5 + r.normal(0, 0.5)))[k % 3]
+        x, y = ((549.8 + 1.5 * r.random(), -566 + 125 * r.random()), (660 + 215 * r.random(), -434.5), (745 + 34 * r.random(), -449.5 + r.normal(0, 0.5)))[k % 3]
         if not shapely.contains(plan.lot_polygon('courier', 3), Point(x, y)) and not (k % 3 == 1 and x < 735):
             world.prop(('wo_pallets', 'wo_crates', 'wo_drum_rust', 'wo_tyres', 'wo_pallets', 'wo_drum_blue')[k % 6], x, y, QUAY, 360 * r.random())
     for x, y in ((655, -520), (740, -505), (812, -510), (882, -545), (745, -582)):
@@ -2105,10 +2621,8 @@ def port_yards(world):
                     world.prop(names[r.integers(len(names))], x, y, plan.height(x, y) + YARD + level * 2.61, 180 * r.integers(2))
     world.prop('wo_open_green', 662, -377.0, plan.height(662, -377) + YARD, 0)
     world.place('wo_reach_stacker', (690, -352, plan.height(690, -352) + YARD), 230, s.group)
-    for x, y, t in ((560, -350, 90), (560, -356, 90), (560, -368, 90)):
+    for x, y, t in ((560, -350, 90), (560, -356, 90)):
         world.place('wo_trailer_red', (x, y, plan.height(x, y) + YARD), t, s.group)
-    world.place('wo_lorry_cab', (550.2, -356, plan.height(550, -356) + YARD), 90, s.group)
-    world.place('wo_trailer_blue', (600, -392, plan.height(600, -392) + YARD), 95, s.group)
     m = Mesh()
     fence(m, [(886, -281), (886, -409)], flat)
     fence(m, [(886, -409), (534, -409), (534, -281)], flat, gaps=[box(620, -415, 634, -400), box(530, -345, 540, -333), box(742, -415, 750, -400)])
@@ -2132,6 +2646,207 @@ def port_yards(world):
                 kind = ('saloon', 'hood', 'van', 'blocks')[(k + int(-y) // 20) % 4]
                 world.prop('wo_wreck_' + kind, x, y, plan.height(x, y) + YARD, 90 + r.normal(0, 5))
     world.markers['impound'] = (795, -202, plan.height(795, -202) + 0.3, 180)
+
+
+def tug(colour='#b0604c'):
+    """A harbour tug, 21 m, its bow to the east; z 0 is the sea."""
+    m = Mesh()
+    xs, half, deck = [-10.5, -9, -2, 5, 8.5, 10.8], [2.4, 3.1, 3.5, 3.3, 2.0, 0.3], [1.5, 1.4, 1.4, 1.9, 2.5, 2.9]
+    for s in (-1, 1):
+        for k in range(5):
+            i, j = (k, k + 1) if s < 0 else (k + 1, k)
+            a, b = (xs[i], s * half[i]), (xs[j], s * half[j])
+            low = [(p[0] * 0.95, p[1] * 0.8, -1.5) for p in (a, b)]
+            m.quad('wo_steel', low[0], low[1], (*b, deck[j]), (*a, deck[i]), colour='#33393d', grade=(0.5, 1.0))
+            m.quad('wo_steel', (*a, deck[i]), (*b, deck[j]), (*b, deck[j] + 0.7), (*a, deck[i] + 0.7), colour=colour)
+            m.quad('wo_steel', (b[0], b[1] * 0.95, deck[j]), (a[0], a[1] * 0.95, deck[i]), (a[0], a[1] * 0.95, deck[i] + 0.7), (b[0], b[1] * 0.95, deck[j] + 0.7), colour='#d8cfb8', role=NOCOL)
+            c = (np.array(a) + b) / 2 * (1, 1.05)
+            m.tube('plain', [(c[0] - 0.4, c[1], deck[k] - 0.6), (c[0] + 0.4, c[1], deck[k] - 0.6)], 0.45, 7, '#1a1a1b')
+    m.quad('wo_steel', (-10.5, 2.4, -1.5), (-10.5, -2.4, -1.5), (-10.5, -2.4, 2.2), (-10.5, 2.4, 2.2), colour='#33393d')
+    outline = Polygon([(x, -h) for x, h in zip(xs, half)] + [(x, h) for x, h in zip(xs[::-1], half[::-1])])
+    m.poly('wo_steel', outline, lambda x, y: np.interp(x, xs, deck), '#8f6a58', cell=6)
+    row = even(5.5, 3, 1.0, 2.6, 3.4, ['home', 'home_curtain'])
+    shell(m, 'wo_steel', 6.5, 4.4, 1.3, 4.2, {'s': row, 'n': row}, at=(1.5, 0), colour='#ece6d6', dirt=0, depth=0.08)
+    m.box('wo_steel', (1.5, 0, 4.2), (7.2, 5.0, 0.14), colour='#c9cbc4')
+    ring = {q: [(0.2, (3.2 if q in 'sn' else 2.8), 5.1, 6.3, 'strip')] for q in 'senw'}
+    shell(m, 'wo_steel', 3.4, 3.0, 4.3, 6.8, ring, at=(2.6, 0), colour='#ece6d6', dirt=0, depth=0.06)
+    m.box('wo_steel', (2.6, 0, 6.8), (4.2, 3.8, 0.16), colour=colour)
+    core(m, 6.5, 4.4, 1.3, 6.6, at=(1.5, 0))
+    drum(m, 'wo_steel', -0.9, 0, 4.3, 7.4, 0.75, 9, colour, NOCOL, roof='#201f1f', dirt=False)
+    bar(m, (2.4, 0, 6.9), (2.4, 0, 10.6), 0.14, '#ece6d6')
+    bar(m, (2.4, -1.2, 9.2), (2.4, 1.2, 9.2), 0.1, '#ece6d6')
+    m.box('plain', (-6.4, 0, 1.4), (1.6, 1.8, 1.2), colour='#4b5a52')
+    return m
+
+
+def barge():
+    """A flat work barge with a crawler crane's worth of gravel on it."""
+    m = Mesh()
+    frustum(m, 'wo_steel', (-15.5, 15.5, -5.2, 5.2), (-17, 17, -5.5, 5.5), -1.4, 1.5, '#5d6468', 'nsewt', SOLID)
+    for x in np.linspace(-14, 14, 8):
+        for s in (-1, 1):
+            m.box('plain', (x, s * 5.65, 0.2), (0.9, 0.35, 1.0), colour='#1b1b1c', role=NOCOL)
+    for a, b in (((-12, -4), (12, -4)), ((12, 4), (-12, 4)), ((12, -4), (12, 4)), ((-12, 4), (-12, -4))):
+        m.wall('wo_steel', a, b, 1.5, 2.9, colour='#a98474')
+        m.wall('wo_steel', b, a, 1.5, 2.9, colour='#8a6c60', role=NOCOL)
+    for x, h, c in ((-6.5, 2.2, '#c9a878'), (0.5, 2.8, '#c9a878'), (7, 2.0, '#a9a59c')):
+        drum(m, 'wo_concrete', x, 0, 1.5, 1.5 + h, 3.9, 9, c, roof=c, r1=0.6, dome=0.2)
+    for x in (-15.6, 15.6):
+        for s in (-1, 1):
+            m.box('plain', (x, s * 4.4, 1.5), (0.4, 0.4, 0.6), colour='#2b2f31', role=NOCOL)
+    return m
+
+
+def port_life(world):
+    """Sheds, cabins, machines and boats that fill the port between its landmarks."""
+    def put(spots, z=None):
+        for name, x, y, t in spots:
+            world.prop('wo_' + name, x, y, plan.height(x, y) + YARD if z is None else z, t)
+
+    s = Site(world, 'Port/Quay')
+    terrace(s, 'wo_crane_workshop', 0, [(567, -623.2, 46, 14, 'RRRWD', dict(seed=2, h=8.0, roof='gable', mat='wo_sheet'))], colour='#8fa3a8')
+    terrace(s, 'wo_lashing_store', 0, [(775, -623.5, 34, 13, 'RRWD', dict(seed=3, h=6.0, roof='bow', mat='wo_sheet'))], colour='#a59c94')
+    s.put('wo_gate_canopy', canopy(25, 9, 5.6, key='port'), GATE_X, -627.4, 0, z=QUAY, foot=(25, 9), colour='#2f5a7a', light=lamp('#e8f0ff', 1.2, 12, (0, 0, 5)))
+    m = Mesh()
+    for x in (GATE_X - 6.2, GATE_X, GATE_X + 6.2):              # booths between the gate's lanes
+        m.box('wo_concrete', (x, -627.4, QUAY), (1.9, 7.5, 0.18), colour='#d9b45a')
+        m.box('wo_steel', (x, -627.4, QUAY + 0.18), (1.5, 2.6, 2.4), colour='#e6e2d6', grade=(0.7, 1.0))
+        for e in (-0.77, 0.77):
+            a, b = (x + e, -627.4 - e * 1.4), (x + e, -627.4 + e * 1.4)
+            m.wall('wo_openings', a, b, QUAY + 1.2, QUAY + 2.2, cut_uv(OPEN, 'office_lit'), role=NOCOL)
+    for x in (646, 660, 820, 838):                              # racks where cooled boxes hang on power
+        for u in (-1, 1):
+            m.box('wo_steel', (x + u * 6.6, -626, QUAY), (0.3, 6.4, 5.6), colour='#7f9cae', faces='nsewt')
+        for z in (2.7, 5.4):
+            m.box('wo_steel', (x, -629.1, QUAY + z), (13.4, 0.8, 0.1), colour='#8f9594', role=NOCOL)
+            strip(m, 'rail', (x - 6.7, -629.5, QUAY + z), (x + 6.7, -629.5, QUAY + z), 1.0)
+    # hatch covers, spreaders and lashing cages along the quay
+    for x, y, n in ((597, -696, 3), (690, -697, 2), (770, -696, 4), (848, -697, 3)):
+        for k in range(n):
+            m.box('wo_steel', (x + 0.3 * k, y, QUAY + 0.1 + k * 0.95), (12.4, 9.5, 0.75), colour=('#b98f7d', '#9fb0ac', '#a98474', '#c9b48a')[(k + n) % 4], grade=(0.6, 1.0))
+            for u in (-5.2, 5.2):                               # bright ends and lifting sockets
+                m.box('plain', (x + 0.3 * k + u, y, QUAY + 0.32 + k * 0.95), (1.3, 9.54, 0.3), colour='#d9b45a', role=NOCOL, faces='ns')
+            m.box('wo_wood', (x + 0.3 * k, y, QUAY + 0.0 + k * 0.95), (11, 9.0, 0.12), colour='#6f5a48', role=NOCOL, faces='nsew')
+    for x, y in ((622, -691), (742, -691), (832, -692)):
+        m.box('wo_steel', (x, y, QUAY + 0.3), (12, 2.3, 0.5), colour='#e0b42c', faces='nsewt')
+        for u in (-5.4, 5.4):
+            m.box('plain', (x + u, y, QUAY), (0.5, 2.3, 0.3), colour='#3a3b3c', role=NOCOL)
+    s.ground('wo_quay_gear', m)
+    for x in (646, 660, 820, 838):
+        for y in (-627.2, -624.7):
+            for level in range(2):
+                world.prop('wo_box40_grey', x, y, QUAY + level * 2.75, 0)
+    put([('hauler_red', 632, -700, 90), ('hauler_blue', 675, -690.5, 90), ('hauler_red', 757, -684, 270), ('hauler_blue', 690, -634, 90),
+         ('hauler_red', 800, -634.5, 270), ('lorry_tideway', 705, -640, 0), ('cabin_blue', 604, -622, 0),
+         ('cabin_white', 612, -622, 0), ('cabin_white', 750, -621, 0), ('cabin_blue', 874, -622, 0), ('tote', 598, -619, 0), ('tote', 599.5, -619, 4),
+         ('cable_drum', 580, -689, 30), ('cable_drum', 583, -688, 80), ('dumpster', 594, -629.5, 0), ('van', 756, -633.5, 90), ('car2', 604, -630, 90),
+         ('car5', 610, -630, 92), ('drum_rust', 700, -652, 0), ('crates', 723, -660, 10), ('pallets', 700, -672, 0), ('tyres', 723.5, -676, 0)], QUAY)
+    for x, y in ((604, -622), (874, -622)):                     # a second cabin on top
+        world.prop('wo_cabin_white', x, y, QUAY + 2.88, 0)
+    world.place('wo_reach_stacker', (706, -665, QUAY), 100, s.group)
+    s.put('wo_tug', tug(), 586, -715.5, 0, z=0.0, foot=(22, 7), colour='#b0503c')
+    s.put('wo_barge', barge(), 835, -717, 0, z=0.0, foot=(34, 11), colour='#5b5f60')
+    world.markers['port.lanes'] = (708, -650, QUAY + 0.1, 0)
+
+    s = Site(world, 'Port/Freight')
+    terrace(s, 'wo_bonded_stores', 0, [(812, -527, 84, 20, 'LLLDLLLWDLLL', dict(seed=1, h=7.6, roof='gable', name='bonded'))], colour='#a56a50')
+    terrace(s, 'wo_quay_road_row', 0, [
+        (566, -576.5, 26, 15, 'RRWD', dict(seed=50, h=6.6, roof='gable', mat='wo_sheet')),
+        (592, -576.5, 24, 15, 'GEGW', dict(seed=51, floors=2)),
+        (631, -576.5, 32, 15, 'RRRRD', dict(seed=52, h=6.2))], colour='#a07060')
+    terrace(s, 'wo_harbor_yard_row', 270, [
+        (541.5, -545, 24, 14, 'RRWD', dict(seed=53, h=6.0)),
+        (541.5, -518, 22, 14, 'WEWR', dict(seed=54, h=6.4, roof='bow', mat='wo_sheet'))], colour='#a07060')
+    terrace(s, 'wo_container_road_row', 180, [
+        (546.5, -438.5, 24, 15, 'GEGR', dict(seed=55, floors=2, awning='#a9604e')),
+        (571.5, -438.5, 25, 15, 'RRRD', dict(seed=56, h=6.4, roof='gable', mat='wo_sheet')),
+        (609, -438.5, 26, 15, 'RRWD', dict(seed=57, h=6.0)),
+        (636.5, -438.5, 28, 15, 'RRRWD', dict(seed=58, h=7.0, roof='bow', mat='wo_sheet'))], colour='#a07060')
+    m = Mesh()
+    apron(m, box(536, -565.5, 886, -558), cell=10)              # the lorry road through the yard, darker with wear
+    apron(m, box(654, -558, 660, -487), cell=10)
+    apron(m, box(748, -558, 756, -482), cell=10)
+    for k in range(13):                                         # the lorry park's bays
+        x = 664 + k * 4.6
+        m.quad('plain', (x - 0.07, -548, QUAY + 0.06), (x + 0.07, -548, QUAY + 0.06), (x + 0.07, -531, QUAY + 0.06), (x - 0.07, -531, QUAY + 0.06), colour='#e3dfd2', role=NOCOL)
+    flat = lambda x, y: plan.height(x, y) + 0.17
+    fence(m, [(661.5, -529.5), (721.5, -529.5)], flat, 2.2, barbed=False)
+    yard_wall(m, [(586, -431.2), (594.5, -431.2)], 2.6, [box(586.6, -433, 593.9, -430)])
+    yard_wall(m, [(606, -569.3), (613, -569.3)], 2.6, [box(606.5, -571, 612.5, -568)])
+    bed(world, m, 684, -585.4, 695, -583.6, 7)
+    bed(world, m, 705, -585.4, 716, -583.6, 8)
+    bed(world, m, 722, -582, 724, -562, 9)
+    s.ground('wo_lorry_park', m)
+    for k in (0, 1, 3, 4, 7, 9, 12, 13, 17, 20, 22):            # the port office's own car park
+        world.prop(f'wo_car{k % 6}', 665.5 + 3 * k, -553.5, QUAY, 90 + 180 * (k % 2))
+    put([('lorry_tideway', 666.3, -540, 0), ('lorry_white', 670.9, -540.4, 0), ('hauler_red', 680.1, -540, 180), ('lorry_tideway', 689.3, -540, 0),
+         ('hauler_blue', 693.9, -539.5, 0), ('lorry_white', 707.7, -540, 180), ('lorry_white', 780, -547.5, 0), ('lorry_tideway', 822, -547.5, 0), ('hauler_blue', 841, -547.5, 0),
+         ('cabin_white', 727, -545, 90), ('cabin_blue', 731, -545, 90), ('car0', 737, -548, 90), ('van', 737, -542, 88)], QUAY)
+    # the back lane between Quay Road's works and the courier: skips, pallets, dark corners
+    put([('dumpster', 562, -567, 0), ('pallets', 570, -566.5, 5), ('crates', 580, -567, 0), ('dumpster', 600, -567, 0), ('drum_rust', 605, -567.4, 0), ('open_brown', 618, -563, 180),
+         ('box40_red', 634, -551, 0), ('open_blue', 616, -551, 0), ('wreck_van', 595, -555, 12), ('tyres', 588, -567, 0), ('tote', 641, -567, 0), ('van', 575, -553, 84)], None)
+    put([('dumpster', 556, -449, 0), ('crates', 590, -449, 10), ('pallets', 596, -447, 0), ('car3', 600, -452, 5), ('drum_blue', 622, -448, 0), ('tote', 628, -448.4, 0),
+         ('cable_drum', 640, -449, 20), ('wreck_saloon', 652, -452, 80), ('box20_orange', 586, -453.5, 90)], None)
+    world.markers['port.backlane'] = (606, -559, plan.height(606, -559) + 0.25, 270)
+    r = np.random.default_rng(18)
+    names = [f'wo_box40_{k}' for k in PAINT]
+    for i, x in enumerate((850, 864.5, 878.5)):                 # the overflow stack runs on to the fence
+        for j, y in enumerate((-580, -577.4, -570.5)):
+            if (i + j) % 4 != 3 and x < 876:
+                for level in range(int(r.integers(1, 4))):
+                    world.prop(names[r.integers(len(names))], x, y, QUAY + level * 2.61, 180 * r.integers(2))
+
+    # Container Road's side: planted strips and gum trees before the halls; the loading courts in asphalt
+    m = Mesh()
+    for k, (x0, x1) in enumerate(((664, 690), (694, 728), (790, 818), (846, 880))):
+        bed(world, m, x0, -433.4, x1, -431.6, 30 + k, every=2.0)
+        for x in np.arange(x0 + 3, x1 - 1, 9.0):
+            world.prop('gum_tree', x, -432.5, plan.height(x, -432.5) + YARD, x * 37, 0.8 + (x * 7 % 5) * 0.05)
+    for x, y in ((676, -584.5), (690, -584.5), (710, -584.5), (723, -578), (723, -566), (557, -584.5), (655, -431), (539.5, -480), (539.5, -500)):
+        world.prop('fan_palm', x, y, plan.height(x, y) + YARD, x * 31, 0.85)
+    apron(m, box(661, -531, 738, -487), '#8d8a86', 10, lift=0.02)
+    apron(m, box(822, -531, 882, -481), '#8d8a86', 10, lift=0.02)
+    s.ground('wo_freight_green', m)
+    s.put('wo_pallet_shed', lean_to(28, 7, 5.0, 31, wall='#a9b9c4'), 800, -499, 0, foot=(28, 7), colour='#a59c94')
+    for i, x in enumerate((764.5, 767.5, 770.5, 776.5, 779.5, 782.5)):   # pallets by the hundred, with paths between them
+        for j, y in enumerate((-509, -506.5, -501, -498.5, -493, -490.5)):
+            if (i * 2 + j) % 5:
+                world.prop('wo_pallets', x, y, QUAY, (i * 5 + j * 3) % 9 - 4, 1.5 if (i + j) % 3 else 1.15)
+    put([('timber', 792, -511, 0), ('timber', 799, -511.5, 4), ('cable_drum', 806, -510, 20), ('cable_drum', 809, -511, 70), ('van', 789, -505.5, 90), ('dumpster', 817, -500, 90)], QUAY)
+
+    s = Site(world, 'Port/Bayside Ready-Mix')
+    s.put('wo_mix_silos', silos(3, 2.1, 9.5, ['#e6e2d8', '#dfe3e2', '#e6dcc6'], 'readymix'), 578, -384, 0, foot=(14, 4.4), colour='#d8d4c8')
+    s.put('wo_mix_bins', bunkers(5), 556, -400.5, 0, foot=(30, 7), colour='#c9b28c')
+    m = Mesh()
+    a, b = (560, -391, plan.height(560, -391) + 1.2), (573.5, -384.5, plan.height(573, -384) + 9.4)
+    beam_lattice(m, a, b, 1.1, '#d9b45a', 2.6)                  # belt from the bins to the mixer
+    m.quad('plain', (a[0] - 0.3, a[1] + 0.5, a[2] + 0.6), (a[0] + 0.3, a[1] - 0.5, a[2] + 0.6), (b[0] + 0.3, b[1] - 0.5, b[2] + 0.6), (b[0] - 0.3, b[1] + 0.5, b[2] + 0.6),
+           colour='#2c2a28', role=NOCOL)
+    yard_wall(m, [(537, -376), (537, -396)], 1.2, mat='wo_concrete', colour='#d6cfbf')
+    apron(m, box(548, -380, 632, -366), cell=10)
+    s.ground('wo_mix_belt', m)
+    terrace(s, 'wo_mix_garage', 0, [(608, -392, 30, 12, 'RRRWD', dict(seed=60, h=6.4, mat='wo_sheet'))], colour='#8fa3a8')
+    s = Site(world, 'Port/Tank farm and rails')
+    s.put('wo_port_switchyard', substation(), 757, -390, 0, foot=(13, 9), colour='#a9b0a4')
+    s.put('wo_rail_shelter', lean_to(30, 7, 5.6, 5, back=False), 668, -303, 0, foot=(30, 7), colour='#a59c94')
+    m = Mesh()
+    apron(m, box(536, -345, 772, -336), cell=10)
+    s.ground('wo_goods_road', m)
+    m = Mesh()                                                  # gravel, sand and precast kerbs stand on the mixing yard
+    for x, y, r_, h, c in ((595, -401.5, 4.2, 2.6, '#d9c49a'), (603.5, -402.5, 3.4, 2.0, '#b9b4aa'), (545, -384, 3.6, 2.2, '#c9b28c')):
+        z = plan.height(x, y) + YARD
+        a = np.linspace(0, math.tau, 12)
+        rim = [(x + r_ * (1 + 0.12 * math.sin(3 * q + x)) * math.cos(q), y + r_ * (1 + 0.12 * math.sin(3 * q + x)) * math.sin(q), z - 0.1) for q in a[:-1]]
+        for k in range(11):
+            m.tris('plain', [rim[k], rim[(k + 1) % 11], (x + 0.3, y - 0.2, z + h)], np.zeros((3, 2)), tuple(rgb(c) * (0.82 + 0.1 * (k % 3))))
+    for k in range(4):
+        m.box('wo_concrete', (617.5, -402.5 + k * 1.5, plan.height(617, -400) + YARD), (6, 1.0, 1.0 + 0.5 * (k % 2)), colour='#d6cfbf')
+    s.ground('wo_mix_heaps', m)
+    for x, y in ((560, -408), (572, -408), (584, -408), (640, -407.5), (656, -407.5), (690, -407.5), (706, -407.5), (724, -407.5), (736, -407.5), (536, -370), (536, -352), (536, -318)):
+        world.prop('gum_tree', x, y, plan.height(x, y) + YARD, x * 37, 0.85)
+    put([('lorry_white', 590, -371, 90), ('pallets', 628, -388, 0), ('pallets', 628, -390, 6), ('tote', 625, -399, 0), ('lorry_tideway', 566, -340, 90), ('hauler_red', 650, -341, 270), ('cabin_white', 640, -328, 180), ('cabin_blue', 648, -328, 180), ('cable_drum', 700, -330, 0),
+         ('cable_drum', 703, -329, 40), ('cable_drum', 701, -326.6, 80), ('timber', 712, -326, 4), ('timber', 712, -322, 0), ('timber', 720, -325, 90), ('tote', 740, -330, 0),
+         ('van', 600, -338, 88), ('dumpster', 640, -312, 90), ('pallets', 560, -334, 0), ('pallets', 562, -333.6, 8), ('crates', 584, -334, 0)])
 
 
 # --- Eastworks ----------------------------------------------------------------------------
@@ -2353,12 +3068,12 @@ def strip_mall(levels):
         front = [(0.7, 5.9, 0.5, 3.0, glass), (6.5, 8.0, 0, 2.7, 'door_glass')]
         if k % 2:
             front = [(unit - b, unit - a, z0, z1, c) for a, b, z0, z1, c in front]
-        facade(u, 'wo_steel', (-half, -d / 2), (half, -d / 2), -2, h, front, colour, depth=0.3, dirt=0.9)
-        facade(u, 'wo_steel', (half, d / 2), (-half, d / 2), -2, h, [(3, 4.1, 0, 2.2, 'door'), (5.4, 6.8, 2.2, 3.2, 'louvre')], '#d8cfbf', depth=0.15)
+        facade(u, 'pl_stucco', (-half, -d / 2), (half, -d / 2), -2, h, front, colour, depth=0.3, dirt=0.9)
+        facade(u, 'pl_stucco', (half, d / 2), (-half, d / 2), -2, h, [(3, 4.1, 0, 2.2, 'door'), (5.4, 6.8, 2.2, 3.2, 'louvre')], '#d8cfbf', depth=0.15)
         for a, b in (((half, -d / 2), (half, d / 2)), ((-half, d / 2), (-half, -d / 2))):
-            facade(u, 'wo_steel', a, b, -2, h + 0.6, (), '#d8cfbf')
+            facade(u, 'pl_stucco', a, b, -2, h + 0.6, (), '#d8cfbf')
         high = h + (1.5 if k % 3 == 0 else 0.7)                 # parapets of different heights
-        u.box('wo_steel', (0, -d / 2 + 0.2, h), (unit, 0.5, high - h), colour=colour)
+        u.box('pl_stucco', (0, -d / 2 + 0.2, h), (unit, 0.5, high - h), colour=colour)
         u.box('wo_concrete', (0, -d / 2 + 0.2, high), (unit + 0.1, 0.7, 0.14), colour='#d9d2c2', role=NOCOL)
         if key:
             sign(u, key, (-3.6, -d / 2 - 0.05), (3.6, -d / 2 - 0.05), 3.75, height=1.2)
@@ -2469,7 +3184,7 @@ def storage_row(w, d=7.0, h=3.0):
 
 def storage_office():
     m = Mesh()
-    shell(m, 'wo_steel', 9, 7, -1.5, 3.6, {'s': [(0.6, 1.8, 0, 2.5, 'door_glass'), (2.4, 8.2, 0.8, 2.6, 'shop')], 'w': [(1, 5, 0.9, 2.5, 'office')], 'e': [(2, 5, 0.9, 2.5, 'office')]},
+    shell(m, 'pl_stucco', 9, 7, -1.5, 3.6, {'s': [(0.6, 1.8, 0, 2.5, 'door_glass'), (2.4, 8.2, 0.8, 2.6, 'shop')], 'w': [(1, 5, 0.9, 2.5, 'office')], 'e': [(2, 5, 0.9, 2.5, 'office')]},
           colour='#f0b98c', depth=0.2)
     m.box('wo_steel', (0, 0, 3.6), (10, 8, 0.3), colour='#f2efe6')
     sign(m, 'storage', (-4, -3.5), (4, -3.5), 3.95, height=1.4)
@@ -2527,7 +3242,39 @@ def park(world, x0, y0, count, step, length, turn, seed, full=0.45):
     for k in range(count):
         if r.random() < full:
             x, y = np.array((x0, y0)) + rot2(turn) @ ((k + 0.5) * step, length / 2 + r.normal(0, 0.15))
-            world.prop(f'wo_car{r.integers(len(CAR_PAINT))}', x, y, plan.height(x, y) + YARD, turn + (90 if r.random() < 0.6 else 270) + r.normal(0, 1.5))
+            kinds = ('wo_car0', 'wo_car1', 'wo_car2', 'wo_car3', 'wo_car5', 'wo_car1', 'wo_car2', 'wo_car4', 'hatchback_red', 'pickup_grey', 'suv_sand', 'sedan_silver')
+            world.prop(kinds[r.integers(len(kinds))], x, y, plan.height(x, y) + YARD, turn + (90 if r.random() < 0.6 else 270) + r.normal(0, 1.5))
+
+
+def floods(world, group, spots, colour='#ffd9a0'):
+    """Lamps on posts for the dark hours: (x, y, height of the lamp). The light belongs to
+    the post: the engine lays its pool on the ground at the foot of the lit object."""
+    for x, y, high in spots:
+        z = plan.height(x, y) + YARD
+        name = f'wo_flood_post{round(high * 10)}'
+        if name not in world.models:
+            world.model(name, Mesh().tube('plain', [(0, 0, -0.4), (0, 0, high)], [0.09, 0.06], 5, '#6f7374', caps=False).box(
+                'wo_concrete', (0, 0, -0.3), (0.5, 0.5, 0.75), colour='#d0ccc0').box('plain', (0, 0, high), (0.9, 0.36, 0.14), colour='#fff6dc', role=NOCOL))
+        world.place(name, (x, y, z), x * 7 % 90, group, light=lamp(colour, 1.4, 12, (0, 0, high - 0.9)))
+
+
+def bed(world, m, x0, y0, x1, y1, seed, every=1.5):
+    """A kerbed strip of dry shrubs that breaks up a car park."""
+    r = np.random.default_rng(seed)
+    long = max(x1 - x0, y1 - y0)
+    n = max(1, round(long / 8))
+    along = x1 - x0 > y1 - y0
+    for k in range(n):
+        a, b = k / n, (k + 1) / n
+        q = box(x0 + (x1 - x0) * a, y0, x0 + (x1 - x0) * b, y1) if along else box(x0, y0 + (y1 - y0) * a, x1, y0 + (y1 - y0) * b)
+        c = q.centroid
+        w, d = q.bounds[2] - q.bounds[0], q.bounds[3] - q.bounds[1]
+        z = plan.height(c.x, c.y) + YARD
+        m.box('wo_concrete', (c.x, c.y, z - 0.6), (w, d, 0.82), colour='#d8d4c8')
+        m.box('wo_dirt', (c.x, c.y, z), (w - 0.3, d - 0.3, 0.245), colour='#a98f6c', role=NOCOL, faces='t')
+        for u in np.arange(every / 2, long / n, every):
+            x, y = (q.bounds[0] + u, c.y) if along else (c.x, q.bounds[1] + u)
+            world.prop(('wo_scrub0', 'wo_scrub1', 'wo_weeds0', 'wo_scrub0')[r.integers(4)], x + r.normal(0, 0.15), y + r.normal(0, 0.15), z + 0.2, 360 * r.random(), 0.55 + 0.35 * r.random())
 
 
 def weeds(world, points, every, seed, lift=YARD):
@@ -2573,9 +3320,6 @@ def eastworks(world):
     s.put('wo_diner', diner(), 556, -35, 0, z=plan.height(556, -40) + YARD, foot=(19, 8.4), colour='#c8574a', light=lamp('#ffd0a0', 1.4, 12, (0, -6, 3.2)))
     s.put('wo_diner_sign', pylon('diner', '#c8867c', 6.5, 8.5), 539, -30, 90)
     s.put('wo_mall_sign', pylon('noodle', '#c9b48c', 4.0, 6.0), 539, 30, 90)
-    m = Mesh()
-    fence(m, [(645, -49), (645, 59)], flat, 2.2, barbed=False, gaps=[box(640, -30, 650, -22)])
-    s.ground('wo_mall_fence', m)
     for k, yy in enumerate(np.arange(-12, 50, 9.0)):            # the back alley
         world.prop(('wo_crates', 'wo_pallets', 'wo_drum_blue', 'wo_tyres')[k % 4], 622.5, yy, plan.height(622.5, yy) + YARD, k * 37)
 
@@ -2604,7 +3348,6 @@ def eastworks(world):
     string_lights(m, top + top[:1])
     string_lights(m, [top[1], top[4]])
     string_lights(m, [top[0], top[3]])
-    fence(m, [(645, 82), (645, 166)], flat, 2.2, barbed=False)
     s.ground('wo_food_lot', m)
     world.markers['food.trucks'] = (600, 122, plan.height(600, 122) + 0.3, 0)
     world.markers['diner'] = (554.7, -42, plan.height(554.7, -42) + 0.3, 0)
@@ -2618,10 +3361,10 @@ def eastworks(world):
         s.put('wo_storage_row', row, 727, y, 0, foot=(82, 7), colour='#d9a27c')
     s.put('wo_storage_office', storage_office(), 680, -156, 0, foot=(9, 7), colour='#e39a5c', light=lamp(offset=(0, -5, 3)))
     m = Mesh()
-    fence(m, [(670.5, -166), (779.5, -166), (779.5, -70.5), (670.5, -70.5), (670.5, -166)], flat, 2.6,
-          gaps=[box(686, -170, 694, -160), box(674, -170, 685.5, -160), box(672, -76, 680, -66)])
+    fence(m, [(670.5, -166), (779.5, -166), (779.5, -86.5), (670.5, -86.5), (670.5, -166)], flat, 2.6,
+          gaps=[box(686, -170, 694, -160), box(674, -170, 685.5, -160), box(672, -90, 681, -80)])
     s.ground('wo_storage_fence', m)
-    world.prop('wo_open_brown', 700, -80, plan.height(700, -80) + YARD, 180)
+    world.prop('wo_open_brown', 700, -89, plan.height(700, -89) + YARD, 180)
     world.markers['storage'] = (690, -160, plan.height(690, -160) + 0.3, 0)
 
     s = Site(world, 'Eastworks/Kiln Street')
@@ -2633,10 +3376,10 @@ def eastworks(world):
           light=lamp(offset=(0, -9, 4)))
     s.put('wo_kiln_shed', warehouse('', 40, 24, 8, '#d8bfae', '#a99c92', [], '#d8c8a8', doors=(8, 20), office=True), 850, -98, 180, foot=(40, 24), colour='#a98d7c')
     m = Mesh()
-    fence(m, [(886, -138), (886, -71), (801, -71), (801, -138)], flat, gaps=[box(795, -125, 806, -116)])
+    fence(m, [(886, -138), (886, -71), (825, -71)], flat, gaps=[box(836, -75, 846, -66)]) 
+    fence(m, [(801, -86), (801, -138)], flat, gaps=[box(795, -125, 806, -116)])
     s.ground('wo_kiln_fence', m)
-    scatter(world, ['wo_tyres', 'wo_pallets', 'wo_drum_rust', 'wo_crates'], box(804, -130, 826, -76), 22, 31, lift=YARD, scale=(1, 1))
-    for k, (x, y, t) in enumerate(((812, -128, 10), (822, -129, 95), (834, -128, 80), (873, -128, 100))):
+    for k, (x, y, t) in enumerate(((812, -138.4, 0), (833, -138.4, 180), (851, -138.2, 4), (873, -138.6, 0))):
         world.prop(('wo_wreck_hood', 'wo_wreck_blocks', 'wo_wreck_saloon', 'wo_wreck_van')[k], x, y, plan.height(x, y) + YARD, t)
 
     s = Site(world, 'Eastworks/Whitlock Mill')
@@ -2645,14 +3388,10 @@ def eastworks(world):
     s.ground('wo_mill_paving', m)
     x, y = 731, 12
     s.put('wo_mill', mill(), x, y, 0, z=plan.height(690, 0) + YARD, foot=(78, 50), colour='#a56a50', light=lamp(offset=(-41, 0, 4)))
-    m = Mesh()
-    fence(m, [(671, -20), (671, -49.5), (779.5, -49.5), (779.5, 59.5), (700, 59.5)], flat, gaps=[box(735, -55, 744, -45)])
-    s.ground('wo_mill_fence', m)
     for k, x in enumerate((690, 704.5, 760)):
         for level in range(2 - k % 2):
             world.prop(('wo_box40_brown', 'wo_box40_cream', 'wo_box40_green')[k], x, -44, plan.height(x, -44) + YARD + level * 2.61, 0)
     scatter(world, ['wo_pallets', 'wo_crates', 'wo_drum_blue'], box(706, -40, 734, -24), 12, 33, lift=YARD, scale=(1, 1))
-    world.place('wo_trailer_red', (752, -30, plan.height(752, -30) + YARD), 90, s.group)
 
     s = Site(world, 'Eastworks/Drydock Brewery')
     m = Mesh()
@@ -2662,14 +3401,13 @@ def eastworks(world):
     s.ground('wo_brewery_paving', m)
     s.put('wo_brewery', brewery(), 830, 4, 0, z=plan.height(830, -9) + YARD, foot=box(-19, -12, 34, 12), colour='#a56a50', light=lamp(offset=(0, -14, 4)))
     m = Mesh()
-    fence(m, [(885.5, -49), (885.5, 59.5), (801, 59.5), (801, 34)], flat, gaps=[box(880, -40, 890, -32)])
+    fence(m, [(801, 43), (801, 20)], flat, 2.2, barbed=False, gaps=[box(796, 33, 806, 39)])
     for k in range(8):                                          # kegs by the loading door
         z = plan.height(840 + k, -13) + YARD
         drum(m, 'wo_steel', 851 + (k % 4) * 0.75, -11.5 - (k // 4) * 0.75, z, z + 0.62, 0.3, 9, '#e3e6e4', roof='#b9bdbb')
     s.ground('wo_brewery_yard', m)
     for x, y, k in ((812, -30, 0), (820, -32, 1), (828, -29, 0), (836, -31, 1)):
         world.place('wo_parasol' if k else 'wo_picnic_table', (x, y, plan.height(x, y) + YARD), 20 * k, s.group)
-    scatter(world, ['wo_pallets', 'wo_crates', 'wo_drum_rust'], box(804, 36, 880, 56), 14, 35, lift=YARD, scale=(1, 1))
 
     s = Site(world, 'Eastworks/Anvil Foundry')
     m = Mesh()
@@ -2678,7 +3416,8 @@ def eastworks(world):
     s.ground('wo_foundry_paving', m)
     s.put('wo_foundry', foundry(), 842, 140, 0, z=plan.height(842, 122) + YARD, foot=box(-29, -15, 29, 26), colour='#8a7468', light=lamp('#ff9a4a', 2.0, 12, (-5.5, -17, 3)))
     m = Mesh()
-    fence(m, [(886, 81), (886, 189), (801, 189), (801, 81), (886, 81)], flat, gaps=[box(795, 96, 806, 106), box(850, 76, 860, 86)])
+    fence(m, [(886, 81), (886, 173)], flat)
+    fence(m, [(801, 168), (801, 81), (886, 81)], flat, gaps=[box(795, 96, 806, 106), box(850, 76, 860, 86)])
     r = np.random.default_rng(9)
     for k in range(5):                                          # billets and pipes in stacks
         x, y = 812 + k * 14, 92 + (k % 2) * 7
@@ -2693,7 +3432,7 @@ def eastworks(world):
             for j in range(3):
                 m.box('wo_steel', (x, y, z + j * 0.42), (7 - j * 0.3, 2.6 - j * 0.5, 0.36), r.normal(0, 1.5), '#a88f82')
     s.ground('wo_foundry_yard', m)
-    scatter(world, ['wo_drum_rust', 'wo_pallets', 'wo_tyres'], box(806, 106, 880, 120), 16, 37, lift=YARD, scale=(1, 1))
+    scatter(world, ['wo_drum_rust', 'wo_pallets', 'wo_tyres'], box(826, 112, 868, 121), 12, 37, lift=YARD, scale=(1, 1))
 
     s = Site(world, 'Eastworks/Anvil Street')
     m = Mesh()                                                  # behind the filling station
@@ -2701,9 +3440,166 @@ def eastworks(world):
     s.ground('wo_anvil_paving', m)
     s.put('wo_anvil_garages', workshops(88, 8, '#e3ceb8', ['glass', None, 'tyres', None, None, 'works', None, 'lease'][:7]), 725, 178, 180,
           z=plan.height(725, 189) + YARD - 0.2, foot=(88, 15), colour='#a8745c', light=lamp(offset=(0, -9, 4)))
-    scatter(world, ['wo_tyres', 'wo_pallets', 'wo_drum_rust', 'wo_crates'], box(674, 146, 776, 166), 26, 39, lift=YARD, scale=(1, 1))
-    for k, (x, y, t) in enumerate(((684, 152, 15), (690, 158, 70), (748, 151, 5), (756, 158, 160))):
+    scatter(world, ['wo_tyres', 'wo_pallets', 'wo_drum_rust', 'wo_crates'], box(690, 152, 760, 167), 18, 39, lift=YARD, scale=(1, 1))
+    for k, (x, y, t) in enumerate(((696, 155, 15), (691, 151, 70), (752, 151, 5), (757, 156, 160))):
         world.prop(('wo_wreck_saloon', 'wo_wreck_van', 'wo_wreck_hood', 'wo_wreck_burnt')[k], x, y, plan.height(x, y) + YARD, t)
+
+
+def back_streets(world):
+    """What fills the Eastworks blocks round their big halls: rows of small works
+    along the kerbs with alleys and yards behind them."""
+    def put(names, spots, group_lift=YARD):
+        for k, (x, y, t) in enumerate(spots):
+            world.prop('wo_' + names[k % len(names)], x, y, plan.height(x, y) + group_lift, t)
+
+    # Forge Street, west side: small shops with flats over them, an alley behind
+    s = Site(world, 'Eastworks/Forge Street')
+    terrace(s, 'wo_forge_row_south', 90, [
+        (640.5, -40.5, 17, 13, 'GEG', dict(seed=3, floors=3, name='rooms', awning='#a9604e')),
+        (640.5, -13.5, 20, 13, 'GEGR', dict(seed=1, floors=2, name='records', awning='#5f7f73', sides='sn')),
+        (640.5, 5.5, 18, 13, 'RRD', dict(seed=5, h=5.6, name='print')),
+        (640.5, 33, 19, 13, 'WRDR', dict(seed=2, h=6.2, roof='gable', mat='wo_sheet')),
+        (640.5, 51, 16, 13, 'GEG', dict(seed=4, floors=3, awning='#d0a95c'))])
+    terrace(s, 'wo_forge_row_north', 90, [
+        (642.5, 90.5, 17, 10.5, 'GEG', dict(seed=6, floors=2, awning='#5f7f73')),
+        (642.5, 107, 15, 10.5, 'WEW', dict(seed=8, floors=2, name='gym')),
+        (642.5, 134, 22, 10.5, 'RRDR', dict(seed=9, h=5.8, roof='bow')),
+        (642.5, 153.5, 16, 10.5, 'RDW', dict(seed=10, h=5.2))], light=1)
+    terrace(s, 'wo_rivet', 270, [(545.5, 47, 18, 14, 'GEWG', dict(seed=0, floors=2, name='rivet', awning='#26343a'))])
+    m = Mesh()
+    yard_wall(m, [(634.3, -31.4), (634.3, -24)], 2.4)
+    yard_wall(m, [(637.5, 114.8), (637.5, 115.5)], 2.4)
+    gate(m, (637.4, 122.4), (637.4, 115.2))
+    yard_wall(m, [(636.8, 161.8), (636.8, 170)], 2.6)
+    yard_wall(m, [(534.2, 94), (534.2, 81), (570, 81)], 0.9, [box(540, 78, 556, 84)])
+    bed(world, m, 534.4, -17, 536, 27, 1)                       # green edges for the mall's and the diner's asphalt
+    bed(world, m, 541, -48.6, 553.5, -47, 2)
+    bed(world, m, 558, -48.6, 584, -47, 3)
+    bed(world, m, 573, -30, 574.6, -18, 4)
+    bays(m, 574, -46, 8, 2.8, 5.2)
+    s.ground('wo_forge_yards', m)
+    park(world, 574, -46, 8, 2.8, 5.2, 0, 71, 0.7)
+    put(('dumpster', 'crates', 'pallets', 'drum_blue', 'tyres', 'dumpster', 'tote', 'crates'),
+        [(630.6, -44, 90), (632, -36, 10), (632.2, -17, 80), (632.4, -8, 0), (632.2, 3, 0), (630.9, 16, 90), (632.4, 29, 8), (632, 44, 40)])
+    put(('crates', 'cable_drum', 'pallets', 'tote', 'dumpster', 'drum_rust'),
+        [(635, 99, 20), (634, 128, 70), (635, 137, 4), (635.2, 146, 0), (634.6, 86, 90), (635.4, 150, 0)])
+    put(('car1', 'van', 'car3'), [(562.5, 104, 88), (562, 131, 92), (562.4, 140, 270)])
+
+    # Third Street and Harbor Avenue, round Torque & Sons
+    s = Site(world, 'Eastworks/Third Street')
+    m = Mesh()
+    yard(m, box(533.3, -85, 650.2, -69.8), cell=9, colour='#d2cec6')
+    s.ground('wo_third_paving', m)
+    terrace(s, 'wo_third_row_west', 180, [
+        (543.5, -77.3, 18, 13.5, 'GEG', dict(seed=12, floors=3, awning='#a9604e')),
+        (563.5, -77.3, 21, 13.5, 'RRDW', dict(seed=13, h=5.6)),
+        (584.0, -77.3, 19, 13.5, 'WEWR', dict(seed=14, h=6.0, roof='bow', mat='wo_sheet', name='bodyshop'))], colour='#a07060')
+    terrace(s, 'wo_third_row_east', 180, [
+        (611.5, -77.3, 20, 13.5, 'GEGG', dict(seed=15, floors=2, awning='#d0a95c')),
+        (632.0, -77.3, 20, 13.5, 'RDRW', dict(seed=16, h=5.4))], colour='#a07060')
+    m = Mesh()
+    gate(m, (594.4, -71.4), (600.8, -71.4), colour='#8a6a4a')
+    yard_wall(m, [(594, -71.4), (594.4, -71.4)], 2.4)
+    s.ground('wo_third_gates', m)
+    put(('dumpster', 'pallets', 'crates'), [(597.5, -82, 0), (596, -76, 90), (600, -79, 20)])
+    terrace(s, 'wo_harbor_shop', 270, [(540.5, -103, 19, 12, 'GEWR', dict(seed=17, floors=2, awning='#5f7f73'))], colour='#a07060')
+
+    # Lockhaven Storage, the strip on Third Street
+    s = Site(world, 'Eastworks/Lockhaven Storage')
+    terrace(s, 'wo_locker_row', 180, [
+        (693, -78, 19, 14, 'RRWD', dict(seed=18, h=5.6, roof='gable')),
+        (713, -78, 20, 14, 'WEWW', dict(seed=19, floors=2)),
+        (742, -78, 21, 14, 'RRRD', dict(seed=20, h=6.4, roof='bow', mat='wo_sheet')),
+        (764.5, -78, 23, 14, 'GEGRD', dict(seed=21, h=5.2, awning='#a9604e'))])
+    put(('van', 'car4', 'box20_grey', 'wreck_blocks', 'car2', 'box20_blue', 'cabin_white', 'van'),
+        [(774, -148, 92), (774, -143, 88), (774, -134, 90), (774, -124, 86), (774, -118, 92), (774, -108, 90), (727, -88.5, 180), (709, -160, 178)])
+    put(('car0', 'van', 'car5', 'car1', 'lorry_white'), [(720, -160, 90), (726, -160, 90), (732, -160.3, 270), (741, -160, 90), (757, -161, 90)])
+
+    # Coast Timber takes the yard between the Kiln Street sheds
+    s = Site(world, 'Eastworks/Coast Timber')
+    terrace(s, 'wo_timber_office', 180, [(813, -78.5, 22, 13, 'GEWR', dict(seed=22, floors=2, name='timber', awning='#2f5a3c'))])
+    s.put('wo_timber_rack', lean_to(26, 6, 5.0, 4), 881, -108, 270, foot=(26, 6), colour='#a59c94', lift=YARD)
+    s.put('wo_timber_saw', lean_to(20, 7, 5.4, 9, back=False), 845, -118.5, 0, foot=(20, 7), colour='#a59c94')
+    r = np.random.default_rng(44)
+    for k in range(26):
+        x, y = 806 + (k % 9) * 6.4, -134 + (k // 9) * 5.2
+        if not (832 < x < 858 and y > -126) and k % 7 != 4:
+            world.prop('wo_timber', x, y, plan.height(x, y) + YARD, r.normal(0, 2) + 180 * r.integers(2))
+            if r.random() < 0.4:
+                world.prop('wo_timber', x, y, plan.height(x, y) + YARD + 2.6, r.normal(0, 3))
+
+    # Whitlock Mill: works along Plaza Street, a loading side, a wall round its yard
+    s = Site(world, 'Eastworks/Whitlock Mill')
+    terrace(s, 'wo_plaza_row_west', 180, [
+        (680, 52, 19, 13, 'GEGW', dict(seed=24, floors=3, awning='#d0a95c')),
+        (700.5, 52, 21, 13, 'RDRW', dict(seed=25, h=5.6))])
+    terrace(s, 'wo_plaza_row_east', 180, [
+        (730.5, 52, 22, 13, 'RRRD', dict(seed=26, h=6.0, roof='gable', mat='wo_sheet')),
+        (752, 52, 20, 13, 'WEWG', dict(seed=27, floors=2)),
+        (771, 52, 17, 13, 'RRD', dict(seed=28, h=5.4))])
+    s.put('wo_mill_dock', lean_to(46, 6, 5.0, 12, back=False), 716, -16.2, 0, foot=(46, 6), colour='#a59c94')
+    m = Mesh()
+    yard_wall(m, [(671, -14), (671, -49.6), (779.6, -49.6), (779.6, 44)], 2.5, [box(664, -34, 676, -24), box(734, -55, 745, -45)])
+    gate(m, (671, -24), (671, -34))
+    gate(m, (745, -49.6), (734, -49.6))
+    yard_wall(m, [(711.5, 57.8), (719, 57.8)], 2.6, [box(712.4, 50, 718.4, 60)])
+    pipe_bridge(m, [(771, 24), (779.4, 24), (799.8, 24), (812, 14)], plan.height(790, 24) + 7.2)
+    bays(m, 688, -9, 15, 2.8, 5.2, 90)
+    bed(world, m, 671.6, -12, 673.2, 6, 5)
+    bed(world, m, 671.6, 16, 673.2, 42, 6)
+    s.ground('wo_mill_walls', m)
+    park(world, 688, -9, 15, 2.8, 5.2, 90, 61, 0.5)
+    put(('lorry_tideway', 'lorry_white', 'cabin_blue', 'lorry_white'), [(716, -31.5, 90), (724, -36.2, 90), (749, -46.5, 0), (765, -38, 90)])
+    put(('dumpster', 'crates', 'pallets', 'drum_blue', 'tote', 'crates', 'tyres'),
+        [(700, 42, 0), (712, 41, 10), (724, 42.6, 0), (733, 42.8, 0), (745, 42.4, 5), (760, 42, 30), (771, 42.6, 0)])
+    s.put('wo_mill_tank', flat_tank(8, 1.4, '#d9b08c'), 775.2, 5, 90, foot=(8, 2.8), colour='#b98a6a')
+    s.put('wo_mill_tank2', flat_tank(7, 1.2, '#dfe3dc'), 775.2, -8, 90, foot=(7, 2.4), colour='#b9b7a4')
+
+    # Drydock Brewery: bottling hall, barrel stores, a cafe on the corner
+    s = Site(world, 'Eastworks/Drydock Brewery')
+    terrace(s, 'wo_bottling_hall', 90, [(877, 10, 38, 15, 'RLLRD', dict(seed=30, h=6.6, roof='gable'))])
+    terrace(s, 'wo_barrel_stores', 180, [
+        (813, 51, 26, 14.5, 'RRWD', dict(seed=31, h=6.0, roof='gable')),
+        (838.5, 51, 22, 14.5, 'GEWR', dict(seed=32, floors=2, awning='#5f7f73')),
+        (873, 51, 26, 14.5, 'RRRD', dict(seed=33, h=5.6))])
+    terrace(s, 'wo_long_haul', 0, [(872, -39, 20, 12, 'GEGG', dict(seed=34, h=4.8, name='cafe', wall='#efe3cc', mat='pl_stucco', awning='#d9822b', sides='ewn'))], colour='#d9a25c')
+    s.put('wo_keg_shelter', lean_to(24, 6, 4.8, 21), 824, 39.6, 0, foot=(24, 6), colour='#a59c94')
+    put(('cabin_white', 'tote', 'tote', 'pallets', 'crates', 'box20_orange', 'box20_blue', 'cable_drum'),
+        [(806, 26, 90), (845, 24, 0), (846.4, 24.2, 0), (850, 25, 0), (854, 33, 20), (856, 38, 90), (859, 38, 90), (842, 38, 60)])
+
+    # behind Mesa Fuel: a tyre shop, a car wash, a gate to the garages' yard
+    s = Site(world, 'Eastworks/Anvil Street')
+    terrace(s, 'wo_anvil_row', 270, [
+        (678.7, 91, 21, 13, 'GEGR', dict(seed=36, floors=2, awning='#a9604e')),
+        (678.7, 111.5, 19, 13, 'RRD', dict(seed=37, h=5.6, name='tyres', roof='bow', mat='wo_sheet')),
+        (678.7, 141.5, 20, 13, 'RDRW', dict(seed=38, h=5.6)),
+        (678.7, 158.8, 14, 13, 'WEW', dict(seed=39, floors=2))])
+    s.put('wo_car_wash', car_wash(), 771.7, 101, 0, foot=(9, 22), colour='#7fb4c9', light=lamp('#dff2ff', 1.2, 12, (0, -4, 3.4)))
+    terrace(s, 'wo_kiln_corner', 90, [
+        (772.5, 128, 16, 14, 'RRD', dict(seed=40, h=5.6)),
+        (772.5, 146, 19, 14, 'GEGW', dict(seed=41, floors=2, awning='#d0a95c'))])
+    m = Mesh()
+    gate(m, (673, 129.8), (673, 122.4), colour='#8a6a4a')
+    yard_wall(m, [(673, 121.2), (673, 122.4)], 2.4)
+    s.ground('wo_anvil_gates', m)
+    put(('lorry_white', 'box40_brown', 'cabin_blue', 'tote', 'cable_drum', 'dumpster'), [(728, 148.5, 90), (704, 142.5, 0), (740, 142, 180), (690, 146, 0), (693, 164, 20), (762, 160, 90)])
+
+    # Anvil Foundry: gas holder, stock yard under a travelling crane, switchyard, sheds
+    s = Site(world, 'Eastworks/Anvil Foundry')
+    s.put('wo_gas_holder', gas_holder(8.2, 17), 812.5, 177.5, 0, foot=Point(0, 0).buffer(9, 6), colour='#8d9a88')
+    terrace(s, 'wo_foundry_row', 180, [
+        (838, 181.8, 27, 14, 'RRRWD', dict(seed=42, h=6.0, roof='gable')),
+        (869, 181.8, 30, 14, 'RRDWWR', dict(seed=43, h=5.6))])
+    s.put('wo_goliath', goliath(54, 11), 843, 97, 0, foot=(54, 5), colour='#c9a24a')
+    s.put('wo_switchyard', substation(), 806.2, 128, 90, foot=(13, 9), colour='#a9b0a4')
+    s.put('wo_foundry_bins', bunkers(3, 5.5, 6), 811.5, 113.5, 0, foot=(16.5, 6), colour='#b9a98c')
+    m = Mesh()
+    for x in (816, 870):                                        # the crane's rails
+        q = [(x - 0.35, 82), (x + 0.35, 82), (x + 0.35, 121), (x - 0.35, 121)]
+        m.quad('plain', *[(*p, plan.height(*p) + YARD + 0.09) for p in q], colour='#4a4038', role=NOCOL)
+    pipe_bridge(m, [(806, 137), (806, 152), (812, 168)], plan.height(806, 152) + 6.0, truss=False)
+    s.ground('wo_foundry_rails', m)
+    put(('hauler_red', 'cabin_white', 'wreck_van', 'cable_drum', 'cable_drum'), [(878, 100, 0), (880.5, 118, 90), (880, 140, 95), (846, 84, 10), (849, 84.5, 40)])
 
 
 # --- The Dry Flats ---------------------------------------------------------------------------
@@ -3216,15 +4112,219 @@ def overgrowth(world):
     """Weeds along the fences and walls of the port and Eastworks, and skips in their corners."""
     for k, line in enumerate(([(533.5, -613.2), (700, -613.2)], [(722, -613.2), (886, -613.2)], [(886, -584), (886, -432)], [(762, -585), (845, -585)],
                               [(735, -432), (885, -432)], [(534.8, -300), (534.8, -408), (770, -408)], [(775.2, -404), (775.2, -290)], [(710, -242), (884, -242)],
-                              [(710, -196), (788, -196)], [(645.6, -48), (645.6, 58)], [(645.6, 84), (645.6, 164)], [(670.8, -20), (670.8, -49), (779, -49), (779, 58)],
-                              [(671, -165), (671, -72), (779, -72), (779, -165), (696, -165)], [(885, -48), (885, 58), (802, 58)], [(802, 188), (802, 108)],
-                              [(885, 188), (885, 82), (862, 82)], [(802, -136), (802, -72), (885, -72)], [(558, 96), (558, 172)])):
-        weeds(world, line, 1.7 if k < 9 else 1.3, 200 + k)
-    for x, y, turn, name in ((640, 52, 90, 'skip_yellow'), (641, 66 + 20, 90, 'dumpster'), (623.4, -10, 90, 'dumpster'), (623.4, 26, 90, 'dumpster'), (676, 34, 90, 'skip_blue'),
-                             (774, -20, 90, 'skip_yellow'), (806, 40, 0, 'skip_blue'), (872, 112, 20, 'skip_yellow'), (566, 104, 90, 'dumpster'), (566, 152, 90, 'dumpster'),
-                             (806, -90, 90, 'skip_blue'), (706, 150, 10, 'skip_yellow'), (770, -470, 90, 'skip_yellow'), (724, -440, 0, 'skip_blue'), (770, 176, 90, 'dumpster'),
+                              [(710, -196), (788, -196)], [(633.6, -48), (633.6, 58)], [(636.6, 84), (636.6, 114)], [(671.8, -36), (671.8, -48.8), (732, -48.8)], [(778.6, -48), (778.6, 40)],
+                              [(671, -165), (671, -87), (779, -87), (779, -165), (696, -165)], [(802, 58), (802, 20)], [(802, 165), (802, 108)],
+                              [(885, 172), (885, 82), (862, 82)], [(802, -136), (802, -87)], [(850, -72), (885, -72)], [(558, 96), (558, 172)])):
+        weeds(world, line, 2.2 if k < 9 else 1.8, 200 + k)
+    for x, y, turn, name in ((628, 53, 90, 'skip_yellow'), (632, 95, 90, 'dumpster'), (623.4, -10, 90, 'dumpster'), (623.4, 26, 90, 'dumpster'), (689, 36, 90, 'skip_blue'),
+                             (774, -20, 90, 'skip_yellow'), (818, 30, 0, 'skip_blue'), (872, 112, 20, 'skip_yellow'), (566, 104, 90, 'dumpster'), (566, 152, 90, 'dumpster'),
+                             (806, -98, 90, 'skip_blue'), (706, 150, 10, 'skip_yellow'), (770, -470, 90, 'skip_yellow'), (735, -441, 90, 'skip_blue'), (763, 164, 90, 'dumpster'),
                              (545, -48.0, 0, 'dumpster'), (674, -90, 90, 'dumpster')):
         world.prop('wo_' + name, x, y, plan.height(x, y) + YARD, turn)
+
+
+def motel():
+    """The Desert Rose: nine rooms under one long porch, an office at the end with its
+    window to the road. The third room stands open and empty."""
+    m = Mesh()
+    w, d, h = 46, 7.5, 3.2
+    front, step, x0 = [], 4.4, 6.4
+    for k in range(9):
+        x = x0 + k * step
+        front += [(x + 0.4, x + 1.4, 0, 2.15, None if k == 2 else 'door', ('#d98f80', '#8fb5ac')[k % 2]) if k != 2 else (x + 0.4, x + 1.4, 0, 2.15, None),
+                  (x + 2.0, x + 3.8, 0.9, 2.1, ('home_curtain', 'home_lit', 'home_curtain', 'home')[k % 4])]
+    front += [(0.7, 1.8, 0, 2.3, 'door_glass'), (2.4, 5.6, 0.7, 2.4, 'shop')]
+    back = even(w, 9, 0.8, 1.7, 2.3, ['home'], margin=1)
+    shell(m, 'pl_stucco', w, d, -2, h, {'s': front, 'n': back, 'w': [(2, 5.4, 0.7, 2.4, 'shop')]}, colour='#f3dcc0', dirt=0.9, depth=0.14, pane=SOLID)
+    a, b = -w / 2 + x0 + 2 * step, -w / 2 + x0 + 3 * step       # the open room, solid all round it
+    for u0, u1 in ((-w / 2, a), (b, w / 2)):
+        core(m, u1 - u0, d, -1, h, at=((u0 + u1) / 2, 0))
+    for u, v in ((a, b), (b, a)):
+        s = 1 if u < v else -1
+        m.wall('pl_stucco', *(((u, d / 2), (u, -d / 2)) if s > 0 else ((u, -d / 2), (u, d / 2))), 0, h, colour='#c9b89a', grade=(0.6, 0.9))
+    m.wall('wo_steel', (a, d / 2 - 0.16), (b, d / 2 - 0.16), 0, h, colour='#b3a284', role=NOCOL, grade=(0.6, 0.9))
+    m.box('wo_wood', ((a + b) / 2, 0, -0.2), (b - a, d - 0.2, 0.23), colour='#8d7a66', faces='t')
+    m.box('wo_steel', ((a + b) / 2, 0, h - 0.1), (b - a, d, 0.05), colour='#8a7d68', role=NOCOL, faces='b')
+    m.box('wo_wood', (b - 1.2, 1.6, 0.03), (1.9, 2.1, 0.3), colour='#7d6a54')
+    m.box('plain', (b - 1.2, 1.6, 0.33), (1.8, 2.0, 0.22), 3, '#c9bfae', NOCOL)
+    m.box('wo_wood', (a + 0.6, 2.6, 0.03), (0.6, 1.4, 0.8), colour='#a08468')
+    m.box('plain', ((a + b) / 2, 0, h - 0.2), (0.4, 0.4, 0.1), colour='#fff0c8', role=NOCOL)
+    y = -d / 2
+    m.box('wo_concrete', (0, y - 1.0, -1), (w + 0.4, 2.0, 1.04), colour='#d8d2c6')
+    roof_sheet(m, (-w / 2 - 0.4, y - 2.1, 2.75), (w / 2 + 0.4, y - 2.1, 2.75), (w / 2 + 0.4, y + 0.1, 3.25), (-w / 2 - 0.4, y + 0.1, 3.25), '#c98f80', 0.12)
+    m.quad('plain', (-w / 2, y, 3.05), (w / 2, y, 3.05), (w / 2, y - 2.0, 2.6), (-w / 2, y - 2.0, 2.6), colour='#b0a48e', role=NOCOL)
+    roof_sheet(m, (w / 2 + 0.4, d / 2 + 0.4, h), (-w / 2 - 0.4, d / 2 + 0.4, h), (-w / 2 - 0.4, y, h + 0.5), (w / 2 + 0.4, y, h + 0.5), '#b9ada0')
+    m.box('wo_steel', (0, y - 0.02, h), (w + 0.4, 0.2, 1.0), colour='#e9cfae', role=NOCOL, faces='nsewt')
+    for u in np.linspace(-w / 2 + 0.2, w / 2 - 0.2, 11):
+        bar(m, (u, y - 1.9, 0), (u, y - 1.9, 2.8), 0.12, '#f0e8d6')
+    for k in range(9):                                          # a chair and a number by the doors, coolers behind
+        x = -w / 2 + x0 + k * step
+        sign(m, f'n{k % 8 + 1}', (x + 0.75, y), (x + 1.05, y), 2.25, out=0.03)
+        if k % 3 != 2:
+            m.box('plain', (x + 2.8, y - 0.6, 0.35), (0.5, 0.5, 0.06), colour='#8fb5ac', role=NOCOL)
+            m.box('plain', (x + 2.8, y - 0.36, 0.41), (0.5, 0.06, 0.5), colour='#8fb5ac', role=NOCOL)
+            for e in (-0.2, 0.2):
+                m.box('plain', (x + 2.8 + e, y - 0.6, 0.04), (0.05, 0.45, 0.32), colour='#d9d6cc', role=NOCOL)
+        m.box('wo_steel', (x + 2.9, d / 2 + 0.25, 0.9), (0.7, 0.45, 0.5), colour='#cfd0c8', role=NOCOL)
+    sign(m, 'motel', (-w / 2 + 0.4, y - 0.1), (-w / 2 + 5.9, y - 0.1), h + 0.15, height=1.1)
+    return m
+
+
+def last_gas():
+    """A filling station that ran dry: a board shop, a leaning canopy, two old pumps."""
+    m = Mesh()
+    front = [(1.0, 2.1, 0, 2.2, None), (3.0, 6.4, 0.8, 2.3, 'boarded'), (7.4, 9.4, 0.8, 2.3, 'boarded')]
+    w, d, h = 10.4, 6.4, 3.3
+    shell(m, 'pl_stucco', w, d, -1.6, h, {'s': front, 'e': [(1.5, 3.5, 0.9, 2.2, 'sash_dirty')], 'w': [(2.5, 4.5, 0.9, 2.2, 'boarded')]}, colour='#d9cfb4', depth=0.16, pane=SOLID)
+    m.box('wo_concrete', (0, 0, -1), (w - 0.1, d - 0.1, 1.03), colour='#9a9186', faces='t')
+    m.box('wo_steel', (0, -0.05, h), (w + 0.4, d + 0.5, 0.2), colour='#b08a78')
+    m.box('wo_steel', (0, -d / 2 - 0.05, h + 0.2), (w + 0.4, 0.25, 1.1), colour='#c98f80', role=NOCOL)
+    sign(m, 'lastgas', (-4.2, -d / 2 - 0.18), (4.2, -d / 2 - 0.18), h + 0.2, height=1.05, out=0.05)
+    for x, y, s, t, c in ((-1.2, 1.6, (4.2, 0.7, 1.0), 0, '#a98a68'), (3.6, 1.2, (0.9, 1.9, 1.7), 12, '#8f9594'), (2.2, -1.4, (0.8, 0.6, 0.4), 33, '#c9ad84')):
+        m.box('wo_wood', (x, y, 0.03), s, t, c)
+    roof_sheet(m, (-4.2, -11.4, 3.55), (4.2, -11.4, 3.3), (4.2, -d / 2, 3.35), (-4.2, -d / 2, 3.45), '#c9b8a4', 0.3)
+    m.quad('plain', (-4.2, -d / 2, 3.1), (4.2, -d / 2, 3.0), (4.2, -11.4, 2.98), (-4.2, -11.4, 3.2), colour='#8f8370', role=NOCOL)
+    for x, top in ((-3.6, 3.4), (3.6, 3.1)):
+        m.box('wo_steel', (x, -10.6, -0.6), (0.26, 0.26, top + 0.6), 0, '#d8cfbc')
+    m.box('wo_concrete', (0, -8.2, -0.5), (6, 1.2, 0.68), colour='#cfc6b6')
+    for x, c in ((-1.4, '#c98476'), (1.4, '#d8cfbc')):
+        m.box('wo_steel', (x, -8.2, 0.18), (0.62, 0.5, 1.35), colour=c)
+        m.box('plain', (x, -8.2, 1.53), (0.5, 0.42, 0.42), colour='#e6e0cc', role=NOCOL)
+        m.tube('plain', [(x + 0.36, -8.2, 1.2), (x + 0.62, -8.2, 0.7), (x + 0.4, -8.2, 0.35)], 0.03, 4, '#26282a', caps=False)
+    return m
+
+
+def wire_fence(m, points, high=1.25, every=5.0, seed=1):
+    """Posts and two wires along a country road; here and there one leans."""
+    r = np.random.default_rng(seed)
+    line = LineString(points)
+    n = int(line.length // every)
+    top = []
+    for k in range(n + 1):
+        p = line.interpolate(k / n, normalized=True)
+        z, dx, dy = plan.height(p.x, p.y), *(r.normal(0, 0.10, 2) if r.random() > 0.12 else r.normal(0, 0.45, 2))
+        top.append((np.array((p.x, p.y, z)), np.array((p.x + dx, p.y + dy, z + high))))
+        m.tube('wo_wood', [(p.x, p.y, z - 0.3), top[-1][1]], 0.065, 4, '#a08a72', NOCOL, caps=False)
+    for (a, b), (c, e) in zip(top, top[1:]):
+        for t in (0.5, 0.92):
+            m.tube('plain', [a + (b - a) * t, c + (e - c) * t], 0.014, 3, '#8a8278', NOCOL, caps=False)
+
+
+def verge(road, start, stop, out):
+    """Points along a stretch of a named road (shares of its length), `out` metres to its left."""
+    line = LineString(plan.curve(next(q['points'] for q in plan.ROADS if q['name'] == road), 6.0)[:, :2])
+    points = []
+    for t in np.linspace(start, stop, max(2, round(line.length * (stop - start) / 12))):
+        a, b, c = (np.array(line.interpolate(v, normalized=True).coords[0]) for v in (t, max(0, t - 0.004), min(1, t + 0.004)))
+        d = (c - b) / np.linalg.norm(c - b)
+        points.append(tuple(a + np.array((-d[1], d[0])) * out))
+    return points
+
+
+def shade_hangar():
+    """An open tin roof for two planes, with drums and a crate of parts."""
+    m = lean_to(24, 10, 4.6, 7, back=True, wall='#c4c9bd', roof='#c9b8a4')
+    m.quad('wo_concrete', (-12, -5, 0.03), (12, -5, 0.03), (12, 5, 0.03), (-12, 5, 0.03), colour='#c4beb2', role=NOCOL)
+    return m
+
+
+def roadside(world):
+    """The motel at the edge of town, the dry filling station, wire fences and what
+    people left beside Dust Road."""
+    def put(spots):
+        for name, x, y, t in spots:
+            world.prop('wo_' + name, x, y, plan.height(x, y) + 0.17, t)
+    s = Site(world, 'Dry Flats/Desert Rose Motel')
+    x, y = 558, 268
+    m = Mesh()
+    dirt(m, box(532, 240, 566, 297), '#d8c8b0', 5, lift=0.18)
+    apron(m, box(543.5, 246.5, 552, 292), '#8d8b86', 6, lift=0.02)      # tired asphalt with a bay for each room
+    for k in range(10):
+        bay = LineString([(548.6, 249.2 + k * 4.4), (551.6, 249.2 + k * 4.4)]).buffer(0.06, cap_style='flat')
+        m.poly('plain', bay, lambda x, y: plan.height(x, y) + YARD + 0.05, '#e3dfd2', role=NOCOL)
+    bed(world, m, 540.2, 249, 542.2, 262, 61)
+    bed(world, m, 540.2, 268, 542.2, 284, 62)
+    s.ground('wo_motel_ground', m)
+    for v, k in ((252, 0), (259.5, 1), (271, 2), (281, 0)):
+        world.prop(f'wo_cactus{k}', 541.2, v, plan.height(541.2, v) + YARD + 0.15, v * 7)
+    for k, v in enumerate((255, 262.5, 271)):                   # the picnic corner under parasols
+        world.place('wo_parasol', (535.6, v, plan.height(535.6, v) + 0.17), 15 * k, s.group)
+    s.put('wo_motel', motel(), x, y, 270, z=front_height(x, y, 270, 46, 9) + 0.02, foot=(46, 7.5), colour='#d9a08c', light=lamp('#ffd2a0', 1.3, 12, (-14, -6, 3)))
+    s.put('wo_motel_sign', pylon('motel', '#8fb5ac', 6.5, 6.5), 536, 291, 90, lift=0.1)
+    put([('car1', 549.6, 286.6, 178), ('van', 549.2, 273.4, 2), ('car3', 549.7, 260.2, 181), ('car5', 549.5, 251.4, 3), ('wreck_hood', 569, 252, 95), ('dumpster', 566, 293, 90), ('pallets', 565, 246, 10), ('skip_blue', 540, 243, 20)])
+    world.markers['motel'] = (549, 288, plan.height(549, 288) + 0.3, 90)
+
+    s = Site(world, 'Dry Flats/Last Chance Gas')
+    x, y, t = 738, 446, -6
+    m = Mesh()
+    dirt(m, affinity.translate(affinity.rotate(box(-15, -21, 15, 9), t, origin=(0, 0)), x, y), '#d8c8b0', 5, lift=0.18)
+    s.ground('wo_gas_ground', m)
+    s.put('wo_last_gas', last_gas(), x, y, t, z=front_height(x, y, t, 10, 20) + 0.05, foot=(10.4, 6.4), colour='#b9a48c')
+    put([('wreck_burnt', 726, 445, 60), ('wreck_blocks', 750, 440, 100), ('tyres', 731, 449, 0), ('drum_rust', 744.8, 443, 0), ('drum_rust', 745.6, 443.6, 0), ('dead_tree', 754, 449, 0)])
+    world.markers['last_gas'] = (736, 434, plan.height(736, 434) + 0.3, 0)
+
+    s = Site(world, 'Dry Flats/Dust Road')
+    m = Mesh()
+    lines = [verge('Dust Road', a, b, out) for a, b, out in ((0.03, 0.22, 7.5), (0.26, 0.36, 8), (0.44, 0.52, -7), (0.56, 0.78, 8), (0.82, 0.97, 8), (0.05, 0.13, -7.5))]
+    lines += [verge('Trailer Track', a, b, out) for a, b, out in ((0.12, 0.42, -7), (0.5, 0.72, 7))] + [verge('Airfield Track', 0.2, 0.75, -7)]
+    for k, points in enumerate(lines + [[(600, 226), (700, 226), (704, 274)]]):
+        wire_fence(m, points, seed=k)
+    s.ground('wo_wire_fences', m)
+    s.put('wo_dust_billboard', pylon('brewery', '#a98a68', 11, 3.4), 566, 405, 40, lift=0)
+    s.put('wo_dust_billboard2', pylon('storage', '#a98a68', 11, 3.4), 908, 306, 285, lift=0)
+    put([('wreck_van', 640, 243, 40), ('wreck_burnt', 664, 252, 110), ('tyres', 646, 246, 0), ('cable_drum', 668, 246, 30), ('open_brown', 690, 236, 10), ('skip_yellow', 652, 236, 80),
+         ('crates', 684, 241, 0), ('drum_rust', 656, 246, 0), ('wreck_saloon', 678, 256, 5), ('tote', 684, 233, 0)])
+    # the water tower's foot: pump house, trough, a mesh fence with a hole in it
+    s = Site(world, 'Dry Flats/Old farm')
+    m = Mesh()
+    flat = lambda x, y: plan.height(x, y)
+    fence(m, [(861, 372), (861, 357), (876, 357), (876, 373), (861, 373)], flat, 1.8, barbed=False, gaps=[box(867, 355, 869, 359)], colour='#d9c4b0')
+    z = plan.height(872, 369)
+    hut = Mesh()
+    shed(hut, 3.4, 2.8, 2.4, 0.7, '#b9c0b0', '#c49684', {'s': [(1.1, 2.1, 0, 2.0, 'door_wood')]}, plinth=0.3, sink=-0.8, over=0.25)
+    m.add(hut, (872.8, 369.6, z + 0.1), 200)
+    m.tube('wo_steel', [(871.4, 368.4, z + 0.5), (868, 364.4, z + 0.5), (868, 364, z + 1.6)], 0.14, 6, '#b9a799')
+    dirt(m, box(858, 354, 879, 376), '#d8c8b0', 4, lift=0.12)
+    s.ground('wo_tower_foot', m)
+
+    s = Site(world, 'Dry Flats/Hollow Creek Airfield')
+    x0, y0, *_, turn = plan.LOTS['airstrip']
+
+    def at(u, v):
+        return tuple(np.array((x0, y0)) + rot2(turn) @ (u, v))
+    s.put('wo_shade_hangar', shade_hangar(), *at(-96, 20), turn, foot=(24, 10), colour='#b9b7a4', lift=0.18)
+    s.put('wo_light_plane_red', light_plane('#efe6cf', '#c98a2c'), *at(-101, 18), turn - 92, lift=0.22)
+    s.put('wo_avgas', flat_tank(6, 1.1, '#e6e2d6', 0.7), *at(-41, 24), turn, foot=(6, 2.2), colour='#c9c6b8', lift=0.18)
+    m = Mesh()                                                  # benches, a grill and edge lamps by the hut
+    for k, u in enumerate(np.arange(-170, 171, 20)):
+        p = at(u, 6.4)
+        z = plan.height(*p) + 0.2
+        m.box('plain', (*p, z), (0.12, 0.12, 0.35), turn, '#8a8c8a', NOCOL)
+        m.box('plain', (*p, z + 0.35), (0.2, 0.2, 0.16), turn, '#ffe9a8', NOCOL)
+    for u, v in ((-31, 15.6), (-37, 15.6)):
+        p = at(u, v)
+        z = plan.height(*p) + 0.18
+        m.box('wo_wood', (*p, z + 0.42), (2.2, 0.45, 0.07), turn, '#b58f68', NOCOL)
+        for e in (-0.8, 0.8):
+            m.box('wo_wood', (*at(u + e, v), z), (0.1, 0.4, 0.42), turn, '#8d7358', NOCOL)
+    wire_fence(m, [at(-185, 28), at(-112, 28)], seed=20)
+    wire_fence(m, [at(20, 28), at(186, 28), at(186, -26)], seed=21)
+    s.ground('wo_airfield_bits', m)
+    for name, u, v, t in (('van', -48, 14, 95), ('cabin_white', -20, 22, turn), ('crates', -84, 17, 0), ('cable_drum', -80, 22, 0), ('tote', -45, 21, 0), ('tyres', -72, 11, 0),
+                          ('wreck_burnt', 60, 24, 140), ('box20_grey', -112, 20, 80), ('pallets', -76, 26, 0), ('crates', -73.5, 24, 30)):
+        p = at(u, v)
+        world.prop('wo_' + name, *p, plan.height(*p) + 0.17, t)
+    # junk and small gardens between the homes on Cactus Row
+    put([('van', 675, 346, 5), ('tote', 698, 362, 0), ('cable_drum', 734, 327, 50), ('timber', 803, 356, 85), ('wreck_saloon', 812, 367, 30), ('skip_yellow', 815, 336, 80),
+         ('cactus0', 673, 352.5, 0), ('cactus1', 760, 366, 0), ('cactus2', 796, 366, 0), ('dead_tree', 716, 372, 0), ('dead_tree', 803, 326, 0), ('tyres', 687, 340.8, 0), ('crates', 779, 340.6, 0)])
+
+
+def night(world):
+    """Light where people meet after dark, and pools of it where they would rather not be seen."""
+    floods(world, 'Port/Quay', [(702, -661.3, 4.6), (614, -661.3, 4.6), (797, -661.3, 4.6), (640, -686, 4.6), (760, -686, 4.6)], '#ffe2b0')
+    floods(world, 'Port/Freight', [(662.5, -558, 4.6), (741, -531, 4.6), (742, -486.5, 4.6), (788, -513, 4.6), (606, -568.5, 4.2)], '#ffe2b0')
+    floods(world, 'Eastworks', [(587, -13, 4.6), (587, 13, 4.6), (561, -23, 4.6), (587, 39, 4.6), (642.5, -66, 4.2), (690, 40, 4.2), (770, 66, 4.2), (812, 140, 4.2)])
+    floods(world, 'Dry Flats', [(543, 266, 4.2), (612, 378, 4.2), (700, 351.6, 4.2), (765, 351.6, 4.2)])
 
 
 def flats(world):
@@ -3246,7 +4346,7 @@ def flats(world):
     world.markers['bar'] = (634, 376, plan.height(634, 376) + 0.3, 180)
 
     s = Site(world, 'Dry Flats/Old farm')
-    s.put('wo_farm_water_tower', water_tower(), 846, 352, 10, foot=Point(0, 0).buffer(5, 4), colour='#b9a799', lift=0)
+    s.put('wo_farm_water_tower', water_tower(), 868, 364, 10, foot=Point(0, 0).buffer(5, 4), colour='#b9a799', lift=0)
     zf = max(plan.height(610 + a, 478 + b) for a in (-5, 5) for b in (-5, 5))
     s.put('wo_farmhouse', farmhouse(), 610, 478, 14, z=zf - 0.15, foot=(10.5, 8.5), colour='#a39a88')
     zb = max(plan.height(640 + a, 492 + b) for a in (-4, 4) for b in (-7, 7))
@@ -3270,7 +4370,8 @@ def flats(world):
 
     # open country: scrub, rocks and the odd wreck, off roads and lots
     wild = plan.DISTRICTS['Dry Flats'].union(box(530, 222, 712, 300)).intersection(box(531, 222, 940, 690))
-    keep = shapely.union_all([plan.taken(), box(708, 212, 862, 284), lot, Point(610, 478).buffer(11), Point(640, 492).buffer(12), Point(846, 352).buffer(7)])
+    keep = shapely.union_all([plan.taken(), box(708, 212, 862, 284), lot, Point(610, 478).buffer(11), Point(640, 492).buffer(12), box(858, 354, 879, 376),
+                              box(530, 238, 570, 299), box(721, 424, 757, 457)])
     scatter(world, ['wo_scrub0', 'wo_scrub1', 'wo_scrub1', 'wo_weeds0', 'wo_weeds1'], wild, 1050, 91, keep, lift=0.0, scale=(0.7, 1.6))
     scatter(world, ['wo_rock0', 'wo_rock1', 'wo_rock2'], wild, 120, 92, keep.buffer(2), lift=-0.1, scale=(0.4, 2.2))
     scatter(world, ['wo_cactus0', 'wo_cactus1', 'wo_cactus2'], wild, 130, 94, keep.buffer(2), lift=0.0, scale=(0.7, 1.25))
@@ -3282,6 +4383,14 @@ def build(world):
     make_props(world)
     port_quay(world)
     port_yards(world)
+    port_life(world)
     eastworks(world)
+    back_streets(world)
     overgrowth(world)
     flats(world)
+    roadside(world)
+    night(world)
+    world.cameras.update({
+        'port_lane': ('620 -659 =4.9 760 -659 =7', 18), 'port_quay': ('585 -690 =5.1 700 -692 =9', 16), 'port_gate': ('714 -600 =5.2 714 -660 =8', 9),
+        'port_air': ('650 -340 +80 670 -480 +4', 9), 'forge_street': ('655 30 +1.7 600 130 +8', 16), 'third_street': ('655 -66 +1.7 590 -80 +4', 10),
+        'motel': ('540 245 +1.7 554 275 +2', 18), 'cactus_row': ('690 346.5 +1.7 740 348 +2', 9), 'dry_well': ('640 390 +1.7 634 366 +3', 19)})

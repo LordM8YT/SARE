@@ -20,9 +20,11 @@ import random
 
 import numpy as np
 import shapely
+import shapely.affinity
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from shapely.geometry import LineString, Point, Polygon, box
 
+import places_tex  # noqa: F401: registers the clay roof tiles
 import plan
 from kit import COL, NOCOL, PREFIX, Mesh, World, cloud, image, material, noise, rgb
 
@@ -170,15 +172,21 @@ def _hex(c, k=1.0):
 
 
 def _pane(w, h, rng, warm=False):
-    """One sheet of glass: a sky gradient, a slanting reflection, a dim room."""
+    """One sheet of glass: the sky above, the houses opposite below, a slanting
+    gleam. Rooms with a lamp on are warm instead."""
     t = np.linspace(0, 1, h)[:, None, None]
-    top, low = np.array([0.56, 0.65, 0.70]), np.array([0.17, 0.20, 0.22])
+    top, low = np.array([0.66, 0.76, 0.82]), np.array([0.31, 0.40, 0.46])
     if warm:
-        top, low = np.array([0.74, 0.68, 0.56]), np.array([0.48, 0.37, 0.25])
+        top, low = np.array([0.84, 0.77, 0.64]), np.array([0.62, 0.53, 0.42])
     a = np.broadcast_to(top * (1 - t) + low * t, (h, w, 3)).copy()
+    if not warm:                                        # roofs of the other side of the street
+        edge = h * rng.uniform(0.52, 0.72)
+        for k in range(3):
+            x0, up = int(w * (k + rng.uniform(-0.2, 0.2)) / 3), int(edge + h * rng.uniform(-0.10, 0.10))
+            a[up:, max(0, x0):] = a[up:, max(0, x0):] * 0.45 + np.array([0.52, 0.47, 0.41]) * rng.uniform(0.40, 0.56)
     x = np.arange(w)[None] + np.arange(h)[:, None] * 0.55
-    a[((x + rng.random() * w) % (w * 1.3)) < w * 0.32] *= 1.16
-    return Image.fromarray((np.clip(a * rng.uniform(0.82, 1.1), 0, 1) * 255).astype(np.uint8))
+    a[((x + rng.random() * w) % (w * 1.3)) < w * 0.32] *= 1.14
+    return Image.fromarray((np.clip(a * rng.uniform(0.86, 1.08), 0, 1) * 255).astype(np.uint8))
 
 
 WINDOWS = {'sash': 0, 'casement': 1, 'steel': 2, 'office': 3, 'blinds': 4, 'deco': 5, 'french': 6, 'bath': 7}
@@ -236,111 +244,107 @@ SHOPS = ['clothes', 'books', 'cafe', 'electronics', 'grocery', 'bar', 'salon', '
 
 
 def shops():
-    """16 shop windows: what you see through the glass from the pavement."""
+    """The back walls of 16 kinds of shop, lit from above. `shopfront` stands
+    them at the end of a real little room behind the glass."""
     s = 512
     out = Image.new('RGB', (4 * s, 4 * s))
-    bright = ['#d9583b', '#e8b23a', '#3f8f8a', '#f0e6d0', '#5b7fb5', '#c66f8d', '#7a9b4e', '#a8542f', '#efc9a0']
+    bright = ['#e2603f', '#f0bb40', '#46a09a', '#f6ecd6', '#6a90c8', '#d67c9a', '#8bae5a', '#bd6238', '#f3cfa6']
+    paint = {'clothes': '#efe0cb', 'books': '#8f4a34', 'cafe': '#d9a36c', 'electronics': '#5f8296', 'grocery': '#f2ead6', 'bar': '#8a4636',
+             'salon': '#e9b9a4', 'lobby': '#e2c79c', 'gallery': '#f4efe4', 'flowers': '#a9c4a0', 'diner': '#5fa39a', 'empty': '#d8c8a8',
+             'gym': '#d3d4ce', 'records': '#e0a645', 'office': '#e6ddca', 'shutter': '#9aa09c'}
     for i, kind in enumerate(SHOPS):
         rng = random.Random(400 + i)
-        warm = {'lobby': 1.25, 'gallery': 1.2, 'bar': 0.7, 'gym': 1.05, 'office': 1.05}.get(kind, 0.95)
-        t = np.linspace(0, 1, s)[:, None, None]
-        back = (np.array([0.62, 0.47, 0.31]) * (1 - t) + np.array([0.33, 0.24, 0.17]) * t) * warm
-        img = Image.fromarray((np.clip(np.broadcast_to(back, (s, s, 3)), 0, 1) * 255).astype(np.uint8))
+        y, x = np.mgrid[0:s, 0:s] / s                               # pools of light under four ceiling spots
+        pool = sum(np.exp(-(((x - (k + 0.5) / 4) / 0.10) ** 2 + ((y - 0.10) / 0.42) ** 2)) for k in range(4))
+        base = np.array(_hex(paint[kind])) / 255
+        a = base * (0.80 + 0.34 * np.clip(pool, 0, 1.2) - 0.14 * y)[..., None] * np.array([1.04, 1.0, 0.94])
+        img = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8))
         d = ImageDraw.Draw(img)
-        d.polygon([(0, s), (s, s), (s * 0.86, s * 0.74), (s * 0.14, s * 0.74)], fill=_hex('#8a6a48', warm))   # floor
-        d.polygon([(0, 0), (s, 0), (s * 0.86, s * 0.12), (s * 0.14, s * 0.12)], fill=_hex('#c9b28c', warm))   # ceiling
-        for k in range(4):                                                                              # lamps
-            x = s * (0.2 + 0.2 * k)
-            d.line([x, 0, x, s * 0.17], fill=(40, 34, 30), width=3)
-            d.ellipse([x - 17, s * 0.15, x + 17, s * 0.15 + 28], fill=(255, 232, 178))
 
-        def shelf(y0, y1, x0=0.16, x1=0.84, kinds=bright, wide=(8, 22)):
-            d.rectangle([x0 * s, y0 * s, x1 * s, y1 * s], fill=(72, 50, 36))
+        def shelf(y0, y1, x0=0.06, x1=0.94, kinds=bright, wide=(10, 26), wood='#8a6444'):
+            d.rectangle([x0 * s, y0 * s, x1 * s, y1 * s], fill=_hex(wood, 0.80))
             x = x0 * s + 5
             while x < x1 * s - 22:
                 w = rng.randint(*wide)
-                h = rng.uniform(0.55, 0.92) * (y1 - y0) * s
-                d.rectangle([x, y1 * s - h, x + w - 2, y1 * s - 4], fill=_hex(rng.choice(kinds), rng.uniform(0.6, 0.95)))
+                h = rng.uniform(0.55, 0.90) * (y1 - y0) * s
+                c = _hex(rng.choice(kinds), rng.uniform(0.80, 1.08))
+                d.rectangle([x, y1 * s - h, x + w - 2, y1 * s - 4], fill=c)
+                d.rectangle([x, y1 * s - h, x + w - 2, y1 * s - h + 4], fill=tuple(min(255, int(v * 1.25)) for v in c))
                 x += w
+            d.rectangle([x0 * s, y1 * s - 5, x1 * s, y1 * s + 3], fill=_hex(wood, 1.35))
         if kind in ('books', 'grocery', 'records', 'electronics'):
-            for k in range(4):
-                shelf(0.20 + 0.135 * k, 0.32 + 0.135 * k, wide=(5, 13) if kind == 'books' else (12, 34))
-            for k in range(5):                                      # a table in the window
-                x = s * (0.06 + 0.185 * k)
-                d.rectangle([x, s * 0.80, x + s * 0.15, s * 0.97], fill=_hex(rng.choice(bright), 0.85))
-                d.rectangle([x, s * 0.80, x + s * 0.15, s * 0.82], fill=(240, 232, 214))
+            wide = {'books': (6, 14), 'records': (30, 34)}.get(kind, (14, 36))
+            for k in range(5):
+                shelf(0.16 + 0.155 * k, 0.295 + 0.155 * k, wide=wide)
         elif kind in ('cafe', 'bar', 'diner'):
-            shelf(0.22, 0.34, kinds=['#e8e0d0', '#b98d5a', '#7d9b7a', '#d9a24a'])
-            shelf(0.37, 0.49, kinds=['#7a4a2c', '#3f7a5a', '#c9a24a', '#a83f2f'])
-            d.rectangle([s * 0.14, s * 0.60, s * 0.86, s * 0.78], fill=_hex('#5e3d28'))
-            d.rectangle([s * 0.12, s * 0.58, s * 0.88, s * 0.61], fill=_hex('#e6dac2'))
-            for k in range(4):                                      # tables and people
-                x = s * (0.10 + 0.24 * k)
-                d.ellipse([x + 14, s * 0.60, x + 46, s * 0.60 + 36], fill=_hex('#c99b77', rng.uniform(0.45, 0.9)))
-                d.rounded_rectangle([x + 4, s * 0.67, x + 58, s * 0.90], 16, fill=_hex(rng.choice(bright), 0.62))
-                d.rectangle([x - 18, s * 0.86, x + 84, s * 0.885], fill=(226, 212, 184))
-                d.rectangle([x + 28, s * 0.885, x + 38, s], fill=(50, 42, 38))
+            d.rectangle([s * 0.05, s * 0.12, s * 0.40, s * 0.46], fill=(38, 44, 42), outline=_hex('#b98d5a'), width=6)   # the menu
+            for k in range(7):
+                d.line([s * 0.09, s * (0.17 + 0.04 * k), s * rng.uniform(0.22, 0.30), s * (0.17 + 0.04 * k)], fill=(236, 230, 214), width=4)
+                d.line([s * 0.33, s * (0.17 + 0.04 * k), s * 0.37, s * (0.17 + 0.04 * k)], fill=(240, 196, 90), width=4)
+            shelf(0.14, 0.27, 0.46, 0.95, ['#f4ecdc', '#c99d66', '#8cb08a', '#e8b050'])
+            shelf(0.33, 0.46, 0.46, 0.95, ['#8f5a36', '#4d906c', '#dcb450', '#bf4c38', '#f4ecdc'])
+            for k in range(14):                                     # tiles behind the counter
+                d.rectangle([s * (0.03 + k * 0.068), s * 0.50, s * (0.092 + k * 0.068), s * 0.60], fill=_hex('#eee6d4', rng.uniform(0.86, 1.04)))
+            d.rectangle([0, s * 0.62, s, s * 0.90], fill=_hex(('#7c5236', '#5b7f78', '#a85038')[i % 3]))
+            d.rectangle([0, s * 0.60, s, s * 0.64], fill=_hex('#f0e4cc'))
+            for k in range(3):                                      # who works here
+                x = s * (0.16 + 0.32 * k)
+                d.ellipse([x + 14, s * 0.42, x + 46, s * 0.42 + 38], fill=_hex(('#d9ab84', '#8a5c3e', '#c08a64')[k]))
+                d.rounded_rectangle([x, s * 0.495, x + 60, s * 0.61], 14, fill=_hex(('#f2ead8', '#3d6f6a', '#d9583b')[k]))
         elif kind == 'clothes':
-            for k in range(9):
-                x = s * (0.17 + 0.075 * k)
-                d.polygon([(x, s * 0.34), (x + 30, s * 0.34), (x + 36, s * 0.60), (x - 6, s * 0.60)],
-                          fill=_hex(rng.choice(bright), 0.75))
-            for k, x in enumerate((0.16, 0.42, 0.70)):              # mannequins
-                x, c = x * s, _hex(bright[(k * 2) % 9], 0.95)
-                d.ellipse([x + 22, s * 0.31, x + 52, s * 0.31 + 40], fill=(236, 224, 204))
-                d.polygon([(x, s * 0.42), (x + 74, s * 0.42), (x + 64, s * 0.62), (x + 82, s * 0.80), (x - 8, s * 0.80),
-                           (x + 10, s * 0.62)], fill=c)
-                d.rectangle([x + 16, s * 0.80, x + 28, s * 0.95], fill=(236, 224, 204))
-                d.rectangle([x + 44, s * 0.80, x + 56, s * 0.95], fill=(236, 224, 204))
-            d.rectangle([0, s * 0.95, s, s], fill=(232, 222, 204))
+            for y in (0.16, 0.54):
+                d.rectangle([s * 0.05, s * y, s * 0.95, s * y + 6], fill=(150, 116, 76))
+                for k in range(15):
+                    x = s * (0.055 + 0.059 * k)
+                    d.polygon([(x + 4, s * y + 8), (x + 22, s * y + 8), (x + 27, s * (y + rng.uniform(0.22, 0.30))), (x, s * (y + 0.26))],
+                              fill=_hex(bright[(k // 3 + int(y * 10)) % 9], rng.uniform(0.84, 1.05)))
         elif kind == 'salon':
             for k in range(3):
-                x = s * (0.18 + 0.24 * k)
-                d.ellipse([x, s * 0.24, x + 84, s * 0.24 + 116], fill=(240, 226, 196))
-                d.ellipse([x + 8, s * 0.24 + 8, x + 76, s * 0.24 + 108], fill=(140, 166, 172))
-                d.rounded_rectangle([x + 8, s * 0.58, x + 76, s * 0.80], 14, fill=(150, 44, 38))
-                d.rectangle([x + 36, s * 0.80, x + 46, s * 0.93], fill=(190, 190, 190))
+                x = s * (0.10 + 0.30 * k)
+                d.rounded_rectangle([x, s * 0.16, x + 106, s * 0.60], 40, fill=(250, 238, 212))
+                d.rounded_rectangle([x + 9, s * 0.18, x + 97, s * 0.58], 34, fill=(172, 200, 206))
+                d.rectangle([x - 6, s * 0.66, x + 112, s * 0.71], fill=(250, 246, 236))
+                for j in range(5):
+                    d.rectangle([x + 6 + 20 * j, s * 0.61, x + 16 + 20 * j, s * 0.66], fill=_hex(bright[(j + k) % 9]))
         elif kind in ('lobby', 'office'):
-            d.rectangle([s * 0.30, s * 0.22, s * 0.70, s * 0.56], fill=_hex('#8d6b45' if kind == 'lobby' else '#c9d0cc'))
-            d.rectangle([s * 0.34, s * 0.60, s * 0.66, s * 0.76], fill=_hex('#e9e2d2'))
-            for x in (0.08, 0.82):
-                d.ellipse([x * s, s * 0.46, x * s + 58, s * 0.74], fill=(72, 104, 56))
-                d.rectangle([x * s + 14, s * 0.72, x * s + 44, s * 0.86], fill=(222, 212, 196))
+            for k in range(12):                                     # panelled wall
+                d.rectangle([k * s / 12 + 3, s * 0.10, (k + 1) * s / 12 - 3, s * 0.92], fill=_hex('#b98856' if kind == 'lobby' else '#d8d4c6', rng.uniform(0.94, 1.06)))
+            d.ellipse([s * 0.41, s * 0.24, s * 0.59, s * 0.42], outline=(250, 236, 200), width=10)
+            d.rectangle([s * 0.24, s * 0.60, s * 0.76, s * 0.88], fill=_hex('#f2ead8'))
+            d.rectangle([s * 0.22, s * 0.58, s * 0.78, s * 0.62], fill=_hex('#5a4a3a'))
         elif kind == 'gallery':
-            d.rectangle([s * 0.14, s * 0.12, s * 0.86, s * 0.74], fill=(236, 230, 218))
             for k in range(3):
-                x = s * (0.19 + 0.22 * k)
-                d.rectangle([x, s * 0.26, x + s * 0.17, s * 0.54], fill=_hex(bright[k + 1], 0.9))
-                d.ellipse([x + 16, s * 0.32, x + 62, s * 0.46], fill=_hex(bright[k + 4], 0.9))
+                x = s * (0.06 + 0.31 * k)
+                d.rectangle([x - 5, s * 0.22 - 5, x + s * 0.25 + 5, s * 0.66 + 5], fill=(60, 52, 44))
+                d.rectangle([x, s * 0.22, x + s * 0.25, s * 0.66], fill=_hex(bright[k + 1]))
+                d.ellipse([x + 16, s * 0.28, x + 88, s * 0.46], fill=_hex(bright[k + 4]))
+                d.polygon([(x, s * 0.66), (x + 60, s * 0.45), (x + s * 0.25, s * 0.66)], fill=_hex(bright[(k * 5 + 3) % 9]))
         elif kind == 'flowers':
-            for k in range(130):
-                x, y = rng.uniform(0, s), s * rng.uniform(0.42, 0.95)
-                e = rng.uniform(8, 20)
+            for y in (0.40, 0.62, 0.84):
+                d.rectangle([0, s * y, s, s * y + 8], fill=(134, 98, 66))
+            for k in range(420):
+                row = rng.randrange(3)
+                x, y = rng.uniform(0, s), s * (0.38 + 0.22 * row - abs(rng.gauss(0, 0.07)))
+                e = rng.uniform(6, 15)
                 d.ellipse([x - e, y - e, x + e, y + e],
-                          fill=_hex(rng.choice(['#4e7a3c', '#6d9a4a', '#d9587a', '#f0c23f', '#f4ead8', '#e07a3a']), 0.92))
+                          fill=_hex(rng.choice(['#5f9048', '#7fb058', '#e8668a', '#f8cf4c', '#fbf2e2', '#f0894a', '#b07ac8']), rng.uniform(0.85, 1.05)))
         elif kind == 'gym':
-            for k in range(4):
-                x = s * (0.12 + 0.21 * k)
-                d.rectangle([x, s * 0.50, x + 12, s * 0.84], fill=(40, 42, 46))
-                d.rectangle([x, s * 0.80, x + 76, s * 0.86], fill=(60, 62, 68))
-                d.rectangle([x - 4, s * 0.46, x + 34, s * 0.52], fill=(214, 74, 48))
+            d.rectangle([s * 0.04, s * 0.16, s * 0.96, s * 0.56], fill=(176, 198, 204))
+            for k in range(1, 5):
+                d.rectangle([s * 0.184 * k + 14, s * 0.16, s * 0.184 * k + 18, s * 0.56], fill=(236, 238, 234))
+            for y in (0.68, 0.80):
+                d.rectangle([s * 0.08, s * y, s * 0.92, s * y + 8], fill=(52, 54, 58))
+                for k in range(11):
+                    d.ellipse([s * (0.09 + 0.075 * k), s * y - 24, s * (0.09 + 0.075 * k) + 30, s * y + 4], fill=_hex(bright[k % 3], 0.95))
         elif kind == 'empty':
-            img.paste(_hex('#b9a88a'), [0, 0, s, s])
             for k in range(6):
-                d.rectangle([k * s / 6 + 2, 0, (k + 1) * s / 6, s], fill=_hex('#c4b496', rng.uniform(0.84, 1.05)))
-            d.rectangle([s * 0.3, s * 0.36, s * 0.7, s * 0.60], fill=(246, 240, 226))
-            d.text((s * 0.5, s * 0.48), 'FOR LEASE', font=font('LiberationSans-Bold', 32), fill=(180, 40, 32), anchor='mm')
-        if kind == 'shutter':
+                d.rectangle([k * s / 6 + 2, 0, (k + 1) * s / 6, s], fill=_hex('#d4c4a4', rng.uniform(0.90, 1.05)))
+            d.rectangle([s * 0.3, s * 0.36, s * 0.7, s * 0.60], fill=(250, 245, 232))
+            d.text((s * 0.5, s * 0.48), 'FOR LEASE', font=font('LiberationSans-Bold', 32), fill=(190, 48, 38), anchor='mm')
+        elif kind == 'shutter':
             for y in range(0, s, 20):
                 d.rectangle([0, y, s, y + 20], fill=_hex('#9aa09c', 0.92))
                 d.rectangle([0, y, s, y + 5], fill=_hex('#5f6563'))
-        else:                                                       # the street in the glass
-            a = _array(img)
-            y, x = np.mgrid[0:s, 0:s]
-            band = (((x + y * 0.5 + rng.random() * s) % (s * 0.9)) < s * 0.20)[..., None] * 0.13
-            sky = np.clip(0.26 - y / s * 0.5, 0, 1)[..., None]
-            a = a * (1 - band - sky) + np.array([0.66, 0.80, 0.90]) * (band + sky)
-            img = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8))
         out.paste(img, (i % 4 * s, i // 4 * s))
     return _array(out.resize((1024, 1024), Image.LANCZOS))
 
@@ -364,7 +368,7 @@ def doors():
     for name, c in (('glass', '#262c30'), ('oak', '#8a5a34'), ('brass', '#b08a44')):
         x, y, w, h = at(name)
         d.rectangle([x, y, x + w, y + h], fill=_hex(c))
-        img.paste(_pane(w - 32, h - 66, rng, warm=True).point(lambda v: int(v * 0.62)), (x + 16, y + 16))
+        img.paste(_pane(w - 32, h - 66, rng, warm=True).point(lambda v: int(v * 0.80)), (x + 16, y + 16))
         d.rectangle([x + 16, y + 16, x + w - 16, y + 60], fill=(128, 150, 160))
         d.rectangle([x + w - 30, y + 96, x + w - 24, y + 178], fill=(214, 206, 188))
         d.rectangle([x, y, x + w, y + 5], fill=_hex(c, 0.5))
@@ -588,6 +592,7 @@ SHOP = material('dt_shops', 1, shops)
 DOOR = material('dt_doors', 1, doors)
 SIGN = material('dt_signs', 1, signs)
 CUT = material('dt_cutouts', 1, cutouts, alpha='MASK')
+GLASS, PANE = 'plain_glass', (0.55, 0.70, 0.76, 0.16)        # clear shop windows and their tint
 
 
 def cell(x, y, w, h, n=1024, inset=2.0):
@@ -736,6 +741,8 @@ def style(base, **changes):
         S['colour'] = blend(S['colour'], '#c2a78f', 0.42)
         if S['base'] == BRICK:
             S['base_colour'] = blend(S['base_colour'], '#8f7c6c', 0.42)
+    if S['wall'] == STONE:                                              # and yellows limestone
+        S['colour'], S['base_colour'] = blend(S['colour'], '#dcdad8', 0.55), blend(S['base_colour'], '#bdbab6', 0.5)
     S['trim'] = blend(S['trim'], '#e2d3b8', 0.35)
     return S
 
@@ -775,6 +782,12 @@ STYLES = {
     'modern': dict(wall=STUCCO, colour='#5a6266', base=CONCRETE, base_colour='#7d8284', bay=4.6, storey=3.8, pier=0.12, sill=0.3,
                    head=0.4, recess=0.4, win='office', panes=3, cornice='thin', fin=0.28, step=0.1, end=0.4, spandrel=0.8, first=5.2),
 }
+
+
+# What may stand on top of each style; None: only the cornice and roof clutter.
+TOPS = {'shop': ('gable', 'tiles', 'billboard', 'garden', 'tiles'), 'flats': ('tiles', 'penthouse', 'garden'), 'grid': ('penthouse', 'garden', None),
+        'modern': ('penthouse', 'garden'), 'ribbon': ('penthouse', None), 'walkup': ('billboard', 'garden', None, 'tiles'),
+        'loft': (None, 'billboard', 'garden')}
 
 
 def bays(length, width, end):
@@ -835,9 +848,17 @@ def upper(F, S, z0, count, rng, front=True, z_from=None):
                 F.rect(WINDOW, p, q, lo, hi, -r, window_uv(S['win'], rng.choice((0, 1, 2, 4, 5, 7, 0, 2, 4, 3, 6))),
                        tone('#ffffff', rng.uniform(0.82, 1.0)))
             if S['sills'] > k and front:
-                F.box(STUCCO, a - 0.10, b + 0.10, lo - 0.12, lo, o_band, 0.10, S['trim'], 'fudlr')
+                F.box(STUCCO, a - 0.10, b + 0.10, lo - 0.12, lo, o_band, 0.10, S['trim'], 'fudlr' if k < 1 else 'fud' if k < 2 else 'fd')
                 if S['lintel']:
-                    F.box(STUCCO, a - 0.12, b + 0.12, hi, hi + 0.24, o_band, 0.05, S['trim'], 'fdlr')
+                    F.box(STUCCO, a - 0.12, b + 0.12, hi, hi + 0.24, o_band, 0.05, S['trim'], 'fd' if k < 3 else 'f')
+            if front and L > 5 and k < 6 and not S['balcony'] and S['panes'] == 1 and rng.random() < 0.06:
+                s = (a + b) / 2                                         # an air conditioner or a flower box
+                if rng.random() < 0.5:
+                    F.box('plain', s - 0.36, s + 0.36, lo, lo + 0.45, -r, 0.32, '#c9ccc6', 'udlr')
+                    F.rect(DOOR, s - 0.36, s + 0.36, lo, lo + 0.45, 0.32, cell(*DOORS['louvre']))
+                else:
+                    F.box('plain', a, b, lo - 0.05, lo + 0.16, 0.02, 0.32, '#8a5238', 'fudlr')
+                    F.box('plain', a + 0.05, b - 0.05, lo + 0.16, lo + 0.42, 0.05, 0.34, rng.choice(('#c85a6a', '#6f8c44', '#e0a83a')), 'fulr', grade=(0.6, 1.1))
             if front and S['balcony'] and L > 5:
                 there = {'pairs': i % 3 != 2, 'all': True, 'checker': (i + k) % 2 == 0, 'middle': 0 < i < len(grid) - 1}[S['balcony']]
                 if there:
@@ -851,10 +872,10 @@ def upper(F, S, z0, count, rng, front=True, z_from=None):
 
 
 def balcony(F, s0, s1, z, S, rng, deep=1.15):
-    F.box(S['wall'], s0, s1, z - 0.16, z, 0, deep, S['trim'], 'fudlr')
+    F.box(S['wall'], s0, s1, z - 0.16, z, 0, deep, S['trim'], 'fud')
     w = s1 - s0
     F.both(CUT, s0, s1, z, z + 1.0, deep - 0.04, cut_uv('rail', w, 5.0))
-    for s in (s0 + 0.03, s1 - 0.03):
+    for s in (s0 + 0.03, s1 - 0.03) if z - F.ground(0) < 24 else ():     # nobody sees them higher up
         F.across(CUT, s, 0, deep - 0.04, z, z + 1.0, cut_uv('rail', deep, 5.0))
     if rng.random() < 0.25:
         F.box('plain', s0 + 0.2, s0 + 0.75, z, z + 0.42, 0.4, 0.85, '#a5573c', 'fulr')
@@ -867,7 +888,7 @@ AWNINGS = [('#b5442f', '#f2e6cc'), ('#2f6f68', '#eee6d2'), ('#d9a13a', '#d9a13a'
 
 def awning(F, s0, s1, z, colours, out=1.5, drop=0.75):
     """Striped cloth on the shop's front, its underside shaded."""
-    n = max(3, round((s1 - s0) / 0.7))
+    n = max(3, round((s1 - s0) / 0.95))
     n += 1 - n % 2
     q = F.m.quad
     for i in range(n):
@@ -892,48 +913,130 @@ def door(F, s0, s1, z, kind, o, height=2.35):
         F.rect(DOOR, a, b, z, z + height, o, (u1, v0, u0, v1) if i % 2 else (u0, v0, u1, v1))
 
 
-def shopfront(F, s0, s1, top, kind, frame, riser, has_door, rng, colour='#ffffff', deep=0.5):
-    """One bay of shop: riser, framed glass, transom and maybe a door set back.
-    Returns the pocket (s0, s1, depth) of the door, open to walk into."""
+# kind -> (floor, side walls) of the little rooms behind the shop windows
+ROOMS = {'clothes': ('#c8ab86', '#e9dac4'), 'books': ('#a5714c', '#9c5a42'), 'cafe': ('#b98a62', '#dca877'), 'electronics': ('#aeb4b4', '#7898a8'),
+         'grocery': ('#d9d2c2', '#efe6d2'), 'bar': ('#8a5c44', '#94503e'), 'salon': ('#e2d8c8', '#ecc2ae'), 'lobby': ('#dccbb0', '#d9b98c'),
+         'gallery': ('#c9b190', '#f2ede2'), 'flowers': ('#c0a88c', '#b4cbaa'), 'diner': ('#d8c4a4', '#74b0a8'), 'gym': ('#8f8f8c', '#d8d8d2'),
+         'records': ('#a97c54', '#e4b05a'), 'office': ('#b5a48c', '#e6ddcb')}
+GOODS = ['#d9583b', '#e8b23a', '#3f8f8a', '#f0e6d0', '#5b7fb5', '#c66f8d', '#7a9b4e', '#a8542f']
+
+
+def goods(F, a, b, z, deep, kind, rng):
+    """A few real things on the floor of a shop, between the glass and `deep`."""
+    w, near, far = b - a, -0.75, -min(deep - 0.25, 1.9)
+
+    def put(s, wide, low, high, o, thick, colour, faces='fulr', mat='plain', uv=None):
+        F.box(mat, s - wide / 2, s + wide / 2, z + low, z + high, o - thick, o, colour, faces, uv, (0.80, 1.0))
+    if kind == 'clothes':
+        for k in range(max(1, int(w / 1.3))):
+            s, c = a + (k + 0.5) * w / max(1, int(w / 1.3)), rng.choice(GOODS)
+            put(s, 0.20, 0.62, 1.05, near - 0.1, 0.16, '#3a3f48', 'flr')
+            put(s, 0.44, 1.02, 1.64, near - 0.06, 0.24, c)
+            put(s, 0.17, 1.68, 1.94, near - 0.1, 0.18, '#ecdcc4')
+            put(s, 0.6, 0.0, 0.62, near + 0.05, 0.55, '#f2ead8', 'fu')
+    elif kind in ('cafe', 'diner', 'bar'):
+        for k in range(max(1, int(w / 1.9))):
+            s = a + (k + 0.5) * w / max(1, int(w / 1.9))
+            put(s, 0.75, 0.72, 0.78, near, 0.7, '#f0e2c6', 'fu')
+            put(s, 0.10, 0.0, 0.72, near - 0.3, 0.1, '#4a4038', 'flr')
+            c = rng.choice(('#c8502f', '#3f7f78', '#8a5f3a'))
+            for side in (-0.62, 0.62):
+                put(s + side, 0.42, 0.0, 0.46, near - 0.1, 0.42, c, 'fulr')
+            put(s, 0.34, 2.35, 2.56, near - 0.2, 0.34, '#ffeab4', 'fd')
+    elif kind in ('grocery', 'flowers'):
+        n = max(2, int(w / 0.8))
+        for k in range(n):
+            s, c = a + (k + 0.5) * w / n, rng.choice(GOODS[:2] + GOODS[5:])
+            put(s, w / n - 0.08, 0.0, 0.66, near, 0.5, '#b08a5e', 'f', DOOR, cell(512, 768, 128, 128))
+            put(s, w / n - 0.14, 0.62, 0.80 + 0.12 * (k % 2), near - 0.04, 0.42, c if k % 3 else '#6d9a4a', 'fu')
+    elif kind in ('books', 'records', 'electronics'):
+        put((a + b) / 2, w - 0.5, 0.62, 0.72, near, 0.7, '#9a6e48', 'fu')
+        for k in range(int(w / 0.5)):
+            put(a + 0.45 + k * 0.5, rng.uniform(0.2, 0.36), 0.72, 0.72 + rng.uniform(0.16, 0.42), near - 0.1, 0.22, rng.choice(GOODS), 'fulr')
+    elif kind == 'gallery':
+        put((a + b) / 2, 0.5, 0.0, 1.05, near - 0.2, 0.5, '#fbf7ee')
+        put((a + b) / 2, 0.30, 1.05, 1.62, near - 0.3, 0.30, rng.choice(GOODS))
+        put((a + b) / 2, 0.16, 1.62, 1.95, near - 0.36, 0.16, rng.choice(GOODS))
+    elif kind == 'salon':
+        for side in (0.28, 0.72):
+            put(a + w * side, 0.6, 0.42, 0.60, near - 0.2, 0.6, '#b2382f')
+            put(a + w * side, 0.6, 0.60, 1.15, near - 0.7, 0.14, '#b2382f', 'fu')
+            put(a + w * side, 0.14, 0.0, 0.42, near - 0.4, 0.14, '#c9ccca', 'flr')
+    elif kind == 'gym':
+        for side in (0.25, 0.75):
+            put(a + w * side, 0.7, 0.0, 0.22, near, 1.3, '#3b3f44', 'fu')
+            put(a + w * side, 0.7, 1.05, 1.2, near, 0.14, '#d9583b', 'fu')
+            for e in (-0.32, 0.32):
+                put(a + w * side + e, 0.06, 0.2, 1.1, near - 0.02, 0.08, '#3b3f44', 'f')
+    elif kind in ('lobby', 'office'):
+        s = a + w * rng.uniform(0.25, 0.75)
+        put(s, 0.42, 0.0, 0.45, near, 0.42, '#f0e8d8')
+        F.both(CUT, s - 0.55, s + 0.55, z + 0.4, z + 1.7, near - 0.2, cut_uv('ivy'))
+
+
+def shopfront(F, s0, s1, top, kind, frame, riser, has_door, rng, deep=0.5, back=2.6):
+    """One bay of shop: riser, framed glass, a lit room `back` metres deep and
+    maybe a door set back. Returns the pocket (s0, s1, depth) of the door, open
+    to walk into."""
     mid = (s0 + s1) / 2
     z = F.ground(mid)
     pocket = None
     parts = [(s0, s1)]
-    transom = min(top - 0.35, max(z + 2.95, top - 1.0))
+    q = F.m.quad
+    lined = kind in ('empty', 'shutter')                                # nothing to see behind the glass
+    back = max(back, 1.6) if has_door else back
+    floor, side = ROOMS.get(kind, ('#8d877c', '#d8c8a8'))
+    ceiling = min(top - 0.03, z + 3.7)
+    if not lined:
+        g = z + 0.03
+        q(STONE, F.at(s0, g, -deep), F.at(s1, g, -deep), F.at(s1, g, -back), F.at(s0, g, -back), None, floor, NOCOL, (1.0, 0.8))
+        q('plain', F.at(s0, ceiling, -back), F.at(s1, ceiling, -back), F.at(s1, ceiling, -deep), F.at(s0, ceiling, -deep), None, '#fff2d8', NOCOL)
+        F.rect(SHOP, s0, s1, z, ceiling, -back, shop_uv(kind))
+        for s, x, y in ((s0, -1.25, -back), (s1, -back, -1.25)) if back > 1.3 else ():
+            q('plain', F.at(s, z, x), F.at(s, z, y), F.at(s, ceiling, y), F.at(s, ceiling, x), None, side, NOCOL)
+        s = (s0 + s1) / 2                                               # a lamp under the ceiling
+        F.box('plain', s - 0.9, s + 0.9, ceiling - 0.14, ceiling - 0.04, -1.2, -0.95, '#fffbe4', 'fd')
     if has_door:
         w = min(2.1, s1 - s0) if s1 - s0 > 3.4 or s1 - s0 < 2.4 else 1.05
         d0 = mid - w / 2
         pocket = (d0, d0 + w, 1.25)
         parts = [(s0, d0), (d0 + w, s1)]
-        g = F.ground(mid) + 0.03
-        F.m.quad(STONE, F.at(d0, g, 0.02), F.at(d0 + w, g, 0.02), F.at(d0 + w, g, -1.25), F.at(d0, g, -1.25), None, '#8d877c', NOCOL, (0.9, 0.5))
+        g = F.ground(mid) + 0.05
+        q(STONE, F.at(d0, g, 0.02), F.at(d0 + w, g, 0.02), F.at(d0 + w, g, -1.25), F.at(d0, g, -1.25), None, '#8d877c', NOCOL, (0.9, 0.6))
         door(F, d0, d0 + w, z, 'oak' if frame != '#262c30' and rng.random() < 0.5 else 'glass', -1.25)
-        F.rect(SHOP, d0, d0 + w, z + 2.35, top, -1.25, shop_uv(kind), '#8f8f8f')
-        for s, a, b in ((d0, -deep, -1.25), (d0 + w, -1.25, -deep)):   # glass returns beside the door
-            F.m.quad(SHOP, F.at(s, z, a), F.at(s, z, b), F.at(s, top, b), F.at(s, top, a), shop_uv(kind), '#a0a0a0', NOCOL)
-        F.m.quad('plain', F.at(d0, top, -1.25), F.at(d0 + w, top, -1.25), F.at(d0 + w, top, 0), F.at(d0, top, 0), None, '#6b6459', NOCOL)
-        F.box('plain', d0, d0 + w, z + 2.35, z + 2.45, -1.25, -1.17, frame, 'fd')
+        F.box('plain', d0, d0 + w, z + 2.35, z + 2.47, -1.25, -1.15, frame, 'fud')
+        if lined:
+            F.rect(SHOP, d0, d0 + w, z + 2.47, top, -1.25, shop_uv(kind), '#c0c0c0')
+        else:
+            F.rect(GLASS, d0, d0 + w, z + 2.47, top, -1.25, None, PANE)
+        for s, x, y in ((d0, -deep, -1.25), (d0 + w, -1.25, -deep)):    # glass returns beside the door
+            if lined:
+                q(SHOP, F.at(s, z, x), F.at(s, z, y), F.at(s, top, y), F.at(s, top, x), shop_uv(kind), '#b0b0b0', NOCOL)
+            else:
+                q(GLASS, F.at(s, z, x), F.at(s, z, y), F.at(s, top, y), F.at(s, top, x), None, PANE, NOCOL)
+            F.box('plain', s - 0.05, s + 0.05, z, top, -1.25, -1.15, frame, 'fr' if s == d0 else 'fl')
+        q('plain', F.at(d0, top, -1.25), F.at(d0 + w, top, -1.25), F.at(d0 + w, top, 0), F.at(d0, top, 0), None, '#8f8474', NOCOL)
+    transom = min(top - 0.35, max(z + 2.75, top - 1.0))
     for a, b in parts:
         if b - a < 0.3:
             F.rect('plain', a, b, z - 0.3, top, -deep, None, frame)
             continue
         low = 0.0 if kind == 'lobby' else 0.55
-        u0, v0, u1, v1 = shop_uv(kind)
-        share = min(1.0, (b - a) / 3.6)
-        off = rng.uniform(0, 1 - share)
-        uv = (u0 + (u1 - u0) * off, v0, u0 + (u1 - u0) * (off + share), v1)
-        F.rect(SHOP, a, b, z + low, transom, -deep, uv, colour)
-        F.rect(WINDOW, a, b, transom, top, -deep, window_uv('blinds', 2), '#b8c0c0')
+        if lined:
+            F.rect(SHOP, a, b, z + low, top, -deep, shop_uv(kind))
+        else:
+            F.rect(GLASS, a, b, z + low, top, -deep, None, PANE)
         if low:
             F.box(riser[0], a, b, z - 0.4, z + low, -deep, -deep + 0.14, riser[1], 'fu', grade=(0.62, 1.0))
-        F.box('plain', a, b, transom - 0.06, transom + 0.06, -deep, -deep + 0.10, frame, 'fud')
-        F.box('plain', a, b, top - 0.1, top, -deep, -deep + 0.10, frame, 'fd')
-        n = max(1, round((b - a) / 1.7))
+        F.box('plain', a, b, transom - 0.06, transom + 0.06, -deep, -deep + 0.10, frame, 'fd')
+        n = max(1, round((b - a) / 2.2))
         for i in range(n + 1):
             s = min(max(a + (b - a) * i / n, a + 0.05), b - 0.05)
-            F.box('plain', s - 0.05, s + 0.05, z + low, top, -deep, -deep + 0.11, frame, 'flr')
+            F.box('plain', s - 0.05, s + 0.05, z + low, top, -deep, -deep + 0.11, frame, 'fr' if i == 0 else 'fl' if i == n else 'flr')
         g = z + 0.03                                                    # the strip of floor in the recess
-        F.m.quad(STONE, F.at(a, g, 0.02), F.at(b, g, 0.02), F.at(b, g, -deep), F.at(a, g, -deep), None, '#8d877c', NOCOL, (0.95, 0.55))
+        q(STONE, F.at(a, g, 0.02), F.at(b, g, 0.02), F.at(b, g, -deep), F.at(a, g, -deep), None, '#8d877c', NOCOL, (0.95, 0.55))
+        if not lined and b - a > 1.0 and rng.random() < 0.62:
+            goods(F, a + 0.1, b - 0.1, z + 0.03, back, kind, rng)
     return pocket
 
 
@@ -954,12 +1057,13 @@ DECK = Deck()
 FRAMES = ['#262c30', '#f0eadc', '#2f5a50', '#6b4a30', '#8c2f28', '#2d4a66', '#b08a44']
 
 
-def street_floor(F, S, zt, rng, uses=None, entrance=None):
+def street_floor(F, S, zt, rng, uses=None, entrance=None, terrace=True):
     """The pavement level of a street side: shop units of one to three bays, each
     with its sign, frame and awning, and a front door for the floors above.
-    Returns door pockets. entrance: 'lobby' for an all-glass office ground floor."""
+    Returns door pockets. entrance: 'lobby' for an all-glass office ground floor.
+    terrace: tables and plants may stand on the pavement."""
     grid = bays(F.length, S['shop_bay'], S['end'])
-    band = 0.95                                                          # the sign board's height
+    band = 1.05                                                          # the sign board's height
     top = zt - band
     base, colour = S['base'], S['base_colour']
     half = 0.28 if F.length > 4 else 0.12
@@ -972,7 +1076,7 @@ def street_floor(F, S, zt, rng, uses=None, entrance=None):
         z = F.ground(min(max(s, 0), F.length))
         F.box(base, s0, s1, z - 0.7, zt, -1.25, 0, colour, 'f' + ('' if first else 'l') + ('' if last else 'r'), grade=(0.70, 1.0))
         F.box(base, s0 - (0 if first else .06), s1 + (0 if last else .06), z - 0.7, z + 0.42, 0, 0.07, tone(colour, 0.8),
-              'fu' + ('' if first else 'l') + ('' if last else 'r'), grade=(0.6, 1))
+              'f' + ('' if first else 'l') + ('' if last else 'r'), grade=(0.6, 1))
     F.box(S['wall'], grid[0][0] + half, grid[-1][1] - half, top, zt, -1.25, -0.05, S['colour'], 'fd')
     F.box(STUCCO, 0, F.length, zt - 0.14, zt + 0.14, 0, 0.18, S['trim'], 'fud')
     i, unit = 0, 0
@@ -1000,35 +1104,80 @@ def street_floor(F, S, zt, rng, uses=None, entrance=None):
         if entrance == 'lobby':
             kind, sign, frame, riser = 'lobby', None, '#2b3134', (STONE, '#8f8a80')
         else:
-            sign = uses[unit % len(uses)] if uses else DECK.next()
+            sign = uses[unit] if uses and unit < len(uses) else DECK.next()
             kind = SIGNS[sign][4]
             frame = rng.choice(FRAMES)
             riser = rng.choice([(STONE, '#6d675e'), ('plain', frame), (BRICK, '#a5705a'), (STUCCO, '#e4dccb')])
-            if rng.random() < 0.05:
+            if rng.random() < 0.025:
                 kind, sign = 'empty', None
         cloth = rng.choice(AWNINGS)
-        covered = sign is not None and rng.random() < S['awning']
+        eats = kind in ('cafe', 'diner', 'bar')
+        cover = None if sign is None else rng.choices(('awning', 'canopy', None), (S['awning'] * (2 if eats else 1), 0.22, 0.6))[0]
         gate = i + n // 2
         for k in range(i, i + n):
             a, b = grid[k][0] + half, grid[k][1] - half
-            pocket = shopfront(F, a, b, top, kind, frame, riser, k == gate, rng)
+            # the rooms of two streets must not meet inside the corner
+            back = min(2.6, 1.2 if k in (0, len(grid) - 1) else 2.6)
+            pocket = shopfront(F, a, b, top, kind, frame, riser, k == gate, rng, back=back)
             if pocket:
                 pockets.append(pocket)
-            if covered:
+            if cover == 'awning':
                 awning(F, a - 0.1, b + 0.1, top - 0.02, cloth)
+            if terrace and eats and (k != gate or n == 1) and b - a > 2.6 and rng.random() < 0.8:
+                pavement_table(F, (a + b) / 2 if k != gate else a + 0.6, rng)
+            elif terrace and k == gate and rng.random() < 0.2:
+                for s in (a + 0.3, b - 0.3):
+                    door_plant(F, s, rng)
         if sign is not None:
             a, b = grid[i][0], grid[i + n - 1][1]
-            w = min(b - a - 0.7, 5.6)
+            w = min(b - a - 0.6, 7.0)
             tall = w / 8
             mid, z = (a + b) / 2, top + band / 2
-            F.box('plain', mid - w / 2 - 0.05, mid + w / 2 + 0.05, z - tall / 2 - 0.05, z + tall / 2 + 0.05, -0.05, 0.10, '#3a3632', 'fudlr')
-            F.rect(SIGN, mid - w / 2, mid + w / 2, z - tall / 2, z + tall / 2, 0.13, sign_uv(sign))
+            board = SIGNS[sign][3]
+            if cover == 'canopy':                                        # a flat roof over the pavement, the name on its edge
+                F.box('plain', a + 0.1, b - 0.1, top - 0.05, top + 0.13, 0, 1.35, frame, 'fudlr')
+                F.box('plain', mid - w / 2 - 0.06, mid + w / 2 + 0.06, top + 0.13, top + tall + 0.25, 1.12, 1.24, board, 'fulr')
+                F.rect(SIGN, mid - w / 2, mid + w / 2, top + 0.19, top + 0.19 + tall, 1.27, sign_uv(sign))
+                for s in (a + 0.3, b - 0.3):
+                    F.m.quad('plain', F.at(s - 0.03, top + 0.1, 1.3), F.at(s + 0.03, top + 0.1, 1.3), F.at(s + 0.03, zt + 0.7, 0.0), F.at(s - 0.03, zt + 0.7, 0.0),
+                             None, '#3a3632', NOCOL)
+            else:
+                full = rng.random() < 0.6                                # the whole fascia in the shop's colour, or only a board
+                x0, x1 = (a + half, b - half) if full else (mid - w / 2 - 0.05, mid + w / 2 + 0.05)
+                lo, hi = (top + 0.02, zt - 0.16) if full else (z - tall / 2 - 0.05, z + tall / 2 + 0.05)
+                F.box('plain', x0, x1, lo, hi, -0.05, 0.10, board, 'fudlr')
+                F.rect(SIGN, mid - w / 2, mid + w / 2, z - tall / 2, z + tall / 2, 0.13, sign_uv(sign))
+                if rng.random() < 0.3:                                   # lamps over the name
+                    for s in (mid - w * 0.3, mid + w * 0.3):
+                        F.box('plain', s - 0.13, s + 0.13, zt - 0.20, zt - 0.06, 0.1, 0.60, '#2f3230', 'fdlr')
             word = {'cafe': 'CAFE', 'diner': 'CAFE', 'books': 'BOOKS', 'bar': 'BAR'}.get(kind)
             if word:
-                blade(F, a + 0.1, zt + 0.5, word, 1.7)
+                blade(F, a + 0.1, zt + 0.5, word, 2.2)
         i += n
         unit += 1
     return pockets
+
+
+def pavement_table(F, s, rng):
+    """A small round-the-corner table and two chairs by the shop window."""
+    g, c = F.ground(s, 0.7), rng.choice(('#c8502f', '#3f7f78', '#d9a13a', '#4a5f80'))
+    F.box('plain', s - 0.34, s + 0.34, g + 0.70, g + 0.75, 0.42, 1.10, '#f0e8d8', 'fudlr')
+    F.box('plain', s - 0.05, s + 0.05, g, g + 0.70, 0.71, 0.81, '#4a4742', 'flr')
+    for side in (-1, 1):
+        a = s + side * 0.72
+        F.box('plain', a - 0.2, a + 0.2, g + 0.40, g + 0.46, 0.55, 0.97, c, 'fu')
+        F.box('plain', a + side * 0.17 - 0.03, a + side * 0.17 + 0.03, g, g + 0.92, 0.55, 0.97, tone(c, 0.85), 'flr')
+        F.box('plain', a - side * 0.17 - 0.03, a - side * 0.17 + 0.03, g, g + 0.42, 0.60, 0.92, tone(c, 0.7), 'lr')
+    x, y = F.xy(s, 0.76)
+    F.m.box('plain', (x, y, g), (0.7, 0.7, 0.75), F.turn, role=COL)
+
+
+def door_plant(F, s, rng):
+    """A clipped bush in a pot beside a shop door."""
+    g, r = F.ground(s, 0.35), 0.24
+    F.box('plain', s - r, s + r, g, g + 0.48, 0.10, 0.10 + 2 * r, rng.choice(('#a5573c', '#e9e0cc', '#4a5458')), 'fulr', grade=(0.7, 1))
+    k = 0.2
+    F.box('plain', s - k, s + k, g + 0.48, g + rng.uniform(0.95, 1.5), 0.14, 0.14 + 2 * k, rng.choice(('#5d7a38', '#6f8c44', '#4c6a34')), 'fulr', grade=(0.6, 1.05))
 
 
 def blade(F, s, z, word, tall, out=0.25):
@@ -1098,8 +1247,8 @@ def alley_floor(F, S, zt, rng, clutter=True):
             placed_door = True
             F.box('plain', s, s + 1.3, g - 0.2, g + 2.45, 0, 0.10, '#4a4844', 'fulr')
             door(F, s + 0.12, s + 1.18, g, rng.choice(('steel', 'green', 'red', 'blue')), 0.13, 2.3)
-            F.box('plain', s - 0.15, s + 1.45, g + 2.75, g + 2.85, 0, 0.8, '#6a6660', 'fudlr')
-            F.box('plain', s + 0.55, s + 0.75, g + 2.52, g + 2.68, 0.05, 0.3, '#f7e2a8', 'fudlr')
+            F.box('plain', s - 0.15, s + 1.45, g + 2.75, g + 2.85, 0, 0.8, '#6a6660', 'fud')
+            F.box('plain', s + 0.55, s + 0.75, g + 2.52, g + 2.68, 0.05, 0.3, '#f7e2a8', 'fd')
             w = 1.6
         elif pick == 'dock' and end - s > 4.4:
             F.box('plain', s, s + 4.0, g - 0.2, g + 3.5, 0, 0.14, '#5a5650', 'fulr')
@@ -1148,6 +1297,119 @@ def dumpster(F, s, g):
     F.m.box('plain', (x, y, g), (1.9, 1.05, 1.3), F.turn, role=COL)
 
 
+# --- Murals ----------------------------------------------------------------------------
+
+def _wave(w, y, high, long, phase):
+    """Everything below a wavy line, w wide."""
+    x = np.linspace(0, w, 13)
+    return Polygon([(0, 0), *zip(x, y + high * np.sin(x / long * math.tau + phase)), (w, 0)])
+
+
+def _leaf(x, y, long, wide, turn):
+    t = np.linspace(0, math.pi, 5)
+    side = [(long * (1 - math.cos(a)) / 2, wide * math.sin(a)) for a in t]
+    shape = Polygon(side + [(u, -v) for u, v in side[-2:0:-1]])
+    return shapely.affinity.translate(shapely.affinity.rotate(shape, turn, origin=(0, 0)), x, y)
+
+
+def _disc(x, y, r, n=3):
+    return Point(x, y).buffer(r, quad_segs=n)
+
+
+def mural_sunset(w, h, r):
+    c = (w * r.uniform(0.35, 0.65), h * 0.50)
+    out = [(_disc(*c, h * k), p) for k, p in ((0.62, '#f2a65a'), (0.48, '#f7bf6a'), (0.34, '#fbe09a'))]
+    out += [(_wave(w, h * y, h * a, w * b, r.uniform(0, 6)), p) for y, a, b, p in (
+        (0.44, 0.07, 0.6, '#c2557a'), (0.33, 0.06, 0.45, '#7d3f78'), (0.20, 0.03, 0.3, '#2f6f8e'), (0.10, 0.02, 0.2, '#1f4660'))]
+    for x in (w * 0.12, w * 0.88):                                      # two palms in front
+        out.append((LineString([(x, 0), (x + w * 0.02, h * 0.66)]).buffer(h * 0.012), '#2a2338'))
+        out += [(_leaf(x + w * 0.02, h * 0.66, h * 0.24, h * 0.028, t), '#2a2338') for t in (-30, 5, 40, 90, 140, 175, 210)]
+    return '#e9785a', out
+
+
+def mural_blooms(w, h, r):
+    out, spots = [], [(0.20, 0.64, 0.25), (0.56, 0.42, 0.30), (0.85, 0.74, 0.20), (0.88, 0.22, 0.17), (0.16, 0.18, 0.16)]
+    for x, y, size in spots:                                            # stems and leaves first
+        out.append((LineString([(x * w, y * h), (x * w + h * 0.06, 0)]).buffer(h * 0.012), '#5f9a5a'))
+        out += [(_leaf(x * w, y * h, size * h * 1.55, h * 0.06, t), '#3f8560' if t % 2 else '#7fb56a') for t in (200, 251, 300, 341)]
+    for k, (x, y, size) in enumerate(spots):
+        c = (('#f0705a', '#f9b08a'), ('#f6c44e', '#fbe6a0'), ('#e889a8', '#f8c9d4'))[k % 3]
+        out += [(_leaf(x * w, y * h, size * h, size * h * 0.24, t * 45 + 10 * k), c[t % 2]) for t in range(8)]
+        out.append((_disc(x * w, y * h, size * h * 0.26), '#5a2f3a'))
+    return '#1f4f5c', out
+
+
+def mural_whale(w, h, r):
+    body = _leaf(w * 0.10, h * 0.50, w * 0.68, h * 0.24, 4)
+    tail = _leaf(w * 0.74, h * 0.55, w * 0.20, h * 0.06, 48).union(_leaf(w * 0.74, h * 0.55, w * 0.20, h * 0.06, -20))
+    out = [(_disc(w * 0.78, h * 0.80, h * 0.12), '#f7d98a')]
+    out += [(_wave(w, h * y, h * 0.03, w * 0.35, k), p) for k, (y, p) in enumerate(((0.62, '#3f8fa8'), (0.36, '#2f7494'), (0.18, '#245a7c')))]
+    out += [(body.union(tail), '#16324f'), (body.intersection(_wave(w, h * 0.43, h * 0.03, w * 0.5, 1)), '#e9eee6')]
+    out += [(LineString([(w * (0.16 + 0.05 * k), h * 0.44), (w * (0.22 + 0.06 * k), h * 0.33)]).buffer(h * 0.006), '#9fb6bc') for k in range(6)]
+    out += [(_disc(w * 0.24, h * 0.52, h * 0.018), '#f4f0e0'), (_leaf(w * 0.38, h * 0.40, w * 0.15, h * 0.04, -62), '#0f2438')]
+    out += [(_disc(w * x, h * y, h * e), '#e8f2ee') for x, y, e in ((0.20, 0.78, 0.03), (0.17, 0.85, 0.045), (0.24, 0.87, 0.035))]
+    return '#a7d3d2', out
+
+
+def mural_arcs(w, h, r):
+    """Quarter rings in a grid, no two squares alike."""
+    ink = ['#e0603e', '#f1b742', '#2f7f86', '#f4e8cf', '#23405a', '#e79bab']
+    n = max(2, round(w / h * 3))
+    a, out = w / n, []
+    for i in range(n):
+        for j in range(3):
+            b = h / 3
+            q = box(i * a, j * b, (i + 1) * a, (j + 1) * b)
+            c = r.sample(ink, 4)
+            out.append((q, c[0]))
+            x, y = (i + r.randrange(2)) * a, (j + r.randrange(2)) * b
+            for k, share in enumerate((1.0, 0.66, 0.33)):
+                ring = shapely.affinity.scale(_disc(x, y, 1, 4), a * share, b * share, origin=(x, y))
+                out.append((ring.intersection(q), c[k + 1]))
+    return '#f4e8cf', out
+
+
+def mural_face(w, h, r):
+    """Somebody in sunglasses with the coast in the lenses."""
+    x, skin = w * 0.5, r.choice((('#d99a6c', '#b87750'), ('#8f5a3c', '#70422c')))
+    out = [(_disc(x, h * 0.55, h * 0.46), '#f6cf5e'), (_disc(x - h * 0.16, h * 0.62, h * 0.25), '#2b2440'), (_disc(x + h * 0.17, h * 0.60, h * 0.26), '#2b2440'),
+           (_disc(x, h * 0.74, h * 0.22), '#3b3158'), (box(x - h * 0.09, 0, x + h * 0.09, h * 0.36), skin[1]),
+           (Polygon([(x - h * 0.42, 0), (x + h * 0.42, 0), (x + h * 0.24, h * 0.16), (x - h * 0.24, h * 0.16)]), '#2f7f86'),
+           (shapely.affinity.scale(_disc(x, h * 0.50, h * 0.2, 5), 0.92, 1.25), skin[0])]
+    for s in (-1, 1):
+        lens = shapely.affinity.scale(_disc(x + s * h * 0.092, h * 0.53, h * 0.085), 1.0, 0.82)
+        out += [(lens.buffer(h * 0.012), '#1b1a26'), (lens, '#f08a5a'), (lens.intersection(box(0, 0, w, h * 0.52)), '#4a4f9a')]
+    out += [(_leaf(x - h * 0.055, h * 0.37, h * 0.11, h * 0.022, 0), '#c23a4a'), (box(x - h * 0.012, h * 0.42, x + h * 0.014, h * 0.48), skin[1])]
+    return '#2f9a98', out
+
+
+MURALS = [mural_sunset, mural_blooms, mural_arcs, mural_whale, mural_face]
+
+
+class Turns:
+    """Deals the murals in turn, so that the same one is far from itself."""
+    count = 0
+
+    @classmethod
+    def next(cls):
+        cls.count += 1
+        return MURALS[(cls.count - 1) % len(MURALS)]
+
+
+def mural(F, wall, s0, s1, z0, z1, rng, o=0.04, design=None):
+    """A painting on a wall: flat shapes that do not overlap, so nothing flickers."""
+    w, h = s1 - s0, z1 - z0
+    ground_colour, shapes = (design or Turns.next())(w, h, rng)
+    over = Polygon()
+    for shape, colour in [*shapes[::-1], (box(0, 0, w, h), ground_colour)]:
+        shape = shapely.make_valid(shape).intersection(box(0, 0, w, h))
+        seen = shape.difference(over.buffer(-0.002)).simplify(max(0.05, 0.006 * (w + h)))
+        over = over.union(shape)
+        parts = [g for g in shapely.get_parts(seen) if g.geom_type == 'Polygon' and g.area > max(0.06, 0.0008 * w * h)]
+        if parts:
+            F.panel(wall, shapely.affinity.translate(shapely.MultiPolygon(parts), s0, z0), o, colour)
+
+
 def neighbour_side(F, S, z_low, z_top, rng, advert=False):
     """What shows above a lower neighbour: plain wall, small windows, a painted sign."""
     wall = BRICK if S['wall'] == BRICK or rng.random() < 0.35 else S['wall']
@@ -1155,6 +1417,10 @@ def neighbour_side(F, S, z_low, z_top, rng, advert=False):
     F.rect(wall, 0, F.length, z_low - 0.3, z_top, 0, None, tone(colour, 0.92), (0.84, 1.0))
     h = S['storey']
     if advert and F.length > 9 and z_top - z_low > 8:
+        if rng.random() < 0.3:
+            w = min(F.length - 1.6, 22)
+            mural(F, wall, (F.length - w) / 2, (F.length + w) / 2, max(z_low + 0.8, z_top - w * 0.9), z_top - 0.8, rng)
+            return
         w = min(F.length - 3, z_top - z_low - 2, 11)
         s = (F.length - w) / 2
         x = 512 + 256 * rng.randrange(2)
@@ -1217,6 +1483,100 @@ def crest(F, z, S):
         F.rect(S['wall'], 0, 0, 0, 0)
         F.m.quad(S['wall'], F.at(mid + w * share / 2, z, -0.5), F.at(mid - w * share / 2, z, -0.5), F.at(mid - w * share / 2, z + up, -0.5),
                  F.at(mid + w * share / 2, z + up, -0.5), None, S['colour'], NOCOL)
+
+
+def mission_gable(F, z, S):
+    """A curved gable in the middle of a rendered front, with a round window."""
+    w = min(9.0, F.length * 0.6)
+    s, h = F.length / 2, w * 0.34
+    r = w / 2
+    line = [(-r, 0), (r, 0), (r, h * 0.30), (r * 0.72, h * 0.34), (r * 0.58, h * 0.62), (r * 0.36, h * 0.66)]
+    top = [(r * 0.36 * math.cos(t), h * 0.66 + h * 0.36 * math.sin(t)) for t in np.linspace(0, math.pi, 7)[1:-1]]
+    shape = shapely.affinity.translate(Polygon(line + top + [(-x, y) for x, y in line[:1:-1]]), s, z + 0.6)
+    F.panel(S['wall'], shape, 0.03, S['colour'])
+    F.panel(S['wall'], shape, -0.3, tone(S['colour'], 0.8), back=True)
+    c = list(shapely.geometry.polygon.orient(shape).exterior.coords)
+    for (a, y0), (b, y1) in zip(c, c[1:]):                              # the pale coping
+        if min(y0, y1) > z + 0.61:
+            F.m.quad('plain', F.at(a, y0, 0.12), F.at(a, y0, -0.36), F.at(b, y1, -0.36), F.at(b, y1, 0.12), None, S['trim'], NOCOL)
+    F.panel('plain', _disc(s, z + 0.6 + h * 0.52, w * 0.055, 3), 0.06, '#4a5a60')
+
+
+def tiled_skirt(m, shape, z, S):
+    """A sloping skirt of clay tiles in front of the parapet."""
+    c = [(x, y, z) for x, y in outline(shape)]
+    m.sweep(STUCCO, c, [(0, -0.45), (-0.85, -0.12), (-0.85, 0.0)], S['trim'], NOCOL, True)
+    m.sweep('pl_rooftile', c, [(-0.92, 0.0), (0.25, 1.15)], '#ffffff', NOCOL, True)
+    m.sweep(STUCCO, c, [(0.25, 1.15), (0.45, 1.15), (0.45, 0)], S['colour'], NOCOL, True)
+
+
+def penthouse(m, shape, z, S, rng):
+    """A glazed flat set back on the roof under a broad flat eave, with a terrace."""
+    p = shape.buffer(-3.4, join_style='mitre')
+    if p.is_empty or p.geom_type != 'Polygon' or p.area < 70:
+        return False
+    for a, b in zip(outline(p), np.roll(outline(p), -1, 0)):
+        F = Face(m, a, b)
+        n = max(1, round(F.length / 2.6))
+        for i in range(n):
+            F.rect(WINDOW, F.length * i / n, F.length * (i + 1) / n, z, z + 2.9, 0, window_uv('french', rng.randrange(8)))
+    eave = p.buffer(1.5, join_style='mitre')
+    m.prism('plain', eave, z + 2.9, z + 3.3, 'plain', '#efe6d4', '#cfc7b8', NOCOL, bottom=True)
+    m.prism('plain', p, z, z + 3.3, roof='plain', role=COL)
+    x0, y0, x1, y1 = shape.bounds
+    for x, y in ((x0 + 1.7, (y0 + y1) / 2), (x1 - 1.7, (y0 + y1) / 2)):
+        if shape.buffer(-1).contains(Point(x, y)):
+            planter(m, x, y, z, 1.2, 5.0)
+    x, y = p.centroid.coords[0]
+    ac_unit(m, x + 2, y, z + 3.3, 2.6, 1.8, 1.2)
+    return True
+
+
+def roof_garden(m, shape, z, rng):
+    """A pergola with a table, planters and a string of parasols."""
+    room = shape.buffer(-2.2)
+    if room.is_empty or room.area < 60:
+        return
+    x, y = room.centroid.coords[0]
+    for dx in (-2.4, 2.4):
+        for dy in (-1.8, 1.8):
+            m.box('plain', (x + dx, y + dy, z), (0.18, 0.18, 2.6), colour='#7a5638', role=NOCOL, faces='nsew')
+    for k in range(7):
+        m.box('plain', (x - 2.7 + 0.9 * k, y, z + 2.6), (0.12, 4.6, 0.16), colour='#8f6844', role=NOCOL)
+    cafe_table(m, x, y, z, '#d9583b', rng, shade=False)
+    for dx in (-5.2, 5.2):
+        if room.contains(Point(x + dx, y)):
+            cafe_table(m, x + dx, y, z, rng.choice(('#d9583b', '#2f7f7a', '#e0a83a')), rng)
+            planter(m, x + dx, y + 2.6, z, 3.2, 0.9)
+
+
+def roof_billboard(F, z, rng):
+    """A board on a steel frame over the street, an advert or a painting on it."""
+    w = min(F.length - 3, 12.0)
+    h, s = w * 0.42, F.length / 2
+    for k in range(4):
+        a = s - w / 2 + 0.5 + k * (w - 1) / 3
+        F.box('plain', a - 0.08, a + 0.08, z, z + 1.6 + h, -1.8, -1.64, '#4c5254', 'fulr')
+        F.m.quad('plain', F.at(a - 0.06, z, -3.9), F.at(a + 0.06, z, -3.9), F.at(a + 0.06, z + 1.4 + h, -1.8), F.at(a - 0.06, z + 1.4 + h, -1.8), None, '#4c5254', NOCOL)
+        F.m.quad('plain', F.at(a + 0.06, z, -3.9), F.at(a - 0.06, z, -3.9), F.at(a - 0.06, z + 1.4 + h, -1.8), F.at(a + 0.06, z + 1.4 + h, -1.8), None, '#4c5254', NOCOL)
+    F.box('plain', s - w / 2 - 0.15, s + w / 2 + 0.15, z + 1.55, z + 1.85 + h, -1.64, -1.40, '#e9e2d2', 'fudlr')
+    F.m.quad('plain', F.at(s + w / 2, z + 1.6, -1.65), F.at(s - w / 2, z + 1.6, -1.65), F.at(s - w / 2, z + 1.8 + h, -1.65), F.at(s + w / 2, z + 1.8 + h, -1.65),
+             None, '#6c7070', NOCOL)
+    mural(F, STUCCO, s - w / 2, s + w / 2, z + 1.7, z + 1.7 + h, rng, -1.36)
+    F.box('plain', s - w / 2, s + w / 2, z + 1.2, z + 1.28, -1.6, -0.7, '#4c5254', 'fud')
+
+
+def roof_letters(F, z, i):
+    """A shop's or firm's name in lights on the roof's edge."""
+    w = min(F.length - 1.5, 13.0)
+    s, h = F.length / 2, w / 8
+    for k in range(5):
+        a = s - w / 2 + 0.3 + k * (w - 0.6) / 4
+        F.box('plain', a - 0.07, a + 0.07, z, z + 1.5 + h, -0.95, -0.81, '#4c5254', 'flr')
+    F.box('plain', s - w / 2 - 0.1, s + w / 2 + 0.1, z + 1.4, z + 1.6 + h, -0.81, -0.62, SIGNS[i][3], 'fudlr')
+    F.rect(SIGN, s - w / 2, s + w / 2, z + 1.5, z + 1.5 + h, -0.58, sign_uv(i))
+    F.m.quad('plain', F.at(s + w / 2, z + 1.4, -0.82), F.at(s - w / 2, z + 1.4, -0.82), F.at(s - w / 2, z + 1.6 + h, -0.82), F.at(s + w / 2, z + 1.6 + h, -0.82),
+             None, '#5d6264', NOCOL)
 
 
 def ac_unit(m, x, y, z, w, d, h, turn=0):
@@ -1337,6 +1697,8 @@ class Building:
     escape              sides with a fire escape
     blade               (word, height): a tall sign at the first street corner
     turret              True: a little tower on the cut or rounded corner
+    top                 what crowns it: see TOPS; dealt by style when not given
+    letters             a sign number: that name stands on the roof's edge
     tower               (function, arguments): a tower standing on this base
     extra               function(mesh, building) that adds what is special
     build               function(building) -> Mesh that replaces all of the above
@@ -1362,6 +1724,8 @@ class Building:
         if self.height:
             self.roof = self.zb + self.height
         self.lights = []
+        tops = TOPS.get(kind, (None,)) if not (self.back or self.special or o.get('tower') or o.get('extra') or o.get('turret') or self.height) else (None,)
+        self.top = o.pop('top', None) or self.rng.choice(tops)
 
     def side_letter(self, F):
         return 'e' if F.n[0] > 0.8 else 'w' if F.n[0] < -0.8 else 'n' if F.n[1] > 0.8 else 's' if F.n[1] < -0.8 else 'c'
@@ -1401,7 +1765,7 @@ class Building:
         m, S, o, rng = Mesh(), self.S, self.o, self.rng
         solid = self.shape.buffer(-0.45, join_style='mitre')
         ring = list(shapely.geometry.polygon.orient(self.shape).exterior.coords)
-        first_street = True
+        first_street = first_front = True
         for a, b in zip(ring, ring[1:]):
             whole = Face(m, a, b)
             letter = self.side_letter(whole)
@@ -1422,11 +1786,23 @@ class Building:
                             pocket = Polygon([F.xy(p, 0.1), F.xy(q, 0.1), F.xy(q, -deep), F.xy(p, -deep)])
                             solid = solid.difference(pocket)
                 else:
-                    alley_floor(F, S, self.z1, rng, clutter=letter in 'ne')
+                    alley_floor(F, S, self.z1, rng)
+                    if letter not in o.get('escape', '') and F.length > 9 and self.storeys > 2 and rng.random() < 0.25:
+                        self.painted_side(F)
+                        continue
                 upper(F, S if front or not S['rear'] else {**S, **S['rear']}, self.z1, self.storeys - 1, rng, front)
                 if front and S['crest'] == 'steps':
                     crest(F, self.first_roof(), S)
-                if letter in o.get('escape', '') and F.length > 8:
+                if front and self.top == 'gable' and F.length > 9:
+                    mission_gable(F, self.first_roof(), S)
+                if front and first_front and F.length > 12:
+                    first_front = False
+                    if o.get('letters') is not None:
+                        roof_letters(F, self.first_roof() + 0.9, o['letters'])
+                    elif self.top == 'billboard':
+                        roof_billboard(F, self.first_roof(), rng)
+                iron = front and self.S['wall'] == BRICK and F.length > 11 and 3 < self.storeys < 8 and rng.random() < 0.5
+                if (letter in o.get('escape', '') or iron) and F.length > 8:
                     fire_escape(F, self.z1, self.storeys - 1, S['storey'], F.length * 0.5)
                 if front and first_street and o.get('blade') and F.length > 6:
                     word, tall = o['blade']
@@ -1459,13 +1835,29 @@ class Building:
             self.turret(m, z)
         return m
 
+    def painted_side(self, F):
+        """A windowless wall over an alley or a court, with a mural."""
+        S, zt = self.S, self.first_roof()
+        F.rect(S['wall'], 0, F.length, self.z1, zt, 0, None, tone(S['colour'], 0.95), (0.9, 1.0))
+        w, h = min(F.length - 1.0, 26), min(zt - self.z1 - 1.0, 16)
+        w = min(w, h * 2.4)
+        s = (F.length - w) / 2
+        mural(F, S['wall'], s, s + w, self.z1 + 0.5, self.z1 + 0.5 + h, self.rng)
+
     def first_roof(self):
         return self.zb + self.height if self.height else self.z1 + (self.storeys - 1) * self.S['storey']
 
     def close(self, m, shape, z, set_back=False):
         m.poly(ROOF, shape, z + 0.02, self.S['roof'], NOCOL)
-        crown(m, shape, z, self.S)
-        if not set_back:
+        if self.top == 'tiles':
+            tiled_skirt(m, shape, z, self.S)
+        else:
+            crown(m, shape, z, self.S)
+        if self.top == 'penthouse' and penthouse(m, shape, z + 0.02, self.S, self.rng):
+            return
+        if self.top == 'garden':
+            roof_garden(m, shape, z + 0.02, self.rng)
+        elif not set_back:
             roof_things(m, shape, z + 0.02, self.rng, self.S)
 
     def turret(self, m, z):
@@ -1648,7 +2040,7 @@ def round_hotel(m, b, z, h, radius=16.5):
     """A drum of rooms with a balcony all round every floor and a lit crown."""
     x0, y0, x1, y1 = b.spot
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    a = np.linspace(0, math.tau, 25)[:-1]
+    a = np.linspace(0, math.tau, 19)[:-1]
     unit = np.column_stack([np.cos(a), np.sin(a)])
     glass, rim = unit * radius + (cx, cy), unit * (radius + 1.5) + (cx, cy)
     n = int(h / 3.3)
@@ -1659,7 +2051,7 @@ def round_hotel(m, b, z, h, radius=16.5):
         if k < n:
             loft(m, STUCCO, [ring_at(rim, zk + 0.18), ring_at(rim, zk + 1.0)], '#d98a62' if k % 2 else '#f0dfc4')
             loft(m, STUCCO, [ring_at(rim * 1.0, zk + 0.18), ring_at(rim, zk + 1.0)], '#8d6248', flip=True)
-    for i in range(0, 24, 2):                                           # ribs
+    for i in range(0, 18, 2):                                           # ribs
         c, s = unit[i]
         m.box(STUCCO, (cx + c * (radius + 1.0), cy + s * (radius + 1.0), z), (1.6, 0.35, n * 3.3 + 5), math.degrees(a[i]), '#f6ead6', NOCOL, faces='nset')
     top = z + n * 3.3
@@ -2196,14 +2588,14 @@ def cafe_table(m, x, y, z, colour, rng, shade=True):
             p = [(x + 1.6 * math.cos(a[i]), y + 1.6 * math.sin(a[i]), z + 2.15), (x + 1.6 * math.cos(a[i + 1]), y + 1.6 * math.sin(a[i + 1]), z + 2.15), (x, y, z + 2.7)]
             c = colour if i % 2 else '#f4ecd8'
             m.tris('plain', p, np.zeros((3, 2)), c, NOCOL)
-            m.tris('plain', p[::-1], np.zeros((3, 2)), tone(c, 0.6), NOCOL)
+            m.tris('plain', [(u, v, w - 0.05) for u, v, w in p[::-1]], np.zeros((3, 2)), tone(c, 0.6), NOCOL)
     m.box('plain', (x, y, z), (0.8, 0.8, 0.75), role=COL)
 
 
 def fountain_court(m):
     """Pocket plaza in Midtown: a tiled fountain among cafe tables."""
     rng = random.Random(5)
-    area = box(-289, -2.5, -214.7, 29.5)
+    area = FOUNTAIN
     m.poly(STONE, area, lambda x, y: plan.height(x, y) + 0.215, '#d9a98a', NOCOL, cell=6)
     cx, cy = -248.0, 13.5
     z = ground(cx, cy)
@@ -2432,19 +2824,23 @@ def blocks():
 
 STYLES['parking'] = dict(wall=CONCRETE, colour='#d8d0c0', base=CONCRETE, base_colour='#b8b0a2', bay=6.4, storey=3.1, pier=0.09, sill=1.05, head=0.25,
                          recess=2.4, lead='h', step=0.3, cornice='plain', win='deck', end=0.5, roof='#8c8a88')
+FOUNTAIN, TOWER_PLAZA = box(-289, -2.5, -214.7, 29.5), box(238, 78, 362, 192)
 OPEN = {'Downtown': [('Foundry Lot', (463, 281, 506.5, 316), 'ws', (467, 284))],
         'Midtown': [('Third Street Lot', (-162, -49.5, -119, -20), 'ewn', (-157, -46.5))]}
 
 
 def paving(spot_shapes, block):
-    """Concrete in the courts and alleys: the block without lots and houses."""
-    free = block.difference(plan.taken(exclude=('tower',))).difference(shapely.union_all(spot_shapes).buffer(-0.6))
+    """Concrete in the courts and alleys: the block without lots and houses.
+    Returns the mesh and the open ground."""
+    free = block.difference(plan.taken(exclude=('tower',)))
+    houses = shapely.union_all(spot_shapes)
     m = Mesh()
 
     def dirt(x, y):
         return 0.62 + 0.36 * plan.fbm(x, y, 14, 5, 3)
-    m.poly(CONCRETE, free, lambda x, y: plan.height(x, y) + PAVE + 0.04, '#b9b3a8', NOCOL, cell=6, tint=dirt)
-    return m
+    m.poly('pl_concrete', free.difference(houses.buffer(-0.6)), lambda x, y: plan.height(x, y) + PAVE + 0.04, '#a9a49b', NOCOL, cell=6, tint=dirt)
+    lots = [box(*spot).buffer(0.5) for q in OPEN.values() for _, spot, *_ in q]
+    return m, free.difference(shapely.union_all([houses, FOUNTAIN, TOWER_PLAZA, *lots]))
 
 
 def build(world):
@@ -2469,13 +2865,27 @@ def build(world):
             world.footprints.append((b.shape, '#c9bda8' if b.roof - b.zb < 45 else '#a9b4c0'))
     zone = plan.DISTRICTS['Downtown'].union(plan.DISTRICTS['Midtown'])
     shapes = [b.shape for b in everyone]
+    houses = shapely.union_all(shapes)
+    import downtown_courts as courts                    # it uses this file: only now is everything here
     for block in plan.blocks():
         if block.intersection(zone).area < 3000 or block.area > 45000:
             continue
         ids += 1
-        m = paving(shapes, block)
-        if m.parts:
-            world.place(world.model(f'dt_paving_{ids}', m), (0, 0, 0), group='Downtown/Courts and alleys', name=f'Court paving {ids}')
+        m, free = paving(shapes, block)
+        if not m.parts:
+            continue
+        world.place(world.model(f'dt_paving_{ids}', m), (0, 0, 0), group='Downtown/Courts and alleys', name=f'Court paving {ids}')
+        for k, court in enumerate(g for g in shapely.get_parts(free.buffer(-1.0).buffer(1.0)) if g.area > 40):
+            m = Mesh()
+            rng = random.Random(ids * 10 + k)
+            theme = courts.THEMES[ids % len(courts.THEMES)] if court.area > 700 else ['parking5', 'parking3', 'loading', 'tree', 'tree']
+            if not courts.furnish(world, m, court, houses, theme, rng):
+                continue
+            c = court.representative_point()
+            at = (round(c.x, 1), round(c.y, 1), ground(c.x, c.y))
+            light = World.light('#ffd9a0', 1.0, 12, (0, 0, 4.5)) if court.area > 700 else None
+            world.place(world.model(f'dt_court_{ids}_{k}', Mesh().add(m, [-v for v in at])), at, group='Downtown/Courts and alleys',
+                        name=f'Court {ids}', light=light)
     m = Mesh()
     fountain_court(m)
     world.place(world.model('dt_fountain_court', m), (0, 0, 0), group='Midtown/Fountain Court', name='Fountain Court')
@@ -2489,4 +2899,7 @@ def build(world):
 
 CAMERAS = {
     'dt_square': ('165 -42 1.7 296 150 88', 17),
+    'dt_jacaranda_street': ('-205 -100 1.7 -205 60 10', 16),
+    'dt_mural_court': ('-124 -8 1.7 -160 20 2.5', 10),
+    'dt_fountain_court': ('-262 0 1.7 -240 40 5', 16),
 }

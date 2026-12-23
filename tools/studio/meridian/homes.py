@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, ImageFont
 from shapely.geometry import LineString, Point, Polygon, box
 
 import plan as P
+from ground import PULLOUTS     # also brings the lawn texture, the grass of every garden
 from kit import COL, MATERIALS, NOCOL, PREFIX, SOLID, WATER, Mesh, World, cloud, image, material, noise, rgb, rot2
 
 # Detail is loaded 700 m round the player (docs/content-packs.md). Landmarks are
@@ -648,7 +649,8 @@ LEAF = material('ho_leaf', 1.8, leaf)
 # --- Sites and building blocks ---------------------------------------------------------
 
 WHITE, CONCRETE, STEEL, DARK = '#f4f0e6', '#b9b2a6', '#a9adad', '#34373a'
-LAWN, DRY_LAWN, HEDGE = '#93b265', '#c3bd7c', '#6f9150'
+LAWN, DRY_LAWN, HEDGE = '#ccd6ac', '#e2cc94', '#6f9150'
+GRASS = 'gr_lawn'
 
 
 def soften(mesh):
@@ -1116,14 +1118,15 @@ def broad_tree(height, spread, colour, cell, trunk='#8a7458', seed=0):
             for q, _ in lumps[:3 - level]:
                 m.tube('plain', [(0.05, 0, height * 0.34), (q[0] * 0.7, q[1] * 0.7, q[2])], [height * 0.018, height * 0.008], 4, trunk, caps=False)
             for k, (q, s) in enumerate(lumps):
-                blob(m, q, s, 1 - level, colour, seed + k)
+                # a dark heart; the loose cards round it make the outline
+                blob(m, q, tuple(v * (0.72, 0.9)[level] for v in s), 1 if level == 0 and k < 2 else 0, rgb(colour) * (0.6, 0.85)[level], seed + k)
         else:
             m.box('plain', (0, 0, -0.3), (height * 0.05, height * 0.05, height * 0.6), colour=trunk, faces='nsew')
             blob(m, (0, 0, height * 0.72), (spread * 0.8, spread * 0.8, height * 0.27), 0, colour, seed)
-        for k in range((14, 5, 0)[level]):
+        for k in range((24, 7, 0)[level]):
             q, s = lumps[k % 4]
             a = k * 2.4
-            size = spread * r.uniform(0.7, 0.95)
+            size = spread * r.uniform(0.75, 1.05)
             card(m, (q[0] + math.cos(a) * s[0] * 0.75, q[1] + math.sin(a) * s[1] * 0.75, q[2] - size * 0.42 + r.uniform(-0.2, 0.3) * s[2]), size, size * 0.85,
                  math.degrees(a) + 90, cell, colour if cell == 'leaves' else '#ffffff')
         out.append(m)
@@ -1187,6 +1190,118 @@ def simple(build, *levels):
 def make_props(world):
     def add(name, *levels):
         world.prop_model(name, *map(soften, levels))
+
+    def hoop(m, level):
+        """A basketball hoop on a pole, facing -y."""
+        m.tube('plain', [(0, 0.5, -0.4), (0, 0.45, 2.6), (0, 0.05, 3.2)], 0.06, 5 if level == 0 else 3, '#50585c', caps=False)
+        m.box('plain', (0, 0, 2.85), (1.4, 0.05, 0.95), colour='#f4f1e8', role=NOCOL)
+        m.box('plain', (0, -0.035, 3.0), (0.6, 0.02, 0.42), colour='#d2553f', faces='s', role=NOCOL)
+        if level == 0:
+            ring = [(0.23 * math.cos(k * math.tau / 8), -0.3 + 0.23 * math.sin(k * math.tau / 8), 3.0) for k in range(9)]
+            m.tube('plain', ring, 0.018, 3, '#d9663f', caps=False)
+            for a, b in zip(ring[::2], ring[2::2]):
+                m.quad(CUT.name, (a[0] * 0.6, -0.3 + (a[1] + 0.3) * 0.6, 2.55), (b[0] * 0.6, -0.3 + (b[1] + 0.3) * 0.6, 2.55), b, a, CUT.uv('net'), role=NOCOL)
+    add('ho_hoop', *simple(hoop, 0, 1))
+
+    def covered_car(m, level):
+        """A car under a grey sheet, for whoever never drives it."""
+        rows = [(-2.25, 0.62, 0.55), (-1.9, 0.86, 0.95), (-0.9, 0.9, 1.05), (-0.35, 0.78, 1.5), (0.9, 0.78, 1.52), (1.7, 0.86, 1.08), (2.2, 0.7, 0.7)]
+        c = '#b9bfc0'
+        for (y0, w0, h0), (y1, w1, h1) in zip(rows, rows[1:]):
+            m.quad('plain', (-w0, y0, h0), (w0, y0, h0), (w1, y1, h1), (-w1, y1, h1), colour=c, role=NOCOL)
+            for e in (-1, 1):
+                m.quad('plain', (e * (w0 + 0.1), y0, 0.05), (e * (w1 + 0.1), y1, 0.05), (e * w1, y1, h1), (e * w0, y0, h0), colour=c, role=NOCOL, grade=(0.5, 0.9))
+        for (y, w, h) in (rows[0], rows[-1]):
+            m.quad('plain', (-w, y, 0.05), (w, y, 0.05), (w, y, h), (-w, y, h), colour=c, role=NOCOL, grade=(0.5, 0.85))
+        m.box('plain', (0, 0, 0), (1.7, 4.3, 1.2), role=COL)
+    add('ho_covered_car', *simple(covered_car, 0, 1))
+
+    def camper(m, level):
+        """A small round-cornered caravan on its jack."""
+        side = [(-2.1, 0.45), (2.0, 0.45), (2.3, 1.2), (2.0, 2.3), (1.4, 2.6), (-1.6, 2.6), (-2.2, 2.2), (-2.4, 1.1)]
+        for e in (-1, 1):
+            for i in range(1, len(side) - 1):
+                m.tris('plain', [(e * 1.05, *side[0]), (e * 1.05, *side[i]), (e * 1.05, *side[i + 1])], np.zeros((3, 2)), '#f1ead9', NOCOL)
+            m.quad('plain', (e * 1.06, -2.3, 1.0), (e * 1.06, 2.2, 1.0), (e * 1.06, 2.28, 1.28), (e * 1.06, -2.38, 1.28), colour='#d9834f', role=NOCOL)
+            for y, w in ((-1.2, 1.1), (1.1, 0.9)):
+                m.quad(OPEN.name, (e * 1.07, y - w / 2, 1.4), (e * 1.07, y + w / 2, 1.4), (e * 1.07, y + w / 2, 2.1), (e * 1.07, y - w / 2, 2.1), OPEN.uv('slider'), role=NOCOL)
+            m.tube('plain', [(e * 0.8, 0.1, 0.36), (e * 1.08, 0.1, 0.36)], 0.36, 8 if level == 0 else 5, '#26292b')
+        for (y0, z0), (y1, z1) in zip(side, side[1:] + side[:1]):
+            m.quad('plain', (-1.05, y0, z0), (1.05, y0, z0), (1.05, y1, z1), (-1.05, y1, z1), colour='#e9e2d0', role=NOCOL)
+        m.box('plain', (0, -2.9, 0.42), (0.1, 1.2, 0.1), colour='#50585c', role=NOCOL)
+        m.box('plain', (0, -3.3, 0), (0.12, 0.12, 0.6), colour='#50585c', role=NOCOL)
+        m.quad(OPEN.name, (1.08, -0.35, 0.6), (1.08, 0.35, 0.6), (1.08, 0.35, 2.3), (1.08, -0.35, 2.3), OPEN.uv('door'), '#d9834f', NOCOL)
+        m.box('plain', (0, 0, 0.1), (2.1, 4.5, 2.4), role=COL)
+    add('ho_camper', *simple(camper, 0, 1))
+
+    def boat_trailer(m, level):
+        """A speedboat on its trailer."""
+        rim = [(-0.95, 2.4), (-1.0, 0.4), (-0.75, -1.4), (0, -2.7), (0.75, -1.4), (1.0, 0.4), (0.95, 2.4)]
+        keel = [(-0.5, 2.3), (-0.45, 0.4), (-0.25, -1.2), (0, -2.0), (0.25, -1.2), (0.45, 0.4), (0.5, 2.3)]
+        for i in range(6):
+            m.quad('plain', (*keel[i], 0.6), (*keel[i + 1], 0.6), (*rim[i + 1], 1.35), (*rim[i], 1.35), colour='#f4f1e8', role=NOCOL, grade=(0.65, 1))
+            m.quad('plain', (*(1.01 * q for q in rim[i]), 1.15), (*(1.01 * q for q in rim[i + 1]), 1.15), (*(1.01 * q for q in rim[i + 1]), 1.3), (*(1.01 * q for q in rim[i]), 1.3), colour='#c4483c', role=NOCOL)
+        m.quad('plain', (*keel[0], 0.6), (*keel[-1], 0.6), (*rim[-1], 1.35), (*rim[0], 1.35), colour='#e6e0d2', role=NOCOL)
+        m.poly('plain', Polygon(rim), 1.25, '#c9a67c', NOCOL)
+        m.quad('plain', (-0.7, -0.5, 1.3), (0.7, -0.5, 1.3), (0.6, -0.2, 1.85), (-0.6, -0.2, 1.85), colour='#3d5768', role=NOCOL)
+        m.box('plain', (0, 2.55, 0.7), (0.4, 0.4, 1.0), colour='#26292b', role=NOCOL)
+        if level == 0:
+            for y in (0.3, 1.3):
+                m.box('plain', (0, y, 1.2), (1.3, 0.45, 0.35), colour='#e9ddc6', role=NOCOL)
+            m.box('plain', (0, -0.6, 0.42), (0.12, 5.6, 0.1), colour='#8f9597', role=NOCOL)
+        for e in (-0.95, 0.95):
+            m.tube('plain', [(e - 0.1, 0.9, 0.32), (e + 0.1, 0.9, 0.32)], 0.32, 8 if level == 0 else 5, '#26292b')
+        m.box('plain', (0, 0, 0.1), (1.9, 5, 1.2), role=COL)
+    add('ho_boat_trailer', *simple(boat_trailer, 0, 1))
+
+    def trampoline(m, level):
+        n = 12 if level == 0 else 7
+        disc = [(math.cos(k * math.tau / n), math.sin(k * math.tau / n)) for k in range(n + 1)]
+        for (a, b), (c, d) in zip(disc, disc[1:]):
+            m.tris('plain', [(0, 0, 0.82), (1.4 * a, 1.4 * b, 0.82), (1.4 * c, 1.4 * d, 0.82)], np.zeros((3, 2)), '#26292b', NOCOL)
+            m.quad('plain', (1.4 * a, 1.4 * b, 0.84), (1.4 * c, 1.4 * d, 0.84), (1.8 * c, 1.8 * d, 0.8), (1.8 * a, 1.8 * b, 0.8), colour='#3f7fae', role=NOCOL)
+            m.quad('plain', (1.8 * a, 1.8 * b, 0.7), (1.8 * c, 1.8 * d, 0.7), (1.8 * c, 1.8 * d, 0.82), (1.8 * a, 1.8 * b, 0.82), colour='#2f5f86', role=NOCOL)
+        for a, b in disc[:-1:2]:
+            m.tube('plain', [(1.8 * a, 1.8 * b, 0), (1.8 * a, 1.8 * b, 2.4)], 0.035, 3, '#c9ccca', caps=False)
+        m.box('plain', (0, 0, 0), (2.9, 2.9, 0.82), role=COL)
+    add('ho_trampoline', *simple(trampoline, 0, 1))
+
+    def swing(m, level):
+        for x in (-1.7, 1.7):
+            for y in (-1, 1):
+                m.tube('plain', [(x, y, -0.1), (x, 0, 2.3)], 0.05, 3, '#c4603f', caps=False)
+        m.tube('plain', [(-1.8, 0, 2.3), (1.8, 0, 2.3)], 0.05, 3, '#c4603f')
+        for x, y in ((-0.8, 0.25), (0.7, -0.1)):
+            for e in (-0.22, 0.22):
+                m.tube('plain', [(x + e, 0, 2.3), (x + e, y, 0.55)], 0.015, 3, '#8f9597', caps=False)
+            m.box('plain', (x, y, 0.5), (0.5, 0.2, 0.05), colour='#3a6f94', role=NOCOL)
+    add('ho_swing', *simple(swing, 0, 1))
+
+    def dining(m, level):
+        """A garden table with six chairs."""
+        m.box(BOARDS, (0, 0, 0.7), (2.0, 0.95, 0.06), colour='#b98a5e', role=NOCOL)
+        for x in (-0.8, 0.8):
+            m.box('plain', (x, 0, 0), (0.08, 0.7, 0.7), colour='#50585c', faces='nsew', role=NOCOL)
+        for x in ((-0.62, 0, 0.62) if level == 0 else (-0.3, 0.4)):
+            for e in (-1, 1):
+                m.box('plain', (x, e * 0.78, 0.4), (0.44, 0.44, 0.06), colour='#f1ead9', role=NOCOL)
+                m.box('plain', (x, e * 0.98, 0.45), (0.44, 0.05, 0.42), colour='#f1ead9', faces='nst', role=NOCOL)
+        m.box('plain', (0, 0, 0), (1.9, 1.6, 0.7), role=COL)
+    add('ho_dining', *simple(dining, 0, 1))
+
+    def sofa(m, level):
+        """An outdoor corner sofa round a low table."""
+        for x, y, w, d in ((0, 1.0, 2.8, 0.85), (-1.0, -0.2, 0.85, 1.55)):
+            m.box('plain', (x, y, 0.05), (w, d, 0.24), colour='#8a7a68', faces='nsewt', role=NOCOL)
+            m.box('plain', (x, y, 0.29), (w - 0.06, d - 0.06, 0.16), colour='#f1ead9', faces='nsewt', role=NOCOL)
+        m.box('plain', (0, 1.36, 0.4), (2.8, 0.16, 0.42), colour='#e6dcc8', faces='nsewt', role=NOCOL)
+        m.box('plain', (-1.36, 0.2, 0.4), (0.16, 2.3, 0.42), colour='#e6dcc8', faces='nsewt', role=NOCOL)
+        if level == 0:
+            for x, y, c in ((1.0, 1.1, '#d9834f'), (-0.2, 1.1, '#3f7f8c'), (-1.0, -0.6, '#d9834f')):
+                m.box('plain', (x, y, 0.45), (0.45, 0.2, 0.36), 12, c, NOCOL)
+        m.box(BOARDS, (0.35, -0.2, 0.1), (0.95, 0.7, 0.26), colour='#b98a5e', role=NOCOL)
+        m.box('plain', (0, 1.0, 0), (2.8, 0.85, 0.5), role=COL)
+    add('ho_sofa', *simple(sofa, 0, 1))
     add('ho_shade_tree', *broad_tree(7.5, 3.0, '#7f9d58', 'leaves', seed=3))
     add('ho_citrus', *broad_tree(3.8, 1.6, '#6f9a4a', 'leaves', seed=5))
     add('ho_jacaranda', *broad_tree(6.8, 2.9, '#b59ae0', 'leaves', seed=9))
@@ -1196,14 +1311,14 @@ def make_props(world):
     add('ho_cypress', *cypress_tree())
 
     def bush(m, level):
-        blob(m, (0, 0, 0.42), (0.75, 0.7, 0.6), max(0, 1 - level), HEDGE, 3)
-        for k in range(3 if level == 0 else 0):
-            card(m, (0.2 * math.cos(k * 2.1), 0.2 * math.sin(k * 2.1), 0.0), 1.7, 1.25, k * 60, 'leaves')
+        blob(m, (0, 0, 0.42), (0.75, 0.7, 0.6), 0, HEDGE, 3)
+        for k in range(4 if level == 0 else 0):
+            card(m, (0.2 * math.cos(k * 2.1), 0.2 * math.sin(k * 2.1), 0.0), 1.7, 1.25, k * 45, 'leaves')
     add('ho_bush', *simple(bush, 0, 1))
 
     def bougainvillea(m, level):
-        blob(m, (0, 0, 0.7), (0.9, 0.7, 0.8), max(0, 1 - level), '#b9508a', 6)
-        for k in range((4, 2)[level]):
+        blob(m, (0, 0, 0.7), (0.9, 0.7, 0.8), 0, '#b9508a', 6)
+        for k in range((6, 2)[level]):
             card(m, (0.3 * math.cos(k * 1.6), 0.25 * math.sin(k * 1.6), 0.1), 2.3, 1.7, k * 45, 'bloom')
     add('ho_bloom', *simple(bougainvillea, 0, 1))
 
@@ -1231,9 +1346,7 @@ def make_props(world):
         m.box('plain', (0, 0, 0.06), (0.55, 0.6, 0.92), colour='#ffffff', faces='nsewt', grade=(0.7, 1))
         if level == 0:
             m.box('plain', (0, -0.03, 0.98), (0.62, 0.72, 0.07), colour='#c9c9c9', role=NOCOL)
-            m.box('plain', (0, 0.34, 0.86), (0.5, 0.05, 0.05), colour='#555555', role=NOCOL)
-            for s in (-1, 1):
-                m.box('plain', (s * 0.27, 0.26, 0), (0.06, 0.2, 0.2), colour='#222222', role=NOCOL)
+            m.box('plain', (0, 0.26, 0), (0.6, 0.2, 0.2), colour='#222222', faces='new', role=NOCOL)
     for name, colour in (('green', '#4f7a4e'), ('blue', '#3f6a96'), ('black', '#4a4c4e')):
         add(f'ho_bin_{name}', *(Mesh().add(q, tint=colour) for q in simple(bin_, 0, 1)))
 
@@ -1380,10 +1493,10 @@ def bungalow(world, site, name, group, r, back=35.5, width=15.0):
     trim = WHITE if colour != '#f0ede2' else '#7fa3a0'
     bars = r.random() < 0.3
     # yard: tired grass in front, dust and grass behind, concrete strips to the garage end
-    sheet(m, LEAF, lines(-half + 0.1, half - 0.1, 5), lines(0.15, y0 + 1, 4), lambda x, y: site.h(x, y) + 0.05,
-          r.choice((LAWN, '#a3b46a', DRY_LAWN, DRY_LAWN)), 0, 2.2, 0.5, seed=r.randrange(99))
-    sheet(m, LEAF, lines(-half + 0.1, half - 0.1, 5), lines(y1 - 1, back, 5), lambda x, y: site.h(x, y) + 0.05,
-          r.choice((DRY_LAWN, '#a9b36c', '#cbb98a')), 0, 2.2, 0.6, seed=r.randrange(99))
+    sheet(m, GRASS, lines(-half + 0.1, half - 0.1, 5), lines(0.15, y0 + 1, 4), lambda x, y: site.h(x, y) + 0.05,
+          r.choice((LAWN, '#d8d2a0', DRY_LAWN, DRY_LAWN)), 0, 1.0, 0.5, seed=r.randrange(99))
+    sheet(m, GRASS, lines(-half + 0.1, half - 0.1, 5), lines(y1 - 1, back, 5), lambda x, y: site.h(x, y) + 0.05,
+          r.choice((DRY_LAWN, '#d6cf9c', '#d9b98a')), 0, 1.0, 0.6, seed=r.randrange(99))
     dx = sorted((g * (half - 3.7), g * (half - 0.7)))
     driveway(m, site, *dx, y1 + 1.0, float(site.h(sum(dx) / 2, y1 + 1.0)) + 0.03, r.choice(('#cfc8ba', '#b9b2a6', '#c9b9a6')))
     # the house
@@ -1558,12 +1671,12 @@ def apartments(world, site, name, group, r, width, depth, colour, accent, door, 
     m.add(rear, (-width / 2, depth - 8, f))
     c = width / 2 - 8 - 1.6
     sheet(m, PAVING, lines(-c, c, 4), lines(0.1, depth - 9.6, 5), lambda x, y: np.where(y < 0.3, site.h(x, y) + 0.05, np.maximum(site.h(x, y) + 0.05, f - 0.12)), '#dccfb8', 0.5)
-    sheet(m, LEAF, lines(-c + 3.2, c - 3.2, 4), lines(6, depth - 14, 5), lambda x, y: x * 0 + f - 0.02, LAWN, 0.3, 2.2)
+    sheet(m, GRASS, lines(-c + 3.2, c - 3.2, 4), lines(6, depth - 14, 5), lambda x, y: x * 0 + f - 0.02, LAWN, 0.3, 1.0)
     for s in (-1, 1):
         site.prop(world, 'ho_palm_tall', s * (c - 4.4), 8, f, r.uniform(0, 360))
         site.prop(world, 'ho_palm_low', s * (c - 4.4), depth - 16, f, r.uniform(0, 360))
         site.prop(world, 'ho_bench', s * (c - 2.9), (depth - 8) / 2, f - 0.1, -90 * s)
-        sheet(m, LEAF, lines(*sorted((s * (c + 1.7), s * width / 2)), 4), [0.1, 2.4], lambda x, y: site.h(x, y) + 0.06, LAWN, 0, 2.2)
+        sheet(m, GRASS, lines(*sorted((s * (c + 1.7), s * width / 2)), 4), [0.1, 2.4], lambda x, y: site.h(x, y) + 0.06, LAWN, 0, 1.0)
         for k in range(3):
             site.prop(world, ('ho_bush', 'ho_agave', 'ho_bloom')[k], s * (width / 2 - 1.5 - k * 2.2), 1.6, None, k * 50, 0.9)
     washing_line(m, 0, depth - 17, f, 6, 4)
@@ -1767,13 +1880,13 @@ def church(world):
     m.box(PAVING, (0, 8.5, low - 0.4), (6.4, 2.2, f - low + 0.38), colour='#d9cdb8', faces='sewt')
     sheet(m, PAVING, lines(-3.2, 3.2, 4), lines(0.05, 7.4, 3), lambda x, y: site.h(x, y) + 0.05, '#dccfb8', 0)
     for s in (-1, 1):
-        sheet(m, LEAF, lines(*sorted((s * 3.2, s * 21.5)), 5), lines(0.1, 9.2, 4), lambda x, y: site.h(x, y) + 0.05, LAWN, 0, 2.2)
+        sheet(m, GRASS, lines(*sorted((s * 3.2, s * 21.5)), 5), lines(0.1, 9.2, 4), lambda x, y: site.h(x, y) + 0.05, LAWN, 0, 1.0)
         hedge(m, (s * 3.7, 0.9), (s * 3.7, 6.6), lambda x, y: float(site.h(x, y)), 0.7, 0.6, 5)
         for k in range(3):
             site.prop(world, 'ho_cypress', s * (9.5 + k * 4.2), 3.4, None, k * 40, 0.85)
         site.prop(world, 'ho_bloom', s * 5.4, 8.6, None, 0, 1.2)
     sheet(m, PAVING, lines(7, 21.5, 5), lines(17, 43, 5), lambda x, y: site.h(x, y) + 0.05, '#b5b0a6', 0)
-    sheet(m, LEAF, lines(-21.5, -7, 5), lines(9.2, 43, 5), lambda x, y: site.h(x, y) + 0.05, DRY_LAWN, 0, 2.2)
+    sheet(m, GRASS, lines(-21.5, -7, 5), lines(9.2, 43, 5), lambda x, y: site.h(x, y) + 0.05, DRY_LAWN, 0, 1.0)
     for k in range(4):
         site.prop(world, 'ho_olive', -14 - (k % 2) * 3, 15 + 7 * k, None, k * 77, 0.9)
         site.prop(world, 'ho_bench', -10.5, 14 + 7 * k, None, 90)
@@ -1975,10 +2088,81 @@ def road_length(name):
 # --- Vista Heights ---------------------------------------------------------------------------
 
 FAMILY = [  # wall material, wall colours, roof material, roof colours, shutters
-    (BOARDS, ['#f1ece0', '#cfdbe0', '#e6d9bc', '#c9d4bd', '#dccfc9'], SHINGLE, ['#7f8288', '#8d7f72', '#6f7a78'], True),
-    (STUCCO, ['#f3e4c8', '#ecd2b0', '#f1ead9', '#e8c6a8'], TILE, ['#ffffff', '#f4e4d8'], False),
-    (STUCCO, ['#e3e0d8', '#d5dcd8', '#eadfca'], SHINGLE, ['#8a8078', '#6d7176', '#94745f'], False),
+    (BOARDS, ['#f1ece0', '#a9c6d6', '#efd79a', '#a8c19a', '#d9a590', '#8fa7b8', '#c8b79a'], SHINGLE, ['#7f8288', '#8d7f72', '#6f7a78'], True),
+    (STUCCO, ['#f3dcae', '#ecc090', '#f1e6cf', '#e8b08c', '#e3a27e', '#f0d2b4'], TILE, ['#ffffff', '#f4e4d8'], False),
+    (STUCCO, ['#dcd2be', '#b7cabf', '#e6cfa2', '#c9b6a4', '#a9b8bd'], SHINGLE, ['#8a8078', '#6d7176', '#94745f'], False),
 ]
+
+
+def dress_house(world, m, site, r, g, half, house, garage, px, bay, tall, wall, colour, trim, roof, holes):
+    """What makes a house lived in: mouldings and a stone foot, a chimney, lamps,
+    fences between the neighbours, and the things people leave on the drive."""
+    x0, x1, y0, y1, f, low = house
+    gx0, gx1, gy0, gy1, fg, glow = garage
+    cx, cy, w, d = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+    stone = r.choice(('#b98a72', '#b3a48e', '#a7a096', '#c4a888'))
+    outer = -g                                                  # the side away from the garage
+    ox = x0 if g > 0 else x1
+    if tall > 4:                                                # a moulding between the floors
+        m.box('plain', (cx, cy, f + 2.86), (w + 0.14, d + 0.14, 0.2), colour=trim, faces='nsewtb', role=NOCOL)
+    if wall == BOARDS:                                          # corner boards
+        for x, y in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+            m.box('plain', (x, y, f), (0.24, 0.24, tall), colour=trim, faces='nsew', role=NOCOL)
+        for x in (gx0, gx1):
+            m.box('plain', (x, gy0, fg), (0.24, 0.24, 2.9), colour=trim, faces='sew', role=NOCOL)
+    else:                                                       # a stone foot, as high as the window sills
+        edges = sorted([x0, x1, *(e for q in holes if q[1] < 0.5 for e in (q[0] - q[2] / 2 - 0.15, q[0] + q[2] / 2 + 0.15))])
+        for a, b in zip(edges[::2], edges[1::2]):
+            m.box(PAVING, ((a + b) / 2, y0 - 0.02, f - 0.1), (b - a, 0.12, 0.76), colour=stone, faces='sewt', role=NOCOL, grade=(0.75, 1))
+        m.box(PAVING, (ox + outer * 0.02, cy, f - 0.1), (0.12, d, 0.76), colour=stone, faces='nsewt', role=NOCOL, grade=(0.75, 1))
+        m.box(PAVING, (gx1 if g > 0 else gx0, (gy0 + gy1) / 2, fg - 0.1), (0.12, gy1 - gy0, 0.76), colour=stone, faces='nsewt', role=NOCOL, grade=(0.75, 1))
+    if r.random() < 0.65:                                       # a chimney breast on the outer wall
+        top = f + tall + r.uniform(2.3, 2.9)
+        m.box(PAVING, (ox + outer * 0.3, cy, low - 0.6), (0.66, 1.7, f + 2.4 - low + 0.6), colour=stone, faces='nsewt', grade=(0.65, 1))
+        m.box(PAVING, (ox + outer * 0.24, cy, f + 2.4), (0.54, 1.05, top - f - 2.4), colour=stone, faces='nsewt')
+        m.box('plain', (ox + outer * 0.24, cy, top), (0.72, 1.25, 0.12), colour=trim, role=NOCOL)
+        m.box('plain', (ox + outer * 0.24, cy, top + 0.12), (0.3, 0.6, 0.25), colour='#7a4a38', faces='nsewt', role=NOCOL)
+    elif tall > 4:                                              # or a climbing plant
+        m.quad(CUT.name, (ox + outer * 0.09, cy - 1.6, f - 0.2), (ox + outer * 0.09, cy + 1.6, f - 0.2), (ox + outer * 0.09, cy + 1.6, f + 3.4), (ox + outer * 0.09, cy - 1.6, f + 3.4),
+               CUT.uv('bloom' if r.random() < 0.5 else 'leaves'), role=NOCOL)
+    for x, y, z in ((px + 0.85, y0 - 0.1, f + 1.75), (gx0 + 0.4, gy0 - 0.1, fg + 1.8), (gx1 - 0.4, gy0 - 0.1, fg + 1.8)):
+        m.box('plain', (x, y, z), (0.16, 0.16, 0.32), colour='#fff0cc', faces='sewtb', role=NOCOL)
+        m.box('plain', (x, y, z + 0.32), (0.22, 0.24, 0.05), colour=DARK, role=NOCOL)
+
+    def ground(points):
+        return [(x, y, float(site.h(x, y)) + 0.02) for x, y in points]
+    # from the garage to the lot's edge a fence; on the other side one with a gate
+    tone = r.choice(('#c9b592', '#b08a62', '#e4dfd2', '#a9b3a6'))
+    edge = g * (half - 0.15)
+    if r.random() < 0.8:
+        a = gx1 if g > 0 else gx0
+        planks(m, ground([(a, gy1 - 1.0), (edge, gy1 - 1.0)] if g > 0 else [(edge, gy1 - 1.0), (a, gy1 - 1.0)]), 1.75, tone)
+        planks(m, ground([(edge, y) for y in (gy1 - 1.0, (gy1 + y1 + 5) / 2, y1 + 5)]), 1.75, tone)
+        a, b = sorted((ox, outer * (half - 0.15)))
+        if b - a > 0.8:
+            planks(m, ground([(a, y0 + 3), (b, y0 + 3)]), 1.75, tone)
+    front = r.random()
+    drive = gx0 if g > 0 else gx1
+    for a, b in ((-half + 0.2, px - 0.9), (px + 0.9, half - 0.2)):                      # along the pavement
+        a, b = (a, min(b, drive - 0.3)) if g > 0 else (max(a, drive + 0.3), b)
+        if b - a < 1.2:
+            continue
+        if front < 0.28:
+            rail(m, ground([(a, 0.3), ((a + b) / 2, 0.3), (b, 0.3)]), 0.85, '#f4f0e6', posts=3)
+        elif front < 0.5:
+            hedge(m, (a, 0.6), (b, 0.6), lambda x, y: float(site.h(x, y)), 0.8, 0.7, r.randrange(99))
+        elif front < 0.68:
+            z0, z1 = site.span(a, b, 0.2, 0.5)
+            m.box(PAVING, ((a + b) / 2, 0.35, z0 - 0.5), (b - a, 0.35, z1 - z0 + 1.0), colour=stone, faces='nsewt', grade=(0.7, 1))
+    mid = (gx0 + gx1) / 2
+    slope = (fg - float(site.h(mid, 0))) / gy0
+    for k, bin_colour in enumerate(r.sample(('green', 'blue', 'black'), 2)):
+        site.prop(world, f'ho_bin_{bin_colour}', (gx1 + 0.45 if g > 0 else gx0 - 0.45), gy0 + 0.7 + k * 0.75, None, 90 * g)
+    kind = r.random()
+    if kind < 0.35:
+        site.prop(world, 'ho_hoop', gx0 - 0.1 if g > 0 else gx1 + 0.1, gy0 - 2.2, None, -90 * g)
+    elif kind < 0.72 and abs(slope) < 0.07:
+        site.prop(world, r.choice(('ho_covered_car', 'ho_camper', 'ho_boat_trailer')), mid + 1.2 * g, gy0 - 3.4, fg + 0.03 - slope * 3.2, r.uniform(-3, 3))
 
 
 def family_house(world, site, name, group, r, width=24.0):
@@ -2004,7 +2188,7 @@ def family_house(world, site, name, group, r, width=24.0):
 
     def free(x, y, z):
         return float(site.h(x, y)) < f + z - 0.3
-    windows = ('sash', 'blinds', 'lit') if wall == BOARDS else ('slider', 'blinds', 'sash')
+    windows = ('sash', 'blinds', 'sash', 'blinds', 'sash', 'lit') if wall == BOARDS else ('slider', 'blinds', 'sash')
     px = x0 + (x1 - x0) * (0.32 if g > 0 else 0.68)
     s_holes = [(px, 0.02, 1.05, 2.15, r.choice(('door', 'door_glass')), door)]
     bay = x0 + x1 - px
@@ -2015,8 +2199,10 @@ def family_house(world, site, name, group, r, width=24.0):
     sides = {}
     for key, x, out in (('w', x0, x0 - 0.4), ('e', x1, x1 + 0.4)):
         hidden = (key == 'e') == (g > 0)
-        sides[key] = [(y, z, 1.1, 1.25, r.choice(windows)) for y in (y0 + 2.4, y1 - 2.4) for z in ((0.95, 3.75) if two else (0.95,))
+        sides[key] = [(y, z, 1.1, 1.25, r.choice(windows)) for y in (y0 + 1.7, y1 - 1.7) for z in ((0.95, 3.75) if two else (0.95,))
                       if free(out, y, z) and not (hidden and z < 3 and y < y0 + 7)]
+        if two and hidden and free(out, y0 + depth / 2, 4.0):   # a bathroom over the garage
+            sides[key].append(((y0 + y1) / 2, 4.05, 0.8, 0.8, 'blinds'))
     cx = (x0 + x1) / 2
     n_holes = [(cx - 1.6, 0.03, 2.6, 2.2, 'patio_door')] if free(cx - 1.6, y1 + 0.5, 0.6) else []
     n_holes += [(cx + 2.6, z, 1.5, 1.2, 'slider') for z in ((0.95, 3.75) if two else (0.95,)) if free(cx + 2.6, y1 + 0.5, z)]
@@ -2044,8 +2230,11 @@ def family_house(world, site, name, group, r, width=24.0):
         gable(m, b0, b1, y0 - 1.1, y0 + 3, z1, 1.35, 0.35, 'y', roof_mat, roof, wall, colour, trim, vent=False)
     # garage
     glow = site.span(gx0, gx1, y0 - 1.6, y0 + 6)[0]
+    garage_side = [(y, 1.05, 1.1, 1.0, 'sash') for y in (y0 + 0.6, y0 + 3.8) if float(site.h(gx1 + 0.4 if g > 0 else gx0 - 0.4, y)) < fg + 0.9]
     m.box(PAVING, ((gx0 + gx1) / 2, y0 + 2.2, glow - 0.8), (gx1 - gx0 + 0.08, 7.68, fg - glow + 0.8), colour='#b5a896', faces='nsew', grade=(0.62, 1))
-    volume(m, gx0, gx1, y0 - 1.6, y0 + 6, fg, fg + 2.9, wall, colour, [((gx0 + gx1) / 2, 0.02, 4.9, 2.25, 'garage' if r.random() < 0.7 else 'slats')], trim=trim, deep=0.25)
+    volume(m, gx0, gx1, y0 - 1.6, y0 + 6, fg, fg + 2.9, wall, colour, [((gx0 + gx1) / 2, 0.02, 4.9, 2.25, 'garage' if r.random() < 0.7 else 'slats')],
+           garage_side if g > 0 else (), (), garage_side if g < 0 else (), trim=trim, deep=0.25)
+    dress_house(world, m, site, r, g, half, (x0, x1, y0, y1, f, low), (gx0, gx1, y0 - 1.6, y0 + 6, fg, glow), px, bay, tall, wall, colour, trim, roof, s_holes)
     if two or roof_mat == TILE:
         hip(m, gx0, gx1, y0 - 1.6, y0 + 6, fg + 2.9, 1.5, 0.5, roof_mat, roof, trim)
     else:
@@ -2059,7 +2248,7 @@ def family_house(world, site, name, group, r, width=24.0):
         start = base.setdefault('z', site.h(x[0], np.zeros(x.shape[1])))
         t = np.clip(y / (y0 - 0.2), 0, 1)
         return np.maximum(start[None, :] * (1 - t) + (f - 0.14) * t, np.where(y < y0 - 1.5, site.h(x, y), -99)) + 0.06
-    sheet(m, LEAF, lines(lx0, lx1, 4), lines(0.1, y0, 2.6), lawn, r.choice((LAWN, '#9cb86e', '#8aa85e')), 1.6, 2.2, 0.3, seed=r.randrange(99))
+    sheet(m, GRASS, lines(lx0, lx1, 4), lines(0.1, y0, 2.6), lawn, r.choice((LAWN, '#c2d2a2', '#d6d4a6')), 1.6, 1.0, 0.3, seed=r.randrange(99))
     base.clear()
     sheet(m, PAVING, [px - 0.65, px + 0.65], lines(0.05, y0 - 1.5, 2.6), lambda x, y: lawn(x, y) + 0.05, '#d9cdb8', 0.3)
     m.box(PAVING, (px, y0 - 0.8, f - 1.4), (2.6, 1.6, 1.37), colour='#d9cdb8', faces='sewt', grade=(0.7, 1))
@@ -2096,13 +2285,18 @@ def family_house(world, site, name, group, r, width=24.0):
             for k in range(2):
                 site.prop(world, 'ho_lounger', hx + 5.6 + k * 1.1 if hx < 0 else hx - 5.6 - k * 1.1, y2 - 3.2, deck_z, r.uniform(-12, 12))
             site.prop(world, 'ho_parasol', hx + (4.9 if hx < 0 else -4.9), y2 - 2.0, deck_z)
-        deck(m, site, b0, b1, y1 + 0.02, y2, deck_z, hole, PAVING if hole else LEAF, '#e0d5c2' if hole else LAWN)
+        deck(m, site, b0, b1, y1 + 0.02, y2, deck_z, hole, PAVING if hole else GRASS, '#e0d5c2' if hole else LAWN)
         zf = max(deck_z, top)
         if fall > 1.6:
             rail(m, [(b0 + 0.1, y1 + 1, deck_z), (b0 + 0.1, y2 - 0.1, deck_z), (b1 - 0.1, y2 - 0.1, deck_z), (b1 - 0.1, y1 + 1, deck_z)], 1.0, '#e9e4d8', posts=3)
         else:
             planks(m, [(b0, y1 - 1, zf), (b0, y2, zf), (b1, y2, zf), (b1, y1 - 1, zf)], 1.7, r.choice(('#c9b592', '#b08a62', '#e4dfd2')))
         site.prop(world, 'ho_grill', b1 - 1.4, y1 + 1.6, deck_z, 200)
+        if hole:
+            site.prop(world, 'ho_dining', b0 + 3.0, y1 + 1.9, deck_z, r.uniform(-8, 8))
+        else:
+            site.prop(world, r.choice(('ho_trampoline', 'ho_swing')), b0 + 3.4, y1 + 4.6, deck_z, r.uniform(-30, 30))
+            site.prop(world, 'ho_sofa', b1 - 4.6, y1 + 3.6, deck_z, r.uniform(-8, 8))
         site.prop(world, r.choice(('ho_citrus', 'ho_olive', 'ho_palm_low')), b0 + 1.8, y2 - 1.8, deck_z, r.uniform(0, 360), 0.9)
     else:
         site.prop(world, 'ho_cypress', x0 - 0.9 if g > 0 else x1 + 0.9, y0 + 2, None, 0, 0.9)
@@ -2114,6 +2308,34 @@ def family_house(world, site, name, group, r, width=24.0):
     site.place(world, name, m, group)
 
 
+def bank(world, road, side, taken, used):
+    """Where no house stands and the hill comes down to the pavement: a low
+    stone wall with a planted bed behind it."""
+    r = random.Random(road + str(side))
+    m, step, first = Mesh(), 4.0, None
+    homes = shapely.union_all(used)
+    shapely.prepare(homes)
+    for d in np.arange(12, road_length(road) - 8, step):
+        site = roadside(road, d, side)
+        up = float(site.h(0, 3.2) - site.h(0, 0.3))
+        if up < 0.55 or taken.intersects(site.area(-2, 2, 0.4, 3.0)) or homes.intersects(site.area(-2, 2, 0.4, 3.0)):
+            continue
+        first = first or site
+        high = min(1.7, 0.45 + up * 0.75)
+        q = Mesh()
+        z = float(site.h(0, 0.3))
+        q.box(PAVING, (0, 0.55, -0.7), (step + 0.35, 0.42, 0.7 + high), colour='#c4ab8c', faces='nsewt', grade=(0.62, 1))
+        q.box('plain', (0, 0.55, high), (step + 0.4, 0.56, 0.09), colour='#e2d3b8', faces='nsewt', role=NOCOL)
+        q.quad(LEAF, (-step / 2 - 0.15, 0.7, high - 0.1), (step / 2 + 0.15, 0.7, high - 0.1), (step / 2 + 0.15, 3.4, high + 0.5), (-step / 2 - 0.15, 3.4, high + 0.5), colour=HEDGE)
+        turn = math.radians(site.turn - first.turn)
+        dx, dy = first.r.T @ np.array([site.x - first.x, site.y - first.y])
+        m.add(q, (dx, dy, site.z + z - first.z), math.degrees(turn))
+        for k in range(2):
+            site.prop(world, r.choice(('ho_bloom', 'ho_agave', 'ho_bush', 'ho_flowers', 'ho_flowers')), -1 + 2 * k, r.uniform(1.4, 2.4), z + high + 0.15, r.uniform(0, 360), r.uniform(0.7, 1.0))
+    if first:
+        first.place(world, f'ho_bank_{road.split()[0].lower()}_{"l" if side > 0 else "r"}', m, 'Vista Heights/Banks')
+
+
 def vista_heights(world, used):
     """Houses wherever a lot fits along the lanes, and along Northgate Avenue."""
     taken = P.taken()
@@ -2123,20 +2345,26 @@ def vista_heights(world, used):
             ('Vista Lane', -1, 14, 400, 25), ('Vista Lane', 1, 20, 396, 25), ('Orchard Lane', 1, 20, 540, 25), ('Orchard Lane', -1, 16, 540, 25),
             ('Juniper Lane', 1, 16, 80, 25), ('Juniper Lane', -1, 16, 158, 24), ('Northgate Avenue', 1, 12, 840, 25)):
         stop = min(stop, road_length(road) - 6)
-        s = start + width / 2
-        while s < stop - width / 2:
-            site = roadside(road, s, side)
-            lot = site.area(-width / 2 + 0.6, width / 2 - 0.6, 0.5, 27)
+        s = start + 10
+        while s < stop - 10:
             shift = 3
-            if not taken.intersects(lot) and not any(lot.intersects(q) for q in used):
+            for wide in (width, 21):                            # a narrower house where a wide one does not fit
+                site = roadside(road, s + wide / 2 - 10, side)
+                lot = site.area(-wide / 2 + 0.6, wide / 2 - 0.6, 0.5, 27)
+                if s + wide - 10 > stop or taken.intersects(lot) or any(lot.intersects(q) for q in used):
+                    continue
                 z = site.h(np.array([-8.0, 0, 8, -8, 0, 8]), np.array([8.0, 8, 8, 19, 19, 19]))
-                if np.ptp(z[:3]) < 4.0 and -6.5 < z.min() and z.max() < 7.0:
+                if np.ptp(z[:3]) < 5.0 and -8.5 < z.min() and z.max() < 7.5:
                     count += 1
                     used.append(lot)
                     group = 'Vista Heights/' + road if road != 'Northgate Avenue' else 'Vista Heights/Northgate'
-                    family_house(world, site, f'ho_vista_{count:02}', group, random.Random(500 + count), width)
-                    shift = width
+                    family_house(world, site, f'ho_vista_{count:02}', group, random.Random(500 + count), wide)
+                    shift = wide
+                    break
             s += shift
+    print(f'  Vista Heights: {count} houses')
+    for road, side in (('Vista Lane', 1), ('Vista Lane', -1), ('Orchard Lane', 1), ('Orchard Lane', -1), ('Juniper Lane', 1), ('Juniper Lane', -1)):
+        bank(world, road, side, taken, used)
     # the stone at the way in
     site = roadside('Vista Lane', 9, -1)
     m = Mesh()
@@ -2238,6 +2466,7 @@ class Villa:
                                 m.box(PAVING, (x, y, g - 1.0), (0.5, 0.5, z0 - g + 1.0), colour='#d6cfc2', faces='nsew', grade=(0.7, 1))
                 else:
                     m.box(PAVING, ((x0 + x1) / 2, (y0 + y1) / 2, low - 1.0), (x1 - x0 + 0.06, y1 - y0 + 0.06, z0 - low + 1.0), colour='#cbbfaa', faces='nsewb', grade=(0.62, 1))
+            self.dress(k, holes)
             if roof == 'flat':
                 front, back = (1.9, 0.5) if self.view == 'n' else (0.5, 1.9)
                 slab(m, PAVING, ((x0 - 0.7, y0 - back, z1 + 0.36), (x1 + 0.7, y0 - back, z1 + 0.36), (x1 + 0.7, y1 + front, z1 + 0.36), (x0 - 0.7, y1 + front, z1 + 0.36)),
@@ -2257,12 +2486,76 @@ class Villa:
             elif roof == 'gable':
                 gable(m, x0, x1, y0, y1, z1, 2.0, 0.6, 'x' if x1 - x0 > y1 - y0 else 'y', TILE, '#ffffff', mat, colour, '#f4ead6', vent=False)
 
+    def dress(self, k, holes):
+        """Cladding where a road-side wall is blank, shutters, and what stands on the roofs."""
+        m, modern = self.m, self.style == 'modern'
+        x0, x1, y0, y1, z0, z1, roof, _, mat, _, _ = self.blocks[k]
+        r = random.Random(self.seed * 31 + k)
+        for side in 'sew':
+            along = (x0, x1) if side == 's' else (y0, y1)
+            taken = sorted((q[0] - q[2] / 2 - 0.3, q[0] + q[2] / 2 + 0.3) for q in holes[side])
+            edges = [along[0], *(e for q in taken for e in q), along[1]]
+            gaps = [(a, b) for a, b in zip(edges[::2], edges[1::2]) if b - a > 1.0]
+            where = {'s': lambda t: (t, y0 - 0.05), 'e': lambda t: (x1 + 0.05, t), 'w': lambda t: (x0 - 0.05, t)}[side]
+            if modern and mat == STUCCO and gaps:               # upright timber on the widest blank piece
+                a, b = max(gaps, key=lambda q: q[1] - q[0])
+                if b - a > 1.3 and float(self.site.h(*where((a + b) / 2))) < z0 + 1.5:
+                    n = max(2, round((b - a) / 0.42))
+                    for i in range(n):
+                        size = ((b - a) / n * 0.72, 0.1) if side == 's' else (0.1, (b - a) / n * 0.72)
+                        m.box('plain', (*where(a + (i + 0.5) * (b - a) / n), z0 + 0.1), (*size, z1 - z0 - 0.2), colour=rgb('#a8784e') * (0.88 + 0.2 * r.random()), faces='nsew', role=NOCOL)
+            if not modern:
+                for q in holes[side]:
+                    if q[4] in ('blinds', 'sash'):
+                        for e in (-1, 1):
+                            size = (0.42, 0.07) if side == 's' else (0.07, 0.42)
+                            m.box('plain', (*where(q[0] + e * (q[2] / 2 + 0.3)), z0 + q[1]), (*size, q[3]), colour=self.accent, faces='nsew', role=NOCOL)
+        cx, cy, w, d = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+        if roof == 'flat' and w > 6:
+            top = z1 + 0.36
+            for i in range(max(1, int(w / 7))):                 # roof lights
+                x = x0 + w * (i + 0.5) / max(1, int(w / 7))
+                m.box('plain', (x, cy + d * 0.18, top), (1.5, 1.1, 0.28), colour='#f4f1ea', faces='nsew', role=NOCOL)
+                m.quad(OPEN.name, (x - 0.75, cy + d * 0.18 - 0.55, top + 0.28), (x + 0.75, cy + d * 0.18 - 0.55, top + 0.28), (x + 0.75, cy + d * 0.18 + 0.55, top + 0.34), (x - 0.75, cy + d * 0.18 + 0.55, top + 0.34), OPEN.uv('glass_a'), role=NOCOL)
+            for i in range(int(w / 2.4)):                       # solar panels lean to the south
+                x = x0 + 1.4 + i * 1.9
+                if x < x1 - 1:
+                    m.quad('plain', (x - 0.85, y0 + 0.7, top + 0.1), (x + 0.85, y0 + 0.7, top + 0.1), (x + 0.85, y0 + 2.3, top + 0.75), (x - 0.85, y0 + 2.3, top + 0.75), colour='#2d3f5c', role=NOCOL)
+                    m.quad('plain', (x - 0.85, y0 + 2.3, top), (x + 0.85, y0 + 2.3, top), (x + 0.85, y0 + 2.3, top + 0.75), (x - 0.85, y0 + 2.3, top + 0.75), colour='#8f9597', role=NOCOL)
+            m.box('plain', (x1 - 1.3, y1 - 1.3, top), (1.1, 1.0, 0.8), colour='#c4c5bf', faces='nsewt', role=NOCOL)
+        elif roof == 'hip' and w > 8:                           # a chimney with a little tiled hat
+            x, y, top = x0 + w * 0.27, cy + d * 0.16, z1 + 0.19 * min(w, d) + 1.5
+            m.box(STUCCO, (x, y, z1), (1.0, 0.8, top - z1), colour=self.colour, faces='nsew')
+            m.box('plain', (x, y, top), (1.25, 1.05, 0.12), colour='#f7efe0', role=NOCOL)
+            hip(m, x - 0.5, x + 0.5, y - 0.4, y + 0.4, top + 0.12, 0.35, 0.1, TILE, '#ffffff', '#f7efe0')
+
     def finish(self, world, light=None):
         site = self.site
         for b in self.blocks:
             tiled = b[6] in ('hip', 'gable')
             site.register(world, '#d9c7a8', b[:4], wall=b[7], roof='#c98a68' if tiled else '#d8d2c6', z=(b[4] - 0.5, b[5], b[5] + (2.0 if tiled else 0)))
         site.place(world, self.name, self.m, 'The Crest/' + self.name[9:].replace('_', ' ').title(), light)
+
+
+def pergola(v, x0, x1, y0, y1, z):
+    """Beams on posts, with a sail or vines, to sit under."""
+    m = v.m
+    c = '#8f6b4a' if v.style == 'modern' else '#f4ead6'
+    for x in (x0, x1):
+        for y in (y0, y1):
+            m.box('plain', (x, y, z), (0.16, 0.16, 2.6), colour=c, faces='nsew', role=NOCOL)
+    for y in (y0, y1):
+        m.box('plain', ((x0 + x1) / 2, y, z + 2.6), (x1 - x0 + 0.7, 0.12, 0.2), colour=c, faces='nsewtb', role=NOCOL)
+    n = max(3, round((x1 - x0) / 0.6))
+    for k in range(n + 1):
+        m.box('plain', (x0 + (x1 - x0) * k / n, (y0 + y1) / 2, z + 2.8), (0.09, y1 - y0 + 0.8, 0.15), colour=c, faces='nsewtb', role=NOCOL)
+
+
+def pool_side(world, v, x0, x1, y0, y1, z):
+    """The part of a pool terrace next to the house: a pergola with a table, a sofa."""
+    pergola(v, x0, x0 + 4.2, y0 + 0.4, y1 - 0.3, z)
+    v.site.prop(world, 'ho_dining', x0 + 2.1, (y0 + y1) / 2, z)
+    v.site.prop(world, 'ho_sofa', x1 - 2.2, (y0 + y1) / 2 - 0.2, z, 180)
 
 
 def street_wall(v, x0, x1, gate, wide=5.0, y=0.9, high=1.7, colour=None):
@@ -2291,7 +2584,7 @@ def terrace(v, x0, x1, y0, y1, z, hole=None, edges='', garden=False, kind=None):
     m = v.m
     if hole:
         pool(m, *hole, z)
-    deck(m, v.site, x0, x1, y0, y1, z, hole, LEAF if garden else PAVING, LAWN if garden else '#e2d7c4', PAVING, '#cfc3ae')
+    deck(m, v.site, x0, x1, y0, y1, z, hole, GRASS if garden else PAVING, LAWN if garden else '#e2d7c4', PAVING, '#cfc3ae')
     c = {'n': ((x1, y1), (x0, y1)), 's': ((x0, y0), (x1, y0)), 'e': ((x1, y0), (x1, y1)), 'w': ((x0, y1), (x0, y0))}
     for e in edges:
         a, b = c[e]
@@ -2322,6 +2615,7 @@ def crest_villas(world, used):
     driveway(v.m, v.site, 2.6, 8.6, 1.9, 0.18)
     street_wall(v, -13, 12, 5.6, 6.4)
     terrace(v, -13, 13, 21, 31, -3.4, (-8, 6, 26, 30.6), 'new')
+    pool_side(world, v, -11.5, 11.5, 21, 25.6, -3.4)
     terrace(v, -13, 13, 31, 35, -7.2, garden=True)
     stairs(v.m, 11.8, 27.2, -7.2, -3.4, 1.6, 180, colour='#e2d7c4')
     greens(world, v, ('lounger', 8.6, 28.5, -3.4), ('lounger', 9.9, 28.5, -3.4), ('parasol', 11.2, 28, -3.4), ('palm_tall', -11.5, 24, -3.4), ('palm_low', 11, 3.4, 0.2),
@@ -2361,6 +2655,7 @@ def crest_villas(world, used):
     driveway(v.m, v.site, -11.8, -5.8, 1.7, -0.22)
     street_wall(v, -13.5, 13, -8.8, 6.6)
     terrace(v, -13, 13, 18.5, 30, -3.7, (-11, 1.5, 25.4, 29.6), 'new')
+    pool_side(world, v, -11.5, 11.5, 18.5, 25, -3.7)
     greens(world, v, ('palm_tall', 8, 4, -0.2), ('palm_tall', 10, 6, -0.2), ('agave', 4, 3, -0.2), ('agave', 5.4, 3.4, -0.2), ('lounger', 5, 27.5, -3.7), ('lounger', 6.3, 27.5, -3.7), ('lounger', 7.6, 27.5, -3.7),
            ('parasol', 9, 27, -3.7), ('grill', 11.4, 20, -3.7), ('olive', -11.4, 21, -3.7, 0, 0.8), ('chair_teal', -8, 15.5, 3.3), ('chair_teal', -6.6, 15.5, 3.3))
     v.site.mark(world, 'home.crest_3', 1.0, 8.2, -0.2)
@@ -2424,6 +2719,7 @@ def crest_villas(world, used):
     driveway(v.m, v.site, 4, 9.6, 1.7, 0.08)
     street_wall(v, -10.5, 11.5, 6.8, 6.2, colour='#d9d2c4')
     terrace(v, -10.5, 10.5, 19, 28, -3.5, (-7, 3, 23.2, 27.6), 'new')
+    pool_side(world, v, -9, 9, 19, 22.8, -3.5)
     greens(world, v, ('olive', -7, 4.6, 0.1, 0, 0.9), ('agave', -3, 3, 0.1), ('agave', -1.8, 3.2, 0.1), ('lounger', 6, 25.5, -3.5), ('lounger', 7.3, 25.5, -3.5), ('bush', -9.6, 22, -3.5), ('shade_tree', 9, 21, -3.5, 0, 0.7))
     v.site.mark(world, 'home.crest_6', 0.8, 7.2, 0.1)
     v.finish(world)
@@ -2440,6 +2736,7 @@ def crest_villas(world, used):
     terrace(v, -5.4, 11, 7.5, 13, 3.6, edges='s')
     stairs(v.m, 0.5, 2.1, float(v.site.h(0.5, 2.1)) + 0.02, 3.6, 2.2, colour='#dcd2c0')
     terrace(v, -13, 13, 22, 33, 3.6, (-9, 3, 27.6, 32.6), 'new')
+    pool_side(world, v, -11.5, 11.5, 22, 27.2, 3.6)
     greens(world, v, ('olive', 8, 10, 3.6, 0, 0.9), ('olive', -3.6, 10, 3.6, 40, 0.8), ('agave', 4, 8.6, 3.6), ('olive', 10, 3.5, None, 80), ('lounger', 5, 30, 3.6), ('lounger', 6.4, 30, 3.6), ('lounger', 7.8, 30, 3.6), ('parasol', 9.4, 30, 3.6),
            ('palm_low', -11.6, 24.5, 3.6), ('chair_teal', -8.8, 8, 3.74), ('chair_teal', -10.2, 8, 3.74))
     v.site.mark(world, 'home.crest_7', 0.5, 12.2, 3.7)
@@ -2461,6 +2758,7 @@ def crest_villas(world, used):
     driveway(v.m, v.site, 5.2, 11.2, 1.7, 0.48)
     street_wall(v, -12.5, 13, 8.2, 6.6)
     terrace(v, -13, 13, 20.5, 31.5, -3.3, (-7, 7, 25.2, 30.6), 'new')
+    pool_side(world, v, -11.5, 11.5, 20.5, 24.8, -3.3)
     greens(world, v, ('cypress', -11, 3.2, 0.5), ('cypress', -8.6, 3.2, 0.5), ('cypress', -6.2, 3.2, 0.5), ('bloom', -1.6, 6.8, 0.5), ('bloom', -5.6, 6.8, 0.5), ('citrus', 1.6, 4, 0.5), ('palm_tall', -11.4, 23, -3.3), ('palm_tall', 11.4, 23, -3.3),
            ('lounger', 9, 28.5, -3.3), ('lounger', 10.3, 28.5, -3.3), ('parasol', -9.6, 28, -3.3), ('lounger', -10.6, 28.5, -3.3))
     v.site.mark(world, 'home.crest_8', -3.5, 6.6, 0.5)
@@ -2480,6 +2778,7 @@ def crest_villas(world, used):
     driveway(v.m, v.site, -11.4, -5.4, 1.7, 0.88)
     street_wall(v, -12.5, 12.5, -8.4, 6.6)
     terrace(v, -13, 11, 19.5, 30, -2.7, (-10, 2, 25, 29.4), 'new')
+    pool_side(world, v, -11.5, 9.5, 19.5, 24.6, -2.7)
     greens(world, v, ('palm_tall', 5, 4.6, 0.9), ('palm_low', 9, 4, 0.9), ('agave', -3, 3, 0.9), ('agave', -1.6, 3, 0.9), ('lounger', 4.4, 27, -2.7), ('lounger', 5.8, 27, -2.7), ('parasol', 7.4, 27, -2.7), ('chair_teal', -8, 15.4, 4.44), ('chair_teal', -9.6, 15.4, 4.44),
            ('shade_tree', 9, 22, -2.7, 0, 0.7))
     v.site.mark(world, 'home.crest_9', 1.8, 7.2, 0.9)
@@ -2536,6 +2835,66 @@ def crest_villas(world, used):
     v.site.mark(world, 'home.crest_12', -3.6, 6.8, 0)
     v.finish(world)
     mansion(world, used)
+    hill_houses(world, used)
+
+
+
+def hill_houses(world, used):
+    """More villas along the hill roads, wherever the ground allows one: a floor
+    at the road, one below it, a pool terrace, sometimes a tower or a top floor."""
+    lay_bys = shapely.union_all([Point(at).buffer(length / 2 + 12) for _, at, _, length, _ in PULLOUTS])
+    taken = P.taken().union(lay_bys)
+    shapely.prepare(taken)
+    r = random.Random(77)
+    count = 0
+    for road, side, start, stop in (('Crest Drive', -1, 30, 1000), ('Crest Drive', 1, 330, 1090), ('Canyon Road', 1, 30, 480), ('Canyon Road', -1, 60, 480),
+                                    ('Observatory Road', -1, 30, 330), ('Observatory Road', 1, 30, 330)):
+        s = float(start)
+        while s < min(stop, road_length(road) - 20):
+            site = roadside(road, s, side)
+            lot = site.area(-14.5, 14.5, 0.5, 30)
+            z = site.h(np.array([-9.0, 0, 9, -9, 0, 9]), np.array([10.0, 10, 10, 24, 24, 24]))
+            if taken.intersects(lot) or any(lot.intersects(q) for q in used) or not (-10.0 < z.min() and z[:3].max() < 1.8 and z.max() < 1.8):
+                s += 6
+                continue
+            used.append(lot)
+            count += 1
+            s += 29 + r.uniform(3, 18)                          # open hill between the neighbours
+            modern = count % 3 != 0
+            colour = r.choice(('#f5f2ea', '#e6dfd2', '#d9cdb8', '#c9c9c2') if modern else ('#f3dcb8', '#eec6a6', '#f7ead2', '#e8b78f'))
+            v = Villa(f'ho_crest_hill_{count:02}', site, 'modern' if modern else 'med', colour, '#3b3f42' if modern else r.choice(('#8a4f35', '#3f6a7a', '#5f7f6a')), seed=40 + count)
+            f = max(0.2, site.span(-12, 12, 6, 16)[1] + 0.12)
+            g = r.choice((-1, 1))                               # which side the garage is on
+            w0, w1, deep = r.uniform(9.5, 12), r.uniform(9, 12), r.uniform(7.5, 9.5)
+            y0 = r.uniform(7.6, 9)
+            y1 = y0 + deep
+            v.block(-w0, w1, y0, y1, f, f + 3.4, 'flat' if modern else 'hip')
+            v.block(-w0 - 1, w1 + 1, y0 + 2, y1 + 3.4, f - 3.5, f - 0.1, 'terrace', r.choice((colour, '#d9d2c4')))
+            t0, t1 = sorted((-g * 2.0, -g * 8.6))
+            if modern and r.random() < 0.7:                     # a timber box on top
+                v.block(t0, t1, y0 + 0.8, y1 + 1.0, f + 3.76, f + 6.8, 'flat', r.choice(('#a8784e', '#6f5a48', '#c9c4b8')), BOARDS)
+            elif not modern:
+                v.block(t0 + 1.4, t1 - 0.6, y0 - 1.0, y0 + 4.0, f - 0.4, f + 6.6, 'hip')
+            gate = g * 5.8
+            door = -g * 0.9
+            v.opening('s', 0, gate, 0.03, 5.2, 2.5, 'slats' if modern else 'garage', '#ffffff' if modern else '#8a5a3a')
+            v.opening('s', 0, door, 0.03, 1.4, 2.4, 'door', r.choice(DOORS))
+            v.build()
+            terrace(v, -w0 - 1, w1 + 1, 1.8, y0, f - 0.02, edges='ew')
+            driveway(v.m, site, gate - 3, gate + 3, 1.9, f - 0.02)
+            street_wall(v, -w0 - 1.2, w1 + 1.2, gate, 6.4)
+            p0, p1 = y1 + 3.4, y1 + 13.2
+            hx = -g * r.uniform(2, 4)
+            terrace(v, -12.5, 12.5, p0, p1, f - 3.6, (hx - 5, hx + 5, p1 - 5, p1 - 0.8), 'new')
+            pool_side(world, v, -11.4, 11.4, p0, p1 - 5.4, f - 3.6)
+            palms = ('palm_tall', 'palm_low', 'cypress', 'olive', 'citrus')
+            greens(world, v, *((r.choice(palms), -g * x, r.uniform(2.8, 4.4), f, r.uniform(0, 360), 0.85) for x in (5.2, 9.4)),
+                   *(('bloom', -g * x, 1.9, f - 0.1, r.uniform(0, 360)) for x in (3.2, 7.4)),
+                   *(('lounger', hx - g * 0 + g * (6.2 + q * 1.3), p1 - 2.6, f - 3.6, r.uniform(-6, 6)) for q in range(2)), ('parasol', hx + g * 7.6, p1 - 4.2, f - 3.6),
+                   (r.choice(palms), -11, p1 - 1.4, f - 3.6), (r.choice(palms), 11.2, p1 - 1.2, f - 3.6))
+            site.mark(world, f'home.hill_{count}', door, y0 - 0.9, f)
+            v.finish(world)
+    print(f'  The Crest: {count} more villas')
 
 
 def fountain(m, x, y, z, radius, colour):
@@ -2589,7 +2948,7 @@ def mansion(world, used):
     for s in (-1, 1):
         driveway(m, site, s * 12 - 3, s * 12 + 3, 1.7, court)
     ring = Point(0, 7.4)
-    m.poly(LEAF, ring.buffer(4.0, 8), court + 0.12, LAWN, NOCOL)
+    m.poly(GRASS, ring.buffer(4.0, 8), court + 0.12, LAWN, NOCOL)
     m.prism(PAVING, ring.buffer(4.25, 8).difference(ring.buffer(4.0, 8)), court - 0.2, court + 0.2, PAVING, '#e9dcc2', '#e9dcc2')
     fountain(m, 0, 7.4, court + 0.05, 2.5, '#efe3cb')
     for a, b, gate in ((-29, 0, -12), (0, 29, 12)):
@@ -2711,7 +3070,7 @@ def observatory(world):
     for k in range(9):
         for lx in (31.2, 46.6):
             m.box('plain', (lx, -34 + k * 3.0 if lx < 40 else 0 + k * 3.0, 0.09), (5.0, 0.12, 0.012), colour=WHITE, faces='t', role=NOCOL)
-    m.poly(LEAF, box(-50, 26, 22, 39).union(box(-50, -7.9, -38, 26)), 0.06, LAWN, NOCOL, cell=12)
+    m.poly(GRASS, box(-50, 26, 22, 39).union(box(-50, -7.9, -38, 26)), 0.06, LAWN, NOCOL, cell=12)
     m.poly(PAVING, box(-38, -7.9, 24, 26), 0.05, '#dccfb8', NOCOL, cell=14)
     stairs(m, 22, -7.98 + 1.2, 0.07, t, 4, 180, colour='#e6dac4')
     # the building: a great drum, a front with columns, two wings, two small domes
@@ -2760,7 +3119,7 @@ def observatory(world):
         for y0, y1 in ((-40.5, -30.5), (-25.5, -14.5)):
             x0, x1 = sorted((cx + s * 7.5, cx + s * 29.5))
             m.box(PAVING, ((x0 + x1) / 2, (y0 + y1) / 2, t - 0.05), (x1 - x0, y1 - y0, 0.35), colour=stone, faces='nsew')
-            m.poly(LEAF, box(x0, y0, x1, y1), t + 0.3, LAWN)
+            m.poly(GRASS, box(x0, y0, x1, y1), t + 0.3, LAWN)
             for a, b in (((x0 + 0.5, y0 + 0.5), (x1 - 0.5, y0 + 0.5)), ((x1 - 0.5, y0 + 1), (x1 - 0.5, y1 - 1)), ((x1 - 0.5, y1 - 0.5), (x0 + 0.5, y1 - 0.5)), ((x0 + 0.5, y1 - 1), (x0 + 0.5, y0 + 1))):
                 hedge(m, a, b, t + 0.3, 0.55, 0.7, int(x0 + y0))
             for k in range(3):

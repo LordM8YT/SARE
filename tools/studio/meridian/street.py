@@ -8,6 +8,7 @@ The file runs from small to large:
   3. furniture   lamps, lights, benches, signs, poles
   4. cars        eight body shapes in a handful of colours
   5. planting    where it all goes, read from plan.py
+  6. places      the square, the park, South Quay and the lots by the freeway
 
 A prop uses ONE texture for all its levels: the engine keeps a prop's pictures
 by their number in the file, so every level must name the same picture first.
@@ -23,7 +24,7 @@ from shapely.geometry import LineString, Point, box
 
 import ground
 import plan
-from kit import COL, NOCOL, Mesh, cloud, material, rgb
+from kit import COL, NOCOL, SOLID, Mesh, cloud, material, rgb
 
 UP = np.array([0.0, 0.0, 1.0])
 
@@ -220,7 +221,7 @@ def limb(m, a, cell, path, radius, sides=6, metres=4.0, tone=(1.0, 1.0), tint='#
     r = np.broadcast_to(np.asarray(radius, float), len(p))
     d = np.gradient(p, axis=0)
     d /= np.linalg.norm(d, axis=1)[:, None]
-    side = np.cross(d, [0.0, 1.0, 0.0] if abs(d[0][1]) < 0.8 else [1.0, 0.0, 0.0])
+    side = np.cross(d, np.eye(3)[np.abs(d).max(axis=0).argmin()])     # the axis it follows least
     side /= np.linalg.norm(side, axis=1)[:, None]
     other = np.cross(d, side)
     angle = np.arange(sides + 1) * math.tau / sides
@@ -976,6 +977,7 @@ def low_props(world):
     shrub(world, 'bush', scatter_lobes(1, 3, 0.5, 0.75, 0.85), ('bush',), 46, 0.72, 61)
     shrub(world, 'scrub_green', scatter_lobes(2, 6, 2.4, 0.95, 0.75), ('sage', 'bush', 'sage'), 84, 0.85, 62)
     shrub(world, 'scrub_dry', scatter_lobes(3, 6, 2.6, 0.75, 0.70), ('dry', 'sage', 'dry'), 72, 0.80, 63)
+    shrub(world, 'scrub_olive', scatter_lobes(5, 5, 1.7, 1.05, 0.95), ('bush', 'sage', 'bush'), 74, 0.90, 65, '#c9c890')
     shrub(world, 'oleander', scatter_lobes(4, 3, 0.5, 0.95, 1.10), ('pink', 'bush', 'pink'), 64, 0.85, 64)
     grass_prop(world, 'grass', 'grass')
     grass_prop(world, 'straw', 'straw')
@@ -1008,7 +1010,17 @@ def block(m, a, cell, at, size, turn=0.0, tint='#ffffff', faces='nsewt', tone=(1
         card(m, a, cell, [p(-1, 1, 0), p(1, 1, 0), p(1, -1, 0), p(-1, -1, 0)], tone[0], tint, role)
 
 
-KIT = atlas('st_kit', 512, 512, {
+BOARDS = [                                          # painted name boards: words, ground, ink
+    ('SOUTH QUAY MARKET', '#efe3c8', '#7a3524'), ('MEET SOUTH QUAY', '#1d2430', '#f2b13c'), ('fish & citrus', '#2f6f73', '#f6ead0'),
+    ('LOW TIDE BAR', '#26323a', '#ff9d6b'), ('THE UNDERDECK', '#e4572e', '#fff3dc'), ('COMMERCE PARKING', '#24508a', '#ffffff'),
+    ('PAY HERE', '#24508a', '#ffd24a'), ('Overpass Garden', '#3d6b42', '#f6ead0'), ('KEEL & SONS  dry dock', '#1f3f5c', '#ffffff'),
+    ('MERIDIAN PARK SHELL', '#f3e6cb', '#a5432f'), ('records  .  books', '#6b3d5c', '#f6ead0'), ('oranges', '#e08a2e', '#fff6e0'),
+    ('flowers', '#7d9b57', '#fff6e0'), ('honey & bread', '#d8b25a', '#4a2f1a'), ('ceramics', '#4d7f91', '#fff6e0'),
+    ('NO JUMPING  shallow', '#f3f0e6', '#a5281f')]
+KIT = atlas('st_kit', 512, 1024, {
+    **{f'board_{k}': (256 * (k % 2), 512 + 64 * (k // 2), 256, 64) for k in range(len(BOARDS))},
+    'chain': (0, 352, 128, 128), 'banner_a': (128, 352, 48, 160), 'banner_b': (176, 352, 48, 160), 'chalk': (224, 352, 64, 96),
+    'rung': (288, 352, 96, 96), 'soil': (384, 352, 64, 64),
     'steel': (0, 0, 512, 32), 'timber': (0, 32, 512, 32),           # these two repeat along a pole
     'paint': (0, 64, 64, 64), 'slats': (64, 64, 128, 64), 'dumpster': (192, 64, 128, 64), 'concrete': (320, 64, 64, 64),
     'glow': (384, 64, 32, 32), 'dark': (416, 64, 32, 32), 'pane': (384, 96, 64, 32), 'mesh': (448, 64, 64, 64),
@@ -1118,6 +1130,36 @@ def paint_kit(a, canvas):
     a.put(canvas, 'post_box', np.asarray(img) / 255.0)
 
 
+@KIT.painter
+def paint_boards(a, canvas):
+    """Name boards, banners, a menu, chain link, a bicycle wheel."""
+    worn = 0.86 + 0.14 * cloud(512, 8, 5, 74)
+    for k, (words, ground_, ink) in enumerate(BOARDS):
+        img = Image.new('RGB', (1024, 256), ground_)
+        ImageDraw.Draw(img).rectangle((14, 14, 1009, 241), outline=ink, width=8)
+        write(img, words, (512, 128), 150, ink, 930, 'DejaVuSerif' if k % 3 == 2 else 'DejaVuSans')
+        a.put(canvas, f'board_{k}', np.asarray(img) / 255.0 * worn[:256, :256].repeat(4, 1)[..., None])
+    for cell, ground_, ink in (('banner_a', '#d9623f', '#ffeccb'), ('banner_b', '#2f7f86', '#ffeccb')):
+        img = Image.new('RGB', (640, 192), ground_)
+        write(img, 'MERIDIAN', (290, 96), 110, ink, 520)
+        ImageDraw.Draw(img).ellipse((568, 66, 628, 126), fill='#f2b13c')
+        a.put(canvas, cell, np.asarray(img.rotate(90, expand=True)) / 255.0)
+    img = Image.new('RGB', (128, 192), '#22282a')
+    ImageDraw.Draw(img).rectangle((2, 2, 125, 189), outline='#9a7a52', width=8)
+    write(img, 'TODAY', (64, 34), 24, '#ffffff')
+    for k in range(5):
+        ImageDraw.Draw(img).line((24, 66 + 22 * k, 104 - 9 * (k % 3), 66 + 22 * k), fill=('#f2d9a0', '#e8e8e0')[k % 2], width=5)
+    a.put(canvas, 'chalk', np.asarray(img) / 255.0)
+    y, x = np.mgrid[:128, :128]
+    wire = ((x + y) * 12 / 128 % 1 < 0.2) | ((x - y) * 12 / 128 % 1 < 0.2) | (y < 5) | (y > 123)
+    a.put(canvas, 'chain', np.dstack([image3(0.62 + 0.12 * ((x + y) % 32 < 16)), wire * 1.0]))
+    y, x = np.mgrid[-1:1:96j, -1:1:96j]
+    r, q = np.hypot(x, y), np.arctan2(y, x)
+    a.put(canvas, 'rung', np.dstack([image3(np.where(r > 0.82, 0.10, 0.7)),
+                                     ((r < 0.98) & ((r > 0.80) | (r < 0.1) | (np.abs(np.sin(q * 5)) < 0.09 / np.maximum(r, 0.1)))) * 1.0]))
+    a.put(canvas, 'soil', cloud(64, 8, 3, 75)[..., None] * srgb('#7a5a3e') + 0.05)
+
+
 def image3(shade):
     return np.repeat(np.asarray(shade, float)[..., None], 3, 2)
 
@@ -1135,6 +1177,21 @@ def spin(m, profile, sides, tint, cell='paint', at=(0, 0)):
             card(m, KIT, cell, [(at[0] + r0 * c0, at[1] + r0 * s0, z0), (at[0] + r0 * c1, at[1] + r0 * s1, z0),
                                 (at[0] + r1 * c1, at[1] + r1 * s1, z1), (at[0] + r1 * c0, at[1] + r1 * s0, z1)],
                  0.8 + 0.2 * (z1 > 0.3), tint)
+
+
+def contact(m, w, d, dark=0.6, soft=0.45, at=(0, 0), z=0.04):
+    """The dark a thing leaves where it stands: the sun's shadow alone leaves
+    a bright gap under it. A see-through rectangle that fades at its rim."""
+    x, y = at
+    inner = [(x + a * (w / 2 - soft), y + b * (d / 2 - soft), z) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    outer = [(x + a * (w / 2 + soft), y + b * (d / 2 + soft), z) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    deep, none = (0.01, 0.01, 0.012, dark), (0.01, 0.01, 0.012, 0.0)
+    p, c = [inner[k] for k in (0, 1, 2, 0, 2, 3)], [deep] * 6
+    for k in range(4):
+        j = (k + 1) % 4
+        p += [outer[k], outer[j], inner[j], outer[k], inner[j], inner[k]]
+        c += [none, none, deep, none, deep, deep]
+    m.tris('plain_glass', p, np.zeros((len(p), 2)), np.array(c), NOCOL)
 
 
 GREEN, IRON = '#4d7465', '#676d71'
@@ -1170,7 +1227,7 @@ def globe_lamp(full):
         if full:
             spin(m, [(0.05, z), (0.17, z + 0.10), (0.19, z + 0.22), (0.12, z + 0.36), (0.0, z + 0.40)], 8, '#ffffff', 'glow', (x, 0))
         else:
-            block(m, KIT, 'glow', (x, 0, z), (0.3, 0.3, 0.38), faces='nsew')
+            spin(m, [(0.06, z), (0.19, z + 0.20), (0.0, z + 0.40)], 5, '#ffffff', 'glow', (x, 0))
     return m
 
 
@@ -1222,6 +1279,7 @@ def bench(full):
         for x in (-0.93, 0.93):
             block(m, KIT, 'paint', (x, 0.0, 0.62), (0.05, 0.5, 0.04), tint=IRON, faces='nsewtb')
         m.box('plain', (0, 0, 0), (1.9, 0.5, 0.45), role=COL, faces='nsewt')
+        contact(m, 1.9, 0.5, 0.45, 0.24)
     return m
 
 
@@ -1753,6 +1811,7 @@ def car(shape_name, tint, level):
         for s in (-1, 1):
             e = [(s * w, y1, q['belt']), (s * half * 0.90, y1, q['belt']), (s * half * 0.90, y0, q['belt']), (s * w, y0, q['belt'])]
             card(m, CARS, 'dark', e if s > 0 else [e[1], e[0], e[3], e[2]])
+    contact(m, q['W'], q['L'], 0.78)
     if fine:
         m.box('plain', (0, 0, 0.1), (q['W'], q['L'], q['belt'] - 0.1), role=COL, faces='nsewt')
         wind, front, back, rear = q['glass']
@@ -1955,7 +2014,7 @@ class Town:
         # Yards with vehicles need their whole front free, except at the corners.
         yards = ('police', 'hospital', 'garage', 'dealer', 'mechanic', 'courier', 'taxi', 'fuel_south', 'fuel_east', 'fire')
         self.gates = shapely.union_all([self.front(k) for k in yards])
-        self.lots = shapely.union_all([plan.lot_polygon(k, 0.5) for k in plan.LOTS if k != 'park'])
+        self.lots = shapely.union_all([plan.lot_polygon(k, 0.5) for k in plan.LOTS if k != 'park'] + [ground.sites_area()])
         for shape in (self.roadway, self.pavement, self.paths, self.overhead, self.gates, self.lots):
             shapely.prepare(shape)
         for name, x, y, *_ in world.instances:      # what the other parts have planted
@@ -2201,7 +2260,7 @@ def lamps(t):
                 if every and since >= every * 2:
                     since = 0.0
                     up = (0, 0, 3.6) if model == 'globe_lamp' else (2.2, 0, 8.5)
-                    light = world.light('#ffcf94', 1.0, 12.0, up)          # 12 m is the engine's limit
+                    light = world.light('#ffe0b8', 1.0, 12.0, up)          # 12 m is the engine's limit
                     world.place('st_' + model, (x, y, float(t.ground(x, y))), turn, 'Street/Lamps with light', light=light)
                     t.mark(x, y, 0.6)
                 else:
@@ -2406,14 +2465,14 @@ def countryside(t):
     def on_hills(x, y, slope, noise):
         dry = np.clip((x + 250) / 750, 0, 1)        # the east gets no rain
         near = drives.distance(Point(x, y)) < 55    # most of it where people drive past
-        if r.random() > (0.42 if near else 0.14) + 1.7 * np.clip(noise - 0.38, 0, 0.45) - 0.12 * dry:
+        if r.random() > (0.50 if near else 0.20) + 1.7 * np.clip(noise - 0.38, 0, 0.45) - 0.12 * dry:
             return None
         if noise > 0.47 and r.random() < 0.40 - 0.22 * dry:     # trees stand in the thick of it
             return pick(r, [(5 * (1 - dry) + 1, ('pine_tree', 0.75, 1.15, 2.6)), (2.5, ('cypress_tree', 0.75, 1.15, 1.5)),
                             (2.5, ('gum_tree', 0.7, 1.05, 2.4)), (2 + 2 * dry, ('olive_tree', 0.9, 1.3, 2.0))])
-        return pick(r, [(5 * (1 - dry) + 1.5, ('scrub_green', 0.9, 1.7, 2.6)), (2 + 4 * dry, ('scrub_dry', 0.9, 1.6, 2.4)),
+        return pick(r, [(5 * (1 - dry) + 1.5, ('scrub_green', 0.9, 1.7, 2.6)), (2 + 4 * dry, ('scrub_dry', 0.9, 1.6, 2.4)), (3.0 * (1 - dry), ('scrub_olive', 0.8, 1.6, 2.2)), (1.6, ('grass', 1.2, 2.2, 0.8)),
                         (1.2 + dry, ('boulders', 0.6, 1.5, 1.6)), (0.8, ('straw', 1.0, 1.8, 0.8)), (0.2 + 0.4 * dry, ('agave', 1.0, 1.5, 0.8))])
-    scatter(t, hills, 4300, on_hills)
+    scatter(t, hills, 4500, on_hills)
     flats = land.intersection(box(530, 215, 950, 950)).union(land.intersection(box(912, -640, 950, 230)))
 
     def on_flats(x, y, slope, noise):
@@ -2448,10 +2507,12 @@ def park(t):
     """Groves round open lawns, thickest along the edges."""
     r = t.r
     area = plan.lot_polygon('park', -3)
+    clear = ground.park_keep_clear()
+    shapely.prepare(clear)
 
     def grove(x, y, slope, noise):
         rim = area.exterior.distance(Point(x, y))
-        if r.random() > (0.85 if rim < 14 else 0.0 if noise < 0.50 else 0.6):
+        if clear.contains(Point(x, y)) or r.random() > (0.85 if rim < 14 else 0.05 if noise < 0.46 else 0.7):
             return None
         if rim < 14:
             return pick(r, [(3, ('fig_tree', 0.9, 1.2, 3.0)), (3, ('plane_tree', 0.95, 1.2, 2.6)), (2, ('jacaranda_tree', 0.95, 1.15, 2.9)),
@@ -2459,7 +2520,7 @@ def park(t):
                             (2, ('grass', 1.0, 1.5, 0.8))])
         return pick(r, [(2, ('plane_tree', 1.0, 1.3, 3.4)), (2, ('fig_tree', 1.0, 1.35, 3.6)), (1.4, ('pine_tree', 0.9, 1.2, 3.4)),
                         (1.2, ('date_palm', 0.9, 1.1, 2.6)), (2, ('flowers_pink', 1.0, 1.3, 1.0)), (2, ('grass', 1.0, 1.5, 0.8))])
-    scatter(t, area, 480, grove, 1.0, 3.5)
+    scatter(t, area, 900, grove, 1.0, 3.5)
 
 
 def beach(t):
@@ -2476,17 +2537,1050 @@ def beach(t):
                 plant(t, 'coco_palm', px, py, 0.8, 1.15)
 
 
+# --- 7. Places to meet -----------------------------------------------------------------
+# ground.py lays their floors and paints their bays (ground.SITES); this stands
+# the things on them. Things other parts made (food trucks, boats, containers)
+# are used again here where those parts are in the build.
+
+def cylinder(m, r, z0, z1, sides=8):
+    """The solid part of something round."""
+    m.prism('plain', Point(0, 0).buffer(r, quad_segs=sides // 4), z0, z1, 'plain', role=COL)
+
+
+def outdoor_props(world):
+    def two(name, make):
+        world.prop_model(name, make(True), make(False))
+
+    def tree_seat(full):
+        """A round planter for a tree with a timber bench round it."""
+        m = Mesh()
+        s = 16 if full else 7
+        spin(m, [(1.75, 0), (1.75, 0.34)], s, '#c9bca4', 'concrete')
+        spin(m, [(2.05, 0.36), (2.05, 0.45), (1.42, 0.45)], s, '#fff0d6', 'timber')
+        spin(m, [(1.42, 0.45), (1.46, 0.74), (1.24, 0.74), (1.24, 0.62)], s, '#e6dac2', 'concrete')
+        spin(m, [(1.26, 0.64), (0.0, 0.70)], s, '#ffffff', 'soil')
+        if full:
+            contact(m, 3.9, 3.9, 0.5, 0.35)
+            cylinder(m, 1.95, 0, 0.45)
+            cylinder(m, 1.4, 0.45, 0.74)
+        return m
+    two('tree_seat', tree_seat)
+
+    def stall(tint, board, goods):
+        def make(full):
+            """A market stall, open to -y."""
+            m = Mesh()
+            if full:
+                contact(m, 3.0, 1.9, 0.5, 0.4)
+            for x in (-1.45, 1.45):
+                for y, h in ((-1.0, 2.25), (0.95, 2.6)):
+                    block(m, KIT, 'paint', (x, y, 0), (0.07, 0.07, h), tint='#e9e2d2', faces='nsew')
+            n = 8 if full else 2
+            for k in range(n):                      # the striped canopy with its valance
+                x0, x1 = -1.6 + 3.2 * k / n, -1.6 + 3.2 * (k + 1) / n
+                c = tint if k % 2 or not full else '#f6efe0'
+                top = [(x0, -1.35, 2.2), (x1, -1.35, 2.2), (x1, 1.1, 2.68), (x0, 1.1, 2.68)]
+                card(m, KIT, 'paint', top, 1.0, c)
+                card(m, KIT, 'paint', [(q[0], q[1], q[2] - 0.02) for q in (top[1], top[0], top[3], top[2])], 0.55, c)
+                card(m, KIT, 'paint', [(x0, -1.35, 1.95), (x1, -1.35, 1.95), (x1, -1.35, 2.2), (x0, -1.35, 2.2)], 0.92, c)
+            block(m, KIT, 'timber', (0, -0.55, 0.72), (2.8, 0.9, 0.08), tint='#f4e2c6', faces='nsewtb' if full else 't')
+            card(m, KIT, 'paint', [(-1.38, -0.98, 0.05), (1.38, -0.98, 0.05), (1.38, -0.98, 0.74), (-1.38, -0.98, 0.74)], (0.5, 0.5, 0.9, 0.9), tint)
+            card(m, KIT, board, [(-1.0, -0.99, 0.18), (1.0, -0.99, 0.18), (1.0, -0.99, 0.66), (-1.0, -0.99, 0.66)])
+            if full:
+                r = np.random.default_rng(80)
+                for k in range(5):
+                    x = -1.1 + 0.55 * k
+                    block(m, KIT, 'timber', (x, -0.55, 0.80), (0.48, 0.7, 0.13), tint='#ecd6b4')
+                    for j in range(5):
+                        q = r.uniform(0.09, 0.14)
+                        block(m, KIT, 'paint', (x + r.uniform(-.14, .14), -0.55 + r.uniform(-.24, .24), 0.90), (q, q, q), 45 * j, goods[(k + j // 4) % len(goods)], tone=(0.7, 1.05))
+                for x in (-0.9, 0.2, 0.95):
+                    block(m, KIT, 'slats', (x, 0.6, 0), (0.6, 0.5, 0.5), 7 * x, '#e8d0a8')
+                m.box('plain', (0, -0.5, 0), (2.8, 1.0, 1.0), role=COL, faces='nsewt')
+            return m
+        return make
+    two('stall_red', stall('#c8503c', 'board_11', ('#e8892b', '#d8442f', '#e9c13c')))
+    two('stall_teal', stall('#3f8a8c', 'board_14', ('#d9e2dc', '#4d7f91', '#c9824f')))
+    two('stall_yellow', stall('#e0a83c', 'board_13', ('#c98a4a', '#8a5a34', '#f0c65a')))
+    two('stall_green', stall('#6d9450', 'board_12', ('#cc3f86', '#f0c65a', '#e8e0f0')))
+    two('stall_plum', stall('#7a4a72', 'board_10', ('#2f5288', '#b5402f', '#e6dcc0')))
+
+    def banner(cell):
+        def make(full):
+            m = Mesh()
+            pole(m, [(0, 0, 0), (0, 0, 7.4)], [0.07, 0.045], 7 if full else 3, '#d9d4c8')
+            pole(m, [(-0.06, 0, 7.0), (1.05, 0, 7.0)], 0.03, 4 if full else 3, '#d9d4c8')
+            for side in (1, -1):
+                e = [(0.1, -0.02 * side, 3.7), (1.0, -0.02 * side, 3.7), (1.0, -0.02 * side, 6.95), (0.1, -0.02 * side, 6.95)]
+                card(m, KIT, cell, e if side > 0 else [e[1], e[0], e[3], e[2]])
+            if full:
+                spin(m, [(0.22, 0), (0.22, 0.12), (0.08, 0.2)], 8, '#8d8a80')
+                post(m, 0.07, 3)
+            return m
+        return make
+    two('banner_a', banner('banner_a'))
+    two('banner_b', banner('banner_b'))
+
+    def bikes(full):
+        """A rack with three bicycles."""
+        m = Mesh()
+        for x in (-1.0, -0.35, 0.35, 1.0):
+            block(m, KIT, 'paint', (x, 0, 0), (0.05, 0.05, 0.75), tint=IRON, faces='nsew')
+            block(m, KIT, 'paint', (x, 0.45, 0), (0.05, 0.05, 0.75), tint=IRON, faces='nsew')
+            block(m, KIT, 'paint', (x, 0.225, 0.75), (0.05, 0.5, 0.05), tint=IRON, faces='ewt')
+        for x, c in ((-0.85, '#c8503c'), (-0.2, '#4a90a0'), (0.8, '#e0b04a')):
+            for y in (-0.52, 0.52):
+                for side in (-1, 1):
+                    e = [(x, y - 0.34 * side, 0), (x, y + 0.34 * side, 0), (x, y + 0.34 * side, 0.68), (x, y - 0.34 * side, 0.68)]
+                    card(m, KIT, 'rung', e)
+            if full:
+                a, b, crank, seat, head = (x, 0.52, 0.34), (x, -0.52, 0.34), (x, -0.08, 0.30), (x, -0.22, 0.88), (x, 0.36, 0.86)
+                for p, q in ((b, crank), (crank, seat), (seat, head), (crank, head), (head, a), (b, seat)):
+                    pole(m, [p, q], 0.022, 3, c)
+                block(m, KIT, 'dark', (x, -0.24, 0.88), (0.13, 0.26, 0.06))
+                pole(m, [(x - 0.24, 0.30, 0.98), (x, 0.38, 0.95), (x + 0.24, 0.30, 0.98)], 0.018, 3, '#303438')
+        if full:
+            contact(m, 2.2, 1.2, 0.35, 0.3)
+        return m
+    two('bikes', bikes)
+
+    def picnic(full):
+        m = Mesh()
+        block(m, KIT, 'slats', (0, 0, 0.72), (1.9, 0.8, 0.06), tint='#e0c9a4', faces='nsewtb' if full else 'nsewt')
+        for y in (-0.72, 0.72):
+            block(m, KIT, 'slats', (0, y, 0.42), (1.9, 0.28, 0.05), tint='#e0c9a4', faces='nsewtb' if full else 't')
+        if full:
+            for x in (-0.65, 0.65):
+                block(m, KIT, 'timber', (x, 0, 0.36), (0.09, 1.7, 0.07), tint='#e6d2b2', faces='nsewtb')
+                for y in (-0.5, 0.5):
+                    pole(m, [(x, y * 1.35, 0), (x, y * 0.5, 0.74)], 0.05, 4, '#e6d2b2', 'timber')
+            m.box('plain', (0, 0, 0), (1.9, 1.7, 0.45), role=COL, faces='nsewt')
+            m.box('plain', (0, 0, 0.45), (1.9, 0.8, 0.33), role=COL, faces='nsewt')
+            contact(m, 1.9, 1.7, 0.45, 0.35)
+        return m
+    two('picnic_table', picnic)
+
+    def menu(full):
+        m = Mesh()
+        for s in (-1, 1):
+            e = [(-0.3 * s, -0.28 * s, 0.0), (0.3 * s, -0.28 * s, 0.0), (0.3 * s, -0.02 * s, 0.95), (-0.3 * s, -0.02 * s, 0.95)]
+            card(m, KIT, 'chalk', e)
+            if full:
+                card(m, KIT, 'dark', [e[1], e[0], e[3], e[2]])
+        return m
+    two('menu_board', menu)
+
+    def raised_bed(full):
+        """A timber box of soil, 4 m by 1.3 m."""
+        m = Mesh()
+        for y in (-0.62, 0.62):
+            block(m, KIT, 'timber', (0, y, 0), (4.0, 0.08, 0.42), tint='#ecd6b4')
+        for x in (-1.98, 1.98):
+            block(m, KIT, 'timber', (x, 0, 0), (0.08, 1.24, 0.42), tint='#ecd6b4')
+        card(m, KIT, 'soil', [(-1.95, -0.6, 0.34), (1.95, -0.6, 0.34), (1.95, 0.6, 0.34), (-1.95, 0.6, 0.34)])
+        if full:
+            contact(m, 4.0, 1.3, 0.5, 0.3)
+            m.box('plain', (0, 0, 0), (4.0, 1.3, 0.42), role=COL, faces='nsewt')
+        return m
+    two('raised_bed', raised_bed)
+
+
+# --- Building blocks for the one-off models ---
+
+def rail(m, points, h=1.0, tint='#4f6a72', step=2.0, bars=(0.5, 1.0)):
+    """A steel railing along (x, y, z) points."""
+    for a, b in zip(points, points[1:]):
+        a, b = np.array(a, float), np.array(b, float)
+        n = max(1, int(np.linalg.norm(b - a) / step))
+        turn = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+        for k in range(n + 1):
+            block(m, KIT, 'paint', a + (b - a) * k / n, (0.05, 0.05, h), turn, tint, 'nsew')
+        side = np.array([b[1] - a[1], a[0] - b[0], 0]) / np.linalg.norm(b - a) * 0.03
+        for z in bars:
+            u = UP * h * z
+            for s, t, d in ((a, b, side), (b, a, -side)):
+                card(m, KIT, 'paint', [s + d + u - UP * 0.05, t + d + u - UP * 0.05, t + d + u, s + d + u], 0.95, tint)
+            card(m, KIT, 'paint', [a + side + u, b + side + u, b - side + u, a - side + u], 1.05, tint)
+        m.wall('plain', a[:2], b[:2], min(a[2], b[2]), max(a[2], b[2]) + h, role=COL)
+        m.wall('plain', b[:2], a[:2], min(a[2], b[2]), max(a[2], b[2]) + h, role=COL)
+
+
+def chain_fence(t, m, points, h=2.2, gates=()):
+    """Chain link on steel posts over the ground; gates: shapes to leave open."""
+    for a, b in zip(points, points[1:]):
+        n = max(1, round(math.dist(a, b) / 2.4))
+        p = np.array(a, float) + (np.array(b, float) - np.array(a, float)) * np.linspace(0, 1, n + 1)[:, None]
+        z = t.ground(p[:, 0], p[:, 1])
+        open_ = [any(g.contains(Point((p[k] + p[k + 1]) / 2)) for g in gates) for k in range(n)]
+        for k in range(n + 1):
+            if not (open_[min(k, n - 1)] and open_[max(k - 1, 0)]):
+                block(m, KIT, 'paint', (*p[k], z[k] - 0.1), (0.07, 0.07, h + 0.2), tint='#9aa19f', faces='nsew')
+        for k in range(n):
+            if open_[k]:
+                continue
+            q = [np.array([*p[k], z[k]]), np.array([*p[k + 1], z[k + 1]])]
+            for u, v in (q, q[::-1]):
+                card(m, KIT, 'chain', [u, v, v + UP * h, u + UP * h], 0.9)
+                m.quad('plain', u, v, v + UP * h, u + UP * h, role=COL)
+
+
+def name_board(m, k, a, b, z, h, tint='#ffffff', back=True):
+    """Board k of BOARDS from a to b (x, y), read with a on the left."""
+    a, b = np.array([*a, z], float), np.array([*b, z], float)
+    n = np.array([b[1] - a[1], a[0] - b[0], 0]) / np.linalg.norm(b - a) * 0.06
+    card(m, KIT, f'board_{k}', [a + n, b + n, b + n + UP * h, a + n + UP * h], 1.0, tint)
+    if back:
+        card(m, KIT, 'paint', [b - n, a - n, a - n + UP * h, b - n + UP * h], 0.5, '#6a6a66')
+        card(m, KIT, 'paint', [a + n + UP * h, b + n + UP * h, b - n + UP * h, a - n + UP * h], 0.9, '#8a8a84')
+
+
+def festoon(m, points, sag=0.055, gap=1.5, poles=True):
+    """Warm bulbs on a sagging cable between (x, y, z) points."""
+    for k, (a, b) in enumerate(zip(points, points[1:])):
+        a, b = np.array(a, float), np.array(b, float)
+        long = np.linalg.norm(b - a)
+        n = max(3, int(long / gap))
+        s = np.linspace(0, 1, n + 1)
+        line = a + (b - a) * s[:, None] - UP * (4 * s * (1 - s) * sag * long)[:, None]
+        flat = (UP + np.cross((b - a) / long, UP)) * 0.012
+        for p, q in zip(line, line[1:]):
+            card(m, KIT, 'dark', [p - flat, q - flat, q + flat, p + flat])
+            card(m, KIT, 'dark', [q - flat, p - flat, p + flat, q + flat])
+        for p in line[1:-1]:
+            block(m, KIT, 'glow', p - UP * 0.17, (0.085, 0.085, 0.12), 45, '#ffe6b0', 'nsewb')
+
+
+def mast(m, x, y, z, h, tint='#4a4f50'):
+    block(m, KIT, 'paint', (x, y, z - 0.1), (0.12, 0.12, h + 0.1), 0, tint, 'nsewt')
+    m.box('plain', (x, y, z), (0.14, 0.14, 2.5), role=COL, faces='nsew')
+
+
+def stand(t, name, m, group, label, at, light=None):
+    """Store a mesh made in world coordinates and place it with its pivot at `at`."""
+    t.world.model(name, Mesh().add(m, (-at[0], -at[1], -at[2])))
+    t.world.place(name, at, 0, group, label, light=light)
+
+
+def put_model(t, model, x, y, turn, group, up=0.0, r=2.0, light=None):
+    """Place a model another part made, if that part is in this build."""
+    if model in t.world.models:
+        t.world.place(model, (x, y, float(t.ground(x, y)) + up), turn, group, light=light)
+        t.mark(x, y, r)
+
+
+def put_prop(t, name, x, y, turn=0.0, scale=1.0, r=1.0, sink=0.0):
+    """The same for another part's prop."""
+    if name in t.world.prop_models:
+        t.put(name, x, y, turn, scale, r, sink)
+
+
+def seat_tree(t, kind, x, y, scale=0.9):
+    """A tree in its round bench, with flowers at its foot."""
+    t.put('tree_seat', x, y, t.r.uniform(0, 360), 1.0, 2.1)
+    t.waiting.append((kind, x, y, t.r.uniform(0, 360), scale, -0.62))
+    for k in range(3):
+        a = k * 2.1 + t.r.uniform(0, 1)
+        t.waiting.append(('grass' if k else 'flowers_pink', x + 0.72 * math.cos(a), y + 0.72 * math.sin(a), k * 80, 0.42, -0.66))
+
+
+def lit(t, x, y, turn=0.0, model='st_globe_lamp', group='Street/Lamps with light', up=(0, 0, 3.6)):
+    t.world.place(model, (x, y, float(t.ground(x, y))), turn, group, light=t.world.light('#ffe0b8', 1.0, 12.0, up))
+    t.mark(x, y, 0.5)
+
+
+def hedge_row(t, a, b, gaps=()):
+    """Clipped hedge from a to b in pieces of 2 m."""
+    long = math.dist(a, b)
+    turn = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    for s in np.arange(1.0, long - 0.9, 2.0):
+        x, y = a[0] + (b[0] - a[0]) * s / long, a[1] + (b[1] - a[1]) * s / long
+        if not any(g.contains(Point(x, y)) for g in gaps) and t.free(x, y, 0.5, gates=False, overhead=False):
+            t.put('hedge', x, y, turn, 1.0, 0.8)
+
+
+# --- Meridian Square ---
+
+def square(t):
+    """Two shady rooms beside the southern path, cafe terraces under strings of
+    light to the west and east, market stalls along the northern edge."""
+    x, y = plan.LOTS['square'][:2]
+    z = float(t.ground(x, y))
+    for side in (-1, 1):
+        for k, dy in enumerate((-45.0, -36.6)):
+            seat_tree(t, 'jacaranda_tree', x + side * 12.2, y + dy, 0.92 - 0.08 * k)
+        t.put('bench', x + side * 9.4, y - 40.8, 90 * -side, 1.0, 1.0)     # looks across the path
+        t.put('bin', x + side * 9.4, y - 38.9, 0, 1.0, 0.4)
+        for dx in (30, 44):                             # and a row behind the kiosks
+            seat_tree(t, 'jacaranda_tree' if dx == 44 else 'plane_tree', x + side * dx, y - 43, 0.82)
+        # the terrace: trees at both ends, tables between them
+        for dy in (-9, 17):
+            seat_tree(t, 'plane_tree', x + side * 50, y + dy, 0.85)
+        for i, dx in enumerate((46.5, 53.0)):
+            for j, dy in enumerate((-3.6, 11.0)):
+                put_prop(t, f'sh_table{(i + j) % 3}', x + side * dx, y + dy, 30 * i + 50 * j, 1.0, 1.4)
+        put_prop(t, 'sh_table1', x + side * 46.5, y + 5.2, 20, 1.0, 1.4)
+        m = Mesh()
+        posts = [(44.6, -12.4), (55.4, -12.4), (55.4, 20.4), (44.6, 20.4)]
+        top = [(side * px, py, 4.3) for px, py in posts]
+        for px, py, _ in top:
+            mast(m, px, py, 0, 4.4)
+        festoon(m, [*top, top[0]])
+        festoon(m, [top[0], top[2]])
+        festoon(m, [top[1], top[3]])
+        name = f"st_square_lights_{'we'[side > 0]}"
+        t.world.model(name, m)
+        t.world.place(name, (x, y, z), 0, 'Street/Meridian Square', 'Terrace lights')
+        for px, py, _ in top:
+            t.mark(x + px, y + py, 0.4)
+        t.put('menu_board', x + side * 43.5, y + 14, 90 * side, 1.0, 0.4)
+        # stalls look south over the square
+        for k, name in enumerate((('stall_red', 'stall_teal', 'stall_yellow'), ('stall_plum', 'stall_green', 'stall_red'))[side > 0]):
+            t.put(name, x + side * (26 + 5.2 * k) + side * 0.4, y + 49.5, t.r.uniform(-3, 3), 1.0, 1.9)
+        for dx, dy in ((22.8, -21.5), (22.8, 24.5)):
+            lit(t, x + side * dx * 1.12, y + dy * 1.12)
+        for k, dy in enumerate((-51.5, -33.0)):         # banners along the path
+            t.put(('banner_a', 'banner_b')[k], x + side * 5.6, y + dy, 0 if side > 0 else 180, 1.0, 0.5)
+        for dx in (15, 19):
+            t.put('banner_b' if dx == 15 else 'banner_a', x + side * dx, y + 50.2, 0 if side > 0 else 180, 1.0, 0.5, -0.45)
+        t.put('bikes', x + side * 36, y - 48.0, 0, 1.0, 1.4)
+        # the raised gardens: one small tree each
+        for dy in (-1, 1):
+            t.waiting.append(('olive_tree', x + side * 19.6, y + dy * 19.6, 70 * dy + 40 * side, 1.05, -0.5))
+    # curved row of benches facing the fountain, between the paths
+    for a in (28, 45, 62, 118, 135, 152, 208, 225, 242, 298, 315, 332):
+        q = math.radians(a)
+        px, py = x + 35.4 * math.cos(q), y + 35.4 * math.sin(q)
+        if t.free(px, py, 0.9):
+            t.put('bench', px, py, a - 90, 1.0, 1.1)
+    for a in (36.5, 53.5, 126.5, 143.5, 216.5, 233.5, 306.5, 323.5):
+        q = math.radians(a)
+        px, py = x + 35.4 * math.cos(q), y + 35.4 * math.sin(q)
+        if t.free(px, py, 0.8):
+            t.put('planter', px, py, 0, 1.25, 0.9)
+            t.waiting.append((('agave', 'flowers_pink', 'bush')[int(a) % 3], px, py, a, 0.95, -0.58))
+
+
+# --- Meridian Park ---
+
+def band_shell():
+    """A painted timber shell over a stage, open to -y."""
+    m = Mesh()
+    stage = Point(0, 0).buffer(6.2, quad_segs=6)
+    m.prism('gr_concrete', stage, -0.5, 0.75, None, '#d9ccb4', grade=(0.55, 1))
+    m.poly('gr_concrete', stage, 0.75, '#c79a6c')
+    for k in range(2):
+        m.box('gr_concrete', (4.6, -4.9 - 0.35 * k, -0.4), (1.8, 0.8, 0.9 - 0.25 * k), 40, '#d9ccb4', faces='nsewt')
+    colours = ('#f3e6cb', '#e8a06a', '#d9623f', '#a5432f', '#6d2f38')
+    n = 12
+    rings = []
+    for k in range(6):                                  # arches that shrink towards the back
+        s = k / 5
+        r, h, d = 6.4 - 2.6 * s ** 1.5, 7.0 - 3.0 * s ** 1.4, -1.6 + 6.0 * s
+        a = np.linspace(0, math.pi, n + 1)
+        rings.append(np.column_stack([r * np.cos(a), np.full(n + 1, d), 0.75 + h * np.sin(a)]))
+    for k, (p, q) in enumerate(zip(rings, rings[1:])):
+        for i in range(n):
+            shade = 0.72 + 0.3 * math.sin(math.pi * (i + 0.5) / n)
+            c = rgb(colours[k]) * shade
+            m.quad('gr_concrete', p[i + 1], p[i], q[i], q[i + 1], colour=c, role=NOCOL)       # inside
+            up = np.array([0.10 * math.cos(math.pi * (i + 0.5) / n), 0, 0.12])       # and the outside, a hand's breadth off
+            m.quad('gr_concrete', p[i] + up, p[i + 1] + up, q[i + 1] + up, q[i] + up, colour=rgb('#e6dac2') * shade)
+    back = rings[-1]
+    for i in range(1, n):
+        for order, c, y in (((0, i, i + 1), '#e6dac2', 0.1), ((0, i + 1, i), '#4a2530', 0.0)):
+            m.tris('gr_concrete', back[list(order)] + (0, y, 0), np.zeros((3, 2)), c, SOLID)
+    front = rings[0]
+    for i in range(n):                                  # the thick white lip
+        out = [(v - (0, 0, 0.75)) * (1.07, 1, 1.06) + (0, -0.25, 0.75) for v in (front[i], front[i + 1])]
+        m.quad('gr_concrete', out[1], out[0], front[i], front[i + 1], colour='#fbf4e4', role=NOCOL)
+        m.quad('gr_concrete', out[0], out[1], front[i + 1] + (0, 0.4, 0.25), front[i] + (0, 0.4, 0.25), colour='#fbf4e4', role=NOCOL)
+    name_board(m, 9, (-2.6, -6.25), (2.6, -6.25), 0.12, 0.55, back=False)
+    for x in (-4.4, 4.4):                               # speakers
+        block(m, KIT, 'dark', (x, -2.6, 0.75), (0.8, 0.7, 1.9), -12 * np.sign(x), '#ffffff')
+        for z in (1.05, 1.75):
+            card(m, KIT, 'mesh', [(x - 0.3, -2.98, z), (x + 0.3, -2.98, z), (x + 0.3, -2.98, z + 0.6), (x - 0.3, -2.98, z + 0.6)], 0.5)
+    return m
+
+
+def playground():
+    """Swings, a tower with a slide, a climbing dome and a seesaw."""
+    m = Mesh()
+    red, blue, yellow = '#d9523a', '#3f7fa6', '#ecb93e'
+    # swings
+    for x in (-8.0, -3.4):
+        for y in (4.0, 6.2):
+            pole(m, [(x, y, -0.1), (x, 5.1, 2.7)], 0.05, 6, blue, 'paint')
+    pole(m, [(-8.2, 5.1, 2.7), (-3.2, 5.1, 2.7)], 0.05, 6, blue, 'paint')
+    for x, sway in ((-6.9, 0.25), (-5.7, -0.1), (-4.5, 0.0)):
+        for d in (-0.22, 0.22):
+            pole(m, [(x + d, 5.1, 2.68), (x + d, 5.1 + sway, 0.55)], 0.012, 3, '#8d9294')
+        block(m, KIT, 'dark', (x, 5.1 + sway, 0.5), (0.5, 0.2, 0.05), faces='nsewtb')
+    # the tower
+    for x in (3.0, 5.0):
+        for y in (2.0, 4.0):
+            block(m, KIT, 'timber', (x, y, -0.1), (0.14, 0.14, 3.5), tint='#f4e2c6', faces='nsewt')
+    m.box('gr_concrete', (4.0, 3.0, 1.55), (2.2, 2.2, 0.12), colour='#c79a6c')
+    eaves = ((2.7, 1.7), (5.3, 1.7), (5.3, 4.3), (2.7, 4.3))
+    for k in range(4):
+        a, b = eaves[k], eaves[(k + 1) % 4]
+        card(m, KIT, 'paint', [(*a, 3.3), (*b, 3.3), (4.0, 3.0, 4.5), (4.0, 3.0, 4.5)], 0.8 + 0.07 * k, red)
+        card(m, KIT, 'paint', [(*b, 3.3), (*a, 3.3), (4.0, 3.0, 4.5), (4.0, 3.0, 4.5)], 0.5, red)
+    for a, b in (((5.0, 2.0), (5.0, 4.0)), ((3.0, 4.0), (3.0, 2.0))):
+        for z in (1.9, 2.3):
+            m.quad('plain', (*a, z), (*b, z), (*b, z + 0.12), (*a, z + 0.12), colour=yellow, role=NOCOL)
+            m.quad('plain', (*b, z), (*a, z), (*a, z + 0.12), (*b, z + 0.12), colour=yellow, role=NOCOL)
+    slide = [(4.0, 1.9, 1.62), (4.0, 0.9, 1.05), (4.0, -0.4, 0.42), (4.0, -1.3, 0.28)]
+    for p, q in zip(slide, slide[1:]):
+        p, q = np.array(p), np.array(q)
+        w = np.array([0.32, 0, 0])
+        m.quad('plain', q - w, q + w, p + w, p - w, colour=yellow)
+        m.quad('plain', q + w, q - w, p - w, p + w, colour='#a9822a', role=NOCOL)
+        for s in (-1, 1):
+            e = [q + w * s, p + w * s, p + w * s + UP * 0.2, q + w * s + UP * 0.2]
+            m.quad('plain', *e, colour=yellow, role=NOCOL)
+            m.quad('plain', *(e[k] for k in (1, 0, 3, 2)), colour=yellow, role=NOCOL)
+    for k in range(6):                                  # a stair up the back
+        m.box('gr_concrete', (4.0, 5.7 - 0.27 * k, -0.1), (1.0, 0.28, 0.35 + 0.26 * k), colour='#c79a6c')
+    # the dome
+    c, r = np.array([-3.0, -4.6, 0.0]), 1.9
+    level = [[c + r * np.array([math.cos(a + 0.4 * j) * math.cos(e), math.sin(a + 0.4 * j) * math.cos(e), math.sin(e)])
+              for a in np.arange(8) * math.tau / 8] for j, e in enumerate((0.0, 0.55, 1.08))]
+    for j, ring in enumerate(level):
+        for k in range(8):
+            if j:
+                pole(m, [ring[k], ring[(k + 1) % 8]], 0.025, 3, (red, yellow)[j % 2], 'paint')
+            if j < 2:
+                pole(m, [ring[k], level[j + 1][k]], 0.025, 3, blue, 'paint')
+                pole(m, [ring[(k + 1) % 8], level[j + 1][k]], 0.025, 3, blue, 'paint')
+    # the seesaw and two spring animals
+    pole(m, [(3.2, -5.2, 0.35), (6.4, -6.2, 0.85)], 0.09, 5, red, 'paint')
+    block(m, KIT, 'paint', (4.8, -5.7, 0), (0.3, 0.5, 0.6), tint=blue)
+    for x, y, col in ((7.4, 0.6, blue), (8.2, -1.8, red)):
+        spin(m, [(0.12, 0), (0.09, 0.4)], 6, '#6d7478', 'paint', (x, y))
+        block(m, KIT, 'paint', (x, y, 0.4), (0.85, 0.24, 0.34), 25, col)
+        block(m, KIT, 'paint', (x + 0.36, y + 0.17, 0.62), (0.24, 0.2, 0.42), 25, col)
+    return m
+
+
+def park_places(t):
+    """The band shell with rows of benches, the playground, picnic tables,
+    lamps along the paths and seats by the water."""
+    group = 'Street/Meridian Park'
+    r = t.r
+    sx, sy = ground.SHELL
+    t.world.model('st_band_shell', band_shell())
+    t.world.place('st_band_shell', (sx, sy, float(t.ground(sx, sy))), -45, group, 'Band shell',
+                  light=t.world.light('#ffe0b8', 1.2, 12.0, (0, -1, 5)))
+    t.world.footprints.append((Point(sx, sy).buffer(6.4), '#d99a72'))
+    t.mark(sx, sy, 8)
+    for row, n in ((10.5, 4), (13.5, 5), (16.5, 6)):
+        for k in range(n):
+            a = 225 + (k - (n - 1) / 2) * math.degrees(2.5 / row)
+            px, py = sx + row * math.cos(math.radians(a)), sy + row * math.sin(math.radians(a))
+            t.put('bench', px, py, a - 90, 1.0, 1.0)
+    px, py = ground.PLAYGROUND
+    t.world.model('st_playground', playground())
+    t.world.place('st_playground', (px, py, float(t.ground(px, py)) + 0.01), 0, group, 'Playground')
+    t.mark(px, py, 10)
+    for a in (20, 75, 200, 255, 320):
+        q = math.radians(a)
+        t.put('bench', px + 12.8 * math.cos(q), py + 12.8 * math.sin(q), a - 90, 1.0, 1.0)
+    for k, (x, y) in enumerate(ground.MEADOW):
+        t.put('picnic_table', x, y, k * 37, 1.0, 1.6)
+        t.put('picnic_table', x + 3.2, y + 1.8 * (-1) ** k, k * 53 + 20, 1.0, 1.6)
+        plant(t, ('plane_tree', 'fig_tree', 'jacaranda_tree')[k % 3], x - 2.6, y + 3.4, 1.05, 1.25)
+        t.put('bin', x + 1.0, y - 2.4, 0, 1.0, 0.5)
+    # lamps and benches along the walks
+    paths = ground.park_paths()
+    n = 0
+    for walk in ground.WALKS:
+        line = LineString(plan.curve([tuple(map(float, q)) for q in walk], 4.0))
+        for s in np.arange(9, line.length - 5, 16):
+            a, b = line.interpolate(s - 1), line.interpolate(s + 1)
+            u = np.array([b.x - a.x, b.y - a.y]) / math.dist((a.x, a.y), (b.x, b.y))
+            side = 1 if n % 2 else -1
+            x, y = np.array([(a.x + b.x) / 2, (a.y + b.y) / 2]) + np.array([-u[1], u[0]]) * side * 2.5
+            n += 1
+            if ground.POND.distance(Point(x, y)) < 1.5 or paths.distance(Point(x, y)) < 0.3:
+                continue
+            turn = math.degrees(math.atan2(u[1], u[0]))
+            if n % 3 == 0 and t.free(x, y, 0.5):
+                if n % 9 == 0:
+                    lit(t, x, y, turn, group=group)
+                else:
+                    t.put('globe_lamp', x, y, turn, 1.0, 0.5)
+            elif t.free(x, y, 1.0):
+                t.put('bench', x, y, turn + (0 if side > 0 else 180), 1.0, 1.1)
+    put_model(t, 'wo_food_truck_coffee', -284, 190, 25, group, r=4.5, light=t.world.light('#ffdc9a', 1.2, 10, (0, -2, 2.8)))
+    for k, (x, y) in enumerate(((-283, 184.6), (-279, 186.4), (-288, 183.2))):
+        put_prop(t, f'sh_table{k}', x, y, 40 * k, 1.0, 1.4)
+    for x, y, a in ((-160, 254, 180), (-236, 255, 180), (-262, 246, 215), (-140, 206, 330), (-250, 194, 20)):
+        if t.free(x, y, 0.8):
+            t.put('bench', x, y, a, 1.0, 1.1)
+
+
+# --- South Quay ---
+
+def park_row(t, row, pool, full, nose_in=0.7):
+    """Cars in a row of painted bays (ground.bay_row)."""
+    x0, x1, y, deep = row
+    for x, mid in ground.bay_row(*row):
+        if t.r.random() < full and t.free(x, mid, 1.05, 1.0, overhead=False):
+            turn = 0 if (deep > 0) == (t.r.random() < nose_in) else 180
+            t.put(pool[t.r.integers(len(pool))], x + t.r.uniform(-.1, .1), mid + t.r.uniform(-.2, .2), turn + t.r.uniform(-2, 2), 1.0, 1.2)
+
+
+EVERYDAY = [f'{shape}_{paint}' for shape, paint, weight in FLEET if weight >= 3]
+SHOWY = ['lowrider_teal', 'lowrider_wine', 'coupe_red', 'coupe_yellow', 'coupe_grey', 'coupe_yellow', 'lowrider_teal', 'pickup_red', 'hatchback_red']
+
+
+def market_hall():
+    """The old customs shed: a long arcade with shutters under a sawtooth of
+    skylights. Its front looks south to the water."""
+    m = Mesh()
+    x0, y0, x1, y1 = ground.MARKET_HALL.bounds
+    w, d = x1 - x0, y1 - y0
+    h, wall = 6.2, '#cf8f6c'
+    n = 11
+    step = w / n
+    m.box('gr_concrete', (w / 2, d / 2, -1.2), (w + 0.5, d + 0.5, 1.45), colour='#9a8f80')
+    r = np.random.default_rng(90)
+    for y, s in ((0, 1), (d, -1)):
+        for k in range(n):
+            a, b = (k * step, (k + 1) * step) if s > 0 else (w - k * step, w - (k + 1) * step)
+            u = lambda q, a=a, s=s: a + s * q
+            left, right, top = 1.3, step - 1.3, 4.1
+            for p, q, z0, z1 in ((0, left, 0, h), (right, step, 0, h), (left, right, top, h)):
+                m.wall('gr_concrete', (u(p), y), (u(q), y), z0, z1, colour=wall, grade=(0.62 if z0 == 0 else 0.95, 1.0))
+            # the arch: corners cut off, reveals, and what is behind
+            deep = y + s * 0.55
+            for p, q in ((left, left + 0.8), (right, right - 0.8)):
+                tri = [(u(p), y, top - 0.9), (u(q), y, top), (u(p), y, top)]
+                m.tris('gr_concrete', tri if (q > p) else [tri[0], tri[2], tri[1]], np.zeros((3, 2)), wall)
+            m.wall('gr_concrete', (u(left), y), (u(left), deep), 0, top, colour='#a8694a', grade=(0.5, 0.8))
+            m.wall('gr_concrete', (u(right), deep), (u(right), y), 0, top, colour='#a8694a', grade=(0.5, 0.8))
+            kind = r.integers(3)
+            green = ('#3f6f60', '#2f5f73', '#8a4636')[int(r.integers(3))]
+            if kind < 2:                                # a rolling shutter, or two doors
+                for j in range(2):
+                    p, q = left + j * (right - left) / 2, left + (j + 1) * (right - left) / 2
+                    card(m, KIT, 'dumpster' if kind else 'slats', [(u(p), deep, 0), (u(q), deep, 0), (u(q), deep, top), (u(p), deep, top)],
+                         (0.6, 0.6, 0.9, 0.9), green if kind else '#cfe0d4', SOLID)
+            else:                                       # shop windows
+                for j in range(4):
+                    p, q = left + j * (right - left) / 4, left + (j + 1) * (right - left) / 4
+                    card(m, KIT, 'pane', [(u(p + .05), deep, 0.7), (u(q - .05), deep, 0.7), (u(q - .05), deep, 3.0), (u(p + .05), deep, 3.0)], 0.55, role=SOLID)
+                m.wall('gr_concrete', (u(left), deep + s * 0.03), (u(right), deep + s * 0.03), 0, top, colour='#4d3a30')
+            if k % 2 == 0 and s > 0:                    # awnings on the water side
+                stripes = 8
+                for j in range(stripes):
+                    p, q = left + j * (right - left) / stripes, left + (j + 1) * (right - left) / stripes
+                    c = '#f6efe0' if j % 2 else ('#c8503c', '#3f8a8c', '#e0a83c')[k // 2 % 3]
+                    e = [(p + k * step, -2.0, 2.75), (q + k * step, -2.0, 2.75), (q + k * step, -0.02, 3.7), (p + k * step, -0.02, 3.7)]
+                    card(m, KIT, 'paint', e, 1.0, c)
+                    card(m, KIT, 'paint', [e[1], e[0], e[3], e[2]], 0.5, c)
+                    card(m, KIT, 'paint', [(e[0][0], -2.0, 2.45), (e[1][0], -2.0, 2.45), e[1], e[0]], 0.92, c)
+    for x, a, b in ((0, d, 0), (w, 0, d)):              # the gables
+        mid = d / 2
+        m.wall('gr_concrete', (x, a), (x, b), 0, h, colour=wall, grade=(0.62, 1.0))
+        m.tris('gr_concrete', [(x, a, h), (x, b, h), (x, mid, h + 3.6)], [(0, 0), (d / 10, 0), (d / 20, -0.36)], wall)
+        for z in (1.6, 4.6):
+            s = 1 if x else -1
+            for q in (4.0, d / 2, d - 4.0):
+                e = [(x + 0.04 * s, q - 1.0 * s, z), (x + 0.04 * s, q + 1.0 * s, z), (x + 0.04 * s, q + 1.0 * s, z + 1.7), (x + 0.04 * s, q - 1.0 * s, z + 1.7)]
+                card(m, KIT, 'pane', e, 0.6)
+    for y, s in ((-0.25, 1), (d + 0.25, -1)):           # cornice and roof
+        m.box('gr_concrete', (w / 2, y + 0.1 * s, h - 0.35), (w + 0.7, 0.5, 0.35), colour='#efe3c8', role=NOCOL)
+        for k in range(22):
+            a, b = w * k / 22, w * (k + 1) / 22
+            low, high = (y - 0.4 * s, h - 0.02), (d / 2, h + 3.75)
+            e = [(a, *low), (b, *low), (b, *high), (a, *high)] if s > 0 else [(b, *low), (a, *low), (a, *high), (b, *high)]
+            card(m, KIT, 'dumpster', e, (0.75, 0.75, 1, 1), '#8fa39a' if k % 5 else '#a3a08c', SOLID)
+    m.box('gr_concrete', (w / 2, d / 2, h + 3.4), (w * 0.8, 3.0, 1.5), colour='#e8dcc4', role=NOCOL)
+    for s in (-1, 1):
+        for k in range(16):
+            p, q = w / 2 - w * 0.4 + w * 0.8 * (k + 0.1) / 16, w / 2 - w * 0.4 + w * 0.8 * (k + 0.9) / 16
+            e = [(p, d / 2 + 1.53 * s, h + 3.95), (q, d / 2 + 1.53 * s, h + 3.95), (q, d / 2 + 1.53 * s, h + 4.75), (p, d / 2 + 1.53 * s, h + 4.75)]
+            card(m, KIT, 'pane', e if s < 0 else [e[1], e[0], e[3], e[2]], 0.9)
+    m.box('gr_concrete', (w / 2, d / 2, h + 4.9), (w * 0.8 + 0.8, 3.9, 0.18), colour='#7f938a', role=NOCOL)
+    name_board(m, 0, (w / 2 - 7.5, -0.42), (w / 2 + 7.5, -0.42), h - 0.2, 2.4)
+    name_board(m, 0, (w / 2 + 6, d + 0.42), (w / 2 - 6, d + 0.42), h - 0.2, 1.9)
+    return m
+
+
+def gateway(k, half, h=5.4, tint='#2b3440'):
+    """Two posts and a board over a drive, read from both sides."""
+    m = Mesh()
+    for x in (-half, half):
+        m.box('gr_concrete', (x, 0, -0.5), (0.9, 0.9, 1.3), colour='#d9ccb4')
+        block(m, KIT, 'paint', (x, 0, 0.8), (0.32, 0.32, h - 0.6), tint=tint)
+        m.box('plain', (x, 0, 0.8), (0.4, 0.4, 3), role=COL, faces='nsew')
+    block(m, KIT, 'paint', (0, 0, h - 0.15), (2 * half + 0.8, 0.2, 0.15), tint=tint, faces='nsewtb')
+    long = min(half * 0.95, 4.6)
+    for s in (-1, 1):
+        name_board(m, k, (-long * s, -0.02 * s), (long * s, -0.02 * s), h, 2.0, back=False)
+    block(m, KIT, 'paint', (0, 0, h + 2.0), (2 * long + 0.2, 0.3, 0.12), tint=tint, faces='nsewtb')
+    return m
+
+
+def dj_booth():
+    """A flatbed stage with speaker stacks, facing +y."""
+    m = Mesh()
+    m.box('gr_concrete', (0, 0, 0), (7.0, 2.6, 0.8), colour='#8a6a4a', grade=(0.6, 1))
+    for x in (-2.8, 2.8):
+        for z in (0.8, 1.9):
+            block(m, KIT, 'dark', (x, 0.2, z), (1.1, 0.9, 1.05))
+            card(m, KIT, 'mesh', [(x + 0.48, 0.66, z + 0.08), (x - 0.48, 0.66, z + 0.08), (x - 0.48, 0.66, z + 0.98), (x + 0.48, 0.66, z + 0.98)], 0.6)
+    block(m, KIT, 'paint', (0, 0.5, 0.8), (2.2, 0.7, 1.0), tint='#d9523a')
+    name_board(m, 1, (1.1, 0.8), (-1.1, 0.8), 0.95, 0.6, back=False)
+    for x in (-0.55, 0.55):
+        block(m, KIT, 'dark', (x, 0.45, 1.8), (0.5, 0.45, 0.08))
+    for x in (-3.4, 3.4):
+        block(m, KIT, 'paint', (x, -1.1, 0.8), (0.1, 0.1, 3.2), tint='#aab0b0', faces='nsew')
+        block(m, KIT, 'paint', (x, 1.1, 0.8), (0.1, 0.1, 2.9), tint='#aab0b0', faces='nsew')
+    for a, b, tone in (((-3.7, 1.5, 3.65), (3.7, -1.4, 4.1), 1.0), ((3.7, 1.5, 3.63), (-3.7, -1.4, 4.08), 0.5)):
+        card(m, KIT, 'paint', [b, (a[0], *b[1:]), a, (b[0], *a[1:])], tone, '#e9e2d2')
+    return m
+
+
+def waterfront(t):
+    """South Quay, west of the port: a promenade, food trucks, the lot where
+    car clubs meet, boats on the hard and the old customs shed."""
+    world, r, group = t.world, t.r, 'Street/South Quay'
+    # promenade: rail, palms, lamps, benches that look at the sea
+    m = Mesh()
+    z = lambda x, y: float(t.ground(x, y))
+    for x0, x1 in ((252, 296), (300, 352), (356, 420), (424, 505)):
+        s = np.linspace(x0, x1, 5)
+        rail(m, [(x, -708.6, z(x, -708.6)) for x in s])
+    for y0, y1 in ((-707, -688), (-684, -667)):
+        rail(m, [(241.3, y0, z(241.3, y0)), (241.3, y1, z(241.3, y1))])
+    for x in (320, 460):
+        name_board(m, 15, (x + 1.1, -708.4), (x - 1.1, -708.4), z(x, -708.4) + 0.35, 0.55)
+    stand(t, 'st_quay_rail', m, group, 'Quay railing', (380, -708, z(380, -708)))
+    for k, x in enumerate(np.arange(247, 512, 9.0)):
+        plant(t, 'fan_palm_tall' if k % 4 else 'date_palm', x, -699.6, 0.85, 1.05)
+        if k % 2:
+            t.put('bench', x + 4.5, -703.2, 0, 1.0, 1.1)
+        elif k % 4 == 0:
+            lit(t, x + 4.5, -705.8, 90)
+        else:
+            t.put('globe_lamp', x + 4.5, -705.8, 90, 1.0, 0.5)
+        if k % 6 == 3:
+            t.put('bin', x + 6.6, -703.2, 0, 1.0, 0.5)
+    for boat, x, y, turn in (('sh_boat_yacht', 335, -715.4, 180), ('sh_boat_fisher', 278, -715.4, 0), ('sh_boat_cruiser', 388, -713.8, 0),
+                             ('sh_boat_sail', 474, -713.6, 180), ('sh_boat_runabout', 237.6, -690, 90)):
+        if boat in world.models:
+            world.place(boat, (x, y, 0.0), turn, group)
+    # food trucks round their tables
+    for n, (truck, x, y, turn) in enumerate((('taco', 259.5, -672, 90), ('burger', 288.5, -664, -90), ('coffee', 259.5, -622, 90),
+                                             ('taco', 288.5, -615, -90))):
+        put_model(t, f'wo_food_truck_{truck}', x, y, turn, group, r=4.0, light=world.light('#ffdc9a', 1.2, 10, (0, -2, 2.8)) if n < 3 else None)
+        side = 1 if turn > 0 else -1
+        t.put('menu_board', x + side * 3.0, y - 3.4, turn, 1.0, 0.4)
+    for k, (x, y) in enumerate(((267, -676), (272, -669), (279, -674), (266.5, -664), (274, -658), (281, -682), (268, -686), (268, -626), (275, -620), (281, -628), (270, -612), (279, -686), (281, -667), (267.5, -658), (276, -612), (272, -681))):
+        if k % 3 == 2:
+            t.put('picnic_table', x, y, 30 * k, 1.0, 1.7)
+        else:
+            put_prop(t, f'sh_table{k % 3}', x, y, 40 * k, 1.0, 1.5)
+    for x, y, kind in ((274, -688, 'plane_tree'), (274, -664.5, 'olive_tree'), (263.5, -652, 'plane_tree'), (285, -652, 'plane_tree'),
+                       (264, -606, 'olive_tree'), (284, -606, 'olive_tree')):
+        seat_tree(t, kind, x, y, 0.85)
+    for k, (x, y) in enumerate(((260, -690), (288, -689), (289, -676), (259, -656), (288, -606.5), (274, -634.4))):
+        t.put(('stall_green', 'stall_yellow', 'stall_teal', 'stall_red', 'stall_plum', 'stall_yellow')[k], x, y, (180, 180, -90, 90, -90, 180)[k], 1.0, 1.9)
+    m = Mesh()
+    for y0, y1 in ((-690, -650), (-633, -607)):
+        top = [(x, y, z(x, y) + 4.6) for x, y in ((263, y0), (285, y0), (285, y1), (263, y1), (274, (y0 + y1) / 2))]
+        for x, y, h in top:
+            mast(m, x, y, h - 4.6, 4.7)
+            t.mark(x, y, 0.4)
+        festoon(m, [*top[:4], top[0]])
+        for q in top[:4]:
+            festoon(m, [q, top[4]])
+    stand(t, 'st_quay_lights', m, group, 'Food court lights', (274, -670, z(274, -670)))
+    t.put('bikes', 291, -634.5, 0, 1.0, 1.4)
+    # the lot
+    k = t.road('Dockside Street')
+    gate = (365, t.roads[k]['line'].bounds[1] - 12.5)
+    world.model('st_quay_gate', gateway(1, 5.0))
+    world.place('st_quay_gate', (*gate, z(*gate)), 0, group, 'South Quay gateway')
+    for x in (gate[0] - 5, gate[0] + 5):
+        t.mark(x, gate[1], 0.8)
+    model = world.model('st_meet_lamp', street_lamp(True, True))
+    for n, x in enumerate((322.5, 364, 405.5)):
+        lit(t, x, -631.3, 90, model, up=(0, 2.2, 8.5))
+    for x, y in ((303.6, -631.3), (424.6, -631.3), (303.6, -690), (424.6, -690)):
+        seat_tree(t, 'fan_palm', x, y, 0.9)
+    for row, pool, full in zip(ground.MEET_ROWS, (EVERYDAY, EVERYDAY, EVERYDAY + SHOWY, EVERYDAY, SHOWY + EVERYDAY[:8]), (0.45, 0.35, 0.40, 0.35, 0.30)):
+        park_row(t, row, pool, full)
+    for side in (-1, 1):                                # the show cars stand aslant
+        for n in range(11):
+            for mid, flip in ((-687.2, 0), (-661.2, 180)):
+                x = 364 + side * (19 + 3.4 * n + 1.7 + 0.8)
+                if r.random() < 0.62 and t.free(x, mid, 1.2, 1.0):
+                    t.put(SHOWY[int(r.integers(len(SHOWY)))], x, mid, -15.9 * side + flip + r.uniform(-2, 2), 1.0, 1.3)
+    world.model('st_dj_booth', dj_booth())
+    world.place('st_dj_booth', (364, -690.8, z(364, -690.8)), 0, group, 'DJ booth', light=world.light('#ff9fc4', 1.2, 12.0, (0, 2, 4)))
+    t.mark(364, -690.8, 4)
+    for k, name in enumerate(('coupe_yellow', 'lowrider_wine', 'coupe_red', 'lowrider_teal')):      # the stars of the evening
+        a = math.radians(45 + 90 * k)
+        t.put(name, 364 + 4.6 * math.cos(a), -674 + 4.6 * math.sin(a), 45 + 90 * k - 90, 1.0, 2.0)
+    for k in range(18):
+        a = k * math.tau / 18 + 0.17
+        put_prop(t, 'wo_tyres', 364 + 14.2 * math.cos(a), -674 + 14.2 * math.sin(a), 50 * k, 1.0, 0.5)
+    # boats on the hard
+    m = Mesh()
+    x0, y0, x1, y1 = ground.YARD.buffer(-0.6).bounds
+    gates = [box(462, y1 - 2, 474, y1 + 2)]
+    chain_fence(t, m, [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], 2.2, gates)
+    for u in ((455, y1 + 0.1), (481, y1 + 0.1)):
+        name_board(m, 8, (u[0] + 3, u[1]), (u[0] - 3, u[1]), z(*u) + 0.9, 1.1)
+    stand(t, 'st_boat_yard', m, group, 'Boat yard fence', (469, -673, z(469, -673)))
+    for n, (boat, x, y, turn) in enumerate((('sail', 442.5, -675, 90), ('cruiser', 450.5, -676, 90), ('fisher', 461, -678, 90), ('sail', 478, -677, 90),
+                                            ('runabout', 487, -671, 80), ('cruiser', 495.5, -677, 90), ('runabout', 487, -684, 95))):
+        put_model(t, f'sh_boat_{boat}', x, y, turn, group, 1.45, 3.0)
+        put_model(t, f'sh_cradle_0{n % 3 + 1}', x, y, turn, group, 0.02, 1.0)
+    for name, x, y, turn in (('wo_box20_blue', 440.5, -659, 0), ('wo_pallets', 446, -663, 20), ('wo_drum_rust', 447.6, -659, 0),
+                             ('wo_drum_blue', 448.4, -659.4, 0), ('wo_crates', 498, -656.5, 90), ('wo_pallets', 494, -658, 70)):
+        put_prop(t, name, x, y, turn, 1.0, 1.4)
+    # a bar made of containers
+    for name, x, y, turn, up in (('wo_box40_navy', 468, -625, 0, 0), ('wo_box40_orange', 474, -615.5, 90, 0), ('wo_box20_grey', 463, -625, 0, 2.6)):
+        put_prop(t, name, x, y, turn, 1.0, 3.0, -up)
+    m = Mesh()
+    base = z(462, -616)
+    m.box('gr_concrete', (461, -616, base - 0.6), (18, 12, 0.85), colour='#b98d64', grade=(0.6, 1))
+    name_board(m, 3, (464.4, -623.6), (471.6, -623.6), z(468, -625) + 1.4, 1.1)
+    top = [(x, y, base + 4.2) for x, y in ((453, -621), (469, -621), (469, -611), (453, -611))]
+    for x, y, h in top:
+        mast(m, x, y, base + 0.2, 4.0)
+    festoon(m, [*top, top[0]])
+    festoon(m, [top[0], top[2]])
+    festoon(m, [top[1], top[3]])
+    stand(t, 'st_quay_bar', m, group, 'Low Tide deck', (461, -616, base), world.light('#ffdc9a', 1.2, 12.0, (0, 0, 3.6)))
+    for k, (x, y) in enumerate(((456, -618.5), (461, -615), (465.5, -613.5), (456, -613))):
+        put_prop(t, f'sh_table{k % 3}', x, y, 33 * k, 1.0, 1.5, z(x, y) - base - 0.25)
+    # the customs shed and the greens round it
+    x0, y0 = ground.MARKET_HALL.bounds[:2]
+    c = ground.MARKET_HALL.centroid
+    world.model('st_market_hall', market_hall())
+    world.place('st_market_hall', (x0, y0, max(z(x0, y0), z(c.x, c.y))), 0, group, 'South Quay Market')
+    world.footprints.append((ground.MARKET_HALL, '#c98a68'))
+    t.houses.append(ground.MARKET_HALL)
+    t.house_tree = shapely.STRtree(t.houses)
+    for k, x in enumerate((396, 416, 452, 478)):
+        t.put(('stall_yellow', 'stall_green', 'stall_red', 'stall_teal')[k], x, -582.6, 0, 1.0, 1.8)
+    hedge_row(t, (247, -554.2), (354, -554.2), [box(296, -560, 304, -550)])
+    for k, (x, y) in enumerate(((262, -584), (276, -568), (292, -588), (316, -564), (330, -586), (344, -570))):
+        plant(t, ('fig_tree', 'pine_tree', 'gum_tree', 'fig_tree', 'pine_tree', 'date_palm')[k], x, y, 1.0, 1.25)
+        t.put('picnic_table', x + 5, y - 3.0, 47 * k, 1.0, 1.6)
+        for j in range(5):
+            a = j * 1.3 + k
+            t.put(('oleander', 'bush', 'grass', 'flowers_red', 'agave')[j], x - 4 - 2.4 * math.cos(a), y + 2.5 * math.sin(a), 60 * j, 1.0, 0.8)
+    for x in np.arange(250, 352, 12):
+        t.put('bench', x, -599.6, 180, 1.0, 1.0)
+        plant(t, 'fan_palm', x + 6, -600.2, 0.85, 1.0, room=0.5)
+    for x in np.arange(378, 502, 9.5):
+        plant(t, 'olive_tree', x, -592, 0.9, 1.1)
+
+
+# --- Below the freeway ---
+
+def parking(t):
+    """Commerce Parking: a paid lot with a booth, half full."""
+    group = 'Street/Commerce Parking'
+    x0, y0, x1, y1 = ground.PARKING.bounds
+    for row, full in zip(ground.PARKING_ROWS, (0.55, 0.45, 0.6, 0.5, 0.35)):
+        park_row(t, row, EVERYDAY, full)
+    m = Mesh()
+    gate = box(13, y1 - 3, 29, y1 + 3)
+    chain_fence(t, m, [(x0, y0 + 1), (x0, y1), (x1, y1), (x1, y0 + 1)], 1.6, [gate])
+    z = float(t.ground(21, y1))
+    m.box('gr_concrete', (21, y1 - 4, z - 0.3), (1.8, 5.0, 0.45), colour='#d9c25a', grade=(0.7, 1))      # the island
+    block(m, KIT, 'paint', (21, y1 - 4.4, z + 0.15), (1.5, 1.9, 1.0), tint='#e8e2d2')
+    block(m, KIT, 'pane', (21, y1 - 4.4, z + 1.15), (1.46, 1.86, 1.05), faces='nsew', tone=(0.8, 0.9))
+    block(m, KIT, 'paint', (21, y1 - 4.4, z + 2.2), (2.1, 2.5, 0.16), tint='#24508a', faces='nsewtb')
+    m.box('plain', (21, y1 - 4.4, z), (1.5, 1.9, 2.3), role=COL, faces='nsew')
+    name_board(m, 6, (21.9, y1 - 3.42), (20.1, y1 - 3.42), z + 0.45, 0.45, back=False)
+    for x, up in ((19.6, 1.2), (22.4, 1.2)):              # barrier arms, one of them open
+        s = -1 if x < 21 else 1
+        end = (x + s * 3.6, y1 - 2, z + 1.0) if s > 0 else (x - 1.1, y1 - 2, z + 4.3)
+        pole(m, [(x, y1 - 2, z), (x, y1 - 2, z + 1.1)], 0.09, 5, '#d9b32c', 'paint')
+        pole(m, [(x, y1 - 2, z + 1.0), end], 0.045, 4, '#e8e4da', 'paint')
+    stand(t, 'st_parking', m, group, 'Booth and fence', (21, y1 - 4, z))
+    gate_m = gateway(5, 7.4, 4.6, '#24508a')
+    t.world.model('st_parking_gate', gate_m)
+    t.world.place('st_parking_gate', (21, y1 + 0.6, z), 0, group, 'Commerce Parking sign')
+    t.mark(21, y1 - 4, 2)
+    for k, x in enumerate((-8, 49)):
+        t.put('street_lamp_double', x, -219.5, 90, 0.85, 0.6)
+    for x, y in ((-33.5, -219.5), (17.2, -219.5), (25, -219.5), (73.5, -219.5)):
+        seat_tree(t, 'plane_tree', x, y, 0.8)
+    hedge_row(t, (x0 + 1, y1 + 1.4), (x1 - 1, y1 + 1.4), [gate])
+
+
+def quarter(m, a, b, h, z, colour='#cfc6b6', run=None):
+    """A quarter pipe from a to b (x, y), rising to the right of the way."""
+    a, b = np.array(a, float), np.array(b, float)
+    t = (b - a) / np.linalg.norm(b - a)
+    out = np.array([t[1], -t[0]])
+    run = run or h * 1.25
+    q = np.linspace(0, 1, 7)
+    d, up = run * q, h * (1 - np.sqrt(np.maximum(0, 1 - q ** 2)))
+    d, up = np.r_[d, run + 1.6], np.r_[up, h]
+    at = lambda p, k: (*(p + out * d[k]), z + up[k] + 0.01)
+    long = np.linalg.norm(b - a)
+    for k in range(len(d) - 1):
+        m.quad('gr_concrete', at(b, k), at(a, k), at(a, k + 1), at(b, k + 1), (0, d[k] / 10, long / 10, d[k + 1] / 10), rgb(colour) * (0.86 + 0.14 * k / 6))
+    back = run + 1.6
+    m.wall('gr_concrete', b + out * back, a + out * back, z - 0.4, z + h, colour='#a89f90', grade=(0.6, 1))
+    for p, flip in ((a, 1), (b, -1)):
+        for k in range(len(d) - 1):
+            e = [(*(p + out * d[k]), z - 0.3), (*(p + out * d[k + 1]), z - 0.3), at(p, k + 1), at(p, k)]
+            m.quad('gr_concrete', *(e if flip > 0 else [e[1], e[0], e[3], e[2]]), colour='#b3aa9a')
+    edge = [(*(p + out * run), z + h + 0.03) for p in (a, b)]
+    pole(m, edge, 0.05, 5, '#d8b04a', 'paint')
+
+
+def tagged(m, a, b, z, h, first, colour='#bdb3a2'):
+    """A free-standing wall painted on both sides."""
+    a, b = np.array(a, float), np.array(b, float)
+    long = np.linalg.norm(b - a)
+    t = (b - a) / long
+    turn = math.degrees(math.atan2(t[1], t[0]))
+    m.box('gr_concrete', (*((a + b) / 2), z - 0.4), (long, 0.3, h + 0.4), turn, colour, faces='nsewt', grade=(0.6, 1))
+    out = np.array([t[1], -t[0]]) * 0.175
+    n = max(1, int(long / 5.6))
+    for k in range(n):
+        for s in (1, -1):
+            mid = a + (b - a) * (k + 0.5) / n + out * s
+            w = min(long / n * 0.92, h * 2.4) / 2
+            m.quad('gr_signs', (*(mid - t * w * s), z + 0.25), (*(mid + t * w * s), z + 0.25), (*(mid + t * w * s), z + h - 0.25),
+                   (*(mid - t * w * s), z + h - 0.25), ground.tag_uv((first + 3 * k + (s < 0)) % 8), role=NOCOL)
+
+
+def skate_park(t):
+    """The Underdeck: quarter pipes, a fun box and ledges below the freeway,
+    with painted walls."""
+    m = Mesh()
+    z = float(t.ground(160, -240))
+    x0, y0, x1, y1 = ground.UNDERDECK.bounds
+    # the painted floor: big flat shapes that run across the whole park
+    floor = ground.UNDERDECK.buffer(-1.2)
+    disc = lambda x, y, q: Point(x, y).buffer(q, quad_segs=10)
+    left = floor
+    for shape, colour in ((disc(154, -242, 7), '#f0dcab'), (disc(154, -242, 11).difference(disc(154, -242, 9.6)), '#f6ead0'),
+                          (disc(196, -262, 13), '#ecb8a0'), (disc(196, -262, 19).difference(disc(196, -262, 15)), '#f0dcab'),
+                          (disc(118, -236, 15), '#a3c6c4'), (disc(118, -236, 21).difference(disc(118, -236, 17.5)), '#f6ead0'),
+                          (shapely.Polygon([(100, -284), (150, -284), (219, -215), (219, -196), (207, -196)]), '#bccfc6'),
+                          (shapely.Polygon([(100, -262), (128, -284), (219, -238), (219, -226)]), '#e2c0ae')):
+        m.poly('gr_concrete', shape.intersection(left), z + 0.022, colour, NOCOL, cell=12, tint=lambda x, y: ground.dirtied(x, y, 84, 0.25))
+        left = left.difference(shape)
+    quarter(m, (x1 - 6, y0 + 14), (x1 - 6, y0 + 44), 2.0, z)
+    quarter(m, (150, -271.5), (168, -271.5), 1.6, z, '#9fb8b4')
+    quarter(m, (x0 + 6, y0 + 40), (x0 + 6, y0 + 14), 1.5, z, '#c9a48c')
+    quarter(m, (150, -210), (128, -210), 1.2, z, '#a9bcc0')
+    # the fun box: up, a table, down, with a ledge and a rail
+    for a, b, za, zb in ((146, 150.5, 0, 1.0), (150.5, 158, 1.0, 1.0), (158, 162.5, 1.0, 0)):
+        m.quad('gr_concrete', (a, -246, z + za), (b, -246, z + zb), (b, -238, z + zb), (a, -238, z + za), (0, 0, 0.5, 0.8), '#d9b48c')
+        for y, s in ((-246, 1), (-238, -1)):
+            e = [(a, y, z - 0.2), (b, y, z - 0.2), (b, y, z + zb), (a, y, z + za)]
+            m.quad('gr_concrete', *(e if s > 0 else [e[1], e[0], e[3], e[2]]), colour='#a88a6c')
+    m.box('gr_concrete', (154.2, -242, z + 1.0), (7.4, 0.6, 0.45), colour='#e4572e', grade=(0.8, 1))
+    for x, y, w, h, c in ((184, -244, 7, 0.9, '#8fa9a6'), (128, -246, 6, 0.7, '#e0a07c')):        # pyramids
+        low = [(x - w / 2, y - w / 2, z), (x + w / 2, y - w / 2, z), (x + w / 2, y + w / 2, z), (x - w / 2, y + w / 2, z)]
+        high = [(x + (p[0] - x) * 0.3, y + (p[1] - y) * 0.3, z + h) for p in low]
+        for k in range(4):
+            j = (k + 1) % 4
+            m.quad('gr_concrete', low[k], low[j], high[j], high[k], colour=rgb(c) * (0.8, 0.95, 1.0, 0.7)[k])
+        m.quad('gr_concrete', *high, colour=c)
+    for x, y, long, turn, c in ((180, -232, 7, 0, '#8fa9a6'), (204, -240, 8, 90, '#f6ead0'), (150, -262, 10, 0, '#e4572e'), (132, -228, 6, 90, '#d9b04a'), (190, -254, 9, 12, '#c98a6a'), (124, -256, 6, -20, '#8fa9a6')):
+        m.box('gr_concrete', (x, y, z - 0.1), (long, 0.7, 0.52), turn, c, grade=(0.75, 1))
+    for a, b in (((172, -222), (180, -222)), ((140, -258), (148, -258))):
+        for p in (a, b):
+            pole(m, [(*p, z), (*p, z + 0.45)], 0.04, 4, '#d8b04a', 'paint')
+        pole(m, [(*a, z + 0.45), (*b, z + 0.45)], 0.04, 6, '#d8b04a', 'paint')
+    m.box('gr_concrete', (176, -206, z - 0.2), (14, 1.2, 0.65), colour='#d9ccb4', grade=(0.7, 1))        # steps to sit on
+    m.box('gr_concrete', (176, -204.8, z - 0.2), (14, 1.2, 1.1), colour='#d9ccb4', grade=(0.7, 1))
+    tagged(m, (104, -276), (126, -276), z, 3.2, 0)
+    tagged(m, (136, -276.5), (164, -276.5), z, 3.4, 2)
+    tagged(m, (176, -276), (200, -276), z, 3.0, 5)
+    tagged(m, (104, -203), (122, -203), z, 2.6, 4)
+    chain_fence(t, m, [(186, -199), (218, -199), (218, -226)], 2.6)
+    name_board(m, 4, (217, -198.8), (206, -198.8), z + 0.5, 1.8)
+    stand(t, 'st_underdeck', m, 'Street/The Underdeck', 'Skate park', (160, -240, z), t.world.light('#ffe0b8', 1.2, 12.0, (0, -10, 7)))
+    t.mark(154, -242, 8)
+    for x, y, a in ((140, -203.5, 180), (150, -203.5, 180), (163, -203.5, 180), (170, -270, 0), (130, -270, 0)):
+        t.put('bench', x, y, a, 1.0, 1.1)
+    for x, y in ((134.5, -203.5), (174, -270)):
+        t.put('bin', x, y, 0, 1.0, 0.5)
+    t.put('bikes', 196, -204, 90, 1.0, 1.4)
+    for x in (130, 146, 160):
+        seat_tree(t, 'plane_tree', x, -199.5, 0.8)
+    put_model(t, 'wo_food_truck_burger', 206, -212, -90, 'Street/The Underdeck', r=4)
+
+
+def garden(t):
+    """The Overpass Garden: raised beds, fruit trees and a shed."""
+    r = t.r
+    x0, y0, x1, y1 = ground.GARDEN.bounds
+    paths = [box(x0, -227, x1, -221), box(296, y0, 304, y1 + 2)]
+    m = Mesh()
+    z = float(t.ground(350, -245))
+    m.box('gr_concrete', (351, -244, z - 0.3), (6, 4, 2.7), colour='#7f9b6a', grade=(0.6, 1))
+    for s in (-1, 1):
+        for k in range(4):
+            a, b = 347.7 + 1.65 * k, 347.7 + 1.65 * (k + 1)
+            e = [(a, -244 - 2.4 * s, z + 2.3), (b, -244 - 2.4 * s, z + 2.3), (b, -244, z + 3.6), (a, -244, z + 3.6)]
+            card(m, KIT, 'dumpster', e if s > 0 else [e[1], e[0], e[3], e[2]], 0.95, '#b5b0a2')
+    for x, s in ((348, -1), (354, 1)):
+        e = [(x, -244 - 2 * s, z + 2.4), (x, -244 + 2 * s, z + 2.4), (x, -244, z + 3.5)]
+        m.tris('gr_concrete', e, np.zeros((3, 2)), '#7f9b6a')
+    card(m, KIT, 'slats', [(351.5, -241.97, z), (350.3, -241.97, z), (350.3, -241.97, z + 2.1), (351.5, -241.97, z + 2.1)], 0.9, '#f3e0b8')
+    for k in range(5):                                  # an arbour over the crossing
+        x = 296.5 + 1.75 * k
+        for y in (-227.6, -220.4):
+            if k in (0, 4):
+                block(m, KIT, 'timber', (x, y, z - 0.2), (0.14, 0.14, 2.9), tint='#f2dfc2')
+                m.box('plain', (x, y, z), (0.14, 0.14, 2.5), role=COL, faces='nsew')
+        block(m, KIT, 'timber', (x, -224, z + 2.75), (0.1, 8.2, 0.16), tint='#f2dfc2', faces='nsewtb')
+    for y in (-227.6, -220.4):
+        block(m, KIT, 'timber', (300, y, z + 2.6), (8.2, 0.1, 0.16), tint='#f2dfc2', faces='nsewtb')
+    name_board(m, 7, (303.6, y1 + 0.6), (296.4, y1 + 0.6), z + 2.5, 1.1)
+    for x in (296.2, 303.8):
+        block(m, KIT, 'timber', (x, y1 + 0.6, z - 0.2), (0.16, 0.16, 3.9), tint='#e6d2b2')
+    stand(t, 'st_garden', m, 'Street/Overpass Garden', 'Shed and arbour', (300, -224, z))
+    t.mark(351, -244, 4)
+    for i, x in enumerate((251, 257.5, 264, 270.5, 277, 283.5, 290, 310, 316.5, 323, 329.5, 336)):
+        for j, y in enumerate((-243, -234, -213, -205)):
+            if r.random() < 0.18 or not t.free(x, y, 1.8, overhead=False):
+                continue
+            t.put('raised_bed', x, y, 90 if j % 2 else 0, 1.0, 1.9)
+            crop = ('flowers_red', 'grass', 'bush', 'flowers_pink', 'agave', 'straw')[int(r.integers(6))]
+            for s in (-1.3, 0, 1.3):
+                dx, dy = (0, s) if j % 2 else (s, 0)
+                t.waiting.append((crop, x + dx, y + dy, r.uniform(0, 360), 0.78, -0.30))
+    for x, y in ((246, -247), (246, -216), (293.5, -231), (307, -216), (343, -232), (355, -217), (343, -206), (355, -203), (293, -202)):
+        plant(t, 'olive_tree', x, y, 0.7, 0.95, overhead=False)
+    hedge_row(t, (x0 + 0.6, y1 + 0.5), (x1 - 0.6, y1 + 0.5), paths)
+    for x, y in ((312, -224), (330, -224.6), (270, -223.6)):
+        t.put('picnic_table', x, y, 5, 1.0, 1.6)
+
+
+def depot(t):
+    """A haulier's yard round the foot of the freeway ramp."""
+    m = Mesh()
+    x0, y0, x1, y1 = ground.DEPOT.bounds
+    chain_fence(t, m, [(x0, y0), (x0, y1), (x1 - 34, y1)], 2.4, [box(400, y1 - 2, 414, y1 + 2)])
+    stand(t, 'st_depot', m, 'Street/Depot', 'Depot fence', (420, -210, float(t.ground(420, -210))))
+    colours = ('red', 'blue', 'green', 'orange', 'grey', 'navy', 'cream', 'brown')
+    for k, (x, y, turn, up) in enumerate(((388, -240, 90, 0), (391, -240, 90, 0), (388, -240, 90, 2.6), (394.2, -240, 90, 0), (391.2, -240, 90, 2.6),
+                                          (438, -247, 0, 0), (452, -247, 0, 0), (445, -247, 0, 2.6), (468, -247, 0, 0), (484, -247, 0, 0), (484, -247, 0, 2.6))):
+        put_prop(t, f'wo_box40_{colours[(k * 3) % 8]}', x, y, turn, 1.0, 1.6, -up)
+    for model, x, y, turn in (('wo_trailer_red', 431, -207, 0), ('wo_trailer_blue', 436, -207, 0), ('wo_lorry_cab', 424, -209, 8), ('wo_forklift', 403, -236, 40)):
+        put_model(t, model, x, y, turn, 'Street/Depot', r=2.5)
+    for name, x, y in (('wo_pallets', 400, -246), ('wo_pallets', 402, -245), ('wo_crates', 386, -204), ('wo_tyres', 390, -202.5), ('wo_tyres', 391, -202.8),
+                       ('wo_drum_rust', 393, -202.6), ('wo_skip_yellow', 446, -203), ('wo_jersey', 418, -199.8), ('wo_jersey', 421.4, -199.8)):
+        if t.free(x, y, 0.5, overhead=False):
+            put_prop(t, name, x, y, t.r.uniform(-20, 20), 1.0, 1.0)
+
+
+def overpass_park(t):
+    """The green strip where the freeway bends through Midtown: a winding path,
+    groves, tables and a ball court."""
+    r = t.r
+    group = 'Street/Overpass Strip'
+    walk = LineString(plan.curve([tuple(map(float, q)) for q in ground.OVERPASS_WALK], 4.0))
+    x0, y0, x1, y1 = ground.COURT.bounds
+    y = (y0 + y1) / 2
+    m = Mesh()
+    z = float(t.ground((x0 + x1) / 2, y))
+    for x, d in ((x0 + 0.2, 1), (x1 - 0.2, -1)):            # two hoops
+        pole(m, [(x, y, z), (x, y, z + 3.0), (x + d * 1.0, y, z + 3.5)], 0.07, 6, '#3f5f6a')
+        block(m, KIT, 'paint', (x + d * 1.05, y, z + 2.95), (0.05, 1.8, 1.05), tint='#f1efe8', faces='nsewtb')
+        for a, b in (((-0.3, 3.1), (0.3, 3.1)), ((-0.3, 3.5), (0.3, 3.5))):
+            pole(m, [(x + d * 1.09, y + a[0], z + a[1]), (x + d * 1.09, y + b[0], z + b[1])], 0.02, 3, '#d9523a', 'paint')
+        ring = [(x + d * 1.35 + 0.23 * math.cos(a), y + 0.23 * math.sin(a), z + 3.05) for a in np.linspace(0, math.tau, 9)]
+        pole(m, ring, 0.018, 3, '#e8632f', 'paint')
+        m.box('plain', (x, y, z), (0.2, 0.2, 3), role=COL, faces='nsew')
+    chain_fence(t, m, [(x0, y0 - 0.4), (x1, y0 - 0.4)], 3.0)
+    tagged(m, (x1 + 3, y0 + 1), (x1 + 3, y1 - 1), z, 2.8, 1)
+    stand(t, 'st_ball_court', m, group, 'Ball court', ((x0 + x1) / 2, y, z))
+    t.mark((x0 + x1) / 2 - 7, y, 7.5)
+    t.mark((x0 + x1) / 2 + 7, y, 7.5)
+    for x in (x0 + 6, x0 + 14, x0 + 22):
+        t.put('bench', x, y1 + 1.0, 0, 1.0, 1.0)
+    for n, s in enumerate(np.arange(8, walk.length - 4, 13)):
+        a, b = walk.interpolate(s - 1), walk.interpolate(s + 1)
+        u = np.array([b.x - a.x, b.y - a.y]) / 2
+        side = 1 if n % 2 else -1
+        x, y = np.array([(a.x + b.x) / 2, (a.y + b.y) / 2]) + np.array([-u[1], u[0]]) * side * 2.6
+        name = ('globe_lamp', 'bench', 'bench', 'bin')[n % 4]
+        if t.free(x, y, 0.9):
+            t.put(name, x, y, math.degrees(math.atan2(u[1], u[0])) + (0 if side > 0 else 180), 1.0, 0.9)
+    for k, (x, y) in enumerate(((-318, -224), (-318, -262), (-276, -236), (-258, -286), (-190, -230), (-168, -290), (-150, -226), (-112, -262), (-100, -293))):
+        t.put('picnic_table', x, y, 40 * k, 1.0, 1.7)
+        t.put('picnic_table', x + 3.4, y + 2.0, 55 * k, 1.0, 1.7)
+    kinds = ('fig_tree', 'plane_tree', 'jacaranda_tree', 'pine_tree', 'gum_tree', 'fan_palm')
+    low = ('bush', 'oleander', 'grass', 'agave', 'flowers_pink', 'flowers_red')
+    bx0, by0, bx1, by1 = ground.OVERPASS.bounds
+    for k in range(330):
+        x, y = r.uniform(bx0 + 2, bx1 - 2), r.uniform(by0 + 2, by1 - 2)
+        if not ground.OVERPASS.contains(Point(x, y)) or walk.distance(Point(x, y)) < 3.4 or ground.COURT.distance(Point(x, y)) < 2.5:
+            continue
+        if k % 3 == 0:
+            plant(t, kinds[int(r.integers(6))], x, y, 0.9, 1.25)
+        elif t.free(x, y, 1.2):                         # low plants also grow in the shade of the deck's edge
+            t.put(low[int(r.integers(6))], x, y, r.uniform(0, 360), r.uniform(0.9, 1.4), 1.2)
+
+
+def swap_meet(t):
+    """Stalls and tailgates in rows: the Sunday swap meet that never closes."""
+    r = t.r
+    stalls = ('stall_red', 'stall_teal', 'stall_yellow', 'stall_green', 'stall_plum')
+    m = Mesh()
+    x0, y0, x1, y1 = ground.SWAP.bounds
+    chain_fence(t, m, [(x0 + 0.5, y1 - 0.5), (x1, y1 - 0.5)], 2.0, [box(625, y1 - 3, 640, y1 + 3)])
+    z = float(t.ground(632, y1))
+    stand(t, 'st_swap_fence', m, 'Street/Swap meet', 'Fence', (632, y1, z))
+    for row, (y, turn) in enumerate(((-205.5, 0), (-216.5, 180), (-221.5, 0), (-232.5, 180))):
+        for k, x in enumerate(np.arange(x0 + 8, x1 - 5, 6.4)):
+            x += r.uniform(-0.6, 0.6)
+            if abs(x - 632.5) < 6 and row == 0 or not t.free(x, y, 1.7, overhead=False):
+                continue
+            what = r.random()
+            if what < 0.55:
+                t.put(stalls[int(r.integers(5))], x, y, turn + r.uniform(-4, 4), 1.0, 1.8)
+            elif what < 0.75:                           # selling from the back of a car
+                t.put(('pickup_grey', 'van_white', 'pickup_white', 'van_silver', 'pickup_red')[int(r.integers(5))], x, y, turn + r.uniform(-5, 5), 1.0, 2.2)
+            elif what < 0.88:
+                t.put('picnic_table', x, y, r.uniform(-20, 20), 1.0, 1.6)
+                put_prop(t, 'wo_crates', x + 1.9, y + 0.6, r.uniform(0, 90), 0.8, 0.8)
+    put_model(t, 'wo_food_truck_taco', 684, -226.5, -90, 'Street/Swap meet', r=4.0, light=t.world.light('#ffdc9a', 1.2, 10, (0, -2, 2.8)))
+    for x, y in ((677, -229), (676, -224)):
+        put_prop(t, 'sh_table0', x, y, 10 * x, 1.0, 1.5)
+
+
 def build(world):
     palm_props(world)
     tree_props(world)
     low_props(world)
     small_props(world)
     car_props(world)
+    outdoor_props(world)
     t = Town(world)
     before = len(world.instances)
     corners(t)
     shelters(t)
     lamps(t)
+    square(t)
+    park_places(t)
+    waterfront(t)
+    parking(t)
+    skate_park(t)
+    garden(t)
+    depot(t)
+    overpass_park(t)
+    swap_meet(t)
     big_palms(t)
     power_lines(t)
     billboards(t)
