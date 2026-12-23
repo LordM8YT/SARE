@@ -1301,7 +1301,7 @@ def dumpster(F, s, g):
 
 def _wave(w, y, high, long, phase):
     """Everything below a wavy line, w wide."""
-    x = np.linspace(0, w, 13)
+    x = np.linspace(0, w, 10)
     return Polygon([(0, 0), *zip(x, y + high * np.sin(x / long * math.tau + phase)), (w, 0)])
 
 
@@ -1322,7 +1322,7 @@ def mural_sunset(w, h, r):
     out += [(_wave(w, h * y, h * a, w * b, r.uniform(0, 6)), p) for y, a, b, p in (
         (0.44, 0.07, 0.6, '#c2557a'), (0.33, 0.06, 0.45, '#7d3f78'), (0.20, 0.03, 0.3, '#2f6f8e'), (0.10, 0.02, 0.2, '#1f4660'))]
     for x in (w * 0.12, w * 0.88):                                      # two palms in front
-        out.append((LineString([(x, 0), (x + w * 0.02, h * 0.66)]).buffer(h * 0.012), '#2a2338'))
+        out.append((LineString([(x, 0), (x + w * 0.02, h * 0.66)]).buffer(h * 0.012, cap_style='flat'), '#2a2338'))
         out += [(_leaf(x + w * 0.02, h * 0.66, h * 0.24, h * 0.028, t), '#2a2338') for t in (-30, 5, 40, 90, 140, 175, 210)]
     return '#e9785a', out
 
@@ -1330,7 +1330,7 @@ def mural_sunset(w, h, r):
 def mural_blooms(w, h, r):
     out, spots = [], [(0.20, 0.64, 0.25), (0.56, 0.42, 0.30), (0.85, 0.74, 0.20), (0.88, 0.22, 0.17), (0.16, 0.18, 0.16)]
     for x, y, size in spots:                                            # stems and leaves first
-        out.append((LineString([(x * w, y * h), (x * w + h * 0.06, 0)]).buffer(h * 0.012), '#5f9a5a'))
+        out.append((LineString([(x * w, y * h), (x * w + h * 0.06, 0)]).buffer(h * 0.012, cap_style='flat'), '#5f9a5a'))
         out += [(_leaf(x * w, y * h, size * h * 1.55, h * 0.06, t), '#3f8560' if t % 2 else '#7fb56a') for t in (200, 251, 300, 341)]
     for k, (x, y, size) in enumerate(spots):
         c = (('#f0705a', '#f9b08a'), ('#f6c44e', '#fbe6a0'), ('#e889a8', '#f8c9d4'))[k % 3]
@@ -1345,7 +1345,7 @@ def mural_whale(w, h, r):
     out = [(_disc(w * 0.78, h * 0.80, h * 0.12), '#f7d98a')]
     out += [(_wave(w, h * y, h * 0.03, w * 0.35, k), p) for k, (y, p) in enumerate(((0.62, '#3f8fa8'), (0.36, '#2f7494'), (0.18, '#245a7c')))]
     out += [(body.union(tail), '#16324f'), (body.intersection(_wave(w, h * 0.43, h * 0.03, w * 0.5, 1)), '#e9eee6')]
-    out += [(LineString([(w * (0.16 + 0.05 * k), h * 0.44), (w * (0.22 + 0.06 * k), h * 0.33)]).buffer(h * 0.006), '#9fb6bc') for k in range(6)]
+    out += [(LineString([(w * (0.16 + 0.05 * k), h * 0.44), (w * (0.22 + 0.06 * k), h * 0.33)]).buffer(h * 0.006, cap_style='flat'), '#9fb6bc') for k in range(6)]
     out += [(_disc(w * 0.24, h * 0.52, h * 0.018), '#f4f0e0'), (_leaf(w * 0.38, h * 0.40, w * 0.15, h * 0.04, -62), '#0f2438')]
     out += [(_disc(w * x, h * y, h * e), '#e8f2ee') for x, y, e in ((0.20, 0.78, 0.03), (0.17, 0.85, 0.045), (0.24, 0.87, 0.035))]
     return '#a7d3d2', out
@@ -1378,7 +1378,7 @@ def mural_face(w, h, r):
            (shapely.affinity.scale(_disc(x, h * 0.50, h * 0.2, 5), 0.92, 1.25), skin[0])]
     for s in (-1, 1):
         lens = shapely.affinity.scale(_disc(x + s * h * 0.092, h * 0.53, h * 0.085), 1.0, 0.82)
-        out += [(lens.buffer(h * 0.012), '#1b1a26'), (lens, '#f08a5a'), (lens.intersection(box(0, 0, w, h * 0.52)), '#4a4f9a')]
+        out += [(lens.buffer(h * 0.012, quad_segs=1), '#1b1a26'), (lens, '#f08a5a'), (lens.intersection(box(0, 0, w, h * 0.52)), '#4a4f9a')]
     out += [(_leaf(x - h * 0.055, h * 0.37, h * 0.11, h * 0.022, 0), '#c23a4a'), (box(x - h * 0.012, h * 0.42, x + h * 0.014, h * 0.48), skin[1])]
     return '#2f9a98', out
 
@@ -1403,7 +1403,7 @@ def mural(F, wall, s0, s1, z0, z1, rng, o=0.04, design=None):
     over = Polygon()
     for shape, colour in [*shapes[::-1], (box(0, 0, w, h), ground_colour)]:
         shape = shapely.make_valid(shape).intersection(box(0, 0, w, h))
-        seen = shape.difference(over.buffer(-0.002)).simplify(max(0.05, 0.006 * (w + h)))
+        seen = shape.difference(over.buffer(-0.002)).simplify(max(0.05, 0.0085 * (w + h)))
         over = over.union(shape)
         parts = [g for g in shapely.get_parts(seen) if g.geom_type == 'Polygon' and g.area > max(0.06, 0.0008 * w * h)]
         if parts:

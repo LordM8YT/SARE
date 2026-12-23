@@ -1,5 +1,6 @@
 """Shops, workshops, the garage, fuel stations, and what stands on the square."""
 from places_kit import *
+from works import coast_mural, lighten, painted, streaks_on
 
 TURNS = {'clothes': 0}          # its street is at the back of the lot in the plan
 
@@ -12,6 +13,12 @@ def green_edge(s, x0, x1, v, seed=0, tree='fan_palm', plants=('agave', 'flowers_
         s.world.prop(plants[(k + seed) % len(plants)], *s.at(u, v + 0.15 * (-1) ** k, YARD + 0.24), (k * 73 + seed * 31) % 360, 0.75 + 0.1 * (k % 3))
     if tree:
         s.world.prop(tree, *s.at(x0 + 1.2 if seed % 2 else x1 - 1.2, v, YARD + 0.2), seed * 50, 0.85)
+
+
+def wear(s, *lines, alpha=0.42):
+    """Where wheels have been going for years: dark tracks over a forecourt."""
+    for line in lines:
+        streaks_on(s.yard, line, YARD + 0.028, '#3a3733', alpha, 1.75, 0.95, 6.0, lambda x, y: np.zeros(len(x)))
 
 
 def garage(world):
@@ -172,6 +179,7 @@ def garage(world):
     for u, v in ((-24, -26), (24, -26), (-24, 26), (24, 26), (0, -36)):
         s.lamp(u, v, UP - 0.3, '#e8f0ff', 12)
     s.camera('garage_front', (-34, -62, 1.8), (4, -38, 6), 17)
+    lighten(s.yard), lighten(s.inside)
     s.finish(plate, '#9fb2c4')
 
 
@@ -267,6 +275,7 @@ def dealer(world):
     for u, v in ((-14, -8), (14, -8), (0, -8)):
         s.lamp(u, v, H, '#fff6e0', 12)
     s.camera('dealer_front', (-30, -48, 1.8), (-4, -16, 3.6), 17)
+    lighten(s.yard), lighten(s.inside)
     s.finish(box(x0, y0, x1, y1), '#dcdad2')
 
 
@@ -280,6 +289,66 @@ def awning(m, x0, x1, y, z, deep, colour, other='#fbf3e4', drop=0.8):
         m.quad('plain', (a, y - deep, z - drop - 0.25), (b, y - deep, z - drop - 0.25), (b, y - deep, z - drop), (a, y - deep, z - drop), colour=c, role=NOCOL)
     for x in (x0, x1):
         m.tris('plain', [(x, y - deep, z - drop), (x, y, z - drop), (x, y, z)], np.zeros((3, 2)), other, NOCOL)
+
+
+def limb(m, rings, colour, sides=10, cap=True):
+    """A body part from oval rings (x, y, z, half width, half depth), bottom first."""
+    a = np.arange(sides) * math.tau / sides
+    loops = [np.column_stack([x + rx * np.cos(a), y + ry * np.sin(a), np.full(sides, z)]) for x, y, z, rx, ry in rings]
+    for low, high in zip(loops, loops[1:]):
+        for j in range(sides):
+            k = (j + 1) % sides
+            m.quad('plain', low[j], low[k], high[k], high[j], colour=colour, role=NOCOL)
+    if cap:
+        for j in range(1, sides - 1):
+            m.tris('plain', [loops[-1][0], loops[-1][j], loops[-1][j + 1]], np.zeros((3, 2)), colour, NOCOL)
+
+
+@piece
+def dummy(look, top, legs, extra):
+    """A shop-window mannequin, 1.86 m, in one of four outfits: jacket, dress, coat, shirt."""
+    m = Mesh().box('plain', (0, 0, 0), (0.5, 0.4, 1.8), role=COL)
+    skin, shoe = '#e6dccd', '#2b2624'
+    cylinder(m, 'plain', 0, 0, 0, 0.03, 0.26, '#8f9594', NOCOL, 4)
+    step = {'jacket': 0.05, 'dress': 0.02, 'coat': 0.07, 'shirt': 0.04}[look]
+    for s in (-1, 1):                               # one foot a little ahead of the other
+        y = s * step
+        c = skin if look == 'dress' else legs
+        limb(m, [(s * 0.09, y, 0.09, 0.042, 0.05), (s * 0.10, y + 0.01, 0.30, 0.056, 0.066), (s * 0.098, y, 0.50, 0.052, 0.058), (s * 0.092, y * 0.5, 0.74, 0.074, 0.082), (s * 0.08, 0, 0.93, 0.076, 0.088)], c, 7, False)
+        m.box('plain', (s * 0.09, y - 0.05, 0.03), (0.085, 0.25, 0.07), s * 6, shoe if look != 'dress' else extra, NOCOL, faces='nsewt')
+    if look == 'dress':
+        limb(m, [(0, 0, 0.46, 0.27, 0.23), (0, 0, 0.70, 0.215, 0.17), (0, 0, 0.92, 0.165, 0.125), (0, 0, 1.08, 0.115, 0.09), (0, 0, 1.24, 0.15, 0.115), (0, 0, 1.36, 0.15, 0.10)], top, 14)
+        limb(m, [(0, 0, 1.05, 0.124, 0.10), (0, 0, 1.11, 0.124, 0.10)], extra, 14, False)
+        limb(m, [(0, 0, 1.36, 0.15, 0.09), (0, 0, 1.43, 0.12, 0.07), (0, 0, 1.47, 0.05, 0.05)], skin, 10)
+    else:
+        hem = {'jacket': 0.84, 'coat': 0.52, 'shirt': 0.86}[look]
+        flare, deep = (0.215, 0.175) if look == 'coat' else (0.176, 0.135)
+        limb(m, [(0, 0, hem, flare, deep), (0, 0, 0.96, 0.166, 0.126), (0, 0, 1.10, 0.138, 0.105), (0, 0, 1.28, 0.178, 0.125), (0, 0, 1.40, 0.188, 0.10), (0, 0, 1.46, 0.10, 0.07)], top, 12)
+        if look != 'shirt':                         # open at the front: shirt, lapels, buttons
+            for q, c, y in ((((-0.055, 0.90), (0.055, 0.90), (0.075, 1.40), (-0.075, 1.40)), extra, -0.138),):
+                m.tris('plain', [(u, y - (0.012 if v > 1 else 0), v) for u, v in (q[0], q[1], q[2], q[0], q[2], q[3])], np.zeros((6, 2)), c, NOCOL)
+            for s in (-1, 1):
+                tri = [(s * 0.05, -0.145, 1.08), (s * 0.12, -0.135, 1.36), (s * 0.06, -0.12, 1.45)]
+                m.tris('plain', tri if s > 0 else tri[::-1], np.zeros((3, 2)), rgb(top) * 0.72, NOCOL)
+        else:
+            limb(m, [(0, 0, 0.85, 0.172, 0.128), (0, 0, 0.90, 0.166, 0.124)], extra, 12, False)
+    limb(m, [(0, 0, 1.43, 0.052, 0.052), (0, -0.01, 1.54, 0.046, 0.05)], skin, 8, False)
+    limb(m, [(0, -0.02, 1.52, 0.03, 0.035), (0, -0.018, 1.57, 0.058, 0.072), (0, -0.012, 1.64, 0.074, 0.092), (0, 0, 1.71, 0.076, 0.094), (0, 0.008, 1.77, 0.058, 0.074), (0, 0.01, 1.80, 0.02, 0.03)], skin, 8)
+    sleeve = skin if look == 'dress' else top
+    for s in (-1, 1):                               # left arm hangs, right hand rests on the hip
+        if s > 0 and look in ('dress', 'jacket'):
+            path, hand = [(0.17, 0, 1.40), (0.24, 0.02, 1.31), (0.35, 0.05, 1.12), (0.21, -0.05, 0.98)], (0.18, -0.06, 0.95)
+        else:
+            path, hand = [(s * 0.17, 0, 1.40), (s * 0.235, 0.01, 1.31), (s * 0.275, 0.02, 1.10), (s * 0.27, -0.07, 0.88)], (s * 0.268, -0.09, 0.79)
+        m.tube('plain', path, [0.05, 0.054, 0.046, 0.036 if look == 'dress' else 0.05], 6, sleeve, caps=False)
+        m.tube('plain', [path[-1], hand], [0.03, 0.036], 5, skin)
+    if look == 'coat':                              # a hat and a scarf
+        limb(m, [(0, 0, 1.735, 0.16, 0.17), (0, 0, 1.75, 0.16, 0.17), (0, 0, 1.752, 0.088, 0.105), (0, 0, 1.86, 0.075, 0.09)], legs, 12)
+        limb(m, [(0, -0.005, 1.42, 0.10, 0.095), (0, -0.01, 1.49, 0.085, 0.085)], extra, 10)
+    if look == 'dress':                             # a bag from the hanging hand
+        m.box('plain', (-0.29, -0.09, 0.48), (0.08, 0.26, 0.2), 0, extra, NOCOL)
+        m.tube('plain', [(-0.29, -0.19, 0.68), (-0.27, -0.09, 0.80), (-0.29, 0.01, 0.68)], 0.01, 3, extra, caps=False)
+    return m
 
 
 def clothes(world):
@@ -310,6 +379,7 @@ def clothes(world):
     for a, b in ((-12.2, -3.4), (3.4, 12.2)):
         awning(m, a, b, y0 - 0.2, 3.35, 1.5, rose)
     m.add(roof_unit(2), (5, 3, 7.6))
+    painted(m, (x1 - 4.6, y1), (x0 + 0.8, y1), 1.2, coast_mural(20.6, 5.4, 2))       # the wall over the court behind
     # --- shop floor, fitting rooms behind
     a, b = y0 + 0.3, y1 - 0.3
     room(i, x0 + 0.3, a, x1 - 0.3, 4.6, H, ('pl_wood', '#c4b49e'), lamps=(5, 3))
@@ -328,11 +398,32 @@ def clothes(world):
         i.add(clothes_rack(k, 2.4), (x, v, FLOOR))
     for k, v in enumerate((-6.5, -3.4, -0.3, 2.6)):
         i.add(clothes_rack(20 + k, 2.6), (x0 + 0.75, v, FLOOR), 90)
-    for k, (x, top, legs) in enumerate(((-11, '#c8452f', '#2f3a4c'), (-9, '#efe3cc', '#5a4636'), (-6.8, '#2f6f78', '#e6dcc8'), (-4.8, '#e0a93a', '#2f3a4c'),
-                                        (4.8, '#d98aa0', '#efe3cc'), (7, '#35343c', '#7d6450'), (9, '#efe3cc', '#c8452f'), (11, '#5b7fb0', '#35343c'))):
+    figures = ((-11, 'jacket', '#b8402c', '#2f3a4c', '#f3ead8'), (-9, 'dress', '#e9c46a', '#5a4636', '#a13b55'), (-6.8, 'coat', '#2f6f78', '#3a3436', '#e0a93a'), (-4.8, 'shirt', '#f1e4cf', '#2f4a6b', '#7d4f33'),
+               (4.8, 'dress', '#c95f7d', '#efe3cc', '#35343c'), (7, 'jacket', '#35343c', '#8d7660', '#d9dde0'), (9, 'shirt', '#e0a93a', '#7d6450', '#35343c'), (11, 'coat', '#8a4a3a', '#35343c', '#efe3cc'))
+    for k, (x, look, top, legs, extra) in enumerate(figures):
         i.box('plain', (x, -9.0, FLOOR), (1.4, 0.9, 0.3), colour='#f4ead9' if k % 2 else '#d9b7ab', role=NOCOL)
-        i.add(mannequin(top, legs), (x, -9.0, FLOOR + 0.3), (k % 3 - 1) * 14)
-    for x, v in ((0, -3.2), (0, 0.6)):              # tables of folded knits
+        i.add(dummy(look, top, legs, extra), (x, -9.0, FLOOR + 0.3), (k % 3 - 1) * 14)
+    # the group that greets you: a round stage under its own ring of light
+    cylinder(i, 'plain', 0, 3.25, FLOOR, FLOOR + 0.22, 1.25, '#f4ead9', segs=6)
+    cylinder(i, 'plain', 0, 3.25, FLOOR + 0.04, FLOOR + 0.12, 1.28, '#a13b55', NOCOL, segs=6, top=False)
+    i.prism('plain', ring(Point(0, 3.25).buffer(1.1, quad_segs=6), 0.05, 0.05), H - 0.55, H - 0.45, 'plain', '#fff2d0', '#fff2d0', NOCOL, bottom=True)
+    for x, v, look, top, legs, extra, t in ((-0.55, 3.35, 'coat', '#c9b28c', '#2f3a4c', '#a13b55', -16), (0.05, 2.75, 'dress', '#2f6f78', '#efe3cc', '#e0a93a', 4), (0.62, 3.4, 'jacket', '#efe3cc', '#35343c', '#5b7fb0', 20)):
+        i.add(dummy(look, top, legs, extra), (x, v, FLOOR + 0.22), t)
+    for x in (-4.2, 4.2):                           # shoes on low steps between the racks
+        for k in range(3):
+            i.box('pl_wood', (x, -4.0 + k * 0.42, FLOOR), (1.5, 0.42, 0.25 + 0.27 * k), colour='#b98f63', role=NOCOL, faces='nsewt')
+            for j in range(4):
+                for e in (-0.055, 0.055):
+                    i.box('plain', (x - 0.54 + j * 0.36 + e, -4.0 + k * 0.42, FLOOR + 0.25 + 0.27 * k), (0.085, 0.27, 0.09), colour=('#2b2624', '#c8452f', '#e9e3d4', '#7d4f33', '#2f6f78')[(j + k * 2) % 5], role=NOCOL, faces='nsewt')
+        i.box('plain', (x, -3.58, 0), (1.5, 1.3, 0.8), role=COL)
+    for k, (x, c) in enumerate(((-3.4, '#e0a93a'), (-2.6, '#a13b55'), (4.6, '#2f6f78'), (5.4, '#efe3cc'))):       # hats and bags on pegs
+        i.box('pl_wood', (x, 4.42, 1.95), (0.6, 0.1, 0.05), colour='#b98f63', role=NOCOL)
+        if x > 0:
+            i.box('plain', (x, 4.38, 1.5), (0.4, 0.12, 0.3), colour=c, role=NOCOL)
+            i.tube('plain', [(x - 0.13, 4.38, 1.8), (x, 4.38, 1.96), (x + 0.13, 4.38, 1.8)], 0.012, 3, c, caps=False)
+        else:
+            limb(i, [(x, 4.36, 2.0, 0.19, 0.19), (x, 4.36, 2.02, 0.19, 0.19), (x, 4.36, 2.025, 0.1, 0.11), (x, 4.36, 2.14, 0.085, 0.095)], c, 9)
+    for x, v in ((0, -4.4), (0, -0.6)):             # tables of folded knits
         i.add(table(2.2, 1.1), (x, v, FLOOR))
         for k in range(8):
             for j in range(3):
@@ -340,10 +431,10 @@ def clothes(world):
                       colour=('#c8452f', '#efe3cc', '#2f6f78', '#e0a93a', '#d98aa0')[(k + j) % 5], role=NOCOL)
     for k in range(26):                             # oak slats behind the till side and round the picture
         i.box('pl_wood', (-4.4 + k * 0.24, 4.44, FLOOR), (0.09, 0.06, H - 0.35), colour='#b98f63', role=NOCOL, faces='swe')
-    for x0_, v0, x1_, v1, c in ((-1.9, -5.0, 1.9, 2.2, '#d9b7ab'), (-1.6, -4.7, 1.6, 1.9, '#f1e4d6')):
+    for x0_, v0, x1_, v1, c in ((-1.9, -6.0, 1.9, 1.4, '#d9b7ab'), (-1.6, -5.7, 1.6, 1.1, '#f1e4d6')):
         i.poly('plain', box(x0_, v0, x1_, v1), FLOOR + (0.02 if c == '#d9b7ab' else 0.04), c, NOCOL)
     for x in (-0.7, 0.7):                           # lamps on cords over the tables, a rail of light over each window
-        for v in (-3.2, 0.6):
+        for v in (-4.4, -0.6):
             i.tube('plain', [(x, v, H), (x, v, 2.5)], 0.015, 3, DARK)
             i.tube('plain', [(x, v, 2.14), (x, v, 2.36), (x, v, 2.5)], [0.3, 0.2, 0.05], 9, rose)
             i.poly('plain', Point(x, v).buffer(0.26, quad_segs=2), 2.15, '#fff2d0', NOCOL)
@@ -359,7 +450,7 @@ def clothes(world):
     i.box('plain', (3.4, 4.46, 0.35), (1.6, 0.05, 2.1), colour='#c9d9de', role=NOCOL)
     poster(i, 'art1', -1.4, 4.5, 2.0, 1.5)
     i.add(sofa('#b9808a', 1.9), (-3.0, 3.9, FLOOR))
-    i.add(plant(1.8), (0.6, 4.0, FLOOR))
+    i.add(plant(1.8), (-5.0, 4.0, FLOOR))
     for x in (-15.4, 15.4):
         s.yard.add(planter(3.0, 0.9), (x, -11.5, 0))
     s.yard.add(bench(), (-6.5, -12.4, YARD))
@@ -370,6 +461,7 @@ def clothes(world):
     s.lamp(-6, -3, H, '#ffe9cc')
     s.lamp(6, -3, H, '#ffe9cc')
     s.camera('clothes_front', (-9, -27, 1.7), (1, -9, 3), 15)
+    lighten(s.yard), lighten(s.inside)
     s.finish(box(x0, y0, x1, y1), '#e3a58f')
 
 
@@ -450,6 +542,7 @@ def shop(world):
     s.lamp(-5, 5, H, '#f2f4ff')
     s.lamp(6, 5, H, '#f2f4ff')
     s.camera('shop_night', (10, -20, 1.7), (-2, 0, 2.8), 20)
+    lighten(s.yard), lighten(s.inside)
     s.finish(box(x0, y0, x1, y1), '#8f86c9')
 
 
@@ -562,6 +655,7 @@ def club(world):
     for u, v, c in ((-10, 8, '#ffd08a'), (0, 9, '#c79bff'), (13, 8, '#ff9f8a'), (-10, -9, '#ffd9a0'), (10, -9, '#ffd9a0')):
         s.lamp(u, v, H if v > 0 else 3.4, c, 12)
     s.camera('club_terrace', (-19, -24, 2.0), (4, -2, 3.6), 18)
+    lighten(s.yard), lighten(s.inside)
     s.finish(box(x0, y0, x1, y1), '#8fc7c6')
 
 
@@ -571,8 +665,8 @@ def mechanic(world):
     orange, tin = '#c8481f', ('pl_metal', '#c9c2b2')
     paint = ('pl_stucco', '#ece6d8', '#a7a49b')
     inner = functools.partial(partition, i, finish=paint, back=paint)
-    s.pave(box(-42, -35, 42, 35), '#aeaca6')
-    s.approach(-26, -2)
+    s.pave(box(-42, -35, 42, 35), '#95928b')
+    s.approach(-26, -2, colour='#95928b')
     x0, y0, x1, y1, H = -32, -6, 4, 14, 5.2
     gates = [(1.4 + k * 9, 7.4 + k * 9, FLOOR, 4.2, 'roller') for k in range(3)]
     shell(m, x0, y0, x1, y1, 6.0, out=tin, inn=paint, ceiling=None, frame=orange, foot=('pl_brick', '#ffffff', 1.2),
@@ -634,8 +728,8 @@ def mechanic(world):
     stalls(y, 12, -6, 9)
     for x, kind, paint_, t in ((13.4, 'sedan', '#7c8a90', 0), (19.0, 'suv', '#8c6a4a', 0), (30.2, 'compact', '#5c7f6a', 4)):
         y.add(car(kind, paint_), (x, -3.6, YARD), t)
-    for x, v, kind, paint_, t in ((-34, 26, 'sedan', '#94705a', 70), (-27, 28, 'compact', '#8a8f86', 100), (-20, 27, 'pickup', '#7d6e5a', 85)):
-        y.add(car(kind, paint_), (x, v, YARD), t)
+    for x, v, name, t in ((-34, 26, 'wo_wreck_hood', 70), (-27, 28, 'hatchback_grey', 100), (-20, 27, 'pickup_white', 85)):
+        world.prop(name, *s.at(x, v, YARD), s.turn + t)
     for k in range(12):
         y.add(tyres(3 + k * 5 % 4), (6 + (k % 6) * 0.8, 31.5 + (k // 6) * 0.85, YARD))
     y.add(totem('mechanic', high=7.5, colour=orange), (8.5, -31, 0))
@@ -653,12 +747,14 @@ def mechanic(world):
     y.add(bin_box('#5b6a4a'), (8, 11, YARD))
     for k in range(4):
         y.add(bollard(), (-31.6 + k * 9, -7.0, YARD))
+    wear(s, [(-14, -34), (-15, -24), (-20, -16), (-27, -9)], [(-13, -34), (-13.5, -22), (-18, -8.8)], [(-12, -34), (-10, -20), (-9.6, -8.8)], [(-8, -33), (0, -20), (14, -14), (36, -14)], [(39, -10), (26, -17), (8, -18), (-2, -33)])
     s.mark('duty.mechanic', -0.6, -1.0)
     s.mark('mechanic.workshop', -14.2, -2.5)
     s.mark('mechanic.vehicle', 26, -16, 90, YARD)
     for u, v, h in ((-27, 2, 5.4), (-18, 2, 5.4), (-9.6, 2, 5.4), (-0.6, -2, 3.2), (24, -8, 5)):
         s.lamp(u, v, h, '#fff0d4', 12)
     s.camera('mechanic_bays', (-2, -27, 1.8), (-18, -2, 3.2), 16)
+    lighten(s.yard), lighten(s.inside)
     s.finish(box(x0, y0, x1, y1), '#d08a63')
 
 
@@ -668,9 +764,9 @@ def courier(world):
     red, tin = '#c4302b', ('pl_metal', '#e3e2dc')
     paint = ('pl_stucco', '#eeebe2', '#b9b6ad')
     inner = functools.partial(partition, i, finish=paint, back=paint)
-    s.pave(box(-48, -38, 48, 38), '#b2b0ab')
-    s.approach(-8, 8)
-    s.approach(4, 16, 'left')
+    s.pave(box(-48, -38, 48, 38), '#9c9a96')
+    s.approach(-8, 8, colour='#9c9a96')
+    s.approach(4, 16, 'left', '#9c9a96')
     x0, y0, x1, y1, H = -30, -4, 26, 24, 7.0
     docks = [(3 + k * 7.6, 7.4 + k * 7.6, FLOOR, 4.0, 'roller') for k in range(5)]
     shell(m, x0, y0, x1, y1, 7.6, out=tin, inn=paint, ceiling=None, frame=red, foot=('pl_concrete', '#b5b0a6', 1.0),
@@ -735,18 +831,20 @@ def courier(world):
         y.box('pl_metal', (x, v, 0), (2.4, 6.1, 2.6) if k < 2 else (12, 2.4, 2.6), colour=c, grade=(0.6, 1))
     for k, name in ((3, 'van_white'), (4, 'van_white'), (7, 'van_silver'), (10, 'van_white')):
         world.prop(name, *s.at(-40.4 + 3.2 * k, -33.4, YARD), s.turn + 180 * (k % 2))
-    for u in (-44.8, -0.5, 11.2, 45):
+    for u in (-44.8, -3.9, 13.4, 45):
         world.prop('fan_palm', *s.at(u, -35.6, YARD), u * 9, 0.85)
     y.add(pallet(9), (29.2, 10.5, YARD))
     y.add(pallet(10, 0.9), (31, 10.7, YARD), 12)
-    y.add(totem('courier', high=8, colour=red), (12.4, -35, 0))
+    y.add(totem('courier', high=8, colour=red), (17.2, -36.8, 0))
     y.add(bin_box('#5b6a4a'), (36, 12, YARD))
     fence(y, [(47.6, -37.6), (47.6, 37.6), (-47.6, 37.6), (-47.6, 17)], 2.2)
+    wear(s, [(-2, -37), (-3, -24), (-14, -14), (-22, -4)], [(2, -37), (0, -22), (-8, -12), (-12, -4)], [(4, -37), (4, -22), (18, -18), (42, -18)], [(-44, -20), (-24, -21), (-6, -24), (1, -36)])
     s.mark('duty.courier', 31, 0.2)
     s.mark('courier.pickup', x0 + 5.2 + 7.6, y0 - 3.4, 0, YARD)
     for u, v, h in ((-20, 2, 6.5), (4, 2, 6.5), (32, 0, 3.3), (-10, -10, 6)):
         s.lamp(u, v, h, '#fff2dc', 12)
     s.camera('courier_docks', (24, -28, 1.8), (-8, -2, 4), 10)
+    lighten(s.yard), lighten(s.inside)
     s.finish([box(x0, y0, x1, y1), box(ox0, oy0, ox1, oy1)], '#cfcac0')
 
 
@@ -756,9 +854,9 @@ def taxi(world):
     yellow, black = '#ffc81f', '#1c1c1e'
     paint = ('pl_stucco', '#f3eddc', '#d8b55c')
     inner = functools.partial(partition, i, finish=paint, back=paint)
-    s.pave(box(-35, -30, 35, 30), '#b2b0aa')
-    s.approach(-31, -19)
-    s.approach(12, 24)
+    s.pave(box(-35, -30, 35, 30), '#a09c94')
+    s.approach(-31, -19, colour='#a09c94')
+    s.approach(12, 24, colour='#a09c94')
     x0, y0, x1, y1, H = -11, -10, 9, 6, 3.3
     s.yard.box('pl_concrete', (-1, y0 - 1.2, -0.4), (22, 2.4, 0.4 + YARD + 0.06), colour='#bdb8ac')
     shell(m, x0, y0, x1, y1, 5.0, out=('pl_stucco', '#f4e3b0'), inn=paint, ceiling=H, frame=black, foot=('pl_brick', '#ffffff', 0.8),
@@ -837,6 +935,7 @@ def taxi(world):
     y.add(totem('taxi', high=7, colour=black), (-14.5, -26, 0))
     y.add(cash_machine(), (-10.0, y0 - 0.45, YARD + 0.06))
     y.add(bin_box('#8a7a3a'), (0, 8, YARD))
+    wear(s, [(-25, -29), (-24, -16), (-10, -13), (14, -13), (18, -29)], [(18, -29), (16, -8), (16, 14)], [(-26, -29), (-27, -10), (-26, 12)])
     s.mark('duty.taxi', 15.2, -17.1, 90, YARD)      # cabs appear on this very spot, so it is on the rank
     for k in range(4):
         s.mark(f'spawn.taxi_{k + 1}', -6.5 + 2.4 * k, -14.5, 180, YARD)
@@ -844,6 +943,7 @@ def taxi(world):
     for u, v, h in ((-1, -5, H), (0, 2, H), (21, -17, 3.2)):
         s.lamp(u, v, h, '#ffe2a8')
     s.camera('taxi_rank', (28, -36, 1.8), (2, -12, 3.6), 17)
+    lighten(s.yard), lighten(s.inside)
     s.finish(box(x0, y0, x1, y1), '#f0c94f')
 
 
@@ -911,9 +1011,19 @@ def fuel(world, key, title, brand, colour, second, prices, pitched):
         y.box('plain', (x, -8, YARD + 0.15), (0.45, 0.45, 0.95), colour='#4b5358', grade=(0.6, 1))
         for v in (-13.2, -2.8):
             y.add(bollard(), (x, v + math.copysign(1.4, v + 8) * 0.9, YARD))
-    y.add(car('sedan' if pitched else 'pickup', '#6f8f8a' if pitched else '#c9b48a'), (3.2, -8.2, YARD), 180)
+    world.prop('sedan_silver' if pitched else 'pickup_white', *s.at(3.2, -8.2, YARD), s.turn + 180)
     # --- edges: price pole, air and water, parking, planting
-    y.add(totem(brand, prices, 8.5, colour), (0, -D + 2.0, 0))
+    y.add(totem(brand, prices, 8.5, colour), (-W + 19.6, -D + 1.6, 0))
+    garden = s.approach(-W + 17.2, W - 17.2, colour='#b98f66')       # gravel and planting out to the pavement
+    u0, v0, u1, v1 = garden.bounds
+    for k, u in enumerate(np.arange(u0 + 1.4, u1 - 1, 2.1)):
+        for j, v in enumerate(np.arange(v0 + 1.2, v1 - 0.8, 2.6)):
+            if (k * 3 + j * 5) % 7 < 5:
+                x, yy = s.at(u + 0.4 * math.sin(k * 2 + j), v + 0.3 * math.cos(k + j * 3))[:2]
+                world.prop(('agave', 'flowers_red', 'wo_scrub0', 'agave', 'wo_weeds1')[(k + 2 * j) % 5], x, yy, plan.height(x, yy) + 0.15 + YARD, k * 71 + j * 40, 0.85 + 0.12 * (k % 4))
+    for u in (u0 + 4, 0.5 * (u0 + u1) + 1, u1 - 3):
+        x, yy = s.at(u, 0.5 * (v0 + v1))[:2]
+        world.prop('fan_palm', x, yy, plan.height(x, yy) + 0.15, u * 31, 0.9)
     stalls(y, W - 11.6, 20, 4)
     y.add(cabinet('pump', 0.7, 1.4, 0.5, colour), (W - 1.2, 2, YARD), -90)
     y.add(cash_machine(), (x1 - 0.9, y0 - 0.42, YARD + 0.05))
@@ -922,11 +1032,13 @@ def fuel(world, key, title, brand, colour, second, prices, pitched):
     for u in (-W + 24, W - 24):
         y.add(planter(6, 1.0), (u, -D + 1.6, 0))
     y.add(planter(9, 1.0), (-W + 1.0, 2, 0), 90)
+    wear(s, [(-W + 10, -D + 1), (-W + 12, -D + 9), (-12, -8), (-11, 0), (0, 6), (14, 5), (W - 9, -D + 12), (W - 10, -D + 1)], [(-W + 9, -D + 1), (-6, -17), (3, -12), (3, -2)], [(W - 9, -D + 1), (12, -14), (9.6, -8), (10, 2)])
     s.mark('shop_gas' if key == 'fuel_south' else 'shop_gas.east', 3.5, 12.2, 90)
     s.mark(f'atm.{key}', x1 - 0.9, y0 - 1.6, 0, YARD + 0.05)
     for u, v, h in ((-2, -12, high), (-2, -4, high), (-2, 15, H)):
         s.lamp(u, v, h, '#fff2d6', 12)
     s.camera(key, (-W + 6, -D - 12, 1.8), (2, 0, 4.2), 17 if pitched else 19)
+    lighten(s.yard), lighten(s.inside)
     s.finish([box(x0, y0, x1, y1), box(cx0, cy0, cx1, cy1)], colour)
 
 
@@ -995,4 +1107,5 @@ def square(world):
         s.mark(f'spawn.square_{k + 1}', 14 * math.sin(a), 14 * math.cos(a), k * 45, 0.0)
     s.lamp(cx, cy, 4.0, '#ffdca4')
     s.camera('square_bandstand', (-14, 8, 1.7), (-34, 27, 3.4), 18)
+    lighten(s.yard), lighten(s.inside)
     s.finish([disc(5.4)], '#9fb8a6')

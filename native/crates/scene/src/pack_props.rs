@@ -78,7 +78,7 @@ pub struct Props {
 
 impl Props {
     /// Read the props file `file` inside `folder`, loading each model once.
-    /// Textures are added to `textures` under `pack:<id>:prop:...` keys.
+    /// Their textures are added to `textures`.
     pub fn load(
         folder: &Path,
         file: &str,
@@ -103,6 +103,7 @@ impl Props {
                 && spec.lod_distances.windows(2).all(|w| w[0] < w[1]),
             "lod_distances must be growing positive numbers"
         );
+        let mut images = gltf_model::SharedImages::default();
         let mut props = Vec::with_capacity(spec.models.len());
         for model in &spec.models {
             ensure!(
@@ -113,11 +114,13 @@ impl Props {
             let mut lods = Vec::with_capacity(model.lods.len());
             let mut collision = Vec::new();
             for (level, lod) in model.lods.iter().enumerate() {
-                // One key per prop: its levels share the same texture.
-                let key = format!("pack:{pack_id}:prop:{}", model.name);
-                let loaded: Model =
-                    gltf_model::load(&crate::content_pack::inside(folder, lod)?, &key)
-                        .with_context(|| format!("prop {:?}", model.name))?;
+                let key = format!("pack:{pack_id}:prop:{}:{level}", model.name);
+                let file = crate::content_pack::inside(folder, lod)?;
+                let mut loaded: Model = gltf_model::load_sharing(&file, &key, &mut images)
+                    .with_context(|| format!("prop {:?}", model.name))?;
+                // Levels, props and the world's own models with the same
+                // picture draw with one texture.
+                crate::content_pack::share_textures(&mut loaded);
                 textures.extend(loaded.textures);
                 if level == 0 {
                     collision = loaded.collision;

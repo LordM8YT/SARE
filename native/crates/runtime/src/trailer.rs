@@ -27,9 +27,9 @@ mount_chiliad        -2300 -1600  6 13  8  60 -2150 -1500 60   -2250 -1520 60   
 desert_sandstorm      -500  1900 13 19  6  60  -560  1850 10    -440  1850 10    -500  1950 5     -500  1950 5
 grove_street_finale   2500 -1670 22  0  9  60  2495 -1720 10    2495 -1720 90    2495 -1680 2     2495 -1640 0
 ";
-/// Frames of world simulation before a shot rolls, so traffic, streaming and
+/// Seconds of world simulation before a shot rolls, so traffic, streaming and
 /// temporal history settle.
-pub const SETTLE_FRAMES: u32 = 90;
+pub const SETTLE_SECONDS: f32 = 1.5;
 pub const RECORD_FPS: u32 = 60;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -127,7 +127,13 @@ pub struct Recorder {
     pub path: PathBuf,
 }
 impl Recorder {
-    pub fn start(directory: &Path, shot: usize, name: &str, size: [u32; 2]) -> Result<Self> {
+    pub fn start(
+        directory: &Path,
+        shot: usize,
+        name: &str,
+        size: [u32; 2],
+        fps: u32,
+    ) -> Result<Self> {
         std::fs::create_dir_all(directory)?;
         let path = directory.join(format!("{:02}-{name}.mp4", shot + 1));
         let child = Command::new("ffmpeg")
@@ -141,7 +147,7 @@ impl Recorder {
                 "rgba",
             ])
             .args(["-s", &format!("{}x{}", size[0], size[1])])
-            .args(["-r", &RECORD_FPS.to_string(), "-i", "-"])
+            .args(["-r", &fps.to_string(), "-i", "-"])
             // Even dimensions for yuv420p; near-lossless for later editing.
             .args(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
             .args(["-c:v", "libx264", "-preset", "slow", "-crf", "14"])
@@ -191,9 +197,22 @@ pub struct Director {
     /// `Some` renders at a fixed rate into MP4 files in this directory.
     pub record: Option<PathBuf>,
     pub recorder: Option<Recorder>,
+    /// Recorded frames per second (`--trailer-fps`).
+    pub fps: u32,
     /// Seconds into the current shot, real time when not recording.
     pub seconds: f32,
     last_frame: Option<std::time::Instant>,
+}
+/// `--trailer-size 1080x1920`: the window (and clip) size, for vertical video.
+pub fn window_size(args: &[String]) -> Result<Option<[u32; 2]>> {
+    let Some(pair) = args.windows(2).find(|pair| pair[0] == "--trailer-size") else {
+        return Ok(None);
+    };
+    let sides: Vec<u32> = pair[1].split('x').filter_map(|n| n.parse().ok()).collect();
+    match sides[..] {
+        [w, h] if (320..=7680).contains(&w) && (320..=7680).contains(&h) => Ok(Some([w, h])),
+        _ => bail!("--trailer-size needs a size like 1080x1920"),
+    }
 }
 impl Director {
     pub fn from_args(args: &[String]) -> Result<Option<Self>> {
@@ -208,12 +227,21 @@ impl Director {
             Some(pair) => parse(&std::fs::read_to_string(&pair[1])?)?,
             None => parse(SHOTS)?,
         };
+        let fps = match args.windows(2).find(|pair| pair[0] == "--trailer-fps") {
+            Some(pair) => pair[1]
+                .parse()
+                .ok()
+                .filter(|fps| (10..=120).contains(fps))
+                .context("--trailer-fps needs a number from 10 to 120")?,
+            None => RECORD_FPS,
+        };
         Ok(Some(Self {
             shots,
             index: 0,
             phase: Phase::Travel,
             record,
             recorder: None,
+            fps,
             seconds: 0.0,
             last_frame: None,
         }))
@@ -250,7 +278,7 @@ impl crate::State {
         if director.record.is_some() {
             // Simulate exactly one recorded frame per rendered frame.
             self.last = std::time::Instant::now()
-                - std::time::Duration::from_secs_f32(1.0 / RECORD_FPS as f32);
+                - std::time::Duration::from_secs_f32(1.0 / director.fps as f32);
         }
         if director.phase == Phase::Travel {
             let arrived =
@@ -258,6 +286,8 @@ impl crate::State {
             if !arrived && self.destination.is_none() {
                 self.interior_destination = None;
                 self.destination = Some(shot.center);
+                // Worlds of their own only leave their centre for a named target.
+                self.travel_target = Some(shot.center);
             }
             if arrived && self.destination.is_none() && !self.loading() {
                 println!("Trailer shot {}: {}", director.index + 1, shot.name);
@@ -278,6 +308,7 @@ impl crate::State {
                     director.index,
                     &shot.name,
                     [self.size.width, self.size.height],
+                    director.fps,
                 )?);
             }
             self.capture_raw = true;
@@ -294,7 +325,7 @@ impl crate::State {
         match director.phase {
             Phase::Travel => {}
             Phase::Settle(frames) => {
-                director.phase = if frames + 1 >= SETTLE_FRAMES {
+                director.phase = if (frames + 1) as f32 >= SETTLE_SECONDS * director.fps as f32 {
                     director.seconds = 0.0;
                     Phase::Roll
                 } else {
@@ -308,7 +339,7 @@ impl crate::State {
                     recorder.frame(size, &rgba)?;
                 }
                 director.seconds += if director.record.is_some() {
-                    1.0 / RECORD_FPS as f32
+                    1.0 / director.fps as f32
                 } else {
                     dt
                 };
@@ -344,6 +375,21 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn vertical_clips_and_frame_rates_are_read_from_the_command_line() {
+        let args = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let size = |text| window_size(&args(text));
+        assert_eq!(
+            size("--trailer-size 1080x1920").unwrap(),
+            Some([1080, 1920])
+        );
+        assert_eq!(size("--trailer").unwrap(), None);
+        assert!(size("--trailer-size 1080").is_err());
+        let fps = |text| Director::from_args(&args(text)).map(|d| d.unwrap().fps);
+        assert_eq!(fps("--trailer").unwrap(), RECORD_FPS);
+        assert_eq!(fps("--trailer --trailer-fps 30").unwrap(), 30);
+        assert!(fps("--trailer --trailer-fps 0").is_err());
     }
     #[test]
     fn camera_eases_between_ends_and_stays_above_ground() {

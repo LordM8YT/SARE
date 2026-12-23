@@ -747,10 +747,12 @@ class Site:
                 Site.far.add(soften(g), (self.x, self.y, self.z), self.turn)
 
 
-def facade(m, mat, a, b, z0, z1, holes=(), colour=WHITE, trim=WHITE, deep=0.14, base=0.84, seed=0):
+def facade(m, mat, a, b, z0, z1, holes=(), colour=WHITE, trim=WHITE, deep=0.14, base=0.84, seed=0,
+           flat=None):
     """A wall from a to b (a on your left) with recessed openings. holes:
     (middle along the wall, sill above z0, width, height, atlas cell[, tint]);
-    'glass' makes a window wall with mullions."""
+    'glass' makes a window wall with mullions. flat: openings with a sill
+    this high or higher are only painted on, for walls seen over a back fence."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     length = float(np.linalg.norm(b - a))
     d = (b - a) / length
@@ -769,6 +771,12 @@ def facade(m, mat, a, b, z0, z1, holes=(), colour=WHITE, trim=WHITE, deep=0.14, 
         if u1 - u0 > 1e-3 and v1 - v0 > 1e-3:
             m.quad(mat, at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1), (u0 / sx, v0 / sy, u1 / sx, v1 / sy), colour,
                    grade=(grade(v0), grade(v1)))
+    if flat is not None:
+        for u, v, w, h, kind, *tint in (q for q in holes if q[1] >= flat):
+            for grow, out, picture in ((0.1, 0.03, None), (0.0, 0.055, OPEN.uv(kind))):
+                corners = (at(e, k, out) for e, k in ((u - w / 2 - grow, v - grow), (u + w / 2 + grow, v - grow), (u + w / 2 + grow, v + h + grow), (u - w / 2 - grow, v + h + grow)))
+                m.quad(OPEN.name if picture else 'plain', *corners, picture, (tint or ['#ffffff'])[0] if picture else trim, NOCOL)
+        holes = [q for q in holes if q[1] < flat]
     rects = [(max(0.0, q[0] - q[2] / 2), min(length, q[0] + q[2] / 2), q[1], q[1] + q[3], q) for q in holes]
     cuts = sorted({0.0, length, *(round(q[0], 3) for q in rects), *(round(q[1], 3) for q in rects)})
     start = 0.0
@@ -820,16 +828,17 @@ def facade(m, mat, a, b, z0, z1, holes=(), colour=WHITE, trim=WHITE, deep=0.14, 
 
 
 def volume(m, x0, x1, y0, y1, z0, z1, mat=STUCCO, colour=WHITE, s=(), e=(), n=(), w=(), trim=WHITE, deep=0.14, base=0.84,
-           roof=None, roof_mat=PAVING, parapet=0.0, coping=None, seed=0, sides='senw'):
+           roof=None, roof_mat=PAVING, parapet=0.0, coping=None, seed=0, sides='senw', flat={}):
     """A block of building. Openings: (x or y of the middle, sill, w, h, cell).
-    roof: colour of a flat roof (None: none), with a parapet and its coping."""
+    roof: colour of a flat roof (None: none), with a parapet and its coping.
+    flat: {side: sill height from which its openings are only painted on}."""
     top = z1 + parapet
     for f, a, b, holes in (('s', (x0, y0), (x1, y0), [(q[0] - x0, *q[1:]) for q in s]),
                            ('e', (x1, y0), (x1, y1), [(q[0] - y0, *q[1:]) for q in e]),
                            ('n', (x1, y1), (x0, y1), [(x1 - q[0], *q[1:]) for q in n]),
                            ('w', (x0, y1), (x0, y0), [(y1 - q[0], *q[1:]) for q in w])):
         if f in sides:
-            facade(m, mat, a, b, z0, top, holes, colour, trim, deep, base, seed + ord(f))
+            facade(m, mat, a, b, z0, top, holes, colour, trim, deep, base, seed + ord(f), flat.get(f))
     if roof:
         m.quad(roof_mat, (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), colour=roof)
     if parapet:
@@ -1187,9 +1196,20 @@ def simple(build, *levels):
     return out
 
 
+def same_pictures(levels):
+    """The engine numbers a prop's pictures once for all its levels, so each
+    level must use the same ones: an empty triangle stands in for the missing."""
+    used = {mat for m in levels for _, mat in m.parts if MATERIALS[mat].make}
+    for m in levels:
+        for mat in used:
+            if (NOCOL, mat) not in m.parts:
+                m.tris(mat, np.zeros((3, 3)), np.zeros((3, 2)), role=NOCOL)
+    return levels
+
+
 def make_props(world):
     def add(name, *levels):
-        world.prop_model(name, *map(soften, levels))
+        world.prop_model(name, *map(soften, same_pictures(levels)))
 
     def hoop(m, level):
         """A basketball hoop on a pole, facing -y."""
@@ -1317,7 +1337,7 @@ def make_props(world):
     add('ho_bush', *simple(bush, 0, 1))
 
     def bougainvillea(m, level):
-        blob(m, (0, 0, 0.7), (0.9, 0.7, 0.8), 0, '#b9508a', 6)
+        blob(m, (0, 0, 0.8), (0.65, 0.5, 0.6), 0, '#a8507c', 6)
         for k in range((6, 2)[level]):
             card(m, (0.3 * math.cos(k * 1.6), 0.25 * math.sin(k * 1.6), 0.1), 2.3, 1.7, k * 45, 'bloom')
     add('ho_bloom', *simple(bougainvillea, 0, 1))
@@ -1441,6 +1461,10 @@ def make_props(world):
 
 PASTELS = ['#efcfa0', '#9fc9c4', '#e8a88c', '#cfdcae', '#f3e6c6', '#b4c6e0', '#e08f78', '#ecd87e', '#d9b8cf', '#f0ede2', '#8fb59a', '#c98f62']
 ROOFS = ['#8d8278', '#6f7478', '#a0765c', '#7c8a86', '#96655a', '#b5a88f']
+# Shapes along a Southside street; gables with the ridge along or across it,
+# flat-roofed Mission houses, and taller ones with rooms upstairs.
+SHAPES = ['side', 'mission', 'front', 'tall', 'hip', 'dormers', 'front', 'mission', 'tall', 'side', 'dormers']
+MISSION = ['#f1dcb4', '#eab896', '#f4ead6', '#c9d8c4', '#e6a183', '#e9cf9a']
 DOORS = ['#c4483c', '#2f7f86', '#e3a13a', '#4a6a9c', '#5a8a55', '#f4efe2', '#7a4a6a']
 
 
@@ -1476,19 +1500,75 @@ def porch_posts(m, xs, y, z0, z1, style, colour=WHITE):
             m.box(STUCCO, (x, y, z0 - 0.4), (0.38, 0.38, z1 - z0 + 0.4), colour=colour, faces='nsew', grade=(0.8, 1))
 
 
-def bungalow(world, site, name, group, r, back=35.5, width=15.0):
+def upright(m, mat, shape, y, thick, colour, base=0.8):
+    """A standing plate cut from a shapely shape in (x, z): front at y, back at
+    y + thick, with the sides of its outline and of its holes."""
+    size = np.asarray(MATERIALS[mat].size)
+    t = shapely.get_coordinates(shapely.get_parts(shapely.constrained_delaunay_triangles(shape))).reshape(-1, 4, 2)[:, :3]
+    e, g = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    back = e[:, 0] * g[:, 1] - e[:, 1] * g[:, 0] < 0
+    t[back] = t[back][:, ::-1]
+    low, high = shape.bounds[1], shape.bounds[3]
+    for at, q in ((y, t), (y + thick, t[:, ::-1])):
+        q = q.reshape(-1, 2)
+        k = base + (1 - base) * (q[:, 1] - low) / (high - low)
+        m.tris(mat, np.column_stack([q[:, 0], np.full(len(q), at), q[:, 1]]), q / size * (1, -1), rgb(colour) * k[:, None] * (1 if at == y else 0.75))
+    for part in shapely.get_parts(shape):
+        part = shapely.geometry.polygon.orient(part)
+        for ring in (part.exterior, *part.interiors):
+            c = list(ring.coords)
+            for (xa, za), (xb, zb) in zip(c, c[1:]):
+                under = 0.62 if xb < xa else 0.9                # faces that look down are dark
+                m.quad(mat, (xa, y + thick, za), (xb, y + thick, zb), (xb, y, zb), (xa, y, za), colour=rgb(colour) * (1.08 if xb < xa and za > high - 1.2 else under), role=NOCOL)
+
+
+def arch(x, z, width, high):
+    """An opening with a round head, for `upright`."""
+    k = width / 2
+    return Polygon([(x - k, z), (x + k, z), *((x + k * math.cos(a), z + high - k * 0.7 + 0.7 * k * math.sin(a)) for a in np.linspace(0, math.pi, 7))])
+
+
+def arcade(m, p0, p1, y0, px, f, low, colour, tile):
+    """A Mission porch: plastered arches under a skirt of tiles."""
+    top = f + 2.72
+    wall = box(p0, low - 0.5, p1, top)
+    holes = [arch(px, f - 0.03, 1.5, 2.35)]
+    for a, b in ((p0, px - 0.95), (px + 0.95, p1)):
+        if b - a > 1.1:
+            holes.append(arch((a + b) / 2, f + 0.8, min(1.5, b - a - 0.5), 1.45))
+    upright(m, STUCCO, wall.difference(shapely.unary_union(holes)), y0 - 2.2, 0.28, colour)
+    side = Mesh()
+    upright(side, STUCCO, box(0, low - 0.5, 1.94, top).difference(arch(1.0, f + 0.8, 1.2, 1.45)), 0, 0.26, colour)
+    m.add(side, (p0 + 0.26, y0 - 1.93, 0), 90)
+    m.add(side, (p1, y0 - 1.93, 0), 90)
+    slab(m, TILE, ((p0 - 0.25, y0 - 2.55, top - 0.1), (p1 + 0.25, y0 - 2.55, top - 0.1), (p1 + 0.25, y0 - 0.02, top + 0.55), (p0 - 0.25, y0 - 0.02, top + 0.55)), 0.14, tile, WHITE)
+
+
+def dormer(m, x, y, z, wide, wall, colour, roof, trim, cell):
+    """A window with its own little gable, sitting in the front slope of a roof."""
+    facade(m, wall, (x - wide / 2, y), (x + wide / 2, y), z, z + 1.25, [(wide / 2, 0.22, wide - 0.5, 0.9, cell)], colour, trim)
+    m.box(wall, (x, y + 1.3, z), (wide, 2.6, 1.25), colour=colour, faces='ew')
+    gable(m, x - wide / 2, x + wide / 2, y, y + 3.2, z + 1.25, 0.6, 0.22, 'y', SHINGLE, roof, wall, colour, trim, vent=False)
+
+
+def bungalow(world, site, name, group, r, number, back=35.5, width=15.0):
     """A small house on a narrow lot: porch in front, drive on one side, a yard
-    with a shed or a washing line behind. r: the lot's own random numbers."""
+    with a shed or a washing line behind. r: the lot's own random numbers.
+    number: its place in the row, so that neighbours differ in shape and colour."""
+    kind = SHAPES[number % len(SHAPES)]
     m = Mesh()
     g = r.choice((-1, 1))                                       # which side the drive is on
     half = width / 2
     w, depth = r.uniform(9.0, 9.9), r.uniform(10.5, 12.5)
     xa = -g * (half - 0.9)
     x0, x1 = sorted((xa, xa + g * w))
-    y0, y1 = 6.2, 6.2 + depth
+    y0 = (6.2, 7.4, 5.6, 6.8)[number % 4]
+    y1 = y0 + depth
     low, high = site.span(x0, x1, y0 - 2.4, y1)
     f = high + 0.42                                             # the floor
-    wall, colour = r.choice((BOARDS, BOARDS, STUCCO)), r.choice(PASTELS)
+    wall, colour = r.choice((BOARDS, BOARDS, STUCCO)), PASTELS[number * 5 % len(PASTELS)]
+    if kind == 'mission':
+        wall, colour = STUCCO, MISSION[number // 2 % len(MISSION)]
     roof, door, tall = r.choice(ROOFS), r.choice(DOORS), 2.8
     trim = WHITE if colour != '#f0ede2' else '#7fa3a0'
     bars = r.random() < 0.3
@@ -1514,38 +1594,66 @@ def bungalow(world, site, name, group, r, back=35.5, width=15.0):
         s_holes.append((near, 0.95, 1.0, 1.25, big if big != 'slider' else 'blinds'))
     side_holes = [(y0 + depth * t, 1.0, 1.0, 1.2, r.choice(('sash', 'blinds'))) for t in (0.25, 0.7)]
     n_holes = [((x0 + x1) / 2 + 2.2, 0.02, 0.9, 2.05, 'door'), ((x0 + x1) / 2 - 1.8, 0.9, 1.5, 1.1, 'slider')]
-    volume(m, x0, x1, y0, y1, f, f + tall, wall, colour, s_holes, side_holes, n_holes, side_holes, trim)
+    flat_top = kind == 'mission'
+    volume(m, x0, x1, y0, y1, f, f + tall, wall, colour, s_holes, side_holes, n_holes, side_holes, trim, flat={'n': 0},
+           roof='#b9b3a6' if flat_top else None, parapet=0.5 if flat_top else 0.0, coping=trim)
+    if number % 3 and wall == BOARDS or flat_top:               # a painted foot under the windows, stopping at the door
+        for q0, q1 in ((x0 - 0.03, px - 0.6), (px + 0.6, x1 + 0.03)):
+            m.box('plain', ((q0 + q1) / 2, y0 - 0.015, f), (q1 - q0, 0.03, 0.7), colour=rgb(colour) * (0.55, 0.62, 0.7), faces='sewt', role=NOCOL)
     if bars:
         for q in s_holes[1:]:
             m.quad(CUT.name, (q[0] - q[2] / 2, y0 - 0.06, f + q[1]), (q[0] + q[2] / 2, y0 - 0.06, f + q[1]),
                    (q[0] + q[2] / 2, y0 - 0.06, f + q[1] + q[3]), (q[0] - q[2] / 2, y0 - 0.06, f + q[1] + q[3]), CUT.uv('bars'), role=NOCOL)
-    kind = r.choice(('front', 'side', 'side', 'hip'))
+    top, cx = f + tall, (x0 + x1) / 2
     if kind == 'front':
-        gable(m, x0, x1, y0, y1, f + tall, 1.9, 0.45, 'y', SHINGLE, roof, wall, colour, trim)
-    elif kind == 'side':
-        gable(m, x0, x1, y0, y1, f + tall, 2.1, 0.45, 'x', SHINGLE, roof, wall, colour, trim)
+        gable(m, x0, x1, y0, y1, top, 1.9, 0.45, 'y', SHINGLE, roof, wall, colour, trim)
+    elif kind == 'hip':
+        hip(m, x0, x1, y0, y1, top, 1.8, 0.5, SHINGLE, roof, trim)
+    elif kind == 'mission':                                     # a stepped or a round crest over the front
+        crest = (Polygon([(cx - 3.2, top + 0.4), (cx + 3.2, top + 0.4), (cx + 3.2, top + 0.85), (cx + 1.7, top + 0.85), (cx + 1.7, top + 1.35),
+                          (cx - 1.7, top + 1.35), (cx - 1.7, top + 0.85), (cx - 3.2, top + 0.85)]) if number % 2 else
+                 Polygon([(cx - 2.6, top + 0.4), (cx + 2.6, top + 0.4), *((cx + 2.6 * math.cos(q), top + 0.6 + 1.0 * math.sin(q)) for q in np.linspace(0, math.pi, 9))]))
+        upright(m, STUCCO, crest, y0 - 0.06, 0.3, colour, 1.0)
+        m.quad(OPEN.name, (cx - 0.3, y0 - 0.09, top + 0.55), (cx + 0.3, y0 - 0.09, top + 0.55), (cx + 0.3, y0 - 0.09, top + 1.1), (cx - 0.3, y0 - 0.09, top + 1.1), OPEN.uv('vent'), role=NOCOL)
+    elif kind == 'tall':                                        # rooms upstairs over the back half, a lean-to roof before them
+        yr, up = y0 + 3.6, 2.35
+        slab(m, SHINGLE, ((x0 - 0.3, y0 - 0.45, top - 0.02), (x1 + 0.3, y0 - 0.45, top - 0.02), (x1 + 0.3, yr, top + 1.2), (x0 - 0.3, yr, top + 1.2)), 0.16, roof, trim)
+        for x, a, b in ((x0, yr, y0), (x1, y0, yr)):            # the triangles under its ends
+            p = [(x, a, top), (x, b, top), (x, yr, top + 1.05)]
+            m.tris(wall, p, [(0, 0), (1.5, 0), (0 if a == yr else 1.5, -0.7)], colour)
+        volume(m, x0, x1, yr, y1, top, top + up, wall, colour, [(cx + q, 1.1, 1.3, 1.1, big if big != 'slider' else 'blinds') for q in (-2.4, 2.4)],
+               [(yr + 3.5, 0.9, 1.0, 1.1, 'sash')], [(cx, 0.8, 1.2, 1.1, 'sash')], [(yr + 3.5, 0.9, 1.0, 1.1, 'sash')], trim, base=1.0, flat={'n': 0, 'e': 0, 'w': 0})
+        gable(m, x0, x1, yr, y1, top + up, 1.7, 0.45, ('x', 'y')[number % 2], SHINGLE, roof, wall, colour, trim)
     else:
-        hip(m, x0, x1, y0, y1, f + tall, 1.8, 0.5, SHINGLE, roof, trim)
+        rise = 2.1 if kind == 'side' else 2.9
+        gable(m, x0, x1, y0, y1, top, rise, 0.45, 'x', SHINGLE, roof, wall, colour, trim)
+        if kind == 'dormers':
+            for q in (-2.3, 2.3):
+                dormer(m, cx + q, y0 + 1.1, top + 0.55, 1.7, wall, colour, roof, trim, r.choice(('sash', 'lit', 'blinds')))
     # the porch
     pw = r.uniform(4.2, 5.6)
     p0, p1 = max(x0, px - pw / 2), min(x1, px + pw / 2)
     m.box(BOARDS, ((p0 + p1) / 2, y0 - 1.1, low - 0.5), (p1 - p0, 2.2, f - low + 0.47), colour='#b3a48e', faces='sewt', grade=(0.6, 1))
     style = r.randrange(3)
-    if r.random() < 0.45 and kind != 'front':                   # its own little gable
+    if kind == 'mission':
+        p0, p1 = max(x0, px - 2.7), min(x1, px + 2.7)
+        arcade(m, p0 - 0.04, p1 + 0.04, y0 - 0.04, px, f, low, colour, '#e0a488')   # 4 cm proud of the timber floor
+    elif r.random() < 0.45 and kind != 'front':                   # its own little gable
         gable(m, p0, p1, y0 - 2.2, y0 + 1.2, f + 2.45, 1.0, 0.3, 'y', SHINGLE, roof, wall, colour, trim, vent=False)
         m.box('plain', ((p0 + p1) / 2, y0 - 2.1, f + 2.27), (p1 - p0, 0.18, 0.2), colour=trim, role=NOCOL)
     else:
         slab(m, SHINGLE, ((p0 - 0.25, y0 - 2.5, f + 2.42), (p1 + 0.25, y0 - 2.5, f + 2.42), (p1 + 0.25, y0 - 0.02, f + 2.78), (p0 - 0.25, y0 - 0.02, f + 2.78)),
              0.14, roof, trim)
-    posts = (p0 + 0.2, p1 - 0.2) if style else (p0 + 0.12, px - side * 0.75, p1 - 0.12)
-    porch_posts(m, posts, y0 - 2.05, f - 0.02, f + 2.36, style, trim)
+    if kind != 'mission':
+        posts = (p0 + 0.2, p1 - 0.2) if style else (p0 + 0.12, px - side * 0.75, p1 - 0.12)
+        porch_posts(m, posts, y0 - 2.05, f - 0.02, f + 2.36, style, trim)
     foot = float(site.h(px, y0 - 3.0)) + 0.04
     if f - foot > 0.2:                                          # steps, then a path to the pavement
         run = 0.3 * math.ceil((f - 0.03 - foot) / 0.19 - 0.05)
         stairs(m, px, y0 - 2.2 - run, foot, f - 0.03, 1.3, colour='#c4bcae')
         sheet(m, PAVING, [px - 0.6, px + 0.6], lines(0, y0 - 2.2 - run + 0.05, 2.5), lambda x, y: site.h(x, y) + 0.08, '#cbc3b4', 0.3)
     for a, b in ((p0, px - 0.7), (px + 0.7, p1)):
-        if b - a > 0.6:
+        if b - a > 0.6 and kind != 'mission':
             rail(m, [(a, y0 - 2.1, f - 0.03), (b, y0 - 2.1, f - 0.03)], 0.85, trim, posts=9)
     if r.random() < 0.7:
         c = r.choice(('ho_chair_white', 'ho_chair_teal'))
@@ -1553,10 +1661,10 @@ def bungalow(world, site, name, group, r, back=35.5, width=15.0):
         if r.random() < 0.5:
             site.prop(world, c, px + side * 2.0, y0 - 0.75, f - 0.02, r.uniform(-25, 25))
     # roof things
-    if r.random() < 0.5:
+    if r.random() < 0.5 and kind not in ('mission', 'tall'):
         m.box(PAVING, (xa + g * 0.25, y0 + depth * 0.6, low), (0.7, 1.1, f - low + tall + 2.4), colour='#b98a72', faces='nsewt')
     if r.random() < 0.6:
-        site.prop(world, 'ho_dish', (x0 + x1) / 2 - g * 2.0, y0 + 0.4, f + tall + 0.15, r.uniform(-50, 50))
+        site.prop(world, 'ho_dish', cx - g * 3.9, y0 + 0.4, top + (0.55 if flat_top else 0.15), r.uniform(-50, 50))
     if r.random() < 0.7:                                        # a window unit dripping down the wall
         wy, wx = y0 + depth * 0.25, x1 if g > 0 else x0
         m.box(OPEN.name, (wx + g * 0.2, wy, f + 1.0), (0.5, 0.7, 0.42), colour='#d5d5cf', faces='nsewtb', role=NOCOL)
@@ -1587,6 +1695,12 @@ def bungalow(world, site, name, group, r, back=35.5, width=15.0):
     rear = [(-half, back), (r.uniform(-1.5, 0.5), back)], [(r.uniform(2.2, 3.4), back), (half, back)]
     for part in rear:                                           # the gap is the gate to the alley
         planks(m, ground(part), 1.7, r.choice(('#b08a62', '#a8a294', '#c9b592')))
+    if number % 4 == 1:                                         # what stands on the drive for years
+        site.prop(world, ('ho_covered_car', 'ho_boat_trailer', 'ho_camper')[number // 4 % 3], sum(dx) / 2, y0 + 4.5, None, 180)
+    if number % 5 == 2 and back > 30:                           # somebody was here with a spray can
+        a, b = -1.6, -half + 0.2
+        za, zb = (float(site.h(q, back)) + 0.15 for q in (a, b))
+        m.quad(SIGN.name, (a, back + 0.06, za), (b, back + 0.06, zb), (b, back + 0.06, zb + 1.45), (a, back + 0.06, za + 1.45), SIGN.uv('graffiti'), role=NOCOL)
     # the yard
     yard = back - y1
     if yard > 6:
@@ -1613,14 +1727,16 @@ def bungalow(world, site, name, group, r, back=35.5, width=15.0):
             site.prop(world, r.choice(('ho_bush', 'ho_flowers', 'ho_agave', 'ho_bloom')), x, y0 - 0.75, None, r.uniform(0, 360), r.uniform(0.7, 1.0))
     if r.random() < 0.4:
         site.prop(world, r.choice(('ho_palm_tall', 'ho_palm_low', 'ho_jacaranda', 'ho_citrus', 'ho_agave')), -g * (half - 1.6), 2.2, None, r.uniform(0, 360), r.uniform(0.8, 1.0))
-    site.register(world, '#c9a184', (x0, x1, y0, y1), wall=colour, roof=roof, z=(low - 0.5, f + tall, f + tall + 1.9))
+    site.register(world, '#c9a184', (x0, x1, y0, y1), wall=colour, roof=roof, z=(low - 0.5, top + (2.3 if kind == 'tall' else 0.5), top + {'mission': 0.6, 'tall': 4.0}.get(kind, 2)))
     site.mark(world, f'home.{name[3:]}', px, y0 - 0.9, f)
     site.place(world, name, m, group)
 
 
-def walk_up_bar(length, units, colour, door, accent, r, stair=True):
+def walk_up_bar(length, units, colour, door, accent, r, stair=True, street=None):
     """Two storeys of small flats off an open gallery: x 0..length, y 0..8, the
-    gallery at -y, floor at 0."""
+    gallery at -y, floor at 0. street: the end ('e' or 'w') that shows itself to
+    the street, with real windows, and none in the other; '' for no windows in
+    either. The back's are only painted on."""
     m = Mesh()
     unit = length / units
     front, rear = [], []
@@ -1631,7 +1747,10 @@ def walk_up_bar(length, units, colour, door, accent, r, stair=True):
                       (x + unit * 0.62, f + 0.85, 1.7, 1.2, r.choice(('slider', 'slider', 'blinds', 'lit')))]
             rear += [(x + unit * 0.3, f + 1.0, 1.3, 1.1, 'slider'), (x + unit * 0.75, f + 1.3, 0.7, 0.7, 'blinds')]
     m.box(PAVING, (length / 2, 4, -2.0), (length + 0.1, 8.1, 2.0), colour='#a89f92', faces='nsew', grade=(0.6, 1))
-    volume(m, 0, length, 0, 8, 0, 5.75, STUCCO, colour, front, [(4, 3.9, 1.0, 1.1, 'blinds')], rear, [(4, 3.9, 1.0, 1.1, 'blinds')], roof='#c9c4b8', parapet=0.45, coping=accent)
+    ends = {k: [(y, z, 1.5, 1.25, r.choice(('slider', 'blinds', 'lit'))) for y in (2.0, 6.0) for z in (0.95, 3.85)] if k == street else
+            [(4, 3.9, 1.0, 1.1, 'blinds')] if street is None else [] for k in 'ew'}
+    volume(m, 0, length, 0, 8, 0, 5.75, STUCCO, colour, front, ends['e'], rear, ends['w'], roof='#c9c4b8', parapet=0.45, coping=accent,
+           flat={k: 0 for k in 'new' if k != street})
     # ground walk, gallery, roof over it
     m.box(PAVING, (length / 2, -0.8, -1.2), (length, 1.6, 1.2), colour='#cdc5b6', faces='sewt', grade=(0.6, 1))
     m.box(PAVING, (length / 2, -0.8, 2.68), (length, 1.6, 0.22), colour='#d8d0c0', faces='sewtb')
@@ -1656,19 +1775,37 @@ def walk_up_bar(length, units, colour, door, accent, r, stair=True):
     return m
 
 
-def apartments(world, site, name, group, r, width, depth, colour, accent, door, sign):
-    """A U of flats round a court that opens to the street."""
+def apartments(world, site, name, group, r, width, depth, colour, accent, door, sign, mural=None):
+    """A U of flats round a court that opens to the street. mural: a SIGN cell
+    painted on the street end of the left arm, else that end has windows."""
     m = Mesh()
     low, high = site.span(-width / 2, width / 2, 2, depth)
     f = high + 0.14
     arm = depth - 9.6 - 2.5
-    left = walk_up_bar(arm, max(2, round(arm / 6)), colour, door, accent, r)
-    right = walk_up_bar(arm, max(2, round(arm / 6)), colour, door, accent, r, stair=False)
+    left = walk_up_bar(arm, max(2, round(arm / 6)), colour, door, accent, r, street='' if mural else 'w')
+    right = walk_up_bar(arm, max(2, round(arm / 6)), colour, door, accent, r, stair=False, street='e')
     rear = walk_up_bar(width, round(width / 6.2), colour, door, accent, r, stair=False)
     # the arms' galleries face each other over the court
     m.add(left, (-width / 2 + 8, 2.5, f), 90)
     m.add(right, (width / 2 - 8, 2.5 + arm, f), -90)
     m.add(rear, (-width / 2, depth - 8, f))
+    # the arms' street ends: a dark foot, a band between the floors, hoods over the windows
+    deep = rgb(colour) * 0.62
+    for s in (-1, 1):
+        x = s * (width / 2 - 4)
+        m.box('plain', (x, 2.47, f - 0.02), (8.06, 0.06, 0.6), colour=deep, faces='sewt', role=NOCOL)
+        if s < 0 and mural:
+            m.quad(SIGN.name, (x - 3.7, 2.46, f + 0.8), (x + 3.7, 2.46, f + 0.8), (x + 3.7, 2.46, f + 5.6), (x - 3.7, 2.46, f + 5.6), SIGN.uv(mural), role=NOCOL)
+            m.box('plain', (x, 2.42, f + 0.7), (7.6, 0.12, 0.1), colour=WHITE, faces='sewt', role=NOCOL)
+            m.box('plain', (x, 2.42, f + 5.6), (7.6, 0.12, 0.1), colour=WHITE, faces='sewb', role=NOCOL)
+            continue
+        m.box('plain', (x, 2.44, f + 2.72), (8.1, 0.14, 0.2), colour=accent, faces='sewtb', role=NOCOL)
+        for e in (-2, 2):
+            for z in (2.3, 5.2):
+                slab(m, 'plain', ((x + e - 1.0, 1.75, f + z), (x + e + 1.0, 1.75, f + z), (x + e + 1.0, 2.5, f + z + 0.25), (x + e - 1.0, 2.5, f + z + 0.25)), 0.06, accent, accent, role=NOCOL)
+        for k in range(5):                                      # a column of breeze blocks between them
+            m.box('plain', (x, 2.42, f + 0.75 + k * 0.98), (0.9, 0.16, 0.86), colour=(accent, WHITE)[k % 2], faces='sewt', role=NOCOL)
+            m.box('plain', (x, 2.33, f + 0.98 + k * 0.98), (0.4, 0.04, 0.4), 0, deep, NOCOL, faces='s')
     c = width / 2 - 8 - 1.6
     sheet(m, PAVING, lines(-c, c, 4), lines(0.1, depth - 9.6, 5), lambda x, y: np.where(y < 0.3, site.h(x, y) + 0.05, np.maximum(site.h(x, y) + 0.05, f - 0.12)), '#dccfb8', 0.5)
     sheet(m, GRASS, lines(-c + 3.2, c - 3.2, 4), lines(6, depth - 14, 5), lambda x, y: x * 0 + f - 0.02, LAWN, 0.3, 1.0)
@@ -2031,7 +2168,7 @@ def southside(world):
         for k in range(houses):
             count[0] += 1
             site = Site(*base.out((k - (houses - 1) / 2) * width, 0), turn)
-            bungalow(world, site, f'ho_southside_{count[0]:02}', group, random.Random(1000 + count[0]), back, width)
+            bungalow(world, site, f'ho_southside_{count[0]:02}', group, random.Random(1000 + count[0]), count[0], back, width)
     row(160, -330.5, 0, 8, 'Southside/Willow north', 38)
     row(323, -330.5, 0, 5, 'Southside/Willow north', 38)
     row(33.5, -330.5, 0, 6, 'Southside/Willow north', 38)
@@ -2047,11 +2184,11 @@ def southside(world):
     row(300, -449.5, 180, 8, 'Southside/Cypress south')
     row(300, -530.5, 0, 8, 'Southside/Dockside')
     row(443, -449.5, 180, 8, 'Southside/Cypress south')
-    for k, (x, y, turn, colour, accent, door, sign) in enumerate((
-            (421, -330.5, 0, '#e9b98f', '#1f7f7a', '#3f8f8a', 'cypress'), (420, -349.5, 180, '#f0dcae', '#c9553a', '#d9663f', 'palmetto'),
-            (471, -349.5, 180, '#a9c9c4', '#efe6d0', '#e3a13a', 'cypress'), (420, -530.5, 0, '#e6cfc0', '#3f6a8a', '#4a6a9c', 'palmetto'),
+    for k, (x, y, turn, colour, accent, door, *signs) in enumerate((
+            (421, -330.5, 0, '#e9b98f', '#1f7f7a', '#3f8f8a', 'cypress'), (420, -349.5, 180, '#f0dcae', '#c9553a', '#d9663f', 'palmetto', 'mural_bloom'),
+            (471, -349.5, 180, '#a9c9c4', '#efe6d0', '#e3a13a', 'cypress'), (420, -530.5, 0, '#e6cfc0', '#3f6a8a', '#4a6a9c', 'palmetto', 'mural_sunset'),
             (471, -530.5, 0, '#dcd8a8', '#a94a3a', '#c4483c', 'cypress'))):
-        apartments(world, Site(x, y, turn), f'ho_flats_{k + 1}', 'Southside/Apartment courts', random.Random(70 + k), 46 if k else 60, 37.5, colour, accent, door, sign)
+        apartments(world, Site(x, y, turn), f'ho_flats_{k + 1}', 'Southside/Apartment courts', random.Random(70 + k), 46 if k else 60, 37.5, colour, accent, door, *signs)
     boulevard_shops(world)
     drive_in(world)
     church(world)
@@ -2208,7 +2345,7 @@ def family_house(world, site, name, group, r, width=24.0):
     n_holes += [(cx + 2.6, z, 1.5, 1.2, 'slider') for z in ((0.95, 3.75) if two else (0.95,)) if free(cx + 2.6, y1 + 0.5, z)]
     n_holes += [(cx - 2.2, 3.75, 1.2, 1.2, 'blinds')] if two and free(cx - 2.2, y1 + 0.5, 3.75) else []
     m.box(PAVING, (cx, (y0 + y1) / 2, low - 0.8), (x1 - x0 + 0.08, depth + 0.08, f - low + 0.8), colour='#b5a896', faces='nsew', grade=(0.62, 1))
-    volume(m, x0, x1, y0, y1, f, f + tall, wall, colour, s_holes, sides['e'], n_holes, sides['w'], trim)
+    volume(m, x0, x1, y0, y1, f, f + tall, wall, colour, s_holes, sides['e'], n_holes, sides['w'], trim, flat={'n': 3})
     if shutters:
         for q in s_holes[1:]:
             for s in (-1, 1):
