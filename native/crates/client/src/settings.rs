@@ -44,6 +44,15 @@ impl EditorPerformance {
 pub const LIGHT_EDITOR_FPS: u32 = 30;
 
 impl Renderer {
+    /// The renderers this system can use, for the settings menus. A Mac only
+    /// has Metal, which Automatic picks.
+    pub const AVAILABLE: &'static [Self] = if cfg!(target_os = "windows") {
+        &[Self::Auto, Self::Vulkan, Self::DirectX12]
+    } else if cfg!(target_os = "macos") {
+        &[Self::Auto]
+    } else {
+        &[Self::Auto, Self::Vulkan]
+    };
     pub fn name(self) -> &'static str {
         match self {
             Self::Auto => "Automatic",
@@ -197,6 +206,10 @@ pub const WEATHER_NAMES: [&str; 20] = [
 ];
 impl Settings {
     pub fn sanitize(&mut self) {
+        // A renderer this system lacks would stop the game from starting.
+        if !Renderer::AVAILABLE.contains(&self.renderer) {
+            self.renderer = Renderer::Auto;
+        }
         self.traffic_cars = self.traffic_cars.min(24);
         self.pedestrians = self.pedestrians.min(32);
         let defaults = Self::default();
@@ -378,6 +391,23 @@ mod tests {
         // Old settings files without the field get the automatic choice.
         let old: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(old.editor_performance, EditorPerformance::Auto);
+    }
+    #[test]
+    fn a_renderer_this_system_lacks_becomes_automatic() {
+        for renderer in [Renderer::Auto, Renderer::Vulkan, Renderer::DirectX12] {
+            let mut settings = Settings {
+                renderer,
+                ..Default::default()
+            };
+            settings.sanitize();
+            let usable = match renderer {
+                Renderer::Auto => true,
+                Renderer::Vulkan => !cfg!(target_os = "macos"),
+                Renderer::DirectX12 => cfg!(target_os = "windows"),
+            };
+            let expected = if usable { renderer } else { Renderer::Auto };
+            assert_eq!(settings.renderer, expected);
+        }
     }
     #[test]
     fn old_and_invalid_settings_have_safe_defaults() {

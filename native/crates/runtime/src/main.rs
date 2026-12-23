@@ -734,6 +734,11 @@ impl State {
                 "dx12" => settings::Renderer::DirectX12,
                 other => anyhow::bail!("Unknown renderer {other}. Use auto, vulkan or dx12. OpenGL is not supported by this build."),
             };
+            anyhow::ensure!(
+                settings::Renderer::AVAILABLE.contains(&startup_settings.renderer),
+                "The {} renderer does not exist on this system. Use --renderer auto.",
+                pair[1]
+            );
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: startup_settings.renderer.backends(),
