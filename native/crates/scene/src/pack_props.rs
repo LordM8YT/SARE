@@ -272,7 +272,7 @@ impl Props {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gltf_model::tests::quad_glb;
+    use crate::gltf_model::tests::{quad_glb, quad_glb_edited};
 
     fn pack(name: &str, props: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("sare-props-{name}-{}", std::process::id()));
@@ -341,6 +341,37 @@ mod tests {
         // a small world loads every copy at full detail
         let (all, _) = props.around(None, f32::MAX, f32::MAX, 250.0);
         assert_eq!(all.iter().map(|b| b.vertices.len()).sum::<usize>(), 3 * 6);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn levels_with_different_pictures_keep_their_own() {
+        let dir = pack("pictures", PROPS);
+        for (level, name) in ["near", "far"].into_iter().enumerate() {
+            let file = std::fs::File::create(dir.join(format!("props/{name}.png"))).unwrap();
+            let mut encoder = png::Encoder::new(file, 1, 1);
+            encoder.set_color(png::ColorType::Rgba);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&[level as u8 * 200, 0, 0, 255])
+                .unwrap();
+            drop(writer);
+            // Both files call their picture number 0.
+            let mesh = quad_glb_edited("NOCOL_Lamp", [0.0; 3], |json| {
+                let picture = format!(
+                    r#""images":[{{"uri":"{name}.png"}}],"textures":[{{"source":0}}],"materials""#
+                );
+                json.replace(r#""materials""#, &picture).replace(
+                    r#""baseColorFactor":[1,0,0,1]"#,
+                    r#""baseColorTexture":{"index":0}"#,
+                )
+            });
+            std::fs::write(dir.join(format!("props/lamp-{level}.glb")), mesh).unwrap();
+        }
+        let mut textures = HashMap::new();
+        let props = Props::load(&dir, "props.json", "test", &mut textures).unwrap();
+        let red = |level: usize| textures[&props.props[0].lods[level][0].key].rgba[0];
+        assert_eq!([red(0), red(1)], [0, 200]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

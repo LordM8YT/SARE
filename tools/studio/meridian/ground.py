@@ -1270,7 +1270,7 @@ def blocks(mesh, heights, shapes, keep_out):
 # --- Hills ----------------------------------------------------------------------------
 
 # Viewpoints: road, a point on it, side (1 = left), length and depth of the lay-by
-PULLOUTS = [('Canyon Road', (250, 500), 1, 40, 8.5), ('Crest Drive', (32, 512), -1, 36, 8.0), ('Crest Drive', (-528, 656), 1, 40, 8.5)]
+PULLOUTS = [('Canyon Road', (250, 500), 1, 40, 8.5), ('Crest Drive', (32, 512), -1, 36, 8.0)]
 
 
 class Pullout:
@@ -1375,7 +1375,7 @@ def guard_rail(mesh, line, z):
 
 def rails(mesh, heights, net, clear):
     for road in net.roads:
-        if road.kind not in ('hill', 'lane', 'coast'):
+        if road.kind not in ('hill', 'coast'):          # lanes have driveways all along
             continue
         s = np.arange(4, road.length - 4, 6.0)
         for side in (-1, 1):

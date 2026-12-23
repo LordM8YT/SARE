@@ -1196,20 +1196,9 @@ def simple(build, *levels):
     return out
 
 
-def same_pictures(levels):
-    """The engine numbers a prop's pictures once for all its levels, so each
-    level must use the same ones: an empty triangle stands in for the missing."""
-    used = {mat for m in levels for _, mat in m.parts if MATERIALS[mat].make}
-    for m in levels:
-        for mat in used:
-            if (NOCOL, mat) not in m.parts:
-                m.tris(mat, np.zeros((3, 3)), np.zeros((3, 2)), role=NOCOL)
-    return levels
-
-
 def make_props(world):
     def add(name, *levels):
-        world.prop_model(name, *map(soften, same_pictures(levels)))
+        world.prop_model(name, *map(soften, levels))
 
     def hoop(m, level):
         """A basketball hoop on a pole, facing -y."""

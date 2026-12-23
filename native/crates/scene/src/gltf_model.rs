@@ -726,7 +726,7 @@ pub(crate) mod tests {
     }
 
     /// The quad, with its JSON changed by `edit` before packing.
-    fn quad_glb_edited(
+    pub(crate) fn quad_glb_edited(
         node_name: &str,
         translation: [f32; 3],
         edit: impl Fn(String) -> String,

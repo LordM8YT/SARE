@@ -426,7 +426,7 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("sare-trailer-{}", std::process::id()));
         // Odd sizes are cropped to even ones for yuv420p.
         let size = [33, 17];
-        let mut recorder = Recorder::start(&directory, 0, "test", size).unwrap();
+        let mut recorder = Recorder::start(&directory, 0, "test", size, RECORD_FPS).unwrap();
         let frame = vec![200u8; (size[0] * size[1] * 4) as usize];
         for _ in 0..3 {
             recorder.frame(size, &frame).unwrap();
