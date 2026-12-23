@@ -232,6 +232,8 @@ struct State {
     mipmaps: mipmaps::Generator,
     streamer: Option<Streamer>,
     uploading: Option<(streaming::Region, upload::Upload)>,
+    /// Captures: put a new region up in one frame, however long that takes.
+    upload_at_once: bool,
     retired: Vec<streaming::Retired>,
     region: [f32; 2],
     interior: u8,
@@ -1184,6 +1186,7 @@ impl State {
             sampler,
             mipmaps,
             streamer,
+            upload_at_once: false,
             uploading: initial_upload.map(|upload| {
                 (
                     streaming::Region {
@@ -1545,13 +1548,20 @@ impl State {
                 self.retired
                     .extend(streamer.retire(streaming::Retired::Upload(Box::new(upload))));
             } else {
-                match upload.advance(
-                    &self.device,
-                    &self.queue,
-                    &self.image_layout,
-                    &self.sampler,
-                    &self.mipmaps,
-                ) {
+                let mut slice = || {
+                    upload.advance(
+                        &self.device,
+                        &self.queue,
+                        &self.image_layout,
+                        &self.sampler,
+                        &self.mipmaps,
+                    )
+                };
+                let mut advanced = slice();
+                while self.upload_at_once && matches!(advanced, Ok(false)) {
+                    advanced = slice();
+                }
+                match advanced {
                     Ok(false) => self.uploading = Some((region, upload)),
                     Ok(true) => {
                         let installs_world = upload.installs_world();
@@ -4628,6 +4638,7 @@ impl ApplicationHandler for App {
                             1 => {
                                 let forward = (view.target - view.eye).normalize();
                                 state.menu.settings.show_hud = false;
+                                state.upload_at_once = true;
                                 state.position = view.eye;
                                 state.yaw = forward.x.atan2(forward.z);
                                 state.pitch = forward.y.asin();
