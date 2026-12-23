@@ -26,6 +26,9 @@ you can record with OBS or Xbox Game Bar.
 
 ## Change the shots
 
+For vertical video (Shorts), add `--trailer-size 1080x1920`; `--trailer-fps 30`
+records 30 frames a second instead of 60.
+
 `--trailer-shots shots.txt` replaces the built-in list. Each line is one shot:
 
 ```

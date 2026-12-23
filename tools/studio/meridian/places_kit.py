@@ -543,19 +543,6 @@ def clothes_rack(seed, length=2.0):
 
 
 @piece
-def mannequin(top='#c8452f', legs='#2f3a4c'):
-    m = _solid(Mesh(), 0.5, 0.4, 1.8)
-    m.box('plain', (0, 0, 0), (0.6, 0.5, 0.06), colour=WHITE, role=NOCOL)
-    skin = '#e2d3c0'
-    for s in (-1, 1):
-        m.tube('plain', [(s * 0.1, 0, 0.06), (s * 0.1, 0, 0.92)], [0.05, 0.085], 6, legs)
-        m.tube('plain', [(s * 0.21, 0, 1.45), (s * 0.27, -0.03, 1.15), (s * 0.25, -0.1, 0.9)], [0.055, 0.045, 0.035], 6, top)
-    m.tube('plain', [(0, 0, 0.88), (0, 0, 1.1), (0, 0, 1.42), (0, 0, 1.5)], [0.15, 0.13, 0.19, 0.06], 8, top)
-    m.tube('plain', [(0, 0, 1.48), (0, 0, 1.6), (0, 0, 1.72), (0, 0, 1.8)], [0.05, 0.09, 0.1, 0.04], 8, skin)
-    return m
-
-
-@piece
 def table(wide=1.6, deep=0.9, colour=OAK):
     m = _solid(Mesh(), wide, deep, 0.75)
     _b(m, 0, 0, 0.7, wide, deep, 0.06, colour, 'pl_wood')

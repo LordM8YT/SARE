@@ -275,7 +275,7 @@ def bikes(s, w, d, r):
         s.m.tube('plain', x, 0.03, 3, c, caps=False)
         for v in (-0.52, 0.52):
             q = s.at(u, v, 0.33)
-            a = np.linspace(0, math.tau, 9)
+            a = np.linspace(0, math.tau, 8)
             s.m.tube('plain', [(q[0] - s.s * 0.31 * math.cos(t), q[1] + s.c * 0.31 * math.cos(t), q[2] + 0.31 * math.sin(t)) for t in a], 0.025, 3, '#2a2c2e', caps=False)
         s.box(u, 0.2, 0.86, (0.12, 0.24, 0.06), '#2a2c2e')
         s.box(u, -0.42, 0.95, (0.5, 0.05, 0.05), '#2a2c2e')

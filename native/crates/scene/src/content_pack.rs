@@ -728,7 +728,7 @@ impl AssetResolver {
 /// Name a model's textures after what is in them, so models that use the same
 /// image (a building kit's brick wall, say) share one texture and are drawn
 /// together instead of once per model.
-fn share_textures(model: &mut gltf_model::Model) {
+pub(crate) fn share_textures(model: &mut gltf_model::Model) {
     use std::hash::{Hash, Hasher};
     let mut names = HashMap::new();
     for (key, texture) in std::mem::take(&mut model.textures) {

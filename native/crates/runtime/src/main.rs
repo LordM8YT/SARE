@@ -3516,6 +3516,7 @@ struct App {
     /// `--smoke-build`: edit, playtest the gameplay and return (Build Mode).
     smoke_build: bool,
     trailer: Option<trailer::Director>,
+    trailer_size: Option<[u32; 2]>,
     car_start: Vec3,
     smoke_returning: bool,
     smoke_center: [f32; 2],
@@ -3678,7 +3679,10 @@ impl ApplicationHandler for App {
                             .ok(),
                         )
                         .with_visible(!self.smoke)
-                        .with_inner_size(winit::dpi::LogicalSize::new(1440, 900)),
+                        .with_inner_size(match self.trailer_size {
+                            Some([w, h]) => winit::dpi::PhysicalSize::new(w, h).into(),
+                            None => winit::dpi::Size::from(winit::dpi::LogicalSize::new(1440, 900)),
+                        }),
                 )
                 .expect("window"),
         );
@@ -3798,6 +3802,7 @@ impl ApplicationHandler for App {
                 state.zones = zones::Zones::load(&self.game_dir);
                 state.persist_settings = !self.smoke && self.trailer.is_none();
                 if let Some(director) = &self.trailer {
+                    state.upload_at_once = director.record.is_some();
                     // Best looks for the camera; recordings are not real time,
                     // so they can afford supersampling.
                     let settings = &mut state.menu.settings;
@@ -6903,6 +6908,7 @@ fn run() -> Result<()> {
         smoke_interiors: args.iter().any(|a| a == "--smoke-interiors"),
         smoke_build: args.iter().any(|a| a == "--smoke-build"),
         trailer: trailer::Director::from_args(&args)?,
+        trailer_size: trailer::window_size(&args)?,
         car_start: Vec3::ZERO,
         smoke_returning: false,
         smoke_center: ORIGIN,

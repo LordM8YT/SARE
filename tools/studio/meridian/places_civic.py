@@ -169,7 +169,9 @@ def police(world):
     i.add(plant(1.7), (-29.3, -17, FLOOR))
     i.add(plant(1.7), (-14.8, -17, FLOOR))
     for x in (-25.4, -18.6):                        # posts and a dark carpet lead to the desk
-        i.box('pl_stucco', (x, -24.6, 0), (0.5, 0.5, H), colour='#8fa0b0', grade=(0.7, 1))
+        i.box('pl_stucco', (x, -24.6, 0), (0.5, 0.5, H), colour='#e6dcc6', grade=(0.7, 1))
+        i.box('pl_wood', (x, -24.6, 0), (0.6, 0.6, 1.15), colour='#7a5638', role=NOCOL, grade=(0.7, 1))
+        i.box('pl_wood', (x, -24.6, H - 0.5), (0.7, 0.7, 0.24), colour='#7a5638', role=NOCOL, faces='nsewb')
     i.poly('plain', box(-23.6, -29.6, -20.4, -21.4), FLOOR + 0.02, '#3c4c62', NOCOL)
     i.add(cabinet('vending', 0.98, 1.95, 0.8), (-14.6, -19, FLOOR), -90)
     poster(i, 'notices', -29.88, -21, 1.8, 2.0, 90)
@@ -181,6 +183,23 @@ def police(world):
             i.tube('plain', [(u, v, FLOOR), (u, v, 1.0)], 0.03, 5, '#c9a64e')
         i.tube('plain', [(u, -27.6, 0.95), (u, -26.3, 0.78), (u, -25.0, 0.95), (u, -23.7, 0.78), (u, -22.4, 0.95)], 0.025, 4, '#22304a')
     poster(i, 'map', -14.12, -22, 1.8, 2.2, -90)
+    for v in np.arange(-28.6, -16.5, 2.4):          # beams of an old mission hall under the ceiling
+        i.box('pl_wood', (-22, v, H - 0.3), (15.8, 0.24, 0.3), colour='#7a5638', role=NOCOL, faces='nsb')
+    hall = box(-29.4, -29.2, -14.5, -21.2)          # a tiled border and a badge in the floor
+    i.poly('pl_tile', hall.difference(hall.buffer(-0.5, join_style='mitre')), FLOOR + 0.015, '#8a4a34', NOCOL)
+    for x in (-27.0, -17.0):                        # islands of seats, back to back, on dark rugs
+        i.poly('plain', box(x - 1.7, -26.6, x + 1.7, -22.6), FLOOR + 0.02, '#7d7468', NOCOL)
+        i.add(chairs(4, '#3b5a83'), (x - 0.3, -24.6, FLOOR), 90)
+        i.add(chairs(4, '#3b5a83'), (x + 0.3, -24.6, FLOOR), -90)
+    wall_painting(i, (-29.86, -19.9), (-29.86, -16.5), 1.3, 2.95, dt.mural_sunset, 3)
+    i.add(wall_shelf(2, 'books', 2.1, WOOD), (-14.4, -28.4, FLOOR), -90)
+    i.add(plant(1.5), (-14.8, -24.6, FLOOR))
+    for x, colour in ((-25.3, '#1d2f52'), (-18.7, '#1d6f7a')):          # flags beside the badge
+        i.tube('plain', [(x, -16.5, FLOOR), (x, -16.5, 2.7)], 0.03, 5, '#c9a64e')
+        i.box('plain', (x + 0.16, -16.5, 1.2), (0.34, 0.1, 1.35), 12, colour, NOCOL, faces='nsew', grade=(0.7, 1.05))
+    for v in (-22.6, -17.4):                        # frames of a walk-through scanner at the inner way
+        i.box('plain', (-15.6, v, FLOOR), (0.12, 0.7, 2.2), colour='#c9ccc8', role=NOCOL)
+    i.add(cabinet('atm', 0.7, 1.5, 0.4), (-28.9, -21.9, FLOOR), 90)     # take a number
     # offices
     for x in (-42.5, -38.5, -34.5):
         for y in (-26.5, -21.5):
@@ -481,6 +500,44 @@ def hospital(world):
     sign(i, 'staff', 22.3, -8.72, 2.9, 1.6)
     # --- grounds
     y = s.yard
+    for q in (box(-55, 13, 39.5, 47.5), box(33.4, -23, 39.5, 13), box(39.5, 9, 55, 47.5)):      # the drive round the back
+        y.poly('pl_concrete', q, YARD + 0.02, '#85868a', NOCOL, cell=12)
+    for k in range(22):
+        y.poly('plain', box(-50 + 4 * k, 30.9, -48 + 4 * k, 31.05), YARD + 0.05, WHITE, NOCOL)
+    for u, v, t in ((36.4, -14, 0), (36.4, 4, 0), (20, 34, 90), (-25, 34, 90), (-10, 27.5, -90)):
+        arrow(y, u, v, t)
+    bed_of(s, -30, 9.4, 28, 12.0, ('olive_tree', 'fan_palm', 'jacaranda_tree', 'olive_tree', 'fan_palm', 'jacaranda_tree', 'olive_tree'), ('bush', 'agave', 'flowers_pink'))
+    for u in (-28, 6):                              # islands with shade trees between the rows of the staff car park
+        bed_of(s, u, 21.5, u + 20, 24.0, ('plane_tree', 'plane_tree', 'plane_tree'), ('grass', 'agave', 'bush'))
+        stalls(y, u + 1, 18.9, 6, deep=5.2)
+    # the healing garden: lawn, a ring path, trees and benches beside the wards
+    garden = box(41, -21, 54.5, 7)
+    y.prism('pl_stone', ring(garden, 0, 0.3), -0.3, 0.4, 'pl_stone', '#d8cdb8', '#d8cdb8')
+    y.poly('plain', garden.buffer(-0.28, join_style='mitre'), 0.22, '#74894c')
+    walk = Point(47.7, -7).buffer(4.6, quad_segs=5)
+    y.poly('pl_tile', unary(walk.difference(Point(47.7, -7).buffer(2.8, quad_segs=5)), box(41, -8, 43.4, -6)), 0.25, '#e2d6c0', NOCOL)
+    grow(s, 'fig_tree', 47.7, -7, 0.85, 0.2)
+    for u, v, name in ((44, 3.5, 'jacaranda_tree'), (51.5, 3.8, 'olive_tree'), (51.8, -17.6, 'jacaranda_tree'), (44, -17.5, 'olive_tree')):
+        grow(s, name, u, v, 0.85, 0.2)
+    for k in range(9):
+        a = k * math.tau / 9
+        grow(s, ('flowers_pink', 'agave', 'flowers_red')[k % 3], 47.7 + 6 * math.cos(a), -7 + 6 * math.sin(a), 0.8, 0.2)
+    for u, t in ((47.7, 180), (47.7, 0)):
+        y.add(bench(), (u, -7 + (5.3 if t == 0 else -5.3), 0.25), t)
+    # ambulances ready at the back door, gas tanks and a generator behind mesh
+    for u in (-52, -48.2):
+        y.add(car('ambulance', '#f7f7f4'), (u, 17, YARD), 180)
+    stalls(y, -53.9, 14.2, 4, wide=3.8, deep=6)
+    fence(y, [(41, 11), (54, 11), (54, 19), (41, 19), (41, 14)], 2.2)
+    for u in (44, 47):
+        y.tube('plain', [(u, 15, 0.2), (u, 15, 0.6), (u, 15, 4.4), (u, 15, 4.9)], [0.7, 1.05, 1.05, 0.4], 12, '#eef0ee')
+        y.box('plain', (u, 15, 0), (1.8, 1.8, 4), role=COL)
+    y.box('pl_metal', (51, 15, -0.1), (3.4, 2.2, 2.2), colour='#5f8d88', grade=(0.65, 1))
+    for name, u, v, t in (('hatchback_white', -20.6, 16.2, 0), ('suv_black', -14.9, 16.2, 180), ('sedan_white', 13.2, 16.2, 0), ('sedan_navy', 18.9, 16.2, 180),
+                          ('van_white', -40, 42.7, 0), ('hatchback_red', -23, 42.7, 180), ('pickup_white', 5, 42.7, 0), ('sedan_black', 16.2, 42.7, 180), ('suv_sand', 33, 42.7, 0)):
+        grow(s, name, u, v, 1.0, YARD, t)
+    for x, v in ((-36, 26), (0, 22.7), (30, 26), (40.3, 24)):
+        lamp_post(y, x, v, high=5.0)
     stalls(y, -52, 40, 34, deep=5.4)
     stalls(y, 40, -44, 5)
     for x, kind, paint in ((-46.4 - 1.4, 'sedan', '#8a9299'), (-34.2, 'suv', '#e6e2d6'), (-9, 'compact', '#3f7f86'), (24.6, 'sedan', '#7b2f2f')):
@@ -523,6 +580,18 @@ def city_hall(world):
     stone, lime = ('pl_stone', '#efe4cc'), '#e9dec6'
     s.pave(box(-48, -42, 48, 42), '#c2b8a4', 'pl_tile')
     y, m, i = s.yard, s.shell, s.inside
+    # the forecourt: a banded walk to the portico and a compass in the stone
+    for x in (-5.2, 5.2):
+        y.poly('pl_tile', box(x - 0.5, -41.4, x + 0.5, -27.0), YARD + 0.03, '#a8674a', NOCOL)
+    for v in (-40.4, -28.0):
+        y.poly('pl_tile', box(-4.7, v - 0.5, 4.7, v + 0.5), YARD + 0.03, '#a8674a', NOCOL)
+    rose = Point(0, -34.2).buffer(4.3, quad_segs=8)
+    y.poly('pl_tile', rose, YARD + 0.03, '#5f8d88', NOCOL)
+    for turn, long, colour in ((45, 2.9, '#c9925c'), (0, 4.2, '#f4ead0')):
+        for k in range(4):
+            a = math.radians(turn + 90 * k)
+            tip = [(long * math.cos(a), -34.2 + long * math.sin(a)), *((0.8 * math.cos(a + e), -34.2 + 0.8 * math.sin(a + e)) for e in (0.785, -0.785))]
+            y.poly('pl_tile', Polygon([tip[0], tip[1], (0, -34.2), tip[2]]), YARD + (0.05 if turn else 0.07), colour, NOCOL)
     # --- the grand stair down to Plaza Street: the lot stands high above it
     street = plan.height(s.x, s.y - 42 - 6.4) + 0.15 - s.z
     n = math.ceil(-street / 0.155)
@@ -771,6 +840,44 @@ def bank(world):
         column(i, x * 0.62, -13.5, FLOOR, H, 0.36, 'pl_stucco', '#e9d9b4')
     for v in (-7.2, -8.4):
         i.add(cash_machine(), (18.1, v, FLOOR), -90)
+    # a coffered ceiling, rugs under the seats, writing tables, ropes to the counter
+    for v in np.arange(-21.4, -6, 3.7):
+        i.box('pl_stucco', (0, v, H - 0.42), (37, 0.4, 0.42), colour='#e6d3a8', role=NOCOL, faces='nsb')
+    for x in np.arange(-15.5, 16, 6.2):
+        i.box('pl_stucco', (x, -14.3, H - 0.38), (0.4, 18.2, 0.38), colour='#d9c492', role=NOCOL, faces='ewb')
+    for x in (-10, 10):
+        rug = box(x - 3.2, -21.9, x + 3.2, -16.3)
+        i.poly('plain', rug, FLOOR + 0.035, '#8a4a3c', NOCOL)
+        i.poly('plain', rug.buffer(-0.25, join_style='mitre').difference(rug.buffer(-0.4, join_style='mitre')), FLOOR + 0.05, '#e0c07a', NOCOL)
+        for k in (-2.7, 2.7):
+            i.add(chair('#8a5a44'), (x + k, -19.1, FLOOR), 90 if k > 0 else -90)
+    for x in (-5.2, 5.2):                           # stand here to fill in a form
+        i.add(counter(2.2, WOOD, brass), (x, -10.9, FLOOR), 90)
+        i.tube('plain', [(x, -10.9, 1.1), (x, -10.9, 1.5), (x, -10.9, 1.52), (x, -10.9, 1.72)], [0.03, 0.03, 0.2, 0.09], 8, green)
+    for v in (-9.7, -11.3):
+        for x in np.arange(-3.4, 3.6, 1.7):
+            i.tube('plain', [(x, v, FLOOR), (x, v, 1.0)], 0.035, 5, brass)
+            if x < 3:
+                i.tube('plain', [(x, v, 0.95), (x + 0.85, v, 0.72), (x + 1.7, v, 0.95)], 0.03, 4, '#7a2f38')
+    for x in (-18.0, 18.0):                         # palms in brass tubs along the walls
+        for v in (-17.9, -13.2):
+            i.add(plant(2.3, brass), (x, v, FLOOR))
+    # the clock everybody meets under, on the star
+    i.prism('pl_stone', Point(0, -15.6).buffer(0.75, quad_segs=2), 0, 0.55, 'pl_stone', '#2c4a42', '#2c4a42')
+    i.tube('plain', [(0, -15.6, 0.5), (0, -15.6, 0.8), (0, -15.6, 2.5), (0, -15.6, 2.7)], [0.34, 0.14, 0.11, 0.3], 10, brass)
+    i.box('plain', (0, -15.6, 2.7), (0.86, 0.86, 0.9), colour=brass, role=NOCOL)
+    i.tube('plain', [(0, -15.6, 3.6), (0, -15.6, 3.75), (0, -15.6, 4.05)], [0.5, 0.3, 0.02], 8, green)
+    for k in range(4):
+        q = rot2(90 * k) @ (0, -0.46)
+        poster(i, 'clock', q[0], -15.6 + q[1], 3.15, 0.74, 90 * k)
+    # behind the counter: files, a plant, a timber dado
+    i.add(wall_shelf(4, 'books', 2.3, WOOD), (-6.65, -1.6, FLOOR), 90)
+    i.add(wall_shelf(4, 'books', 2.3, WOOD), (6.65, -1.6, FLOOR), -90)
+    for x, turn in ((-6.88, 90), (6.88, -90)):
+        poster(i, 'art0' if x < 0 else 'art2', x, -1.7, 3.9, 2.4, turn)
+    i.add(plant(2.0, brass), (3.9, 0.7, FLOOR))
+    sign(i, 'staff', 3.4, -7.3, 1.35, 1.5)
+    i.box('plain', (3.4, -7.4, 0.0), (3.6, 0.08, 1.0), colour=green, role=NOCOL)
     poster(i, 'art1', x0 + 0.54, -12, 2.7, 2.2, 90)
     poster(i, 'art3', x1 - 0.54, -12, 2.7, 2.2, -90)
     for k, v in enumerate((-19, -16, -9)):

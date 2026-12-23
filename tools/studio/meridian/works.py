@@ -463,6 +463,8 @@ SIGNS = {
     'bonded': (256, 40, '#39424a', '#e8d9a6', ['BONDED STORES 11-12'], SANS),
     'motel': (256, 40, '#f3e3c4', '#b3433a', ['DESERT ROSE MOTEL'], SERIF),
     'lastgas': (256, 40, '#e2d8bf', '#8c3a2c', ['LAST CHANCE GAS'], SANS),
+    'drivein': (256, 40, '#1d2350', '#ffd35c', ['STARDUST DRIVE-IN'], SANS),
+    'tonight': (256, 40, '#f4ecd6', '#b3261e', ['TONIGHT: THE LONG TIDE'], SANS),
     'danger': (128, 88, '#f0c21c', '#1d1d1d', ['DANGER', 'FLAMMABLE'], SANS),
     'visitors': (128, 88, '#f2f2ee', '#b1261e', ['STOP', 'REPORT', 'TO GATE'], SANS),
     'lease': (128, 88, '#f4f4f0', '#1d4c8c', ['FOR', 'LEASE'], SANS),
@@ -493,9 +495,10 @@ def signs_picture():
         _, _, back, ink, lines, face = SIGNS[key]
         d.rectangle((x, y, x + w - 1, y + h - 1), fill=back)
         if key == 'hazard':
+            stripes = Image.new('RGB', (w, h), back)            # apart, so they stay in their cell
             for k in range(-32, w, 32):
-                d.polygon([(x + k, y + h), (x + k + 16, y + h), (x + k + 48, y), (x + k + 32, y)], fill=ink)
-            d.rectangle((x + w, y, x + w + 64, y + h), fill='#777777')
+                ImageDraw.Draw(stripes).polygon([(k, h), (k + 16, h), (k + 48, 0), (k + 32, 0)], fill=ink)
+            img.paste(stripes, (x, y))
             continue
         edge = max(2, h // 24)
         d.rectangle((x + edge, y + edge, x + w - 1 - edge, y + h - 1 - edge), outline=ink, width=max(1, edge // 2))
@@ -602,16 +605,16 @@ def facade(m, mat, a, b, z0, z1, holes=(), colour='#ffffff', depth=0.25, dirt=1.
         m.quad(mat, at(u1, c0, depth), at(u1, c0), at(u1, c1), at(u1, c1, depth), colour=side, role=role)
         if c1 == v1:
             m.quad(mat, at(u0, v1), at(u0, v1, depth), at(u1, v1, depth), at(u1, v1), colour=tuple(base * 0.4), role=role)
-        if c0 == v0 and v0 > 0.1:
+        if c0 == v0 and v0 > 0.1 and not (sill and v0 > 0.5):   # a stone sill reaches in and covers it
             m.quad(mat, at(u0, v0), at(u1, v0), at(u1, v0, depth), at(u0, v0, depth), colour=tuple(base * 0.8), role=role)
         if key:
             uv = part_uv(cut_uv(OPEN, key), 0, (c0 - v0) / (v1 - v0), 1, (c1 - v0) / (v1 - v0))
             m.quad('wo_openings', at(u0, c0, depth), at(u1, c0, depth), at(u1, c1, depth), at(u0, c1, depth), uv,
                    more[0] if more else '#ffffff', role=SOLID if pane == SOLID else NOCOL)
         if sill and v0 > 0.5 and c0 == v0:
-            p = a + d * (u0 + u1) / 2 - inward * 0.05
+            p = a + d * (u0 + u1) / 2 + inward * (depth - 0.16) / 2
             turn = math.degrees(math.atan2(d[1], d[0]))
-            m.box('wo_concrete', (p[0], p[1], v0 - 0.16), (u1 - u0 + 0.3, 0.22, 0.16), turn, sill, NOCOL, faces='stb')
+            m.box('wo_concrete', (p[0], p[1], v0 - 0.16), (u1 - u0 + 0.3, depth + 0.16, 0.16), turn, sill, NOCOL, faces='stb')
     return m
 
 
@@ -834,11 +837,18 @@ def frustum(m, mat, low, high, z0, z1, colour='#ffffff', faces='nsewt', role=NOC
     return m
 
 
+SLABS = np.array([(1, 1, 1), (1.05, 1.0, 0.92), (0.97, 0.98, 1), (1, 1, 1), (0.66, 0.65, 0.66), (1.16, 1.12, 1.05), (1.02, 0.95, 0.86), (0.95, 0.96, 0.97),
+                  (1, 1, 1), (0.80, 0.83, 0.87), (1.08, 1.0, 0.90)])
+
+
 def yard(m, shape, tint=None, mat='wo_concrete', colour='#ffffff', cell=8, lift=YARD, role=SOLID):
-    """Paving that follows the ground, its kerb hidden in the block's grass."""
+    """Paving that follows the ground, its kerb hidden in the block's grass. Slabs
+    of `cell` metres were poured in different years: each has its own tone."""
     def spots(x, y):
         k = 0.62 + 0.62 * plan.fbm(x, y, 42, 71, 3)
-        return k if tint is None else k * tint(x, y)
+        i, j = (np.floor(v.reshape(-1, 3).mean(1) / cell).astype(int) for v in (x, y))
+        slab = SLABS[(i * 7 + j * 13 + (i // 3) * (j // 2) * 5) % len(SLABS)]
+        return (k if tint is None else k * tint(x, y))[:, None] * np.repeat(slab, 3, axis=0)
     m.poly(mat, shape, lambda x, y: plan.height(x, y) + lift, colour, role, cell=cell, tint=spots)
     return m
 
@@ -855,6 +865,90 @@ def dirt(m, shape, colour='#ffffff', fade=6.0, lift=0.19, strength=1.0, cell=5):
     return m.add(layer)
 
 
+def streaks_on(m, points, lift, colour='#4a4540', alpha=0.45, gauge=1.75, wide=0.7, step=8.0, ground=plan.height):
+    """Two soft wheel tracks along a smooth line. gauge 0: one track."""
+    p = plan.curve(np.array(points, float), step)[:, :2]
+    d = np.gradient(p, axis=0)
+    left = np.column_stack([-d[:, 1], d[:, 0]]) / np.linalg.norm(d, axis=1)[:, None]
+    tone = rgb(colour)
+    fade = np.r_[0, np.full(len(p) - 2, alpha), 0]
+    for side in ((-gauge / 2, gauge / 2) if gauge else (0,)):
+        rows = [p + left * (side + e * wide / 2) for e in (-1, 0, 1)]
+        rows = [np.column_stack([q, ground(q[:, 0], q[:, 1]) + lift]) for q in rows]
+        for (a, fa), (b, fb) in (((rows[0], 0), (rows[1], 1)), ((rows[1], 1), (rows[2], 0))):
+            q = np.stack([a[:-1], b[1:], b[:-1], a[:-1], a[1:], b[1:]], 1).reshape(-1, 3)
+            f = np.stack([fade[:-1] * fa, fade[1:] * fb, fade[:-1] * fb, fade[:-1] * fa, fade[1:] * fa, fade[1:] * fb], 1).reshape(-1)
+            m.tris('wo_dirt', q, q[:, :2] / 10, np.column_stack([np.tile(tone, (len(q), 1)), f]), NOCOL)
+
+
+def painted(m, a, b, z0, shapes, out=0.04):
+    """A picture of flat shapes on an upright face from a to b: (shapely shape in
+    metres from its lower left corner, colour), the front ones last."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = (b - a) / np.linalg.norm(b - a)
+    a = a + np.array((d[1], -d[0])) * out
+    front = Polygon()
+    for shape, colour in reversed(shapes):
+        seen = shape.difference(front)
+        front = front.union(shape)
+        if seen.is_empty:
+            continue
+        for p, uv, c in Mesh().poly('plain', seen, 0, colour).parts.get((SOLID, 'plain'), []):
+            m.tris('plain', np.column_stack([a[0] + d[0] * p[:, 0], a[1] + d[1] * p[:, 0], z0 + p[:, 1]]), uv, c, NOCOL)
+
+
+def coast_mural(w, h, seed=0):
+    """Shapes for `painted`: a low sun over the bay, ridges, waves and a palm."""
+    sky = (('#e9785a', '#f09a62', '#f6bd74', '#f8d995'), ('#2f7f9a', '#59a5ae', '#98c7b8', '#efdcae'), ('#7a4f86', '#b9617f', '#e8836c', '#f6b877'))[seed % 3]
+    frame = box(0, 0, w, h)
+    out = [(box(0, h * (0.80 - 0.2 * k), w, h * (1.0 - 0.2 * k)), c) for k, c in enumerate(sky)]
+    x = w * (0.66 if seed % 2 else 0.34)
+    out.append((Point(x, h * 0.42).buffer(h * 0.30, 6), '#fff0b8' if seed % 3 == 1 else '#fbe7a0'))
+    for k, c in enumerate(('#8d5a72', '#5b4668') if seed % 3 != 1 else ('#3f7f86', '#2b5f70')):
+        u = np.linspace(0, w, 7)
+        r = h * (0.42 - 0.08 * k) + h * 0.13 * np.sin(u / w * 9 + seed * 2 + k * 2.4)
+        out.append((Polygon([(0, 0), *zip(u, r), (w, 0)]), c))
+    for k, c in enumerate(('#2c8f9d', '#f3ead2', '#1f6f86')):
+        u = np.linspace(0, w, max(9, int(w)))
+        r = h * (0.27 - 0.075 * k) + h * 0.025 * np.cos(u * 1.5 + k * 2)
+        out.append((Polygon([(0, 0), *zip(u, r), (w, 0)]), c))
+    px, dark = w * (0.16 if seed % 2 else 0.84), '#26313d'
+    top = np.array((px + h * 0.08, h * 0.74))
+    out.append((Polygon([(px - h * 0.03, 0), (px + h * 0.03, 0), top + (h * 0.015, 0), top - (h * 0.015, 0)]), dark))
+    for t in (-0.5, 0.25, 0.95, 2.1, 2.9, 3.65):
+        e = np.array((math.cos(t), math.sin(t) * 0.7)) * h * 0.30
+        side = np.array((-e[1], e[0])) * 0.16
+        out.append((Polygon([top, top + e * 0.5 + side + (0, h * 0.04), top + e - (0, h * 0.05), top + e * 0.45 - side + (0, h * 0.01)]).buffer(0), dark))
+    return [(q.intersection(frame), c) for q, c in out]
+
+
+def lighten(m, ground=lambda x, y: 0.0, high=1.0):
+    """Leave out faces nobody can see: undersides less than `high` metres above the
+    ground, or resting on something."""
+    drawn = [(chunks, k) for (role, _), chunks in m.parts.items() if role in (SOLID, NOCOL) for k in range(len(chunks)) if len(chunks[k][0])]
+    if not drawn:
+        return m
+    t = np.vstack([chunks[k][0] for chunks, k in drawn]).reshape(-1, 3, 3)
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    level = n[:, 2] / np.maximum(np.linalg.norm(n, axis=1), 1e-12)
+    mid = t.mean(1)
+    down, up = np.flatnonzero(level < -0.999), np.flatnonzero(level > 0.95)
+    drop = np.zeros(len(t), bool)
+    drop[down] = mid[down, 2] < ground(mid[down, 0], mid[down, 1]) + high
+    if len(up) and len(down):
+        tree = shapely.STRtree(shapely.polygons(t[up][:, :, :2]))
+        a, b = tree.query(shapely.points(mid[down][:, :2]), predicate='intersects')
+        gap = mid[down[a], 2] - t[up[b], :, 2].mean(1)
+        drop[down[a[(gap > -0.12) & (gap < 0.32)]]] = True
+    start = 0
+    for chunks, k in drawn:
+        p, uv, c = chunks[k]
+        keep = np.repeat(~drop[start:start + len(p) // 3], 3)
+        start += len(p) // 3
+        chunks[k] = (p[keep], uv[keep], c[keep])
+    return m
+
+
 class Site:
     """Places meshes in one group of the Explorer and registers their outlines."""
 
@@ -865,7 +959,7 @@ class Site:
         """foot: (w, d) or a local shape: the outline on the radar map."""
         z = plan.height(x, y) + lift if z is None else z
         if name not in self.world.models:
-            self.world.model(name, mesh)
+            self.world.model(name, lighten(mesh))
         self.world.place(name, (x, y, z), turn, self.group, light=light)
         if foot is not None:
             shape = foot if hasattr(foot, 'geoms') or hasattr(foot, 'exterior') else \
@@ -875,7 +969,7 @@ class Site:
 
     def ground(self, name, mesh):
         """A mesh already in world coordinates."""
-        self.world.place(self.world.model(name, mesh), (0, 0, 0), 0, self.group)
+        self.world.place(self.world.model(name, lighten(mesh, plan.height)), (0, 0, 0), 0, self.group)
 
 
 def lamp(colour='#ffd9a0', size=1.0, radius=11.0, offset=(0, 0, 4)):
@@ -1235,7 +1329,7 @@ def yard_lamp(detail=0):
 
 def make_props(world):
     def add(name, make, *args):
-        world.prop_model('wo_' + name, make(*args, 0), make(*args, 1))
+        world.prop_model('wo_' + name, lighten(make(*args, 0)), lighten(make(*args, 1)))
     for k, (name, colour) in enumerate(PAINT.items()):
         add(f'box40_{name}', container, L40, f'side{k % 3}', colour)
     for name in ('blue', 'orange', 'grey'):
@@ -1585,6 +1679,17 @@ def unit(w, d, bays, seed=0, wall=None, mat=None, roof='flat', name=None, floors
         m.box('plain', (s * (w / 2 + 0.05), -d * 0.36 + 0.3, 1.9), (0.08, 0.08, min(top, 4.6) - 1.9), colour='#8a857c', role=NOCOL, faces='nsew')
         if (seed + k) % 2:
             m.box('wo_steel', (s * (w / 2 + 0.35), d * 0.3, 3.4), (0.7, 1.0, 0.75), colour='#d0d2cc', role=NOCOL)
+        if floors > 1 and s < 0 and roof == 'flat' and mat != 'wo_sheet':     # the upper floors have no windows here
+            n = np.array((s * 0.04, 0))
+            if seed % 2:
+                q, high = (b - a) / d * d * 0.36, 2.4 * (floors - 1)
+                painted(m, (a + b) / 2 - q, (a + b) / 2 + q, low + 0.5, coast_mural(d * 0.72, high, seed), 0.03)
+            else:
+                old = ('brewery', 'diner', 'mill', 'coffee')[(seed // 2) % 4]
+                cell, q = sign_cells()[old], (b - a) / d * d * 0.38
+                high, mid = d * 0.76 * cell[3] / cell[2], (a + b) / 2 + n
+                z = low + (top - low - high) / 2
+                m.quad('wo_signs', (*(mid - q), z), (*(mid + q), z), (*(mid + q), z + high), (*(mid - q), z + high), cut_uv(sign_cells(), old), '#dfd3c2', NOCOL)
         key = name or ('brewery', 'timber', 'print', 'storage', None, None)[(seed * 5 + k) % 6]
         if key and d > 9:                                       # paint on the wall: whose place it is, or an old advert
             cell, wide = sign_cells()[key], min(d * 0.62, 4.4 if floors > 1 else 9)
@@ -1610,8 +1715,8 @@ def unit(w, d, bays, seed=0, wall=None, mat=None, roof='flat', name=None, floors
         x = -w / 2 + step * (k + 0.5)
         if bay == 'R':                                          # guard posts, a lamp over the door
             for s in (-2.15, 2.15):
-                m.box('plain', (x + s, y - 0.3, -0.3), (0.2, 0.2, 1.25), colour='#d9a94a', role=NOCOL, faces='nsewt')
-            m.box('plain', (x, y - 0.25, 4.05), (0.5, 0.5, 0.14), colour='#3b4142', role=NOCOL)
+                m.box('plain', (x + s, y - 0.3, -0.3), (0.2, 0.2, 1.25), colour='#d9a94a', role=NOCOL, faces='sewt')
+            m.box('plain', (x, y - 0.25, 4.05), (0.5, 0.5, 0.14), colour='#3b4142', role=NOCOL, faces='sewt')
         elif bay == 'L':
             m.box('wo_sheet', (x, y - 1.2, 4.6), (4.4, 2.4, 0.14), colour='#d8c8a8', role=NOCOL)
             for s in (-1.35, 1.35):
@@ -2151,7 +2256,7 @@ def container_ship():
         x = -45.5 + k * 13.6
         m.box('wo_steel', (x, 0, deck), (12.8, 21.4, 1.3), colour='#b98f7d', grade=(0.62, 1.0))
         for y in (-10.75, 10.75):
-            for u in (-4.5, -1.5, 1.5, 4.5):
+            for u in (-4.5, 4.5):
                 m.box('plain', (x + u, y, deck), (0.25, 0.3, 1.2), colour='#5e3427', role=NOCOL)
     gap = (-36.0, -31.5)                                        # opening for the gangway, on the quay side
     for s in (-1, 1):
@@ -2278,10 +2383,48 @@ def ship_cargo(world):
         world.prop('wo_box40_orange' if j else 'wo_open_green', SHIP[0] - 18.3, SHIP[1] - 8.75 + j * 2.5, 9.5)
 
 
+def ground_paint(m, x0, y0, x1, y1, colour, lift=0.03, role=NOCOL):
+    m.quad('plain', *((x, y, QUAY + lift) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))), colour=colour, role=role)
+
+
+def quay_marks(m):
+    """Paint and wear on the quay: lane numbers, hatched keep-clear boxes under the
+    cranes, a green footpath, black wheel tracks where the machines turn."""
+    for k, x in enumerate((552.5, 706.5, 715.5, 883)):          # numbers at the mouths of the car lanes
+        for j, y in enumerate((-672.3, -658.9, -648.1)):
+            q = [(x - 1.3, y - 1.3), (x + 1.3, y - 1.3), (x + 1.3, y + 1.3), (x - 1.3, y + 1.3)]
+            turn = 1 if k % 2 else 3
+            q = q[turn:] + q[:turn]
+            m.quad('wo_signs', *((*p, QUAY + 0.035) for p in q), cut_uv(sign_cells(), f'n{j + 1 + 3 * (k // 2)}'), '#e6dcc0', NOCOL)
+    for k, (y0, y1) in enumerate(((-680.6, -674.8), (-669.8, -661.4), (-656.4, -650.6), (-645.6, -637.2))):      # the blocks' edges and corners
+        for x0, x1 in ((553.5, 696), (721.5, 881)):
+            for y in (y0, y1):
+                ground_paint(m, x0, y - 0.1, x1, y + 0.1, ('#d9a928', '#e9e4d2')[k % 2])
+            for x in np.arange(x0 + 6, x1 - 2, 28):
+                ground_paint(m, x, y0 + 0.4, x + 13, y1 - 0.4, ('#5c7f8c', '#a8604a', '#7d8a5c', '#6d6a80')[k], 0.022)
+    for x, _ in CRANES:
+        for e in (-13, 13):                                     # hatched boxes beside the legs
+            ground_paint(m, x + e - 3, -704.6, x + e + 3, -704.35, '#d9a928')
+            ground_paint(m, x + e - 3, -698.65, x + e + 3, -698.4, '#d9a928')
+            for k in range(5):
+                a = x + e - 3 + k * 1.2
+                m.quad('plain', (a, -704.4, QUAY + 0.03), (a + 0.35, -704.4, QUAY + 0.03), (a + 1.2, -698.6, QUAY + 0.03), (a + 0.85, -698.6, QUAY + 0.03), colour='#d9a928', role=NOCOL)
+    for x0, x1 in ((548, 700), (722, 882)):                     # the way for people on foot, along the sheds
+        ground_paint(m, x0, -632.6, x1, -631.2, '#5f8f78')
+        for y in (-632.75, -631.2):
+            ground_paint(m, x0, y, x1, y + 0.15, '#e9e4d2')
+    for k in range(9):                                          # stop lines and a crossing by the gate
+        ground_paint(m, GATE_X - 6.4 + k * 1.5, -637.2, GATE_X - 5.6 + k * 1.5, -633.6, '#e9e4d2')
+    for points in ([(552, -672), (700, -672.6), (712, -678), (716, -690), (800, -692)], [(552, -659), (640, -658.6), (704, -659.4)], [(712, -622), (711, -650), (706, -668), (690, -672)],
+                   [(712, -640), (716, -656), (730, -659), (880, -658.6)], [(556, -648), (700, -648.4), (709, -640), (711, -624)], [(714, -622), (715, -662), (722, -671), (740, -672), (880, -672.4)],
+                   [(560, -692), (640, -690), (700, -684), (709, -672)], [(880, -692), (860, -684), (800, -683), (724, -684)]):
+        streaks_on(m, points, YARD + 0.022, '#37332f', 0.5, 2.1, 1.0, 14)
+
+
 def port_quay(world):
     s = Site(world, 'Port/Quay')
     m = Mesh()
-    yard(m, box(531, -709.7, 889, -613), cell=9)
+    yard(m, box(531, -709.7, 889, -613), cell=8)
     for y in (-705.5, -687.5):                                  # crane rails in their channel
         m.quad('plain', (545, y - 0.32, QUAY + 0.025), (885, y - 0.32, QUAY + 0.025), (885, y + 0.32, QUAY + 0.025), (545, y + 0.32, QUAY + 0.025),
                colour='#4a4742', role=NOCOL)
@@ -2292,6 +2435,7 @@ def port_quay(world):
     for x in np.arange(560, 880, 18.0):                          # worn lane arrows between the crane legs
         m.quad('plain', (x, -696.7, QUAY + 0.03), (x + 5, -696.7, QUAY + 0.03), (x + 5, -696.4, QUAY + 0.03), (x, -696.4, QUAY + 0.03),
                colour='#cfcabc', role=NOCOL)
+    quay_marks(m)
     s.ground('wo_quay_paving', m)
     m = Mesh()
     for z0, z1, colour in ((-8.5, 0.9, '#6f7a68'), (0.9, QUAY, '#cfcabd')):
@@ -2304,10 +2448,10 @@ def port_quay(world):
         drum(m, 'plain', x, -708.6, QUAY + 0.5, QUAY + 0.72, 0.42, 8, '#d9a928', roof='#b98d20', dirt=False)
     for x in np.arange(552, 886, 12.0):
         for z in (0.6, 1.9):
-            m.box('plain', (x, -710.35, z), (1.5, 0.55, 1.1), colour='#1c1c1d', role=NOCOL)
+            m.box('plain', (x, -710.35, z), (1.5, 0.55, 1.1), colour='#1c1c1d', role=NOCOL, faces='sewt')
     s.ground('wo_quay_edge', m)
     for k, up in enumerate((False, True)):
-        world.model('wo_crane_' + ('up' if up else 'down'), gantry_crane(up))
+        world.model('wo_crane_' + ('up' if up else 'down'), lighten(gantry_crane(up)))
     for k, (x, up) in enumerate(CRANES):
         world.place('wo_crane_' + ('up' if up else 'down'), (x, -696.5, QUAY), 0, 'Port/Quay', f'Crane {k + 1}',
                     light=lamp('#ffe2b0', 1.4, 24, (0, 0, 12)))
@@ -2511,7 +2655,7 @@ def port_yards(world):
     """Block B: freight halls, the empty hall, the port office. Block A: tanks and rails."""
     s = Site(world, 'Port/Freight')
     m = Mesh()
-    yard(m, box(533, -586.5, 887, -430).difference(plan.lot_polygon('courier', 2.2)), cell=10)
+    yard(m, box(533, -586.5, 887, -430).difference(plan.lot_polygon('courier', 2.2)), cell=12)
     for x in (662, 672, 682, 692, 702, 712, 722, 733):          # bay lines before the docks
         m.quad('plain', (x - 5.06, -506, QUAY + 0.03), (x - 4.94, -506, QUAY + 0.03), (x - 4.94, -487, QUAY + 0.03), (x - 5.06, -487, QUAY + 0.03),
                colour='#d9c06a', role=NOCOL)
@@ -2560,7 +2704,7 @@ def port_yards(world):
     s = Site(world, 'Port/Tank farm and rails')
     m = Mesh()
     area = box(533, -409.9, 887, -279.5)
-    yard(m, area, cell=10, colour='#dcd8d0')
+    yard(m, area, cell=12, colour='#dcd8d0')
     z0 = plan.height(840, -350)
     s.ground('wo_rail_paving', m)
     m = Mesh()                                                  # the bund: a wall round the tanks, steps over it
@@ -2592,8 +2736,8 @@ def port_yards(world):
     m = Mesh()                                                  # sidings with ballast
     for y in (-287.5, -293.5):
         m.poly('wo_dirt', box(538, y - 2.2, 772, y + 2.2), lambda x, q: plan.height(x, q) + YARD + 0.03, '#a8968a', NOCOL, cell=8)
-        for x in np.arange(539, 772, 1.5):
-            m.box('wo_wood', (x, y, plan.height(x, y) + YARD), (0.26, 2.5, 0.1), 0, '#6f5a48', NOCOL, faces='nsewt')
+        for x in np.arange(539, 772, 2.0):
+            m.box('wo_wood', (x, y, plan.height(x, y) + YARD), (0.26, 2.5, 0.1), 0, '#6f5a48', NOCOL, faces='ewt')
         for v in (-0.75, 0.75):
             p = np.arange(538, 773, 9.0)
             for a, b in zip(p, p[1:]):
@@ -2605,7 +2749,7 @@ def port_yards(world):
         m.box('wo_wood', (772.4, y, zz), (0.5, 2.8, 1.3), colour='#d9b45a')
     s.ground('wo_siding', m)
     cars = {'box': wagon('box', '#c98f78'), 'hopper': wagon('hopper', '#a3aeb0'), 'tank': wagon('tank', '#dcd9cc'), 'shunter': wagon('shunter', '#e0b25c')}
-    world.model('wo_wagon_box2', wagon('box', '#9db0a0'))
+    world.model('wo_wagon_box2', lighten(wagon('box', '#9db0a0')))
     for x, y, key in ((756, -287.5, 'tank'), (741, -287.5, 'tank'), (726, -287.5, 'tank'), (700, -287.5, 'shunter'),
                       (640, -293.5, 'box'), (625, -293.5, 'box2'), (610, -293.5, 'hopper'), (595, -293.5, 'hopper'), (564, -293.5, 'box')):
         z = plan.height(x, y) + YARD + 0.02
@@ -2637,7 +2781,7 @@ def port_yards(world):
     s = Site(world, 'Port/Impound')
     m = Mesh()
     lot = box(708, -243.5, 886, -194)
-    yard(m, lot, cell=10, colour='#d4d1ca')
+    yard(m, lot, cell=8, colour='#d4d1ca')
     fence(m, [(709, -243), (885, -243), (885, -195), (709, -195), (709, -243)], flat, gaps=[box(790, -200, 800, -190)])
     s.ground('wo_impound', m)
     for k, x in enumerate(np.arange(714, 884, 5.0)):
@@ -2763,9 +2907,9 @@ def port_life(world):
         (609, -438.5, 26, 15, 'RRWD', dict(seed=57, h=6.0)),
         (636.5, -438.5, 28, 15, 'RRRWD', dict(seed=58, h=7.0, roof='bow', mat='wo_sheet'))], colour='#a07060')
     m = Mesh()
-    apron(m, box(536, -565.5, 886, -558), cell=10)              # the lorry road through the yard, darker with wear
-    apron(m, box(654, -558, 660, -487), cell=10)
-    apron(m, box(748, -558, 756, -482), cell=10)
+    apron(m, box(536, -565.5, 886, -558), cell=12)              # the lorry road through the yard, darker with wear
+    apron(m, box(654, -558, 660, -487), cell=12)
+    apron(m, box(748, -558, 756, -482), cell=12)
     for k in range(13):                                         # the lorry park's bays
         x = 664 + k * 4.6
         m.quad('plain', (x - 0.07, -548, QUAY + 0.06), (x + 0.07, -548, QUAY + 0.06), (x + 0.07, -531, QUAY + 0.06), (x - 0.07, -531, QUAY + 0.06), colour='#e3dfd2', role=NOCOL)
@@ -2804,8 +2948,20 @@ def port_life(world):
             world.prop('gum_tree', x, -432.5, plan.height(x, -432.5) + YARD, x * 37, 0.8 + (x * 7 % 5) * 0.05)
     for x, y in ((676, -584.5), (690, -584.5), (710, -584.5), (723, -578), (723, -566), (557, -584.5), (655, -431), (539.5, -480), (539.5, -500)):
         world.prop('fan_palm', x, y, plan.height(x, y) + YARD, x * 31, 0.85)
-    apron(m, box(661, -531, 738, -487), '#8d8a86', 10, lift=0.02)
-    apron(m, box(822, -531, 882, -481), '#8d8a86', 10, lift=0.02)
+    apron(m, box(661, -531, 738, -487), '#8d8a86', 12, lift=0.02)
+    apron(m, box(822, -531, 882, -481), '#8d8a86', 12, lift=0.02)
+    for x0, x1, y, key in ((664, 735, -508, 'n5'), (826, 878, -509, 'n6')):     # the courts: turning circles, box stores, stop lines
+        for points in ([(x0, y - 18), (x0 + 12, y - 12), (x0 + 16, y + 4), (x0 + 13, y + 20)], [(x1, y - 17), (x1 - 16, y - 13), (x1 - 24, y + 2), (x1 - 23, y + 20)],
+                       [(x0 + 4, y - 2), (x0 + 22, y - 9), (x1 - 20, y - 9), (x1 - 4, y - 1)]):
+            streaks_on(m, points, YARD + 0.075, '#1f1d1b', 0.6, 2.1, 0.9)
+        for a in np.arange(x0 + 2, x1 - 2, 6):
+            ground_paint(m, a, y + 1.6, a + 3, y + 1.85, '#d9c06a', 0.1)
+    bed(world, m, 672, -513, 690, -510.6, 41, every=2.0)        # a planted island with shade for the drivers
+    bed(world, m, 706, -513, 724, -510.6, 42, every=2.0)
+    for x in (675, 681, 687, 709, 715, 721):
+        world.prop('gum_tree', x, -511.8, QUAY + 0.2, x * 41, 0.75 + (x % 3) * 0.08)
+    for y in (-522, -516, -505):
+        world.prop('wo_box20_orange' if y == -516 else 'wo_box20_grey', 734.6, y, QUAY, 90)
     s.ground('wo_freight_green', m)
     s.put('wo_pallet_shed', lean_to(28, 7, 5.0, 31, wall='#a9b9c4'), 800, -499, 0, foot=(28, 7), colour='#a59c94')
     for i, x in enumerate((764.5, 767.5, 770.5, 776.5, 779.5, 782.5)):   # pallets by the hundred, with paths between them
@@ -2823,14 +2979,14 @@ def port_life(world):
     m.quad('plain', (a[0] - 0.3, a[1] + 0.5, a[2] + 0.6), (a[0] + 0.3, a[1] - 0.5, a[2] + 0.6), (b[0] + 0.3, b[1] - 0.5, b[2] + 0.6), (b[0] - 0.3, b[1] + 0.5, b[2] + 0.6),
            colour='#2c2a28', role=NOCOL)
     yard_wall(m, [(537, -376), (537, -396)], 1.2, mat='wo_concrete', colour='#d6cfbf')
-    apron(m, box(548, -380, 632, -366), cell=10)
+    apron(m, box(548, -380, 632, -366), cell=12)
     s.ground('wo_mix_belt', m)
     terrace(s, 'wo_mix_garage', 0, [(608, -392, 30, 12, 'RRRWD', dict(seed=60, h=6.4, mat='wo_sheet'))], colour='#8fa3a8')
     s = Site(world, 'Port/Tank farm and rails')
     s.put('wo_port_switchyard', substation(), 757, -390, 0, foot=(13, 9), colour='#a9b0a4')
     s.put('wo_rail_shelter', lean_to(30, 7, 5.6, 5, back=False), 668, -303, 0, foot=(30, 7), colour='#a59c94')
     m = Mesh()
-    apron(m, box(536, -345, 772, -336), cell=10)
+    apron(m, box(536, -345, 772, -336), cell=12)
     s.ground('wo_goods_road', m)
     m = Mesh()                                                  # gravel, sand and precast kerbs stand on the mixing yard
     for x, y, r_, h, c in ((595, -401.5, 4.2, 2.6, '#d9c49a'), (603.5, -402.5, 3.4, 2.0, '#b9b4aa'), (545, -384, 3.6, 2.2, '#c9b28c')):
@@ -3087,6 +3243,9 @@ def strip_mall(levels):
         u.box('wo_concrete', (0, -d / 2 - 1.7, -1.6), (unit, 3.6, 1.72), colour='#dedbd4')
         core(u, unit, d, -2, h)
         m.add(u, (-w / 2 + unit * (k + 0.5), 0, level))
+    e = w / 2                                                   # the end walls face two streets
+    painted(m, (e, -d / 2 + 0.6), (e, d / 2 - 0.6), levels[-1] + 0.7, coast_mural(d - 1.2, 4.4, 1))
+    painted(m, (-e, d / 2 - 0.6), (-e, -d / 2 + 0.6), levels[0] + 0.7, coast_mural(d - 1.2, 4.4, 2))
     return m
 
 
@@ -3223,7 +3382,7 @@ def string_lights(m, points, colour='#ffe6a8'):
         for q, w in zip(p, p[1:]):
             bar(m, q, w, 0.025, '#2a2a2a', 'plain', sides=3)
         for q in p[1:-1]:
-            m.box('plain', (q[0], q[1], q[2] - 0.16), (0.12, 0.12, 0.15), colour=colour, role=NOCOL)
+            m.box('plain', (q[0], q[1], q[2] - 0.16), (0.12, 0.12, 0.15), colour=colour, role=NOCOL, faces='nsewb')
 
 
 def bays(m, x0, y0, count, step, length, turn=0, colour='#e3dfd2'):
@@ -3334,8 +3493,8 @@ def eastworks(world):
     trucks = (('taco', '#f0c0a8', 584, 128, 20), ('burger', '#a9c7c4', 600, 134, -8), ('coffee', '#d9c4ae', 617, 130, -24))
     for key, colour, x, y, turn in trucks:
         s.put(f'wo_food_truck_{key}', food_truck(key, colour), x, y, turn, light=lamp('#ffdc9a', 1.2, 10, (0, -2, 2.8)))
-    world.model('wo_picnic_table', picnic_table())
-    world.model('wo_parasol', parasol('#d98a70'))
+    world.model('wo_picnic_table', lighten(picnic_table()))
+    world.model('wo_parasol', lighten(parasol('#d98a70')))
     r = np.random.default_rng(14)
     for k in range(13):
         x, y = 582 + (k % 5) * 9.5 + r.normal(0, 0.8), 98 + (k // 5) * 8.5 + r.normal(0, 0.8)
@@ -3354,7 +3513,7 @@ def eastworks(world):
 
     s = Site(world, 'Eastworks/Lockhaven Storage')
     m = Mesh()
-    yard(m, box(669.6, -166.8, 780.4, -69.6), cell=9, colour='#d9d7d2')
+    yard(m, box(669.6, -166.8, 780.4, -69.6), cell=8, colour='#d9d7d2')
     s.ground('wo_storage_paving', m)
     row = storage_row(82)
     for k, y in enumerate((-146, -130, -114, -98)):
@@ -3369,8 +3528,8 @@ def eastworks(world):
 
     s = Site(world, 'Eastworks/Kiln Street')
     m = Mesh()
-    yard(m, box(799.6, -166.8, 886.8, -69.6), cell=9, colour='#cfccc4')
-    dirt(m, box(802, -130, 885, -72), '#d8ccba', 6, lift=YARD + 0.05, strength=0.7, cell=9)
+    yard(m, box(799.6, -166.8, 886.8, -69.6), cell=8, colour='#cfccc4')
+    dirt(m, box(802, -130, 885, -72), '#d8ccba', 6, lift=YARD + 0.05, strength=0.7, cell=8)
     s.ground('wo_kiln_paving', m)
     s.put('wo_workshops_sheet', workshops(66, 6, '#b5c4c0', [None, 'works', None, 'tyres', None, 'glass'], 'wo_sheet'), 843, -148, 0, foot=(66, 15), colour='#8fa39c',
           light=lamp(offset=(0, -9, 4)))
@@ -3384,7 +3543,7 @@ def eastworks(world):
 
     s = Site(world, 'Eastworks/Whitlock Mill')
     m = Mesh()
-    yard(m, box(669.6, -50.3, 780.4, 60.3), cell=9, colour='#d2cec6')
+    yard(m, box(669.6, -50.3, 780.4, 60.3), cell=8, colour='#d2cec6')
     s.ground('wo_mill_paving', m)
     x, y = 731, 12
     s.put('wo_mill', mill(), x, y, 0, z=plan.height(690, 0) + YARD, foot=(78, 50), colour='#a56a50', light=lamp(offset=(-41, 0, 4)))
@@ -3395,7 +3554,7 @@ def eastworks(world):
 
     s = Site(world, 'Eastworks/Drydock Brewery')
     m = Mesh()
-    yard(m, box(799.6, -50.3, 886.8, 60.3), cell=9, colour='#d2cec6')
+    yard(m, box(799.6, -50.3, 886.8, 60.3), cell=8, colour='#d2cec6')
     bays(m, 806, -46, 13, 2.8, 5.2)
     park(world, 806, -46, 13, 2.8, 5.2, 0, 3)
     s.ground('wo_brewery_paving', m)
@@ -3411,8 +3570,8 @@ def eastworks(world):
 
     s = Site(world, 'Eastworks/Anvil Foundry')
     m = Mesh()
-    yard(m, box(799.6, 79.7, 886.8, 190.3), cell=9, colour='#c2bab0')
-    dirt(m, box(802, 82, 885, 122), '#b8a898', 6, lift=YARD + 0.05, strength=0.75, cell=9)
+    yard(m, box(799.6, 79.7, 886.8, 190.3), cell=8, colour='#c2bab0')
+    dirt(m, box(802, 82, 885, 122), '#b8a898', 6, lift=YARD + 0.05, strength=0.75, cell=8)
     s.ground('wo_foundry_paving', m)
     s.put('wo_foundry', foundry(), 842, 140, 0, z=plan.height(842, 122) + YARD, foot=box(-29, -15, 29, 26), colour='#8a7468', light=lamp('#ff9a4a', 2.0, 12, (-5.5, -17, 3)))
     m = Mesh()
@@ -3436,7 +3595,7 @@ def eastworks(world):
 
     s = Site(world, 'Eastworks/Anvil Street')
     m = Mesh()                                                  # behind the filling station
-    yard(m, box(669.6, 141, 780.4, 190.3), cell=9, colour='#cfccc4')
+    yard(m, box(669.6, 141, 780.4, 190.3), cell=8, colour='#cfccc4')
     s.ground('wo_anvil_paving', m)
     s.put('wo_anvil_garages', workshops(88, 8, '#e3ceb8', ['glass', None, 'tyres', None, None, 'works', None, 'lease'][:7]), 725, 178, 180,
           z=plan.height(725, 189) + YARD - 0.2, foot=(88, 15), colour='#a8745c', light=lamp(offset=(0, -9, 4)))
@@ -3456,7 +3615,7 @@ def back_streets(world):
     s = Site(world, 'Eastworks/Forge Street')
     terrace(s, 'wo_forge_row_south', 90, [
         (640.5, -40.5, 17, 13, 'GEG', dict(seed=3, floors=3, name='rooms', awning='#a9604e')),
-        (640.5, -13.5, 20, 13, 'GEGR', dict(seed=1, floors=2, name='records', awning='#5f7f73', sides='sn')),
+        (640.5, -13.5, 20, 13, 'GEGR', dict(seed=1, floors=2, name='records', awning='#5f7f73')),
         (640.5, 5.5, 18, 13, 'RRD', dict(seed=5, h=5.6, name='print')),
         (640.5, 33, 19, 13, 'WRDR', dict(seed=2, h=6.2, roof='gable', mat='wo_sheet')),
         (640.5, 51, 16, 13, 'GEG', dict(seed=4, floors=3, awning='#d0a95c'))])
@@ -3488,7 +3647,7 @@ def back_streets(world):
     # Third Street and Harbor Avenue, round Torque & Sons
     s = Site(world, 'Eastworks/Third Street')
     m = Mesh()
-    yard(m, box(533.3, -85, 650.2, -69.8), cell=9, colour='#d2cec6')
+    yard(m, box(533.3, -85, 650.2, -69.8), cell=8, colour='#d2cec6')
     s.ground('wo_third_paving', m)
     terrace(s, 'wo_third_row_west', 180, [
         (543.5, -77.3, 18, 13.5, 'GEG', dict(seed=12, floors=3, awning='#a9604e')),
@@ -3761,7 +3920,7 @@ def trailer_park(world):
     for x, y, turn in ((733.5, 360, -4), (776, 357, 2), (751.5, 333, 5), (692, 333, -3)):
         s.put('wo_carport', carport(), x, y, turn, lift=0.17)
     s.put('wo_kiddie_pool', kiddie_pool(), 711.5, 351.5, 0, lift=0.18)
-    world.model('wo_park_table', picnic_table())
+    world.model('wo_park_table', lighten(picnic_table()))
     for x, y, t in ((691, 352, 20), (754, 353, 80), (773, 338, 100), (712, 338, 10)):
         world.place('wo_park_table', (x, y, plan.height(x, y) + 0.18), t, s.group)
     s.put('wo_trailers_sign', pylon('trailers', '#c9a88c', 5.6, 3.0), 732, 299, 8, lift=0.1)
@@ -3775,12 +3934,13 @@ def trailer_park(world):
         c = np.array((741.5 + 2.6 * math.cos(a), 330 + 2.6 * math.sin(a)))
         e = np.array((-math.sin(a), math.cos(a))) * 0.9
         m.tube('wo_wood', [(*(c - e), z + 0.2), (*(c + e), z + 0.2)], 0.22, 7, '#b0916e', SOLID)
-    fence(m, [(668, 306), (668, 383), (822, 383)], lambda x, y: plan.height(x, y) + 0.12, 1.5, barbed=False, gaps=[box(664, 342, 672, 350)], colour='#d9c4b0')
+    fence(m, [(668, 306), (668, 383), (803, 383)], lambda x, y: plan.height(x, y) + 0.12, 1.5, barbed=False, gaps=[box(664, 342, 672, 350)], colour='#d9c4b0')
     for points in ([(672, 351.5), (680, 351.5)], [(697, 352), (712.8, 352.6), (712.8, 362)], [(716, 351.5), (729, 351.5)], [(754.6, 352), (754.6, 363)], [(757, 351.5), (771, 351.5)],
                    [(781, 352), (797, 351.5), (797, 362)], [(672, 340), (687, 340)], [(696, 339.5), (712.6, 339.5), (712.6, 329)], [(716, 339.8), (731, 339.8), (731, 330)],
                    [(756, 339.5), (772.8, 339.5), (772.8, 328)], [(777, 340), (793, 339.6)]):
         plank_fence(m, points)
     s.ground('wo_trailer_yard', m)
+    cactus_lane(world, s)
     homes = shapely.union_all([Point(x, y).buffer(9) for x, y, _ in spots] + [box(670, 339, 822, 351), box(736, 300, 748, 345), Point(741.5, 330).buffer(4), box(690, 354, 694, 380)])
     for k, (x, y, t) in enumerate(((695, 341, 5), (733.5, 359, 85), (776, 356, 268), (751.5, 332, 92), (797, 341, 0))):
         if k % 2:
@@ -3790,6 +3950,234 @@ def trailer_park(world):
     scatter(world, ['wo_tyres', 'wo_drum_rust', 'wo_pallets', 'wo_crates', 'wo_drum_blue'], lot, 26, 51, homes, lift=0.17, scale=(0.9, 1))
     scatter(world, ['wo_weeds0', 'wo_weeds1', 'wo_scrub0', 'wo_scrub1'], lot.buffer(5), 110, 52, homes.buffer(-2), lift=0.15)
     world.markers['trailers'] = (742, 343, plan.height(742, 343) + 0.3, 0)
+
+
+def cactus_lane(world, s):
+    """What makes the trailers' lane a street: a worn track, front gardens, lights
+    strung across it, letter boxes, a hoop at its end."""
+    m = Mesh()
+    ground = lambda x, y, up=0.0: (x, y, plan.height(x, y) + 0.2 + up)
+    # watered grass behind the fences, dry grass along the lane's edges and between its wheel tracks
+    for x0, x1, y in ((669, 714, 354), (715, 731, 353.8), (755, 773, 354), (780, 798, 354.6), (669, 688, 337), (695, 714, 336.8), (715, 732, 337.4), (755, 774, 336.8), (776, 795, 337.6)):
+        streaks_on(m, [(x0, y), (x1, y)], 0.20, '#7f8c48', 1.0, 1.7, 3.6, 7.0)
+    for points in ([(669, 341.6), (736, 341.4)], [(748, 341.4), (800, 341.4)], [(669, 350.2), (800, 350.4)], [(737.5, 340), (737.5, 296)], [(747, 339), (747, 298)]):
+        streaks_on(m, points, 0.21, '#8d8c4c', 0.95, 0, 2.7, 6.0)
+    streaks_on(m, [(674, 345.4), (720, 345.8), (770, 345.6), (798, 345.4)], 0.215, '#94894c', 0.7, 0, 1.3, 6.0)
+    for points in ([(742, 292), (741.6, 325), (737, 341), (715, 345.6), (671, 345)], [(742, 292), (742.6, 325), (748, 341), (768, 345.6), (800, 345)],
+                   [(672, 346.6), (720, 346.9), (770, 346.6), (799, 346.4)]):
+        streaks_on(m, points, 0.225, '#6d5236', 0.55, 1.8, 0.95, 6.0)
+    for k, x in enumerate((684, 706, 728, 757, 779)):           # posts either side, bulbs across
+        a, b = (x, 340.3), (x + (3, -3)[k % 2], 351.2)
+        for q in (a, b):
+            m.tube('wo_wood', [ground(*q, -0.5), ground(*q, 4.7)], [0.1, 0.07], 5, '#a98e6e', caps=False)
+        string_lights(m, [ground(*a, 4.6), ground(*b, 4.6)], '#ffdf9a')
+    for k in range(12):                                         # letter boxes in a row by the way in
+        x, y, z = ground(747.2 + 0.42 * (k % 6), 336.6, 1.0 + 0.36 * (k // 6))
+        m.box('plain', (x, y, z), (0.36, 0.5, 0.28), colour=('#c98476', '#dfe3dc', '#7f9cae', '#d9b45a', '#94ad8a')[k * 3 % 5], role=NOCOL)
+    x, y, z = ground(748.25, 336.6)
+    m.box('wo_wood', (x, y, z - 0.3), (2.7, 0.14, 1.26), colour='#9a8060')
+    x, y, z = ground(801.5, 345)                                # the hoop, with a painted key
+    m.tube('plain', [(x, y, z - 0.5), (x, y, z + 2.9), (x - 0.9, y, z + 3.2)], 0.07, 6, '#7f8486', caps=False)
+    m.box('plain', (x - 0.95, y, z + 2.75), (0.06, 1.8, 1.1), colour='#efece0', role=NOCOL)
+    m.box('plain', (x - 0.99, y, z + 2.95), (0.04, 0.6, 0.45), colour='#c5321f', role=NOCOL, faces='w')
+    m.tube('plain', [(x - 1.25 + 0.23 * math.cos(t), y + 0.23 * math.sin(t), z + 3.0) for t in np.linspace(0, math.tau, 9)], 0.02, 3, '#d9702c', caps=False)
+    m.box('plain', (x, y, z), (0.2, 0.2, 2.8), role=COL)
+    for x, y, t in ((689, 353.4, 20), (690.2, 354.1, 80), (721, 353.6, 140), (763, 337.2, 200), (764.1, 336.5, 250)):      # plastic flamingos
+        x, y, z = ground(x, y)
+        d = rot2(t) @ (1, 0)
+        m.tube('plain', [(x, y, z), (x, y, z + 0.55)], 0.015, 3, '#4a4642', caps=False)
+        m.tube('plain', [(x - d[0] * 0.28, y - d[1] * 0.28, z + 0.62), (x, y, z + 0.66), (x + d[0] * 0.2, y + d[1] * 0.2, z + 0.62)], [0.03, 0.13, 0.05], 6, '#ee7f9b')
+        m.tube('plain', [(x + d[0] * 0.17, y + d[1] * 0.17, z + 0.64), (x + d[0] * 0.3, y + d[1] * 0.3, z + 0.9), (x + d[0] * 0.24, y + d[1] * 0.24, z + 1.02), (x + d[0] * 0.38, y + d[1] * 0.38, z + 0.95)],
+               [0.035, 0.03, 0.035, 0.02], 4, '#ee7f9b', caps=False)
+    for x in np.arange(671, 800, 2.3):                          # half-buried tyres painted white keep cars off the fences
+        for y in (341.0, 350.9):
+            if not (736 < x < 748 and y < 345) and not (687 < x < 697 or 731 < x < 756 or 772 < x < 781):
+                m.box('plain', ground(x, y, -0.1), (0.62, 0.2, 0.36), colour='#e9e3d4' if int(x) % 3 else '#c98476', role=NOCOL, faces='nsewt', grade=(0.6, 1))
+    s.ground('wo_cactus_lane', m)
+    for name, x, y, size in (('gum_tree', 714, 339.2, 0.75), ('gum_tree', 733, 353.5, 0.85), ('gum_tree', 774.6, 340.4, 0.8), ('gum_tree', 690, 351.2, 0.7), ('fan_palm', 754.8, 339.8, 0.9),
+                             ('fan_palm', 735.8, 332, 0.8), ('fan_palm', 749.5, 306, 0.95), ('fan_palm', 734.5, 306, 0.85), ('gum_tree', 800.5, 352.6, 0.9),
+                             ('agave', 747, 304, 1.2), ('agave', 736.5, 303.4, 1.3), ('agave', 675, 353.4, 1), ('flowers_red', 682, 353, 1), ('flowers_red', 700, 353.2, 1), ('flowers_red', 705, 338, 1),
+                             ('flowers_red', 725, 353.2, 1), ('agave', 760, 353.4, 1), ('flowers_red', 767, 353.4, 1), ('agave', 785, 338, 1), ('flowers_red', 789, 353.6, 1), ('flowers_red', 722, 338.2, 1)):
+        world.prop(name, x, y, plan.height(x, y) + 0.17, x * 37 % 360, size)
+
+
+DRIVE_IN = box(573, 212, 704, 288)
+
+
+def screen_tower():
+    """The drive-in's screen, looking south: a white face on a timber frame. The
+    picture on it is a still: a car on the coast road at sundown."""
+    m = Mesh()
+    w, h, z = 31.0, 13.0, 3.4
+    for x in np.linspace(-w / 2 + 0.6, w / 2 - 0.6, 6):
+        m.box('wo_wood', (x, 0.5, -1.5), (0.4, 0.4, z + h + 1.4), colour='#8d7358', faces='nsewt')
+        bar(m, (x, 5.2, -0.8), (x, 0.7, z + h * 0.72), 0.3, '#8d7358', 'wo_wood')
+        m.box('wo_concrete', (x, 5.2, -1.2), (0.9, 0.9, 1.4), colour='#cfc6b6')
+    for k in (0.1, 0.5, 0.9):
+        m.box('wo_wood', (0, 0.75, z + h * k), (w - 0.6, 0.25, 0.3), colour='#8d7358', role=NOCOL)
+    m.box('wo_steel', (0, 0.1, z), (w, 0.4, h), colour='#efece0')
+    m.box('wo_steel', (0, 0.0, z - 0.35), (w + 0.8, 0.9, 0.4), colour='#2b3266', role=NOCOL)
+    for e in (-1, 1):
+        m.box('wo_steel', (e * (w / 2 + 0.2), 0.0, z), (0.4, 0.9, h + 0.4), colour='#2b3266', role=NOCOL)
+    m.box('wo_steel', (0, 0.0, z + h), (w + 0.8, 0.9, 0.4), colour='#2b3266', role=NOCOL)
+    W, H = w - 1.0, h - 1.0
+    frame = box(0, 0, W, H)
+    dusk = ('#33335f', '#6a4470', '#a8566f', '#de7a5c', '#f5a85e', '#fbd07c')
+    shapes = [(box(0, H * (0.40 + 0.1 * (5 - k)), W, H * (0.52 + 0.1 * (5 - k))), c) for k, c in enumerate(dusk)]
+    shapes += [(Point(W * 0.66, H * 0.42).buffer(H * 0.20, 8), '#fff2bd'), (box(0, 0, W * 0.62, H * 0.4), '#7c4a4c'), (box(W * 0.55, 0, W, H * 0.4), '#2f5f86')]
+    for k in range(5):                                          # the sun's path on the water
+        y = H * (0.37 - 0.055 * k)
+        shapes.append((box(W * (0.66 - 0.05 + 0.008 * k), y, W * (0.66 + 0.06 - 0.006 * k), y + H * 0.018), '#ffd98a'))
+    shapes += [(Polygon([(0, H * 0.3), (0, H * 0.78), (W * 0.12, H * 0.74), (W * 0.2, H * 0.58), (W * 0.33, H * 0.54), (W * 0.42, H * 0.42), (W * 0.52, H * 0.38), (W * 0.5, H * 0.3)]), '#4c3150'),
+               (Polygon([(0, 0), (0, H * 0.3), (W * 0.36, H * 0.36), (W * 0.52, H * 0.38), (W * 0.66, 0)]), '#8d5a48'),
+               (Polygon([(W * 0.10, 0), (W * 0.40, H * 0.30), (W * 0.50, H * 0.375), (W * 0.515, H * 0.375), (W * 0.49, H * 0.28), (W * 0.52, 0)]), '#3a3340')]
+    for a, b in ((0.0, 0.10), (0.16, 0.22), (0.27, 0.31)):      # dashes run to the vanishing point
+        p, q = (np.array((W * 0.31, 0)) * (1 - t / 0.375) + np.array((W * 0.505, H * 0.375)) * (t / 0.375) for t in (a, b))
+        shapes.append((Polygon([p - (0.16, 0), p + (0.16, 0), q + (0.07, 0), q - (0.07, 0)]), '#f5d77a'))
+    car = [(0.0, 0.16), (0.02, 0.62), (0.32, 0.72), (0.46, 1.16), (1.54, 1.16), (1.68, 0.72), (1.98, 0.62), (2.0, 0.16)]      # seen from behind
+    cx, cy, k = W * 0.405, H * 0.07, 1.45
+    shapes.append((box(cx + 0.1 * k, cy, cx + 0.42 * k, cy + 0.4 * k).union(box(cx + 1.58 * k, cy, cx + 1.9 * k, cy + 0.4 * k)), '#15151a'))
+    shapes.append((Polygon([(cx + u * k, cy + v * k) for u, v in car]), '#b3261e'))
+    shapes.append((Polygon([(cx + u * k, cy + v * k) for u, v in ((0.44, 0.76), (0.55, 1.08), (1.45, 1.08), (1.56, 0.76))]), '#f0a070'))
+    for u in (0.1, 1.6):
+        shapes.append((box(cx + u * k, cy + 0.42 * k, cx + (u + 0.3) * k, cy + 0.56 * k), '#ffe08a'))
+    shapes += [(box(0, 0, W, H * 0.055), '#101014'), (box(0, H * 0.945, W, H), '#101014')]
+    painted(m, (-W / 2, -0.1), (W / 2, -0.1), z + 0.5, [(q.intersection(frame), c) for q, c in shapes], 0.03)
+    return m
+
+
+def snack_bar():
+    """The drive-in's kitchen and projection booth: a low round-nosed box in cream and blue."""
+    m = Mesh()
+    w, d, h = 13, 6.5, 3.3
+    serve = [(1.0, 4.6, 1.05, 2.5, 'shop'), (5.2, 6.3, 0, 2.2, 'door_glass'), (7.2, 11.6, 1.05, 2.5, 'shop')]
+    shell(m, 'pl_stucco', w, d, -1.5, h, {'n': serve, 's': [(2, 3.1, 0, 2.2, 'door'), (6, 8.6, 1.2, 2.3, 'home_lit')], 'e': [(2, 4.4, 1.1, 2.4, 'home_lit')]}, colour='#f3e6c8', dirt=0.8, depth=0.15)
+    m.box('wo_steel', (0, 0, h), (w + 1.6, d + 3.0, 0.32), colour='#2b3266')
+    m.box('plain', (0, 0, h + 0.1), (w + 1.7, d + 3.1, 0.1), colour='#ffd35c', role=NOCOL, faces='nsew')
+    shell(m, 'pl_stucco', 5, 4, h + 0.3, h + 2.9, {'n': [(0.7, 1.7, h + 1.3, h + 2.1, 'dark'), (3.0, 4.0, h + 1.3, h + 2.1, 'dark')]}, colour='#f3e6c8', depth=0.1)
+    m.box('wo_steel', (0, 0, h + 2.9), (5.6, 4.6, 0.25), colour='#b3433a')
+    core(m, w, d, 0, h)
+    m.box('wo_steel', (0, d / 2 + 0.35, 0.95), (w - 1.6, 0.6, 0.08), colour='#dfe3dc', role=NOCOL)
+    sign(m, 'tonight', (4.6, d / 2 + 1.55), (-4.6, d / 2 + 1.55), h + 0.34, height=1.4)
+    sign(m, 'drivein', (-4.6, -d / 2 - 1.55), (4.6, -d / 2 - 1.55), h + 0.34, height=1.4)
+    for x in (-w / 2 - 0.4, w / 2 + 0.4):
+        for y in (-d / 2 - 1.1, d / 2 + 1.1):
+            bar(m, (x, y, -0.4), (x, y, h), 0.14, '#efe8d8')
+    return m
+
+
+def drive_in(world):
+    """The Stardust Drive-In between Anvil Street and Cactus Row: a place to park up
+    together, day or night. In from Anvil Street, out on the same side."""
+    s = Site(world, 'Dry Flats/Stardust Drive-In')
+    m = Mesh()
+    up = lambda x, y, z=0.0: (x, y, plan.height(x, y) + 0.2 + z)
+    field = Polygon([(577, 214), (700, 214), (700, 262), (672, 284), (604, 284), (577, 262)])
+    dirt(m, field, '#c2bcb0', 5, lift=0.17, cell=8)
+    for x in (590, 688):                                        # drives to the street, over the verge
+        m.poly('wo_concrete', box(x - 4, 209.0, x + 4, 219), lambda u, v: plan.height(u, v) + 0.2, '#8d8a86', cell=5)
+    for k, (y, half) in enumerate(((264, 26), (253, 36), (242, 44), (231, 50))):
+        n = int(half * 2 / 6.2)                                 # low earth humps tilt the cars up to the screen
+        x = np.linspace(638 - half, 638 + half, 9)
+        for a, b in zip(x, x[1:]):
+            if y == 231 and abs((a + b) / 2 - 638) < 16:
+                continue                                        # the snack bar stands here
+            prof = ((y - 2.6, 0.0), (y + 0.8, 0.42), (y + 2.0, 0.42), (y + 3.6, 0.0))
+            for (y0, z0), (y1, z1) in zip(prof, prof[1:]):
+                m.quad('wo_dirt', up(a, y0, z0), up(b, y0, z0), up(b, y1, z1), up(a, y1, z1), (a / 10, y0 / 10, b / 10, y1 / 10), '#a8a093' if z1 >= z0 else '#cdc4b4')
+        for j in range(n + 1):                                  # a speaker post between every two cars
+            q = 638 - half + 2 * half * j / n
+            if y == 231 and abs(q - 638) < 17:
+                continue
+            x_, y_, z = up(q, y + 1.6)
+            m.box('plain', (x_, y_, z), (0.09, 0.09, 1.5), colour='#e9e3d4' if j % 2 else '#7fb5b0', role=NOCOL, faces='nsew')
+            m.box('plain', (x_, y_, z + 1.2), (0.4, 0.18, 0.28), colour='#4c5a66', role=NOCOL)
+    for points in ([(590, 212), (590, 232), (586, 246), (596, 258), (640, 259), (680, 258), (690, 246), (688, 230), (688, 212)], [(590, 230), (600, 236.5), (640, 237.4), (676, 236.5), (688, 230)],
+                   [(588, 246), (604, 247.8), (640, 248.2), (676, 247.8), (689, 246)]):
+        streaks_on(m, points, 0.205, '#5e503e', 0.5, 1.8, 0.9)
+    s.ground('wo_drivein_ground', m)
+    s.put('wo_drivein_screen', screen_tower(), 638, 282.5, 0, foot=(31, 6), colour='#e8e2d0', lift=0.0)
+    s.put('wo_drivein_bar', snack_bar(), 638, 226, 0, z=plan.height(638, 230) + 0.25, foot=(13, 6.5), colour='#d9b45a', light=lamp('#ffd9a0', 1.4, 12, (0, 4.6, 3)))
+    world.footprints.append((field, '#d9cbb0'))
+    m = Mesh()                                                  # marquee on the street, ticket hut, fence, lights
+    x, y, z = up(597.5, 213.6)
+    for e in (-3.6, 3.6):
+        m.box('wo_steel', (x + e, y, z - 0.6), (0.5, 0.5, 8.6), colour='#b3433a', grade=(0.7, 1))
+    m.box('wo_steel', (x, y, z + 3.2), (9.0, 0.6, 3.9), colour='#2b3266', role=NOCOL)
+    for turn in (1, -1):
+        sign(m, 'drivein', (x - 4.3 * turn, y - 0.3 * turn), (x + 4.3 * turn, y - 0.3 * turn), z + 5.2, height=1.6, out=0.06)
+        sign(m, 'tonight', (x - 4.3 * turn, y - 0.3 * turn), (x + 4.3 * turn, y - 0.3 * turn), z + 3.5, height=1.4, out=0.06)
+    star = Polygon([((1.7 if k % 2 == 0 else 0.68) * np.array((math.sin(k * math.pi / 5), math.cos(k * math.pi / 5)))) + (2, 2) for k in range(10)])
+    for turn in (1, -1):
+        painted(m, (x - 2 * turn, y - 0.1 * turn), (x + 2 * turn, y - 0.1 * turn), z + 7.4, [(star, '#ffd35c')], 0.0 + 0.05)
+    for k in range(15):                                         # bulbs round the board
+        for zz in (3.2, 7.02):
+            m.box('plain', (x - 4.4 + k * 8.8 / 14, y, z + zz), (0.14, 0.8, 0.14), colour='#ffe9a8', role=NOCOL)
+    x, y, z = up(584.4, 220)
+    hut = Mesh()
+    shell(hut, 'pl_stucco', 2.4, 2.4, -0.8, 2.6, {'e': [(0.5, 1.9, 1.0, 2.0, 'office_lit')], 's': [(0.6, 1.8, 1.0, 2.0, 'office_lit')]}, colour='#b9d4cc', depth=0.08)
+    hut.box('wo_steel', (0, 0, 2.6), (3.4, 3.4, 0.25), colour='#b3433a', role=NOCOL)
+    core(hut, 2.4, 2.4, -0.5, 2.6)
+    m.add(hut, (x, y, z))
+    r = np.random.default_rng(23)
+    for points in ([(577, 214), (577, 262), (604, 285), (622, 285)], [(654, 285), (672, 285), (700, 262), (700, 214)], [(605, 213.6), (682, 213.6)]):      # board fence
+        for a, b in zip(points, points[1:]):
+            n = max(1, round(math.dist(a, b) / 7))
+            q = np.linspace(a, b, n + 1)
+            for c, e in zip(q, q[1:]):
+                z = min(plan.height(*c), plan.height(*e))
+                tone = ('#8fb5ac', '#dcd3bd', '#7fa39c', '#c9c2ae')[r.integers(4)]
+                k = r.random()
+                for f, g in ((c, e), (e, c)):
+                    m.wall('wo_wood', f, g, z - 0.3, z + 1.7, (k, 0, k + 2.7, 0.78), tone, SOLID if f is c else NOCOL, grade=(0.68, 1))
+    posts = [(626, 238.6), (650, 238.6)]
+    for q in posts:
+        m.tube('wo_wood', [up(*q, -0.5), up(*q, 4.4)], 0.09, 5, '#a98e6e', caps=False)
+    string_lights(m, [up(631.2, 230.8, 3.3), up(626, 238.6, 4.3), up(650, 238.6, 4.3), up(644.8, 230.8, 3.3)], '#ffdf9a')
+    s.ground('wo_drivein_things', m)
+    for k, (x, y) in enumerate(((629, 234.6), (633.6, 236), (642.4, 236), (647, 234.6))):
+        world.place('wo_parasol' if k % 2 else 'wo_picnic_table', (x, y, plan.height(x, y) + 0.2), 25 * k, s.group)
+    for name, x, y, t in (('pickup_grey', 632, 252.6, 180), ('sedan_navy', 644.4, 252.6, 0), ('suv_sand', 619.6, 263.4, 0), ('hatchback_red', 650.6, 263.4, 0), ('wo_car4', 607.4, 252.5, 0),
+                          ('wo_car1', 663, 241.4, 0), ('sedan_silver', 613.4, 241.5, 0), ('wo_dumpster', 647.8, 224, 90), ('wo_crates', 630, 223, 10)):
+        world.prop(name, x, y, plan.height(x, y) + (0.33 if y > 240 else 0.2), t)
+    for x, y, k in ((581, 217, 0), (603, 216.2, 1), (609, 216.4, 2), (676, 216.2, 0), (695, 217, 1), (599, 287, 2), (678, 287, 0)):
+        world.prop(('fan_palm', 'agave', 'agave')[k], x, y, plan.height(x, y) + 0.15, x * 13, 1.0 if k == 0 else 1.4)
+    world.model('wo_footlight', Mesh().box('plain', (0, 0, 0), (1.1, 0.5, 0.4), colour='#3a3f45').box('plain', (0, 0.05, 0.4), (0.9, 0.4, 0.06), colour='#fff2cc', role=NOCOL))
+    for x in (629.5, 638, 646.5):                               # footlights: the picture shows at night
+        world.place('wo_footlight', (x, 279.6, plan.height(x, 279.6) + 0.17), 0, s.group, light=lamp('#ffe0b0', 1.0, 12, (0, 0.8, 5.0)))
+    world.markers['drivein'] = (638, 245, plan.height(638, 245) + 0.3, 0)
+    world.markers['drivein.tickets'] = (588.4, 220, plan.height(588.4, 220) + 0.3, 270)
+
+
+def pipeline(world):
+    """The old water main along Eastline Road: a riveted pipe on saddles that dives
+    into the ridge the freeway tunnel runs through, with gum trees behind it and boards for those driving in."""
+    s = Site(world, 'Port/Water main')
+    x = 926.0
+    for part, (y0, y1) in enumerate(((-628, -346), (-176, 186))):
+        m = Mesh()
+        n = round((y1 - y0) / 19)
+        y = np.linspace(y0, y1, n + 1)
+        z = plan.height(np.full(n + 1, x), y) + 1.75
+        tone = '#7f9f98' if part else '#a99284'
+        down = [(x, y0 - 3, z[0] - 1.2), (x, y0 - 3.2, z[0] - 4)], [(x, y1 + 3, z[-1] - 1.2), (x, y1 + 3.2, z[-1] - 4)]
+        m.tube('wo_steel', [*down[0][::-1], *zip(np.full(n + 1, x), y, z), *down[1]], 0.95, 9, tone, SOLID, caps=False)
+        for k in range(n + 1):
+            m.box('wo_concrete', (x, y[k], z[k] - 2.6), (2.3, 0.7, 2.0), colour='#cfc8ba', faces='nsewt', grade=(0.6, 1))
+            if k % 2:
+                m.tube('wo_steel', [(x, y[k] - 0.12, z[k]), (x, y[k] + 0.12, z[k])], 1.08, 9, '#5f6f6c')
+        c, zc = y[n // 2] + 7, z[n // 2]
+        for a in range(8):                                      # a valve wheel on top
+            p, q = (np.array((x + 0.55 * math.cos(t), c + 0.55 * math.sin(t), zc + 1.75)) for t in (a * math.pi / 4, (a + 1) * math.pi / 4))
+            bar(m, p, q, 0.09, '#b3433a')
+        bar(m, (x, c, zc + 0.8), (x, c, zc + 1.75), 0.14, '#b3433a')
+        s.ground(f'wo_water_main_{part + 1}', m)
+        for k in range(int((y1 - y0) // 31)):
+            v = y0 + 12 + k * 31 + (k * 7 % 5) * 2
+            world.prop('gum_tree', 934 + (k * 5 % 4) * 2.2, v, plan.height(934, v), k * 77, 0.85 + 0.08 * (k % 4))
+        weeds(world, [(923.6, y0), (923.6, y1)], 7, 240 + part, lift=0.0)
+    for k, (key, y, tone) in enumerate((('drivein', -470, '#2b3266'), ('diner', 40, '#a98a68'))):
+        s.put(f'wo_eastline_board_{k}', pylon(key, tone, 11, 5.0), 936, y, 8, lift=0)
 
 
 def scrapyard(world):
@@ -4042,9 +4430,9 @@ def airstrip(world):
         return tuple(np.array((x0, y0)) + rot2(turn) @ (u, v))
     lot = plan.lot_polygon('airstrip')
     m = Mesh()
-    dirt(m, lot.buffer(8), '#ead7ba', 12, lift=0.17)
+    dirt(m, lot.buffer(8), '#ead7ba', 12, lift=0.17, cell=8)
     strip_ = affinity.translate(affinity.rotate(box(-184, -18, 184, 4), turn, origin=(0, 0)), x0, y0)
-    dirt(m, strip_, '#c9b498', 3, lift=0.20)
+    dirt(m, strip_, '#c9b498', 3, lift=0.20, cell=8)
     z = plan.height(x0, y0) + 0.235
     for u in np.arange(-150, 151, 25):                          # faded dashes, number bars at the ends
         q = [at(u - 5, -7.4), at(u + 5, -7.4), at(u + 5, -6.7), at(u - 5, -6.7)]
@@ -4100,7 +4488,7 @@ def power_line(world, points, every=34.0):
         now = [(*(np.array((c.x, c.y)) + side * v), z + 8.45) for v in (-1.2, -0.5, 0.5, 1.2)]
         if before:
             for u, v in zip(before, now):
-                f = np.linspace(0, 1, 6)[:, None]
+                f = np.linspace(0, 1, 5)[:, None]
                 w = np.array(u) * (1 - f) + np.array(v) * f
                 w[:, 2] -= 0.9 * np.sin(f[:, 0] * math.pi)
                 m.tube('plain', w, 0.022, 3, '#26282a', caps=False)
@@ -4194,7 +4582,7 @@ def last_gas():
     return m
 
 
-def wire_fence(m, points, high=1.25, every=5.0, seed=1):
+def wire_fence(m, points, high=1.25, every=7.0, seed=1):
     """Posts and two wires along a country road; here and there one leans."""
     r = np.random.default_rng(seed)
     line = LineString(points)
@@ -4204,7 +4592,7 @@ def wire_fence(m, points, high=1.25, every=5.0, seed=1):
         p = line.interpolate(k / n, normalized=True)
         z, dx, dy = plan.height(p.x, p.y), *(r.normal(0, 0.10, 2) if r.random() > 0.12 else r.normal(0, 0.45, 2))
         top.append((np.array((p.x, p.y, z)), np.array((p.x + dx, p.y + dy, z + high))))
-        m.tube('wo_wood', [(p.x, p.y, z - 0.3), top[-1][1]], 0.065, 4, '#a08a72', NOCOL, caps=False)
+        m.tube('wo_wood', [(p.x, p.y, z - 0.3), top[-1][1]], 0.075, 3, '#a08a72', NOCOL, caps=False)
     for (a, b), (c, e) in zip(top, top[1:]):
         for t in (0.5, 0.92):
             m.tube('plain', [a + (b - a) * t, c + (e - c) * t], 0.014, 3, '#8a8278', NOCOL, caps=False)
@@ -4267,13 +4655,13 @@ def roadside(world):
     m = Mesh()
     lines = [verge('Dust Road', a, b, out) for a, b, out in ((0.03, 0.22, 7.5), (0.26, 0.36, 8), (0.44, 0.52, -7), (0.56, 0.78, 8), (0.82, 0.97, 8), (0.05, 0.13, -7.5))]
     lines += [verge('Trailer Track', a, b, out) for a, b, out in ((0.12, 0.42, -7), (0.5, 0.72, 7))] + [verge('Airfield Track', 0.2, 0.75, -7)]
-    for k, points in enumerate(lines + [[(600, 226), (700, 226), (704, 274)]]):
-        wire_fence(m, points, seed=k)
+    drive = box(733, 284, 751, 312)                             # the way in to Cactus Row
+    for k, points in enumerate(lines):
+        for piece in shapely.get_parts(LineString(points).difference(drive)):
+            wire_fence(m, piece.coords, seed=k)
     s.ground('wo_wire_fences', m)
     s.put('wo_dust_billboard', pylon('brewery', '#a98a68', 11, 3.4), 566, 405, 40, lift=0)
     s.put('wo_dust_billboard2', pylon('storage', '#a98a68', 11, 3.4), 908, 306, 285, lift=0)
-    put([('wreck_van', 640, 243, 40), ('wreck_burnt', 664, 252, 110), ('tyres', 646, 246, 0), ('cable_drum', 668, 246, 30), ('open_brown', 690, 236, 10), ('skip_yellow', 652, 236, 80),
-         ('crates', 684, 241, 0), ('drum_rust', 656, 246, 0), ('wreck_saloon', 678, 256, 5), ('tote', 684, 233, 0)])
     # the water tower's foot: pump house, trough, a mesh fence with a hole in it
     s = Site(world, 'Dry Flats/Old farm')
     m = Mesh()
@@ -4315,7 +4703,7 @@ def roadside(world):
         p = at(u, v)
         world.prop('wo_' + name, *p, plan.height(*p) + 0.17, t)
     # junk and small gardens between the homes on Cactus Row
-    put([('van', 675, 346, 5), ('tote', 698, 362, 0), ('cable_drum', 734, 327, 50), ('timber', 803, 356, 85), ('wreck_saloon', 812, 367, 30), ('skip_yellow', 815, 336, 80),
+    put([('van', 805.5, 336.5, 92), ('tote', 698, 362, 0), ('cable_drum', 734, 327, 50), ('timber', 803, 356, 85), ('wreck_saloon', 812, 367, 30), ('skip_yellow', 815, 336, 80),
          ('cactus0', 673, 352.5, 0), ('cactus1', 760, 366, 0), ('cactus2', 796, 366, 0), ('dead_tree', 716, 372, 0), ('dead_tree', 803, 326, 0), ('tyres', 687, 340.8, 0), ('crates', 779, 340.6, 0)])
 
 
@@ -4329,6 +4717,7 @@ def night(world):
 
 def flats(world):
     trailer_park(world)
+    drive_in(world)
     scrapyard(world)
     airstrip(world)
     power_line(world, [(536, 334), (584, 383), (606, 397), (680, 418), (694, 420), (740, 414), (800, 391), (846, 338), (874, 304), (888, 262), (890, 222)])
@@ -4371,7 +4760,7 @@ def flats(world):
     # open country: scrub, rocks and the odd wreck, off roads and lots
     wild = plan.DISTRICTS['Dry Flats'].union(box(530, 222, 712, 300)).intersection(box(531, 222, 940, 690))
     keep = shapely.union_all([plan.taken(), box(708, 212, 862, 284), lot, Point(610, 478).buffer(11), Point(640, 492).buffer(12), box(858, 354, 879, 376),
-                              box(530, 238, 570, 299), box(721, 424, 757, 457)])
+                              box(530, 238, 570, 299), DRIVE_IN.buffer(1), box(721, 424, 757, 457)])
     scatter(world, ['wo_scrub0', 'wo_scrub1', 'wo_scrub1', 'wo_weeds0', 'wo_weeds1'], wild, 1050, 91, keep, lift=0.0, scale=(0.7, 1.6))
     scatter(world, ['wo_rock0', 'wo_rock1', 'wo_rock2'], wild, 120, 92, keep.buffer(2), lift=-0.1, scale=(0.4, 2.2))
     scatter(world, ['wo_cactus0', 'wo_cactus1', 'wo_cactus2'], wild, 130, 94, keep.buffer(2), lift=0.0, scale=(0.7, 1.25))
@@ -4389,8 +4778,9 @@ def build(world):
     overgrowth(world)
     flats(world)
     roadside(world)
+    pipeline(world)
     night(world)
     world.cameras.update({
         'port_lane': ('620 -659 =4.9 760 -659 =7', 18), 'port_quay': ('585 -690 =5.1 700 -692 =9', 16), 'port_gate': ('714 -600 =5.2 714 -660 =8', 9),
         'port_air': ('650 -340 +80 670 -480 +4', 9), 'forge_street': ('655 30 +1.7 600 130 +8', 16), 'third_street': ('655 -66 +1.7 590 -80 +4', 10),
-        'motel': ('540 245 +1.7 554 275 +2', 18), 'cactus_row': ('690 346.5 +1.7 740 348 +2', 9), 'dry_well': ('640 390 +1.7 634 366 +3', 19)})
+        'drive_in': ('622 226 +2.2 640 282 +7', 18), 'motel': ('540 245 +1.7 554 275 +2', 18), 'cactus_row': ('690 346.5 +1.7 740 348 +2', 9), 'dry_well': ('640 390 +1.7 634 366 +3', 19)})

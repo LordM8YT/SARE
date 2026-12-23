@@ -513,7 +513,8 @@ def facade(m, a, b, z0, z1, rows=(), colour='#ffffff', mat='sh_plaster', inset=0
     """A wall from a to b (seen with a on the left) with recessed openings.
 
     rows: (bottom, top, [(centre along the wall, width, pane name), ...]), low to
-    high. The wall below `base` + 0.9 m darkens towards the ground."""
+    high. The wall below `base` + 0.9 m darkens towards the ground. inset 0:
+    windows flush with the wall, for backs."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     length = float(np.linalg.norm(b - a))
     d = (b - a) / length
@@ -542,7 +543,7 @@ def facade(m, a, b, z0, z1, rows=(), colour='#ffffff', mat='sh_plaster', inset=0
             l, r = centre - width / 2, centre + width / 2
             piece(u, l, low, high)
             for p, q, dark in (((l, low), (l, high), 0.62), ((r, high), (r, low), 0.80), ((l, high), (r, high), 0.50),
-                               ((r, low), (l, low), 0.92)):
+                               ((r, low), (l, low), 0.92)) if inset else ():
                 m.quad(mat, at(*p), at(*p, inset), at(*q, inset), at(*q), (0, 0, inset / sx, 1), tint * dark, NOCOL)
             repeat = max(1, round(width / 3.4)) if name in ('surfshop', 'boutique', 'cafe', 'bar') else 1
             for k in range(repeat):
@@ -569,7 +570,7 @@ def shell(m, x0, y0, x1, y1, z0, z1, front=(), back=(), left=(), right=(), colou
     """Four walls with openings and one collision box."""
     facade(m, (x0, y0), (x1, y0), z0, z1, front, colour, mat, base=base)
     facade(m, (x1, y0), (x1, y1), z0, z1, right, colour, mat, 0.1, base)
-    facade(m, (x1, y1), (x0, y1), z0, z1, back, colour, mat, 0.1, base)
+    facade(m, (x1, y1), (x0, y1), z0, z1, back, colour, mat, 0, base)
     facade(m, (x0, y1), (x0, y0), z0, z1, left, colour, mat, 0.1, base)
     solid(m, x0, y0, x1, y1, z0, z1)
 
@@ -928,6 +929,27 @@ def paint(m, r, w, d, h):
     x = side * (w / 2 + .03)
     ends = ((x, .6), (x, .6 + size)) if side > 0 else ((x, .6 + size), (x, .6))
     m.wall('sh_murals', *ends, .4, .4 + size, mural(name), '#e9e4da', NOCOL, (.85, 1))
+
+
+def corner_side(m, s, w, d, floors, k):
+    """The side of a corner building, which looks at a street too: a shop window
+    with an awning below and a painting above. s: 1 right, -1 left."""
+    g = Mesh()                                              # facing -y, the wall at y = 0
+    span = min(d - 2.4, 9.0)
+    slab(g, -span / 2 - .12, -.08, span / 2 + .12, 0, .5, .62, '#f5efe0', 'plain', 'sewt')
+    slab(g, -span / 2 - .12, -.08, span / 2 + .12, 0, 2.8, 2.94, '#f5efe0', 'plain', 'sewtb')
+    count = 3
+    for j in range(count):
+        a, b = (-span / 2 + span * q / count for q in (j, j + 1))
+        g.wall('sh_panes', (a, -.05), (b, -.05), .62, 2.8, pane(('cafe', 'boutique', 'bar')[k % 3]), '#f4f2ee', NOCOL)
+        for x in (a, b) if j == 0 else (b,):
+            slab(g, x - .07, -.1, x + .07, 0, .5, 2.8, '#f5efe0', 'plain', 'sew')
+    awning(g, -span / 2 - .1, span / 2 + .1, 0, 3.4, 1.3, k % 6, .5)
+    tall = min((floors - 1) * FLOOR - .3, d - 2)
+    if tall > 2.5:
+        slab(g, -tall / 2 - .12, -.07, tall / 2 + .12, 0, 3.98, 4.18 + tall, '#f5efe0', 'plain', 'sewt')
+        g.wall('sh_murals', (-tall / 2, -.09), (tall / 2, -.09), 4.08, 4.08 + tall, mural(MURALS[k % 4]), '#efe9dd', NOCOL, (.9, 1))
+    m.add(g, (s * w / 2, d / 2, 0), 90 * s)
 
 
 def door(m, x, y, z, w, name, trim, h=2.2, back=False):
@@ -3456,6 +3478,111 @@ def quay_shop(r, k):
     return m
 
 
+def quay_face(top):
+    """What hangs on the basin's bare walls, in world metres: weed at the water
+    line, timber walings, tyres, drains with their stains, and the long
+    painting that the boats look at. top: the quay's height."""
+    m = Mesh()
+    x0, y0, x1, y1 = plan.MARINA
+    for a, b in (((x0, y0), (x0, y1)), ((x0, y1), (x1, y1)), ((x1, y1), (x1, y0))):
+        a, b = np.array(a, float), np.array(b, float)
+        length = np.linalg.norm(b - a)
+        t = (b - a) / length
+        out = np.array([t[1], -t[0]])
+
+        def face(u0, u1, z0, z1, off, mat, uv, colour, role=NOCOL, grade=None):
+            p, q = a + t * u0 + out * off, a + t * u1 + out * off
+            m.wall(mat, p, q, z0, z1, uv, colour, role, grade)
+        # weed: a ragged dark band that fades into the concrete
+        n = int(length / 2.2)
+        rag = .75 + .75 * plan.fbm(np.arange(n + 1) * 2.2 + a[0], np.zeros(n + 1) + a[1], 5, 3, 2)
+        for k in range(n):
+            p, q = (a + t * length * j / n + out * .035 for j in (k, k + 1))
+            dark, pale = rgb('#3d4a30'), rgb('#86836a')
+            m.tris('sh_concrete', [(*p, -.6), (*q, -.6), (*q, rag[k + 1]), (*p, -.6), (*q, rag[k + 1]), (*p, rag[k])],
+                   [(k, .4), (k + 1, .4), (k + 1, 0), (k, .4), (k + 1, 0), (k, 0)], [dark, dark, pale, dark, pale, pale], NOCOL)
+        for z in (1.75, top - .95):                         # walings, in lengths between the fenders
+            for u in np.arange(9, length - 5, 14):
+                u0, u1 = u + .5, min(u + 13.5, length - .4)
+                c = a + t * (u0 + u1) / 2 + out * .09
+                m.box('sh_boards', (*c, z), (u1 - u0, .18, .26), math.degrees(math.atan2(t[1], t[0])), '#8a6f52', NOCOL, faces='sewtb')
+        for k, u in enumerate(np.arange(12.5, length - 6, 7)):      # tyres on ropes
+            if k % 2:
+                continue
+            c, z, ring = a + t * u, 1.35, []
+            for j in range(9):
+                q = j * math.tau / 8
+                ring.append([(*(c + t * r * math.cos(q) + out * o), z + r * math.sin(q)) for r, o in ((.5, .04), (.5, .3), (.24, .3), (.24, .06))])
+            for p, q in zip(ring, ring[1:]):
+                for i, dark in enumerate(('#1d1e20', '#35363a', '#101113')):
+                    m.quad('plain', p[i], q[i], q[i + 1], p[i + 1], colour=dark, role=NOCOL)
+            face(u - .02, u + .02, 1.8, top, .2, 'plain', None, '#c9b48c')
+        for u in np.arange(23, length - 8, 35):             # drains
+            z = top - 1.5
+            face(u - .5, u + .5, .5, z, .03, 'sh_concrete', None, '#6d5a44', grade=(1.5, .75))
+            p = a + t * u
+            m.tube('plain', [(*(p - out * .1), z + .1), (*(p + out * .35), z + .1)], .24, 7, '#6b6f6c')
+            face(u - .17, u + .17, z - .08, z + .28, .36, 'plain', None, '#1c1d1e')
+    # the painting on the north wall: waves that run on, with pictures between them
+    x, low, high = 59.5, .95, top - .45
+    tall = high - low
+    left, bottom, right, _ = mural('sunset')
+    waves = bottom + .235
+    for k, name in enumerate(('waves', 'pelican', 'waves', 'sunset', 'waves', 'letters', 'waves')):
+        wide = tall * 2.1 if name == 'waves' else tall
+        uv = mural(name) if name != 'waves' else (left, bottom, right, waves) if k % 4 else (right, bottom, left, waves)
+        m.wall('sh_murals', (x, y1 - .05), (x + wide, y1 - .05), low, high, uv, role=NOCOL, grade=(.8, 1))
+        x += wide
+    for z in (low - .08, high):
+        slab(m, 59.4, y1 - .1, x + .1, y1, z, z + .1, '#f4efe2', 'plain', 'sewtb')
+    return m
+
+
+FLOATS = [('#d97a5b', '#f6efdf', '#5d8a93'), ('#4f8f96', '#f6efdf', '#c06a4c'), ('#ecc46a', '#fbf7ec', '#6f8a92'), ('#c9d8c6', '#d8664d', '#8a5a4a')]
+
+
+def floating_home(k):
+    """A house on a barge, 9.4 x 6 m. Its porch and door face -x, where the
+    jetty is; two floors or one with a roof terrace. z 0 is the water."""
+    m = Mesh()
+    wall, trim, roof = FLOATS[k % 4]
+    x0, x1, half, deck_z = -4.7, 4.7, 3.0, JETTY + .05
+    slab(m, x0, -half, x1, half, -.5, deck_z - .12, '#6b6257', 'sh_concrete', 'nsew', grade=(.5, 1))
+    slab(m, x0, -half, x1, half, deck_z - .12, deck_z, '#cdb08a', 'sh_boards', 'nsewt')
+    solid(m, x0, -half, x1, half, -.6, deck_z)
+    a, b, w, h = -2.9, 4.1, 2.3, deck_z + 2.8               # the ground floor
+    g = Mesh()                                              # built with its front to -y, then turned
+    side = [(deck_z + .8, deck_z + 2.1, [(1.7, 1.5, 'slider'), (5.0, 1.5, 'sash')])]
+    shell(g, -w, a, w, b, deck_z, h, [(deck_z + .8, deck_z + 2.1, [(3.35, 1.3, 'lit')])], [(deck_z + .8, deck_z + 2.1, [(2.3, 2.6, 'slider')])],
+          side, side, wall, 'sh_boards', deck_z - 1)
+    door(g, -.9, a, deck_z, 1.0, 'door', trim, 2.1)
+    slab(g, -w - .15, a - 1.5, w + .15, a, h - .16, h, trim, 'sh_boards', 'nsewtb')              # porch roof on two posts
+    for x in (-w, w):
+        slab(g, x - .06, a - 1.4, x + .06, a - 1.28, deck_z, h - .16, trim, 'plain', 'nsew')
+    if k % 2:                                               # a cabin upstairs behind a balcony
+        up = [(h + .8, h + 1.9, [(2.0, 1.2, 'sash')])]
+        shell(g, -w, a + 2.2, w, b, h, h + 2.4, [(h + .1, h + 2.1, [(w, 2.4, 'french')])], up, up, up, trim if k == 1 else wall, 'sh_boards', deck_z - 1)
+        pitched_roof(g, -w, a + 2.2, w, b, h + 2.4, 1.3, .4, roof, k == 1, wall)
+        slab(g, -w, a, w, a + 2.2, h, h + .06, '#cdb08a', 'sh_boards', 't')
+        railing(g, [(-w, a + 2.2), (-w, a - 1.4), (w, a - 1.4), (w, a + 2.2)], h, 'rail', trim, .9)
+    else:                                                   # a sun deck with a hut and a cloth
+        slab(g, -w - .1, a, w + .1, b + .1, h, h + .12, '#cdb08a', 'sh_boards', 'nsewt')
+        railing(g, [(-w, b), (-w, a - 1.4), (w, a - 1.4), (w, b), (-w, b)], h + .1, 'rail', trim, .9)
+        for x in (-1.6, 1.6):
+            for y in (a + 1.0, a + 4.4):
+                slab(g, x - .04, y - .04, x + .04, y + .04, h, h + 2.3, trim, 'plain', 'nsew')
+        g.quad('sh_cloth', (-1.8, a + .8, h + 2.2), (1.8, a + .8, h + 2.2), (1.8, a + 4.6, h + 2.45), (-1.8, a + 4.6, h + 2.45), (.01, .02, .12, .3), role=NOCOL)
+        slab(g, -1.0, a + 2.0, 1.0, a + 2.8, h + .1, h + .5, '#f1e2c2', 'plain')
+    m.add(g, turn=-90)
+    for y in (-half + .35, half - .35):                     # flower boxes along both sides
+        slab(m, -1.5, y - .22, 2.8, y + .22, deck_z, deck_z + .4, roof, 'sh_boards')
+        slab(m, -1.4, y - .18, 2.7, y + .18, deck_z + .3, deck_z + .75, '#b9cf86', 'sh_leaf')
+    for x in (-3.4, 0, 3.4):                                # tyres along the hull
+        for y, e in ((-half - .02, 1), (half + .02, -1)):
+            m.wall('plain', (x - .3 * e, y - .08 * e), (x + .3 * e, y - .08 * e), -.1, .5, colour='#222326', role=NOCOL)
+    return m
+
+
 def build_marina(town):
     world = town.world
     r = np.random.default_rng(501)
@@ -3490,15 +3617,23 @@ def build_marina(town):
                     continue
                 y = top - 6 - f * 11 - 5.5 + r.uniform(-1.4, 1.4)
                 boat(name, jx + s * 7.6, y, (0 if s > 0 else 180) + r.uniform(-2, 2) + (180 if r.random() < .3 else 0))
-    # a third, short jetty in the lee of the yard, reached along a walkway
+    # a third jetty in the lee of the yard, reached along a walkway: small boats, then the floating homes
     top = y1 - 5.5
-    town.put('jetty', jetty(40), 156, top, 0, 'Marina', z=0)
+    town.put('jetty', jetty(62), 156, top, 0, 'Marina', z=0)
     walkway = Mesh()
     pontoon(walkway, 119.4, top - 1.9, 154.6, top - .1)
     town.put('jetty_walkway', walkway, 0, 0, 0, 'Marina', z=0)
     for f, (left, right) in enumerate((('runabout', 'sail'), ('cruiser', 'fisher'), ('sail', 'cruiser'))):
         for side, name in ((-1, left), (1, right)):
             boat(name, 156 + side * 7.6, top - 11.5 - f * 11 + r.uniform(-1, 1), (0 if side > 0 else 180) + r.uniform(-2, 2))
+    for k in range(4):
+        side, y = (-1, 1)[k % 2], top - 6 - (3 + k // 2) * 11 - 5.5
+        hx = 156 + side * 6.35
+        town.put('floating_home', floating_home(k), hx, y, 0 if side > 0 else 180, 'Marina', rect(hx, y, 0, 9.4, 3, -3), FLOATS[k][0], z=0,
+                 light=world.light('#ffd49a', .8, 9, (-4.2, 0, 2.9)))
+        world.markers[f'home.float_{k + 1}'] = (156 + side * 2.3, y, JETTY + .05, 270.0 if side < 0 else 90.0)
+        world.prop('sh_table1', hx - side * 4.0, y + side * 1.7, JETTY + .05, k * 40, .8)
+    town.put('quay_face', quay_face(quay), 0, 0, 0, 'Marina', z=0)
     town.put('boathouse', boathouse(), 20, -573.2, 0, 'Marina', box(11.5, -584, 28.5, -562), '#b5523f', z=0, light=world.light('#ffd9a0', 3, 12, (0, -12, 8)))
     boat('runabout', 17.2, -579, 90), boat('runabout', 23, -578, 90)
     for k, x in enumerate((64, 112, 170)):
@@ -3533,7 +3668,126 @@ def build_marina(town):
             world.prop('sh_lamp', x0 - 1.4, y, land(x0 - 1.4, y), 90)
     world.markers['marina.office'] = (-24.5 + 7, -580, land(-18, -580), 270.0)
     world.markers['marina.jetty'] = (52, y1 - 30, JETTY, 180.0)
+    world.cameras['floating_homes'] = ('156 -598 =2.4 156 -625 =2', 16)
     world.markers['marina.yard'] = (192, -606, base, 90.0)
+
+
+# --- Gull Point ----------------------------------------------------------------------------
+
+def surf_van(k):
+    """A round-nosed camper with a pop-up roof, its nose to +x and the awning side to -y."""
+    m = Mesh()
+    body, band = [('#e98a4e', '#f7f1e3'), ('#5fb0ad', '#f7f1e3'), ('#f0c659', '#b5523f'), ('#a9cede', '#f7f1e3')][k % 4]
+    side = [(-2.3, .45), (2.1, .45), (2.4, 1.1), (1.95, 1.95), (-2.15, 1.95), (-2.35, 1.2)]
+    glass = [(-1.95, -.75), (-.6, .55), (.72, 1.7)]
+    for e in (-1, 1):
+        flat = np.array([(x, e * .95 * (1 if z < 1.5 else .92), z) for x, z in side])
+        for i in range(1, 5):
+            tri = flat[[0, i, i + 1]] if e < 0 else flat[[0, i + 1, i]]
+            m.tris('plain', tri, np.zeros((3, 2)), band, NOCOL)
+        a, b = (((-2.3, -.97), (2.36, -.97)), ((2.36, .97), (-2.3, .97)))[e > 0]
+        m.wall('plain', a, b, .45, 1.12, colour=body, role=NOCOL, grade=(.7, 1))
+        for u0, u1 in glass:
+            a, b = ((u0, -.95), (u1, -.95)) if e < 0 else ((u1, .95), (u0, .95))
+            m.wall('plain', a, b, 1.22, 1.78, colour='#263a46', role=NOCOL)
+        for x in (-1.5, 1.5):
+            m.tube('plain', [(x, e * .78, .36), (x, e * 1.0, .36)], .36, 9, '#222427')
+            m.tube('plain', [(x, e * 1.0, .36), (x, e * 1.02, .36)], .2, 7, '#e6e6e0')
+    for (xa, za), (xb, zb) in zip(side[1:], side[2:] + side[:1]):
+        ka, kb = (.95 if z < 1.5 else .874 for z in (za, zb))
+        m.quad('plain', (xa, -ka, za), (xa, ka, za), (xb, kb, zb), (xb, -kb, zb), colour=body if za < 1.15 and xa > 0 else band, role=NOCOL)
+    m.quad('plain', (2.36, -.78, 1.24), (2.36, .78, 1.24), (2.05, .72, 1.86), (2.05, -.72, 1.86), colour='#263a46', role=NOCOL)
+    for y in (-.68, .68):
+        slab(m, 2.2, y - .13, 2.36, y + .13, .72, .98, '#fff3cf', 'plain', 'new')
+    m.quad('sh_cloth', (-1.8, -.7, 1.96), (1.3, -.7, 1.96), (1.3, -.7, 2.2), (-1.8, -.7, 2.75), (.01, .02, .3, .3), role=NOCOL)
+    m.quad('sh_cloth', (1.3, .7, 1.96), (-1.8, .7, 1.96), (-1.8, .7, 2.75), (1.3, .7, 2.2), (.01, .02, .3, .3), role=NOCOL)
+    m.quad('plain', (-1.8, .7, 1.96), (-1.8, -.7, 1.96), (-1.8, -.7, 2.75), (-1.8, .7, 2.75), colour='#d8cbb0', role=NOCOL)
+    m.quad('plain', (-1.9, -.78, 2.76), (1.4, -.78, 2.2), (1.4, .78, 2.2), (-1.9, .78, 2.76), colour=band, role=NOCOL)
+    if k % 2 == 0:                                          # an awning on two poles, a rug below it
+        m.quad('sh_cloth', (-1.7, -3.2, 2.0), (1.1, -3.2, 2.0), (1.1, -.9, 2.2), (-1.7, -.9, 2.2), (k / 8 + .01, .02, k / 8 + .115, .5), role=NOCOL)
+        m.quad('plain', (-1.7, -.9, 2.18), (1.1, -.9, 2.18), (1.1, -3.2, 1.98), (-1.7, -3.2, 1.98), colour='#9a8c74', role=NOCOL)
+        for x in (-1.65, 1.05):
+            slab(m, x - .025, -3.2, x + .025, -3.15, 0, 2.0, '#e6e0d0', 'plain', 'nsew')
+        m.quad('sh_cloth', (-1.5, -3.0, .03), (.9, -3.0, .03), (.9, -1.2, .03), (-1.5, -1.2, .03), (.51, .02, .615, .6), role=NOCOL)
+    solid(m, -2.3, -.95, 2.35, .95, 0, 2.0)
+    return m
+
+
+def build_gull_point(town):
+    """A gravel terrace on the bluff north of the beach, level with Ocean Drive:
+    vans, picnic tables, a fire and the whole bay under a string of lamps."""
+    world, group = town.world, 'Gull Point'
+    x0, x1, y0, y1 = -816.0, -789.0, 312.0, 382.0         # open to the road north of the promenade's wall
+    ox, oy = -800.0, 346.0
+    base = land(-789, oy)
+    ys = np.arange(y0, y1 + 1, 7)
+    level = plan.height(np.full(len(ys), -789.0), ys) + KERB - base
+
+    def z(x, y):
+        return np.interp(np.asarray(y) + oy, ys, level)
+    m = Mesh()
+    a, b, c, d = x0 - ox, x1 - ox, y0 - oy, y1 - oy
+    line = COAST.buffer(10.4)                               # up to the pavement's outer edge
+    pad = shapely.affinity.translate(box(x0, y0, -770, y1).difference(line), -ox, -oy)
+    pad = max(shapely.get_parts(pad), key=lambda g: g.area if g.bounds[0] < b else 0)
+
+    def ruts(x, y):                                         # wheels keep one lane bare, its sides stay darker
+        lane = np.exp(-((x - 1.5) / 2.6) ** 2)
+        return (.62 + .5 * plan.fbm(x, y, 9, 4, 3)) * (1 + .22 * lane)
+    m.poly('sh_concrete', pad, z, '#cdb893', cell=3.5, tint=ruts)
+    for ya, yb in zip(ys - oy, ys[1:] - oy):                # the wall that holds it, on the sea side
+        q = [(a, yb), (a, ya)]
+        m.quad('sh_concrete', (*q[0], float(z(0, yb)) - 9), (*q[1], float(z(0, ya)) - 9), (*q[1], float(z(0, ya))), (*q[0], float(z(0, yb))), colour='#a89a84', grade=(.55, 1))
+        for h in (.45, .95):                                # a ranch rail along the edge
+            m.quad('sh_boards', (a + .3, yb, float(z(0, yb)) + h), (a + .3, ya, float(z(0, ya)) + h), (a + .3, ya, float(z(0, ya)) + h + .14), (a + .3, yb, float(z(0, yb)) + h + .14), colour='#b8966e', role=NOCOL)
+            m.quad('sh_boards', (a + .24, ya, float(z(0, ya)) + h), (a + .24 + .12, yb, float(z(0, yb)) + h), (a + .36, yb, float(z(0, yb)) + h + .14), (a + .36, ya, float(z(0, ya)) + h + .14), colour='#c9a67c', role=NOCOL)
+        slab(m, a + .22, ya - .1, a + .42, ya + .1, float(z(0, ya)) - .3, float(z(0, ya)) + 1.2, '#a5855f', 'sh_boards')
+        solid(m, a + .2, ya, a + .4, yb, min(z(0, ya), z(0, yb)), max(z(0, ya), z(0, yb)) + 1.1)
+    for y, e in ((c, 0), (d, 1)):                           # end walls
+        ends = [(a, y), (b + 4, y)][::-1 if e else 1]
+        m.wall('sh_concrete', *ends, float(z(0, y)) - 9, float(z(0, y)), colour='#a89a84', grade=(.55, 1))
+        slab(m, a + .2, y - .12 + .3 * (.5 - e), b, y + .12 + .3 * (.5 - e), float(z(0, y)) - .1, float(z(0, y)) + .55, '#b8966e', 'sh_boards')
+    # lamps on a wire down the middle
+    posts = [(-4.0 + 5 * (k % 2), y) for k, y in enumerate(np.linspace(c + 9, d - 9, 5))]
+    for x, y in posts:
+        h = float(z(0, y))
+        m.tube('sh_boards', [(x, y, h - .3), (x, y, h + 4.4)], (.1, .07), 5, '#8a6f52')
+        solid(m, x - .1, y - .1, x + .1, y + .1, h, h + 3)
+    for (xa, ya), (xb, yb) in zip(posts, posts[1:]):
+        ha, hb = float(z(0, ya)) + 4.3, float(z(0, yb)) + 4.3
+        wire = [(xa + (xb - xa) * t, ya + (yb - ya) * t, ha + (hb - ha) * t - 3.0 * t * (1 - t)) for t in np.linspace(0, 1, 7)]
+        for p, q in zip(wire, wire[1:]):
+            m.quad('plain', p, q, (*q[:2], q[2] + .03), (*p[:2], p[2] + .03), colour='#2b2b2b', role=NOCOL)
+            m.quad('plain', (*q[:2], q[2] + .03), (*p[:2], p[2] + .03), p, q, colour='#2b2b2b', role=NOCOL)
+            m.box('plain', (*q[:2], q[2] - .16), (.13, .13, .17), 45, '#ffe9b0', NOCOL, faces='nsewb')
+    # the board at the way in
+    h, entry = float(z(0, d - 10)), d - 10
+    for y in (entry - 2.5, entry + 2.5):
+        slab(m, b - 1.6, y - .12, b - 1.36, y + .12, h - .5, h + 3.4, '#8a6f52', 'sh_boards')
+    for turn, x in ((90, b - 1.34), (-90, b - 1.62)):
+        g = Mesh()
+        g.wall('sh_murals', (-2.4, 0), (2.4, 0), 1.5, 3.3, (.504, .004 + .492 * .18, .996, .004 + .492 * .55), role=NOCOL)
+        m.add(g, (x, entry, h), turn)
+    town.put('gull_point', m, ox, oy, 0, group, z=base, light=world.light('#ffd9a0', 1, 12, (-2, 0, 4)))
+    world.footprints.append((box(x0, y0, x1, y1), '#d9cba8'))
+
+    def at(x, y):
+        return x + ox, y + oy, base + float(z(0, y))
+    for k, (y, turn) in enumerate(((c + 15, 172), (c + 23, 184), (c + 38, 177), (c + 56, 190))):
+        world.model(f'sh_van_{k + 1}', faded(surf_van(k)))
+        world.place(f'sh_van_{k + 1}', at(a + 4.2, y), turn, f'{GROUP}/{group}', light=world.light('#ffcf95', 1, 7, (0, -2, 1.9)) if k == 2 else None)
+    for name, x, y, turn in (('sh_picnic', -3, c + 13, 10), ('sh_picnic', -2, c + 45, 80), ('sh_fire', -7, c + 31, 0), ('sh_boards', a + 3, c + 29.5, 90), ('sh_boards', a + 2.6, d - 7, 80),
+                             ('sh_lounger', a + 2.6, c + 47, 90), ('sh_lounger', a + 2.6, c + 49, 95), ('sh_bench', a + 1.6, c + 7, 90), ('sh_bench', a + 1.6, d - 3.5, 90),
+                             ('sh_kayaks', b - 5, d - 5, 20), ('sh_bins', b - 2, c + 12, 90), ('sh_flowers', b - 1.4, entry - 1.6, 0), ('sh_agave', b - 1.4, entry + 1.8, 0),
+                             ('sh_palm1', b - 3, c + 24, 0), ('sh_palm2', b - 3.5, c + 48, 60), ('sh_palm0', b - 2.6, c + 51, 160)):
+        px, py, pz = at(x, y)
+        world.prop(name, px, py, pz, turn)
+    for k in range(12):                                     # beach grass where nobody drives
+        px, py, pz = at(*((a + .9, c + 3 + k * 5.6) if k % 3 else (b - .7, c + 2 + k * 4)))
+        world.prop('sh_dune', px, py, pz, k * 50, .9)
+    world.cameras['gull_point'] = ('-793 322 2.2 -812 360 1.5', 18)
+    x, y, h = at(0, c + 32)
+    world.markers['shore.gullpoint'] = (x, y, h, 270.0)
 
 
 # --- Streets ----------------------------------------------------------------------------------
@@ -3579,6 +3833,7 @@ def build_streets(town):
     blades = iter(['miramar', 'coralina', 'avalon', 'pelican', 'parador'] * 5)
     order = ['shop', 'flats', 'cafe', 'hotel', 'shop', 'shop', 'flats', 'hotel', 'cafe', 'flats', 'shop']
     turn_of = {'n': 0}
+    ways = unary_union([plan.carriageways(), plan.pavements()])
 
     def front(s):
         k = turn_of['n']
@@ -3595,10 +3850,12 @@ def build_streets(town):
         x, y, turn, w, d, kind = plot
         lamp = None
         extra = []
+        floors = 1
         near = abs(COAST.project(Point(x, y)) - PIER_AT) < 200
         if kind == 'hotel' and w > 15:
             name = next(blades)
-            mesh, wall = hotel(r, w, d, int(r.integers(3, 5)), name)
+            floors = int(r.integers(3, 5))
+            mesh, wall = hotel(r, w, d, floors, name)
             lamp = world.light(('#ff8fb0', '#7fe0e8')[turn_of['n'] % 2], 3, 12, (0, -1.5, 3.4)) if near else None
             extra = [(f'sh_table{q % 3}', (-w / 2 + 2.4 + q * (w - 4.8) / 3, 1.6, q * 40)) for q in (0, 3)]
         elif kind == 'cafe' and w > 9:
@@ -3609,10 +3866,16 @@ def build_streets(town):
             mesh, wall, green = bungalow(r, w, d)
             extra = [('sh_flowers', g) for g in green]
         elif kind == 'flats' and w > 10:
-            mesh, wall = flats(r, w, d, int(r.integers(3, 5)))
+            floors = int(r.integers(3, 5))
+            mesh, wall = flats(r, w, d, floors)
         else:
             kind = 'shop'
-            mesh, wall = shop(r, w, d, int(r.integers(1, 4)), next(names), ('surfshop', 'boutique')[turn_of['n'] % 2])
+            floors = int(r.integers(1, 4))
+            mesh, wall = shop(r, w, d, floors, next(names), ('surfshop', 'boutique')[turn_of['n'] % 2])
+        if kind in ('hotel', 'shop'):
+            for side in (-1, 1):
+                if ways.contains(Point(local(x, y, turn, side * (w / 2 + 6), d / 2))):
+                    corner_side(mesh, side, w, d, floors, turn_of['n'] + (side > 0))
         place(kind, mesh, plot, wall, 'Ocean Drive', lamp)
         for name, at in extra:
             town.props(name, x, y, turn, [at])
@@ -3693,4 +3956,5 @@ def build(world):
     build_pier(town)
     build_beach(town)
     build_marina(town)
+    build_gull_point(town)
     build_streets(town)
