@@ -11,7 +11,7 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "SARE is an open-source game engine and modding platform. \
 This server edits the creator's own SARE files: Build Mode worlds (content packs) and \
-Lua server resources (FiveM-style fxmanifest.lua). Call sare_guide with topic \"start\" \
+SARE Lua server resources. Call sare_guide with topic \"start\" \
 first, and \"lua-api\" before writing Lua, so you only use functions SARE has.";
 
 pub struct Tool {

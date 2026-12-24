@@ -9,7 +9,7 @@ use sa_editor::catalog::{AssetProvider, AssetStatus, Builtins, Catalog, Folder};
 use sa_editor::history::{Command, Document};
 use sa_editor::{ops, project};
 use sa_scene::content_pack;
-use sa_scene::world_layout::{AssetRef, Node, NodeId, Transform};
+use sa_scene::world_layout::{AssetRef, Node, NodeId, Road, Transform};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -43,6 +43,7 @@ pub fn tools() -> Vec<Tool> {
                     "world": { "type": "string", "description": "World id from list_worlds" },
                     "offset": { "type": "integer", "minimum": 0, "description": "Skip this many objects" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 2000, "description": "Most objects to return (default 300)" },
+                    "include_geometry": { "type": "boolean", "description": "Include full terrain height and paint arrays. Can be a large response." },
                 },
                 "required": ["world"],
             }),
@@ -133,6 +134,68 @@ pub fn tools() -> Vec<Tool> {
                 "required": ["world", "ids"],
             }),
             run: delete_objects,
+        },
+        Tool {
+            name: "sculpt_terrain",
+            description: "Sculpt an existing native SARE terrain node with raise, lower, flatten or smooth brushes. Center is in terrain-local X/Y metres; radius and heights are metres.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "id": { "type": "integer" },
+                    "brush": { "type": "string", "enum": ["raise", "lower", "flatten", "smooth"] },
+                    "center": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "radius": { "type": "number", "minimum": 0.1, "maximum": 1024.0 },
+                    "strength": { "type": "number", "minimum": 0.0, "maximum": 200.0 },
+                    "target_height": { "type": "number", "minimum": -200.0, "maximum": 200.0 }
+                },
+                "required": ["world", "id", "brush", "center", "radius", "strength"]
+            }),
+            run: sculpt_terrain,
+        },
+        Tool {
+            name: "set_terrain_heightmap",
+            description: "Replace all height samples on a native SARE terrain with a supplied row-major heightmap. Use get_world with include_geometry first to read its grid dimensions. Values are metres, rows south to north.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "id": { "type": "integer" },
+                    "heights": { "type": "array", "minItems": 4, "maxItems": 16641, "items": { "type": "number", "minimum": -200.0, "maximum": 200.0 } },
+                    "paint": { "type": "array", "maxItems": 16384, "items": { "type": "integer", "enum": [0, 1, 2, 3, 4, 5, 255] }, "description": "Optional per-square material indices: 0 ground, 1 grass, 2 dirt, 3 sand, 4 rock, 5 snow, 255 hole." }
+                },
+                "required": ["world", "id", "heights"]
+            }),
+            run: set_terrain_heightmap,
+        },
+        Tool {
+            name: "create_road",
+            description: "Create a native editable SARE spline road from 2-256 local [x,y,z] metre control points.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "name": { "type": "string" },
+                    "position": vec3_schema(),
+                    "points": { "type": "array", "minItems": 2, "maxItems": 256, "items": vec3_schema() },
+                    "width": { "type": "number", "minimum": 1.0, "maximum": 40.0 },
+                    "closed": { "type": "boolean" }, "group": { "type": ["string", "integer"] }
+                },
+                "required": ["world", "name", "points", "width"]
+            }),
+            run: create_road,
+        },
+        Tool {
+            name: "update_road",
+            description: "Replace the control points and/or width of an existing native SARE spline road. Points are local [x,y,z] metres relative to the road node.",
+            schema: || json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string" }, "id": { "type": "integer" },
+                    "points": { "type": "array", "minItems": 2, "maxItems": 256, "items": vec3_schema() },
+                    "width": { "type": "number", "minimum": 1.0, "maximum": 40.0 },
+                    "closed": { "type": "boolean" }
+                },
+                "required": ["world", "id"]
+            }),
+            run: update_road,
         },
         Tool {
             name: "set_spawn",
@@ -236,7 +299,7 @@ fn create_world(server: &Server, args: &Value) -> Result<Value> {
     }))
 }
 
-fn node_json(node: &Node) -> Value {
+fn node_json(node: &Node, include_geometry: bool) -> Value {
     let mut value = json!({
         "id": node.id,
         "name": node.name,
@@ -250,6 +313,22 @@ fn node_json(node: &Node) -> Value {
     }
     if let Some(parent) = node.parent {
         value["parent"] = json!(parent);
+    }
+    if let Some(terrain) = &node.terrain {
+        value["terrain"] = json!({
+            "size": terrain.size, "cells": terrain.cells,
+            "min_height": terrain.heights.iter().copied().fold(f32::INFINITY, f32::min),
+            "max_height": terrain.heights.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+            "painted_squares": terrain.paint.iter().filter(|m| **m != 0).count()
+        });
+        if include_geometry {
+            value["terrain"]["heights"] = json!(terrain.heights);
+            value["terrain"]["paint"] = json!(terrain.paint);
+        }
+    }
+    if let Some(road) = &node.road {
+        value["road"] =
+            json!({ "points": road.points, "width": road.width, "closed": road.closed });
     }
     for (key, on, default) in [
         ("visible", node.visible, true),
@@ -273,7 +352,7 @@ fn get_world(server: &Server, args: &Value) -> Result<Value> {
         .iter()
         .skip(offset)
         .take(limit)
-        .map(node_json)
+        .map(|node| node_json(node, args["include_geometry"].as_bool() == Some(true)))
         .collect();
     Ok(json!({
         "id": project.id,
@@ -508,6 +587,308 @@ fn delete_objects(server: &Server, args: &Value) -> Result<Value> {
     Ok(json!({ "world": project.id, "deleted": before - doc.layout.nodes.len() }))
 }
 
+fn point_list(value: &Value, key: &str) -> Result<Vec<[f32; 3]>> {
+    let points = value
+        .as_array()
+        .context(format!("{key} must be a list of [x, y, z] points"))?;
+    ensure!(
+        (2..=Road::MAX_POINTS).contains(&points.len()),
+        "{key} must contain 2-{} points",
+        Road::MAX_POINTS
+    );
+    points
+        .iter()
+        .enumerate()
+        .map(|(i, point)| vec3(point, &format!("{key}[{i}]"))?.context("each point is required"))
+        .collect()
+}
+
+fn sculpt_terrain(server: &Server, args: &Value) -> Result<Value> {
+    let (project, doc) = open(server, args)?;
+    let id = args["id"].as_u64().context("id is required")?;
+    let brush = text(args, "brush")?;
+    let center = args["center"]
+        .as_array()
+        .filter(|v| v.len() == 2)
+        .context("center must be [x, y]")?;
+    let x = center[0].as_f64().context("center x must be a number")? as f32;
+    let y = center[1].as_f64().context("center y must be a number")? as f32;
+    ensure!(x.is_finite() && y.is_finite(), "center must be finite");
+    let radius = args["radius"].as_f64().context("radius is required")? as f32;
+    let strength = args["strength"].as_f64().context("strength is required")? as f32;
+    ensure!(
+        radius.is_finite() && (0.1..=1024.0).contains(&radius),
+        "radius must be 0.1-1024 metres"
+    );
+    ensure!(strength.is_finite(), "strength must be finite");
+    let target = args["target_height"]
+        .as_f64()
+        .map(|v| v as f32)
+        .unwrap_or(0.0);
+    ensure!(
+        target.is_finite() && target.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT,
+        "target_height must be within +/-200 metres"
+    );
+    let terrain_node = doc
+        .layout
+        .node(id)
+        .context(format!("no node {id}; call get_world"))?;
+    let terrain = terrain_node
+        .terrain
+        .as_ref()
+        .context(format!("node {id} is not a terrain"))?;
+    ensure!(
+        terrain.is_valid(),
+        "terrain {id} is invalid; refusing to edit it"
+    );
+    match brush {
+        "raise" | "lower" => ensure!(
+            (0.0..=200.0).contains(&strength),
+            "raise/lower strength must be 0-200 metres"
+        ),
+        "flatten" | "smooth" => ensure!(
+            (0.0..=1.0).contains(&strength),
+            "flatten/smooth strength must be 0-1"
+        ),
+        _ => bail!("brush must be raise, lower, flatten or smooth"),
+    }
+    let command = ops::modify(&doc, "Sculpt terrain", &[id], |node| {
+        if let Some(terrain) = &mut node.terrain {
+            let center = glam::Vec2::new(x, y);
+            match brush {
+                "raise" => {
+                    sa_scene::terrain::raise(terrain, center, radius, strength);
+                }
+                "lower" => {
+                    sa_scene::terrain::raise(terrain, center, radius, -strength);
+                }
+                "flatten" => {
+                    sa_scene::terrain::flatten(terrain, center, radius, target, strength);
+                }
+                "smooth" => {
+                    sa_scene::terrain::smooth(terrain, center, radius, strength);
+                }
+                _ => unreachable!(),
+            }
+        }
+    })?;
+    let mut changed = doc.clone();
+    apply(&mut changed, command)?;
+    let updated = changed
+        .layout
+        .node(id)
+        .and_then(|n| n.terrain.as_ref())
+        .context("terrain edit did not produce terrain data")?;
+    ensure!(
+        updated.is_valid(),
+        "sculpting produced invalid terrain; nothing saved"
+    );
+    let min = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::INFINITY, f32::min);
+    let max = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
+    let center_height = updated.height_at(x, y);
+    save(&project, &changed)?;
+    Ok(
+        json!({ "world": project.id, "id": id, "brush": brush, "min_height": min, "max_height": max, "center_height": center_height }),
+    )
+}
+
+/// Import a complete height grid. Samples are row-major: west-to-east, then south-to-north.
+fn set_terrain_heightmap(server: &Server, args: &Value) -> Result<Value> {
+    let (project, doc) = open(server, args)?;
+    let id = args["id"].as_u64().context("id is required")?;
+    let node = doc
+        .layout
+        .node(id)
+        .context(format!("no node {id}; call get_world"))?;
+    let current = node
+        .terrain
+        .as_ref()
+        .context(format!("node {id} is not a terrain"))?;
+    let heights: Vec<f32> = args["heights"]
+        .as_array()
+        .context("heights must be an array")?
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let n = v
+                .as_f64()
+                .with_context(|| format!("height sample {i} must be a number"))?
+                as f32;
+            ensure!(
+                n.is_finite() && n.abs() <= sa_scene::world_layout::Terrain::MAX_HEIGHT,
+                "height sample {i} must be within +/-200 metres"
+            );
+            Ok(n)
+        })
+        .collect::<Result<_>>()?;
+    let expected = (usize::from(current.cells) + 1).pow(2);
+    ensure!(
+        heights.len() == expected,
+        "terrain has {} cells per side and needs exactly {expected} height samples, got {}",
+        current.cells,
+        heights.len()
+    );
+    let paint = if args["paint"].is_null() {
+        None
+    } else {
+        let values: Vec<u8> = args["paint"]
+            .as_array()
+            .context("paint must be an array")?
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let n = v
+                    .as_u64()
+                    .with_context(|| format!("paint sample {i} must be an integer"))?;
+                ensure!(n <= 5 || n == 255, "paint sample {i} must be 0-5 or 255");
+                Ok(n as u8)
+            })
+            .collect::<Result<_>>()?;
+        ensure!(
+            values.len() == usize::from(current.cells).pow(2),
+            "paint needs exactly {} samples",
+            usize::from(current.cells).pow(2)
+        );
+        Some(values)
+    };
+    let command = ops::modify(&doc, "Import terrain heightmap", &[id], |node| {
+        if let Some(terrain) = &mut node.terrain {
+            terrain.heights = heights.clone();
+            if let Some(paint) = &paint {
+                terrain.paint = paint.clone();
+            }
+        }
+    })?;
+    let mut changed = doc.clone();
+    apply(&mut changed, command)?;
+    let updated = changed
+        .layout
+        .node(id)
+        .and_then(|n| n.terrain.as_ref())
+        .context("terrain vanished")?;
+    ensure!(
+        updated.is_valid(),
+        "heightmap failed SARE terrain validation; nothing saved"
+    );
+    let min = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::INFINITY, f32::min);
+    let max = updated
+        .heights
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
+    save(&project, &changed)?;
+    Ok(
+        json!({ "world": project.id, "id": id, "samples": heights.len(), "min_height": min, "max_height": max, "painted": updated.paint.len() }),
+    )
+}
+
+fn create_road(server: &Server, args: &Value) -> Result<Value> {
+    let (project, mut doc) = open(server, args)?;
+    let name = text(args, "name")?.trim();
+    ensure!(
+        name.len() <= 128,
+        "road name is too long (128 characters at most)"
+    );
+    let points = point_list(&args["points"], "points")?;
+    let width = args["width"].as_f64().context("width is required")? as f32;
+    let closed = if args["closed"].is_null() {
+        false
+    } else {
+        args["closed"]
+            .as_bool()
+            .context("closed must be a boolean")?
+    };
+    let position = vec3(&args["position"], "position")?.unwrap_or([0.0; 3]);
+    let transform = Transform::at(position);
+    ensure!(transform.is_valid(), "road position is outside the world");
+    let road = Road {
+        points,
+        width,
+        closed,
+        extra: Default::default(),
+    };
+    ensure!(
+        road.is_valid(),
+        "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km"
+    );
+    let parent = group_for(&mut doc, &args["group"])?;
+    let (command, id) = ops::place(
+        &mut doc,
+        AssetRef::Builtin("spline-road".into()),
+        name,
+        transform,
+        parent,
+    )?;
+    apply(&mut doc, command)?;
+    let command = ops::modify(&doc, "Shape road", &[id], |node| {
+        node.road = Some(road.clone())
+    })?;
+    apply(&mut doc, command)?;
+    save(&project, &doc)?;
+    Ok(
+        json!({ "world": project.id, "id": id, "name": doc.layout.node(id).map(|n| &n.name), "road": road }),
+    )
+}
+
+fn update_road(server: &Server, args: &Value) -> Result<Value> {
+    let (project, doc) = open(server, args)?;
+    let id = args["id"].as_u64().context("id is required")?;
+    let node = doc
+        .layout
+        .node(id)
+        .context(format!("no node {id}; call get_world"))?;
+    let current = node
+        .road
+        .as_ref()
+        .context(format!("node {id} is not a spline road"))?;
+    let points = if args["points"].is_null() {
+        current.points.clone()
+    } else {
+        point_list(&args["points"], "points")?
+    };
+    let width = if args["width"].is_null() {
+        current.width
+    } else {
+        args["width"].as_f64().context("width must be a number")? as f32
+    };
+    let closed = if args["closed"].is_null() {
+        current.closed
+    } else {
+        args["closed"]
+            .as_bool()
+            .context("closed must be a boolean")?
+    };
+    let road = Road {
+        points,
+        width,
+        closed,
+        extra: current.extra.clone(),
+    };
+    ensure!(
+        road.is_valid(),
+        "road geometry is invalid: use 2-256 distinct points, width 1-40 m and points within 2 km"
+    );
+    let command = ops::modify(&doc, "Edit road", &[id], |node| {
+        node.road = Some(road.clone())
+    })?;
+    let mut changed = doc.clone();
+    apply(&mut changed, command)?;
+    save(&project, &changed)?;
+    Ok(json!({ "world": project.id, "id": id, "road": road }))
+}
+
 fn set_spawn(server: &Server, args: &Value) -> Result<Value> {
     let (project, mut doc) = open(server, args)?;
     let position = vec3(&args["position"], "position")?.context("position is required")?;
@@ -633,6 +1014,94 @@ mod tests {
         let listed = run(&server, "list_worlds", json!({})).unwrap();
         assert_eq!(listed["worlds"].as_array().unwrap().len(), 2);
         assert!(run(&server, "get_world", json!({ "world": "nope" })).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ai_can_sculpt_native_terrain_and_shape_spline_roads() {
+        let dir = temp("terrain-road");
+        let server = Server {
+            content: Some(dir.clone()),
+            resources: None,
+        };
+        let made = run(&server, "create_world", json!({ "name": "AI Landscape" })).unwrap();
+        let world = made["id"].as_str().unwrap();
+        run(&server, "place_objects", json!({
+            "world": world,
+            "objects": [{ "asset": "builtin:terrain", "name": "Main Terrain", "position": [0, 0, 0] }]
+        })).unwrap();
+        let before = run(&server, "get_world", json!({ "world": world })).unwrap();
+        let terrain_id = before["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| !n["terrain"].is_null())
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let sculpted = run(
+            &server,
+            "sculpt_terrain",
+            json!({
+                "world": world, "id": terrain_id, "brush": "raise",
+                "center": [0, 0], "radius": 12, "strength": 8
+            }),
+        )
+        .unwrap();
+        assert!(sculpted["max_height"].as_f64().unwrap() > 7.9);
+        let geometry = run(
+            &server,
+            "get_world",
+            json!({ "world": world, "include_geometry": true }),
+        )
+        .unwrap();
+        let samples = geometry["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == terrain_id)
+            .unwrap()["terrain"]["heights"]
+            .as_array()
+            .unwrap()
+            .len();
+        let imported = run(
+            &server,
+            "set_terrain_heightmap",
+            json!({
+                "world": world, "id": terrain_id, "heights": vec![3.0; samples]
+            }),
+        )
+        .unwrap();
+        assert_eq!(imported["max_height"], 3.0);
+        let road = run(
+            &server,
+            "create_road",
+            json!({
+                "world": world, "name": "Coastal Road", "width": 7,
+                "points": [[-20, 0, 0], [0, 8, 1], [20, 0, 0]]
+            }),
+        )
+        .unwrap();
+        let road_id = road["id"].as_u64().unwrap();
+        assert_eq!(road["road"]["points"].as_array().unwrap().len(), 3);
+        run(
+            &server,
+            "update_road",
+            json!({
+                "world": world, "id": road_id, "width": 9,
+                "points": [[-20, 0, 0], [0, 12, 2], [20, 0, 0]]
+            }),
+        )
+        .unwrap();
+        let after = run(&server, "get_world", json!({ "world": world })).unwrap();
+        let road_node = after["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == road_id)
+            .unwrap();
+        assert_eq!(road_node["road"]["width"].as_f64(), Some(9.0));
+        assert_eq!(road_node["road"]["points"][1][1].as_f64(), Some(12.0));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
