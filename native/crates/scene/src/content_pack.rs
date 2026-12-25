@@ -815,6 +815,9 @@ pub const STREAM_EXTENT: f32 = 2000.0;
 /// Full detail (`Near` meshes) and collision are loaded this far round the
 /// player; beyond it only `GROUND_` meshes and `FAR_` stand-ins are drawn.
 pub const DETAIL_RADIUS: f32 = 700.0;
+/// Worlds that come with `FAR_` stand-ins swap to them this far away already.
+/// Props and collision still reach `DETAIL_RADIUS`.
+pub const STAND_IN_RADIUS: f32 = 450.0;
 
 /// The triangles of one drawn batch inside one map cell, in glTF space.
 struct CellBatch {
@@ -827,6 +830,8 @@ struct CellBatch {
 
 /// A big pack world cut into map cells.
 struct Streamed {
+    /// `Near` meshes are drawn this far round the player.
+    detail: f32,
     drawn: Vec<CellBatch>,
     collision: Vec<((i32, i32), Vec<crate::Vertex>)>,
 }
@@ -854,6 +859,11 @@ impl Streamed {
         if !big || !still || model.animation.is_some() {
             return None;
         }
+        let detail = if model.reach.contains(&Reach::Far) {
+            STAND_IN_RADIUS
+        } else {
+            DETAIL_RADIUS
+        };
         let mut drawn = Vec::new();
         for (i, batch) in std::mem::take(&mut model.drawn).into_iter().enumerate() {
             let reach = model.reach.get(i).copied().unwrap_or_default();
@@ -872,7 +882,11 @@ impl Streamed {
         for batch in std::mem::take(&mut model.collision) {
             collision.extend(cells_of(&batch.vertices, CELL_SIZE));
         }
-        Some(Self { drawn, collision })
+        Some(Self {
+            detail,
+            drawn,
+            collision,
+        })
     }
     fn cells(&self) -> usize {
         let mut cells: Vec<_> = self.drawn.iter().map(|d| d.cell).collect();
@@ -910,7 +924,7 @@ impl Streamed {
             .drawn
             .iter()
             .filter(|d| {
-                let near = distance(d.cell) <= DETAIL_RADIUS;
+                let near = distance(d.cell) <= self.detail;
                 match d.reach {
                     Reach::Always => true,
                     Reach::Near => near,
@@ -1041,6 +1055,53 @@ mod tests {
         assert_eq!(Reach::from_name("NOCOL_GROUND_Roads"), Some(Reach::Always));
         assert_eq!(Reach::from_name("FAR_Blocks"), Some(Reach::Far));
         assert_eq!(Reach::from_name("Buildings"), None);
+    }
+
+    #[test]
+    fn stand_ins_replace_detail_sooner_but_collision_reaches_as_far() {
+        use crate::gltf_model::{Model, Reach};
+        let batch = |key: &str| crate::Batch {
+            key: key.into(),
+            // Cells centred 625 m and 2.6 km from the player.
+            vertices: [510.0, 2510.0]
+                .iter()
+                .flat_map(|x| [[*x, 0.0, 10.0], [x + 1.0, 0.0, 10.0], [*x, 0.0, 11.0]])
+                .map(|position| crate::Vertex {
+                    position,
+                    uv: [0.0; 2],
+                    color: [1.0; 4],
+                })
+                .collect(),
+            alpha: false,
+            animated: false,
+            uv_animation: None,
+            map_door: None,
+            mlo_entity: None,
+        };
+        // What is drawn 625 m away, and how many vertices are solid.
+        let at_625_m = |other: Reach| {
+            let mut model = Model {
+                drawn: vec![batch("detail"), batch("other")],
+                reach: vec![Reach::Near, other],
+                collision: vec![batch("solid")],
+                ..Default::default()
+            };
+            let streamed = super::Streamed::build(&mut model).unwrap();
+            let (drawn, solid) = streamed.around([0.0, 125.0], glam::Vec3::ZERO);
+            let mut keys: Vec<_> = drawn
+                .iter()
+                .filter(|b| b.vertices[1].position[0] < 1000.0)
+                .map(|b| b.key.clone())
+                .collect();
+            keys.sort();
+            (keys, solid[0].vertices.len())
+        };
+        assert_eq!(at_625_m(Reach::Far), (vec!["other".to_string()], 3));
+        assert_eq!(
+            at_625_m(Reach::Always),
+            (vec!["detail".to_string(), "other".to_string()], 3),
+            "without stand-ins the detail stays"
+        );
     }
 
     #[test]

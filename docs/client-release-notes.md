@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Version 0.61.0 — SARE Studio update:
+- Lighter drawing in SARE worlds. Big towns like Port Meridian show the simpler version of buildings from 450 m away instead of 700 m, and SARE draws the nearest things first, so it does less work on walls you cannot see. Collision, trees and street furniture reach as far as before.
 - Cars you pick in the car menu show up again in SARE worlds. They were there and could be driven, but were invisible.
 - Mac: worlds start again when the renderer was set to Vulkan, which a Mac does not have ("Failed to create surface for any enabled backend"). SARE now goes back to Automatic (Metal) by itself, and settings only show the renderers your computer can use.
 - SARE Studio: clearer dialogs. New world shows the folder it will use, Open world lists each world once with its folder, and the controls (F1) are grouped with key caps. Esc or a click outside cancels a dialog, and keys like Delete no longer change the world behind an open dialog.

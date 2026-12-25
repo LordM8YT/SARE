@@ -30,6 +30,10 @@ impl Bounds {
     pub fn finish(self) -> Option<Self> {
         (!self.invalid && self.min.is_finite() && self.max.is_finite()).then_some(self)
     }
+    /// How far `point` is from the box; 0 inside it.
+    pub fn distance(&self, point: Vec3) -> f32 {
+        point.distance(point.clamp(self.min, self.max))
+    }
     pub fn from_vertices(vertices: &[sa_scene::Vertex]) -> Option<Self> {
         let mut bounds = Self::default();
         bounds.include(vertices);
