@@ -136,6 +136,7 @@ jobs:
           shopt -s nullglob
           mac=(client-packages/SARE-macos-*-test.zip)
           [ ${#mac[@]} -eq 2 ] || echo "::warning::Published without every Mac package: ${mac[*]:-none}"
+          python3 tools/package-blender-addon.py client-packages
           tag="client-$GITHUB_SHA"
           # A rerun of an already-published commit must not mutate release assets.
           existing=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
@@ -148,7 +149,7 @@ jobs:
           fi
           gh release upload "$tag" --clobber client-packages/SARE-Setup.exe client-packages/SARE-windows-test.zip client-packages/SARE-linux-test.zip \
             client-packages/SARE-server-windows.zip client-packages/SARE-server-linux.zip \
-            "${mac[@]}"
+            client-packages/SARE-Interiors-Blender.zip "${mac[@]}"
           gh release edit "$tag" --draft=false --latest
           if [ -n "$DISCORD_WEBHOOK_URL" ]; then
             base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"

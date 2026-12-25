@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+id = "sare_interiors"
+version = "0.1.0"
+name = "SARE Interiors"
+tagline = "Build interiors for SARE and export them as one ZIP"
+maintainer = "SARE contributors"
+type = "add-on"
+website = "https://github.com/LordM8YT/SARE/blob/main/docs/blender-interiors.md"
+tags = ["Import-Export", "Object", "Game Engine"]
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]
+
+[permissions]
+files = "Write the exported interior ZIP"

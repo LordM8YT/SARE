@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Version 0.61.0 — SARE Studio update:
+- New: make interiors in Blender. The free SARE Interiors add-on (`SARE-Interiors-Blender.zip`, Blender 4.2 or newer) builds rooms with doors, windows, lamps and collision, and exports one ZIP you can share or sell. Drop the ZIP on SARE Studio and place it: the doors open and the lamps glow. See docs/blender-interiors.md.
 - Cars you pick in the car menu show up again in SARE worlds. They were there and could be driven, but were invisible.
 - Mac: worlds start again when the renderer was set to Vulkan, which a Mac does not have ("Failed to create surface for any enabled backend"). SARE now goes back to Automatic (Metal) by itself, and settings only show the renderers your computer can use.
 - SARE Studio: clearer dialogs. New world shows the folder it will use, Open world lists each world once with its folder, and the controls (F1) are grouped with key caps. Esc or a click outside cancels a dialog, and keys like Delete no longer change the world behind an open dialog.

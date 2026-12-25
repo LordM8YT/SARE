@@ -50,6 +50,10 @@ place. With *Surface* on, objects land on what is under
 the mouse; otherwise on the ground plane. With Snap on, positions snap to
 the grid (hold Ctrl while dragging to invert snapping).
 
+Interiors: drop or *Import* the `.zip` that the
+[SARE Interiors add-on for Blender](blender-interiors.md) exports. It comes
+in as one of [My Models](#my-models), with its doors and lamps working.
+
 Other worlds: *File → New world* (Ctrl+N) makes a new world beside this one
 and *File → Open world* (Ctrl+O) lists the worlds you opened recently first,
 then every installed world. *Browse for a world folder…* opens a world
