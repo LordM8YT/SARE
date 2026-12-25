@@ -7,6 +7,7 @@ import zipfile
 import urllib.request
 import urllib.error
 import re
+import time
 import uuid
 import hashlib
 import os
@@ -62,20 +63,29 @@ def upstream_notices(dependency, cache):
         missing = path.with_name(path.name + ".absent")
         if missing.is_file():
             return None
-        try:
-            with urllib.request.urlopen(base + name, timeout=10) as response:
-                data = response.read(1024 * 1024 + 1)
-            if len(data) > 1024 * 1024 or not data.strip():
+        # A busy host must not fail the whole package: ask again, more slowly.
+        for wait in (2, 8, 20, None):
+            try:
+                with urllib.request.urlopen(base + name, timeout=10) as response:
+                    data = response.read(1024 * 1024 + 1)
+                if len(data) > 1024 * 1024 or not data.strip():
+                    return None
+                data.decode('utf-8')
+                path.write_bytes(data)
+                return path
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    missing.write_text("Not found at pinned commit", encoding="utf-8")
+                    return None
+                if error.code != 429 and error.code < 500:
+                    return None
+            except UnicodeError:
                 return None
-            data.decode('utf-8')
-            path.write_bytes(data)
-            return path
-        except urllib.error.HTTPError as error:
-            if error.code == 404:
-                missing.write_text("Not found at pinned commit", encoding="utf-8")
-            return None
-        except (OSError, UnicodeError):
-            return None
+            except OSError:
+                pass
+            if wait is not None:
+                time.sleep(wait)
+        return None
     names = ['LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'LICENSE.md', 'LICENSE.txt', 'LICENSE_APACHE', 'LICENSE_MIT', 'COPYING', 'NOTICE']
     with ThreadPoolExecutor(max_workers=4) as workers:
         return [(path, base + path.name) for path in workers.map(fetch, names) if path is not None]
