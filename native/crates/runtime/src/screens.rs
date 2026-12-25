@@ -86,6 +86,8 @@ struct Player {
     /// The newest picture, until the game takes it.
     frame: Arc<Mutex<Option<Frame>>>,
     closed: Arc<AtomicBool>,
+    /// The game itself is stopping it, so the log need not say it stopped.
+    dropped: Arc<AtomicBool>,
 }
 impl Player {
     fn start(program: &Path, app: &Path) -> Result<Self> {
@@ -109,12 +111,17 @@ impl Player {
         let (orders, inbox) = mpsc::channel::<String>();
         let frame = Arc::new(Mutex::new(None));
         let closed = Arc::new(AtomicBool::new(false));
-        let (latest, ended) = (frame.clone(), closed.clone());
+        let dropped = Arc::new(AtomicBool::new(false));
+        let (latest, ended, expected) = (frame.clone(), closed.clone(), dropped.clone());
         let thread = std::thread::Builder::new()
             .name("video screen".into())
             .spawn(move || {
                 if let Err(error) = receive(&listener, &token, inbox, &latest) {
-                    crate::runtime_log::line(format!("Video player stopped: {error:#}"));
+                    if !expected.load(Ordering::Acquire) {
+                        crate::runtime_log::line(format!(
+                            "Video player stopped by itself: {error:#}"
+                        ));
+                    }
                 }
                 ended.store(true, Ordering::Release);
             });
@@ -128,6 +135,7 @@ impl Player {
             orders,
             frame,
             closed,
+            dropped,
         })
     }
     fn order(&self, order: serde_json::Value) {
@@ -136,6 +144,7 @@ impl Player {
 }
 impl Drop for Player {
     fn drop(&mut self) {
+        self.dropped.store(true, Ordering::Release);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
