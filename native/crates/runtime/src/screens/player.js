@@ -63,16 +63,20 @@ app.whenReady().then(() => {
   game.setNoDelay(true)
   game.on('error', () => app.quit())
   game.on('close', () => app.quit())
-  page.on('paint', (_event, _dirty, image) => {
-    // A slow game gets fewer pictures, not old ones.
-    if (game.writableLength > 0) return
-    const { width, height } = image.getSize()
+  // At most FPS pictures a second (Electron does not always keep to the rate
+  // it was given), fewer when the game is slow, and always the newest one.
+  let newest = null
+  page.on('paint', (_event, _dirty, image) => { newest = image })
+  setInterval(() => {
+    if (!newest || game.writableLength > 0) return
+    const { width, height } = newest.getSize()
     const head = Buffer.alloc(8)
     head.writeUInt32LE(width, 0)
     head.writeUInt32LE(height, 4)
     game.write(head)
-    game.write(image.toBitmap())
-  })
+    game.write(newest.toBitmap())
+    newest = null
+  }, 1000 / FPS)
 
   let volume = 0
   let paused = false
