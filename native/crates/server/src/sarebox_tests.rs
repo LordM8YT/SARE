@@ -637,7 +637,7 @@ fn taxi_runs_are_started_checked_and_paid_by_the_server_once() {
     server.until(&mut [&mut player], "the route", |_, p| {
         p[0].text().contains("Taxi: drive to")
     });
-    drive(&mut server, &mut player, POINT, 190.0);
+    drive(&mut server, &mut player, POINT, 150.0);
     server.until(&mut [&mut player], "the speed check", |_, p| {
         notified(p[0], "impossibly fast")
     });

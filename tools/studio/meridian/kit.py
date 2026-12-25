@@ -370,7 +370,7 @@ class Mesh:
 
     def save(self, path, horizon=False, far=None):
         """Write path (.glb), with shared PNGs in tex/ beside it.
-        far: a second mesh drawn in place of this one more than 700 m away.
+        far: a second mesh drawn in place of this one more than 450 m away.
         horizon: name the meshes GROUND_, drawn at any distance (backdrop only)."""
         folder = os.path.dirname(path)
         os.makedirs(folder, exist_ok=True)
