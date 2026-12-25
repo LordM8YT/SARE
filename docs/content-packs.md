@@ -263,9 +263,14 @@ the same name show the same video.
 Put songs (MP3, OGG, FLAC or WAV) in a folder called `music` in the pack. At a
 video screen players then pick one of them (a world with songs of its own does
 not take YouTube or Twitch links): it plays from the screen, over and over, and
-everything in the world that follows music
-lights up with it. [`music-stage`](../content/music-stage) shows all of it.
+everything in the world that follows music lights up with it. [`music-stage`](../content/music-stage) shows all of it.
 
+- **Your own video on the screen:** put `visuals.mp4` or `visuals.webm` in the
+  same folder and it plays there, over and over and without its sound, during
+  every song. A video with the name of a song (`My song.mp4` for
+  `My song.mp3`) plays during that one instead. Use 16:9, at most 1920 x 1080,
+  MP4 with H.264. A loop of 10 to 60 seconds is enough and keeps the download
+  small. Players without the video player see the song's spectrum instead.
 - **Surfaces:** call a material `MUSIC_BASS`, `MUSIC_LOW` (low mids),
   `MUSIC_HIGH` (high mids) or `MUSIC_TREBLE`, or that and `_ANYTHING`. It
   gives its own light, in the colour of the material (its emission colour, if

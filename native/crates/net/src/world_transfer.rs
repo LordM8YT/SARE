@@ -15,11 +15,11 @@ const MAX_INVENTORY_BYTES: usize = 1024 * 1024;
 /// Worlds of other servers kept on disk before the oldest are removed.
 const KEEP_WORLDS: usize = 8;
 const COMPLETE: &str = ".complete";
-/// What a content pack may hold: scenes, textures, data, scripts and
-/// songs.
+/// What a content pack may hold: scenes, textures, data, scripts, songs and
+/// the videos shown with them.
 const EXTENSIONS: &[&str] = &[
     "glb", "gltf", "bin", "png", "jpg", "jpeg", "ktx2", "json", "lua", "js", "md", "txt", "mp3",
-    "ogg", "flac", "wav",
+    "ogg", "flac", "wav", "mp4", "webm",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

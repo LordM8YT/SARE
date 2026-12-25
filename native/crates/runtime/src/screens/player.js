@@ -1,9 +1,11 @@
 // SARE's video player: one hidden page with YouTube's or Twitch's own player,
 // sent to the game as pictures. The game starts it (see screens.rs) and is the
-// only one it talks to. It can open nothing but those two players.
+// only one it talks to. It can open nothing but those two players, and a video
+// file from the world while one of its songs plays.
 const { app, BrowserWindow, session } = require('electron')
 const net = require('net')
 const path = require('path')
+const { pathToFileURL } = require('url')
 
 const { SARE_SCREEN_PORT: port, SARE_SCREEN_TOKEN: token } = process.env
 // Pictures of 1920 x 1080: the page is half that with two pixels to a point,
@@ -105,6 +107,10 @@ app.whenReady().then(() => {
   let playing = null
   const open = () => {
     const position = began === null ? Number(playing.start) || 0 : (Date.now() - began) / 1000
+    if (playing.service === 'visuals') {
+      page.loadFile(path.join(__dirname, 'visuals.html'), { query: { file: pathToFileURL(playing.file).href } }).catch(() => {})
+      return
+    }
     const url = address(playing, position)
     if (url) page.loadURL(url, { httpReferrer: APP }).catch(() => {})
   }
@@ -112,7 +118,15 @@ app.whenReady().then(() => {
   // after an advert, a pause or a late start. Live streams are left alone, and
   // so are adverts and the end of the video.
   const together = () => {
-    if (began === null || paused || playing.service !== 'youtube') return
+    if (began === null || paused) return
+    if (playing.service === 'visuals') {
+      page.executeJavaScript(
+        `(() => { const v = document.querySelector('video'); if (!v || !v.duration) return
+          const at = ${(Date.now() - began) / 1000} % v.duration; const off = Math.abs(v.currentTime - at)
+          if (Math.min(off, v.duration - off) > 0.3) v.currentTime = at })()`).catch(() => {})
+      return
+    }
+    if (playing.service !== 'youtube') return
     page.executeJavaScript(
       `(() => { const p = document.getElementById('movie_player'); const at = ${(Date.now() - began) / 1000};
         if (!p || !p.seekTo || p.classList.contains('ad-showing') || p.getPlayerState() !== 1) return

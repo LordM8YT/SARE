@@ -59,6 +59,16 @@ fn show(seconds: f64) -> [f32; BANDS] {
     })
 }
 
+/// The video the screen shows during `song`: the one with its name, or else
+/// the one for every song.
+pub(crate) fn visuals(folder: &Path, song: &str) -> Option<PathBuf> {
+    let title = song.rsplit_once('.').map_or(song, |name| name.0);
+    [title, "visuals"]
+        .iter()
+        .flat_map(|name| ["mp4", "webm"].map(|kind| folder.join(format!("{name}.{kind}"))))
+        .find(|file| file.is_file())
+}
+
 /// A song that is on.
 pub(crate) struct Song {
     path: PathBuf,
@@ -138,7 +148,7 @@ impl Song {
         }
         true
     }
-    fn due(&self, now: Instant) -> f64 {
+    pub fn due(&self, now: Instant) -> f64 {
         self.position + (now - self.since).as_secs_f64()
     }
     /// Where in the song the player hears it.
@@ -243,6 +253,12 @@ mod tests {
         }
         assert_eq!(songs(&folder), ["A song.mp3", "b.ogg"]);
         assert!(songs(&folder.join("none")).is_empty());
+        assert_eq!(visuals(&folder, "b.ogg"), None);
+        std::fs::write(folder.join("visuals.webm"), b"").unwrap();
+        std::fs::write(folder.join("b.mp4"), b"").unwrap();
+        assert_eq!(visuals(&folder, "b.ogg"), Some(folder.join("b.mp4")));
+        let every = Some(folder.join("visuals.webm"));
+        assert_eq!(visuals(&folder, "A song.mp3"), every);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

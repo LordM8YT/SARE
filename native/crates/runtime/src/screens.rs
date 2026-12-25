@@ -7,7 +7,7 @@
 //! else has to carry a browser. The rest of the game still opens no web pages.
 //!
 //! A screen can also play a song from the world's own `music` folder, with
-//! lights that follow it (`music.rs`).
+//! lights that follow it (`music.rs`) and a video of the world's own.
 //!
 //! In a session everyone sees the same: the host keeps the list of what is on
 //! (`sa_net::screens`) and each game plays the nearest screen on it.
@@ -52,6 +52,7 @@ const ANSWER: Duration = Duration::from_secs(5);
 const ELECTRON: &str = "45.8.2";
 const PLAYER: &str = include_str!("screens/player.js");
 const PRELOAD: &str = include_str!("screens/preload.js");
+const VISUALS: &str = include_str!("screens/visuals.html");
 /// The download for this computer: name and SHA-256.
 const DOWNLOAD: Option<(&str, &str)> = if cfg!(all(
     windows,
@@ -347,6 +348,7 @@ fn start() -> Result<Player> {
     std::fs::create_dir_all(&app)?;
     std::fs::write(app.join("main.js"), PLAYER)?;
     std::fs::write(app.join("preload.js"), PRELOAD)?;
+    std::fs::write(app.join("visuals.html"), VISUALS)?;
     std::fs::write(
         app.join("package.json"),
         r#"{"name":"sare-video-player","version":"1.0.0","main":"main.js"}"#,
@@ -421,6 +423,8 @@ pub(crate) struct Screens {
     playing: Option<String>,
     /// The song that plays there instead of a video.
     song: Option<Song>,
+    /// The world's own video to show with it, until the player has it.
+    visuals: Option<PathBuf>,
     /// The world's folder with songs, and what is in it (while the dialog is
     /// open).
     music_folder: Option<PathBuf>,
@@ -505,6 +509,7 @@ impl Screens {
     fn stop(&mut self) {
         self.player = None;
         self.song = None;
+        self.visuals = None;
         self.playing = None;
         self.live = None;
         self.sent = None;
@@ -517,6 +522,7 @@ impl Screens {
             let folder = self.music_folder.as_ref();
             let path = folder.context("this world has no songs")?.join(&video.id);
             ensure!(path.is_file(), "this world has no song called {}", video.id);
+            self.visuals = folder.and_then(|folder| music::visuals(folder, &video.id));
             self.song = Some(Song::start(
                 path,
                 position.unwrap_or(f64::from(video.start)),
@@ -594,6 +600,25 @@ impl Screens {
                 crate::runtime_log::line(format!("Video player FAILED: {error:#}"));
                 self.retry = Some(now + RETRY);
             }
+        }
+    }
+    /// Shows the world's own video with the song, once there is a player for
+    /// it. Without one the screen shows the song itself.
+    fn start_visuals(&mut self, now: Instant) {
+        let Some(song) = self.song.as_ref() else {
+            return;
+        };
+        let Some(file) = self.visuals.take_if(|_| installed().is_some()) else {
+            return;
+        };
+        match start() {
+            Ok(player) => {
+                player.order(json!({ "play": {
+                    "service": "visuals", "file": file, "position": song.due(now),
+                } }));
+                self.player = Some(player);
+            }
+            Err(error) => crate::runtime_log::line(format!("Video player FAILED: {error:#}")),
         }
     }
     fn install(&mut self) {
@@ -684,12 +709,27 @@ impl State {
                 screens.turn = turn;
                 return;
             }
-            if let Some((width, height, pixels)) = song.picture(now) {
-                self.show_picture(Frame {
+            let picture = song.picture(now);
+            screens.start_visuals(now);
+            let ended = |player: &mut Player| player.closed.load(Ordering::Acquire);
+            screens.player.take_if(ended);
+            let frame = if let Some(player) = &screens.player {
+                // The song is what is heard.
+                let orders = (0, playing > PAUSE);
+                if screens.sent != Some(orders) {
+                    screens.sent = Some(orders);
+                    player.order(json!({ "volume": 0, "paused": orders.1 }));
+                }
+                player.frame.lock().unwrap().take()
+            } else {
+                picture.map(|(width, height, pixels)| Frame {
                     width,
                     height,
                     pixels,
-                });
+                })
+            };
+            if let Some(frame) = frame {
+                self.show_picture(frame);
             }
             return;
         }
@@ -1067,6 +1107,22 @@ impl State {
                             });
                         ui.add_space(6.0 * scale);
                         ui.horizontal(|ui| stop_or_cancel(ui));
+                        if let Some(installing) = &screens.installing {
+                            let mb = installing.done.load(Ordering::Relaxed) >> 20;
+                            ui.add_space(8.0 * scale);
+                            ui.label(text(format!("Downloading the video player: {mb} MB")));
+                            ctx.request_repaint_after(Duration::from_millis(200));
+                        } else if screens.visuals.is_some() && installed().is_none() {
+                            ui.add_space(8.0 * scale);
+                            ui.label(text(
+                                "This world has its own video for the screen. To see it, \
+                                 download the video player once from GitHub (Electron, about \
+                                 120 MB)."
+                                    .into(),
+                            ));
+                            ui.add_space(6.0 * scale);
+                            install = look::button(ui, "Download", true, false, scale).clicked();
+                        }
                     } else if let Some(installing) = &screens.installing {
                         let mb = installing.done.load(Ordering::Relaxed) >> 20;
                         ui.label(text(format!("Downloading the video player: {mb} MB")));

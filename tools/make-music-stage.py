@@ -1,8 +1,8 @@
 """Build the music stage in content/music-stage/: a festival stage whose
 lights follow the song, to play, copy and change.
 
-Everything here is made by this script, the song too, so the result is CC0.
-Shapes and song need only Python and NumPy; the song is packed with FFmpeg.
+Everything here is made by this script, song and video too, so it is all CC0.
+It needs Python and NumPy, and FFmpeg to pack the song and the video.
 
 Run from the project root:  python tools/make-music-stage.py
 """
@@ -302,6 +302,30 @@ def song(path: Path):
     raw.unlink()
 
 
+def visuals(path: Path):
+    """Eight seconds of rings and rays that end where they began."""
+    width, height, rate, seconds = 960, 540, 30, 8
+    y, x = np.mgrid[0:height, 0:width].astype(np.float32)
+    x, y = (x - width / 2) / height, (y - height / 2) / height
+    away, angle = np.hypot(x, y), np.arctan2(y, x)
+    pink, cyan = np.array([255, 40, 160]), np.array([40, 210, 255])
+    encoder = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+         f"{width}x{height}", "-r", str(rate), "-i", "-", "-c:v", "libvpx-vp9", "-crf", "36",
+         "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p", path], stdin=subprocess.PIPE)
+    for frame in range(rate * seconds):
+        turn = 2 * np.pi * frame / (rate * seconds)
+        rings = np.clip(np.sin(9 / (away + 0.25) + 4 * turn), 0, 1) ** 4
+        rays = np.clip(np.cos(6 * angle + turn + 3 * away * np.sin(turn)), 0, 1) ** 3
+        light = (rings * 0.75 + rays * 0.35) * np.clip(away * 2.2, 0, 1)
+        blend = (0.5 + 0.5 * np.sin(angle + 2 * turn))[..., None]
+        picture = light[..., None] * (pink * blend + cyan * (1 - blend))
+        encoder.stdin.write(np.clip(picture, 0, 255).astype(np.uint8).tobytes())
+    encoder.stdin.close()
+    if encoder.wait():
+        raise SystemExit("FFmpeg could not write the video")
+
+
 def main():
     (PACK / "music").mkdir(parents=True, exist_ok=True)
     write_glb(PACK / "stage.glb", shapes())
@@ -315,6 +339,7 @@ def main():
                        "its music folder, or copy the lights into your world.",
         "world": {"layout": "layout.json", "spawn": [0, 9, 0.1]}}, indent=2) + "\n")
     song(PACK / "music/Night Shift.ogg")
+    visuals(PACK / "music/visuals.webm")
 
 
 if __name__ == "__main__":
