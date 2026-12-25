@@ -248,7 +248,7 @@ impl State {
         self.crowd.blast(at, BLAST_RADIUS, BLAST_PEOPLE);
         let harm = |position: Vec3| {
             let distance = position.distance(at);
-            (distance < BLAST_RADIUS).then(|| BLAST_CARS * (1.0 - distance / BLAST_RADIUS))
+            (distance < BLAST_RADIUS).then_some(BLAST_CARS * (1.0 - distance / BLAST_RADIUS))
         };
         for car in &mut self.traffic.cars {
             if source == CarRef::Traffic(car.id) {
