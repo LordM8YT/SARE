@@ -28,12 +28,16 @@ pub fn identity_secret() -> Result<String> {
             return Ok(text.to_string());
         }
     }
-    let mut random = [0u8; 32];
-    getrandom::fill(&mut random).map_err(|e| anyhow::anyhow!("no system randomness: {e}"))?;
-    let secret: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let secret = random_hex()?;
     std::fs::create_dir_all(config_dir())?;
     std::fs::write(&path, &secret)?;
     Ok(secret)
+}
+/// 32 random bytes from the system, in hex.
+pub fn random_hex() -> Result<String> {
+    let mut random = [0u8; 32];
+    getrandom::fill(&mut random).map_err(|e| anyhow::anyhow!("no system randomness: {e}"))?;
+    Ok(random.iter().map(|b| format!("{b:02x}")).collect())
 }
 pub fn cache_dir() -> PathBuf {
     if std::env::var_os("SARE_CONFIG_DIR").is_some() {

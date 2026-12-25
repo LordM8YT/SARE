@@ -32,6 +32,7 @@ mod postprocess;
 mod progress;
 mod rain;
 mod runtime_log;
+mod screens;
 mod script_ui;
 mod server_entities;
 mod server_events;
@@ -193,6 +194,8 @@ struct State {
     opaque: wgpu::RenderPipeline,
     blended: wgpu::RenderPipeline,
     corona: wgpu::RenderPipeline,
+    screen: wgpu::RenderPipeline,
+    screens: screens::Screens,
     light_pool: wgpu::RenderPipeline,
     headlights: wgpu::Buffer,
     skids: skids::Skids,
@@ -836,9 +839,9 @@ impl State {
             ],
             immediate_size: 0,
         });
-        let make_pipeline = |alpha: bool| {
+        let make_pipeline = |alpha: bool, fragment: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(if alpha { "SA alpha" } else { "SA opaque" }),
+                label: Some(fragment),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
@@ -848,7 +851,7 @@ impl State {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(if alpha { "fs_blended" } else { "fs_main" }),
+                    entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: postprocess::SCENE_FORMAT,
@@ -876,8 +879,9 @@ impl State {
                 cache: None,
             })
         };
-        let opaque = make_pipeline(false);
-        let blended = make_pipeline(true);
+        let opaque = make_pipeline(false, "fs_main");
+        let blended = make_pipeline(true, "fs_blended");
+        let screen = make_pipeline(false, "fs_screen");
         let make_glow = |vertex_entry: &str, fragment_entry: &str| {
             let additive = wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -1141,6 +1145,8 @@ impl State {
             opaque,
             blended,
             corona,
+            screen,
+            screens: Default::default(),
             light_pool,
             headlights,
             skids: skids::Skids::default(),
@@ -1821,6 +1827,7 @@ impl State {
         self.tyre_smoke.update(right, Vec3::Y, dt);
         let stream_started = Instant::now();
         self.stream_world();
+        self.update_screens();
         self.metrics.stream_ms = stream_started.elapsed().as_secs_f64() * 1000.;
         if let Some(ref cut) = self.animation {
             let duration = cut
@@ -3066,6 +3073,7 @@ impl State {
             }
             let scale = (ui.ctx().content_rect().height() / 900.0).clamp(0.65, 1.5);
             self.play_logic_ui(ui.ctx(), scale);
+            self.screens_ui(ui.ctx(), scale);
             if let Some(text) = &debug {
                 egui::Area::new("performance".into())
                     .anchor(egui::Align2::RIGHT_TOP, [-12., 12.])
@@ -3194,6 +3202,14 @@ impl State {
             let mut alpha = false;
             pass.set_pipeline(&self.opaque);
             for b in self.drawn_batches(&self.frustum) {
+                if let Some(picture) = self.screens.picture(&b.texture_key) {
+                    pass.set_pipeline(&self.screen);
+                    pass.set_bind_group(1, picture, &[]);
+                    pass.set_vertex_buffer(0, b.buffer.slice(..));
+                    pass.draw(0..b.count, 0..1);
+                    pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
+                    continue;
+                }
                 if b.alpha != alpha {
                     pass.set_pipeline(if b.alpha { &self.blended } else { &self.opaque });
                     alpha = b.alpha;
@@ -4032,6 +4048,10 @@ impl ApplicationHandler for App {
                     state.apply_menu_action(Some(menu::Action::Play));
                     state.auto_enter = false;
                 }
+                // `--video LINK`: play it on the first screen that loads.
+                if let Some(pair) = launch_args.windows(2).find(|a| a[0] == "--video") {
+                    state.screens.play_first(&pair[1]);
+                }
                 if self.smoke && !self.smoke_menus && !self.smoke_graphics {
                     state.menu.page = None;
                     state.menu.has_played = true;
@@ -4217,6 +4237,14 @@ impl ApplicationHandler for App {
                     }
                     return;
                 }
+                // So has the dialog that chooses a screen's video.
+                if state.screens.dialog_open() {
+                    if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                        state.screens.close_dialog();
+                        state.capture(true);
+                    }
+                    return;
+                }
                 // An open script menu or dialog has the mouse and keyboard.
                 if state.scripts.ui().wants_cursor() && state.menu.page.is_none() {
                     if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
@@ -4275,7 +4303,10 @@ impl ApplicationHandler for App {
                 }
             }
         }
-        if (state.menu.page.is_some() || state.chat.active() || state.scripts.ui().wants_cursor())
+        if (state.menu.page.is_some()
+            || state.chat.active()
+            || state.screens.dialog_open()
+            || state.scripts.ui().wants_cursor())
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. }
@@ -4640,8 +4671,9 @@ impl ApplicationHandler for App {
                 if self.smoke_signs && !self.smoke_views.is_empty() {
                     // Props use the level of detail for the place looked from.
                     let here = [ORIGIN[0] + state.position.x, ORIGIN[1] - state.position.z];
-                    let loading = self.smoke_frames == 2
-                        && (state.loading() || streaming::distance(here, state.region) > 140.0);
+                    let loading = state.screens.starting()
+                        || self.smoke_frames == 2
+                            && (state.loading() || streaming::distance(here, state.region) > 140.0);
                     if rendered && !loading {
                         self.smoke_frames += 1;
                         let view = self.smoke_views.last().expect("a view is left");
@@ -5370,7 +5402,9 @@ impl ApplicationHandler for App {
                                 if !event.repeat && state.walking && !state.driving =>
                             {
                                 if code != KeyCode::KeyE
-                                    || !(state.interact_play_logic() || state.interact_map_door())
+                                    || !(state.interact_play_logic()
+                                        || state.interact_map_door()
+                                        || state.interact_screen())
                                 {
                                     state.arsenal.cycle(code == KeyCode::KeyE);
                                 }

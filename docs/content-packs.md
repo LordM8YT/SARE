@@ -234,6 +234,22 @@ Tips for good collision:
 - Walkable slopes are up to about 45°; the example's ramp is 11°.
 - Put `COL_` walls at the edge of the world so nobody falls off.
 
+## Video screens
+
+Call a material `VIDEO_SCREEN` (or `VIDEO_SCREEN_BAR` and so on) and its
+surface becomes a screen: players walk up, press E and paste a link to a
+YouTube video or a Twitch channel. Make the surface 16:9 with UVs from 0,0 to
+1,1. The material's own picture shows while the screen is off. Surfaces with
+the same name show the same video.
+
+- One screen plays at a time, and each player sees only what they chose
+  themselves. Servers cannot start a video yet.
+- The picture comes from YouTube's and Twitch's own players, adverts included,
+  in a separate program (Electron, about 120 MB) that SARE downloads the first
+  time a player uses a screen. It opens nothing else and keeps no cookies.
+- Sound fades out up to 60 m away and the video pauses beyond 90 m.
+- For testing: `--video LINK` plays a link on the nearest screen at start.
+
 ## Size and performance
 
 Small packs load whole. Tens of thousands of triangles run well on weak PCs,

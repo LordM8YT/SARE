@@ -732,7 +732,7 @@ pub(crate) fn share_textures(model: &mut gltf_model::Model) {
     use std::hash::{Hash, Hasher};
     let mut names = HashMap::new();
     for (key, texture) in std::mem::take(&mut model.textures) {
-        if key.starts_with(gltf_model::SHARED_KEY) {
+        if key.starts_with(gltf_model::SHARED_KEY) || key.starts_with(gltf_model::SCREEN_KEY) {
             model.textures.insert(key, texture);
             continue;
         }

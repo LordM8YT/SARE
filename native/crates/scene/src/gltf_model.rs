@@ -96,6 +96,19 @@ pub fn is_water(name: &str) -> bool {
     rest == "WATER" || rest.starts_with("WATER_") || rest.starts_with("WATER.")
 }
 
+/// How the texture key of a video screen starts; the material's name follows.
+pub const SCREEN_KEY: &str = "screen:";
+/// The key of a material called `VIDEO_SCREEN` or `VIDEO_SCREEN_…`: a surface
+/// that players can show a video on. Surfaces with the same name show the
+/// same video, all of it from UV 0,0 to 1,1.
+fn screen_key(material: &str) -> Option<String> {
+    let name = material.to_ascii_lowercase();
+    // Blender names copies `.001`; they are the same screen.
+    let name = name.split('.').next().unwrap_or_default();
+    (name == "video_screen" || name.starts_with("video_screen_"))
+        .then(|| format!("{SCREEN_KEY}{name}"))
+}
+
 /// A loaded model in glTF space (Y up, -Z north), already lit.
 #[derive(Default)]
 pub struct Model {
@@ -538,6 +551,12 @@ fn parse_sharing(
                     key = k.clone();
                 }
             }
+            if let Some(screen) = material.name().and_then(screen_key) {
+                // Its own picture is what the screen shows when it is off.
+                let picture = model.textures[&key].clone();
+                model.textures.insert(screen.clone(), picture);
+                key = screen;
+            }
             let normals: Option<Vec<Vec3>> = reader.read_normals().map(|n| {
                 n.map(|n| {
                     normal_matrix
@@ -756,6 +775,30 @@ pub(crate) mod tests {
             bin.len()
         );
         glb(edit(json).as_bytes(), &bin)
+    }
+
+    #[test]
+    fn a_video_screen_material_gives_the_surface_its_own_texture() {
+        let named = |name: &str| {
+            let bytes = quad_glb_edited("Board", [0.0; 3], |json| {
+                json.replace(
+                    r#""materials":[{"#,
+                    &format!(r#""materials":[{{"name":"{name}","#),
+                )
+            });
+            let mut model = parse(&bytes, Path::new("."), "m").unwrap();
+            assert!(model.textures.contains_key(&model.drawn[0].key));
+            let key = model.drawn[0].key.clone();
+            // Screens keep their name when a world shares its textures.
+            crate::content_pack::share_textures(&mut model);
+            assert_eq!(key.starts_with(SCREEN_KEY), model.drawn[0].key == key);
+            assert!(model.textures.contains_key(&model.drawn[0].key));
+            key
+        };
+        assert_eq!(named("VIDEO_SCREEN"), "screen:video_screen");
+        assert_eq!(named("Video_Screen_Bar.001"), "screen:video_screen_bar");
+        assert_eq!(named("VIDEO_SCREENSHOT"), "m:white");
+        assert_eq!(named("Screen"), "m:white");
     }
 
     pub(crate) fn glb(json: &[u8], bin: &[u8]) -> Vec<u8> {
