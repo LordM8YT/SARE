@@ -253,11 +253,14 @@ how far each one reaches:
 | --- | --- | --- |
 | *(anything else)* | within 700 m | within 700 m |
 | `GROUND_` or `TERRAIN_` | to the horizon | within 700 m |
-| `FAR_` | only beyond 700 m, where the detail is not loaded | never |
+| `FAR_` | only where the detail is not drawn | never |
 
 Use `GROUND_` for terrain, water, main roads and landmarks people should
 see from far away. Use `FAR_` for cheap stand-ins, for example one plain box
 per city block. `COL_` and `NOCOL_` still go first (`NOCOL_GROUND_Lines`).
+In a world that has `FAR_` objects, detail is drawn within 450 m instead of
+700 m; props and collision still reach 700 m. An object without a stand-in is
+not drawn beyond that.
 Small worlds leave out `FAR_` objects. `GROUND_` meshes do not count towards
 the 2 km, so a wide sea or mountains round a small town do not make it stream.
 The names also work inside models placed in a Studio layout (`layout.json`);

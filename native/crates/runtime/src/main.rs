@@ -2552,6 +2552,24 @@ impl State {
                     .chain(build.gpu.ghost.iter().flat_map(|ghost| &ghost.batches))
             }))
     }
+    /// What the camera sees: solid batches from near to far, so near walls
+    /// hide what is behind them before it is shaded, then the see-through
+    /// ones in their usual order. Batches without bounds move with the player
+    /// or traffic and come first.
+    fn nearest_first(&self, eye: Vec3) -> Vec<&GpuBatch> {
+        let mut drawn: Vec<_> = self
+            .drawn_batches(&self.frustum)
+            .map(|b| {
+                let distance = match b.bounds {
+                    Some(bounds) if !b.alpha => bounds.distance(eye),
+                    _ => 0.0,
+                };
+                (b.alpha, distance, b)
+            })
+            .collect();
+        drawn.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        drawn.into_iter().map(|(_, _, b)| b).collect()
+    }
     fn shadows_active(&self) -> bool {
         self.interior == 0 && self.draw_settings().sun_shadows
     }
@@ -3193,7 +3211,7 @@ impl State {
             pass.set_bind_group(2, &self.shadows.group, &[]);
             let mut alpha = false;
             pass.set_pipeline(&self.opaque);
-            for b in self.drawn_batches(&self.frustum) {
+            for b in self.nearest_first(self.reflections.eye) {
                 if b.alpha != alpha {
                     pass.set_pipeline(if b.alpha { &self.blended } else { &self.opaque });
                     alpha = b.alpha;
