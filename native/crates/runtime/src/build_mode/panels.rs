@@ -328,22 +328,15 @@ fn dropped_files(build: &mut BuildMode, root: &mut Ui) {
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            "Drop .glb models to add them to this world",
+            "Drop .glb models or interior .zip files to add them to this world",
             egui::FontId::proportional(22.0),
             TEXT,
         );
     }
     let mut last = None;
     for path in dropped {
-        match build.project.import_model(&path, "imported") {
-            Ok(asset) => {
-                build.info(format!("Imported {asset}"));
-                let label = path
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                last = Some((asset, label));
-            }
+        match import_file(build, &path, "imported") {
+            Ok(imported) => last = Some(imported),
             Err(error) => build.error(format!("Could not import {}: {error:#}", path.display())),
         }
     }
@@ -358,6 +351,34 @@ fn dropped_files(build: &mut BuildMode, root: &mut Ui) {
             dragged: false,
         });
     }
+}
+
+/// Copy a `.glb` model, or the interior in a `.zip`, into this world. Its
+/// asset and what to call it while it is placed.
+fn import_file(
+    build: &mut BuildMode,
+    path: &std::path::Path,
+    category: &str,
+) -> anyhow::Result<(AssetRef, String)> {
+    if sa_editor::interior::is_interior_path(path) {
+        let done = build.project.import_interior(path)?;
+        let by = match done.info.author.as_str() {
+            "" => String::new(),
+            author => format!(" by {author}"),
+        };
+        build.info(format!(
+            "Imported the interior {}{by}: it is in the Toolbox under My Models",
+            done.info.name
+        ));
+        return Ok((done.asset, done.info.name));
+    }
+    let asset = build.project.import_model(path, category)?;
+    build.info(format!("Imported {asset}"));
+    let label = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok((asset, label))
 }
 
 fn hint(ui: &mut Ui, text: &str) {
@@ -589,7 +610,7 @@ fn menu_bar(build: &mut BuildMode, ui: &mut Ui) {
                 build.open_discover();
             }
             ui.separator();
-            if ui.button("Import model (.glb)…").clicked() {
+            if ui.button("Import model or interior…").clicked() {
                 // The system's file picker first; the window then asks for
                 // the category (and still takes a typed path).
                 if let Some(path) = pick_model() {
@@ -1149,7 +1170,7 @@ fn insert_group(build: &mut BuildMode, ui: &mut Ui) {
             "Import",
             false,
             true,
-            "Import your own .glb model from this computer",
+            "Import your own .glb model, or an interior (.zip) made with the SARE Interiors add-on for Blender",
         )
         .clicked()
         {
@@ -1773,12 +1794,12 @@ fn view_groups(build: &mut BuildMode, ui: &mut Ui) {
     });
 }
 
-/// A .glb file chosen with the system's file picker, as a path string; None
+/// A .glb or interior .zip file chosen with the system's file picker, as a path string; None
 /// when cancelled.
 fn pick_model() -> Option<String> {
     rfd::FileDialog::new()
-        .set_title("Import a model")
-        .add_filter("glTF binary model", &["glb"])
+        .set_title("Import a model or an interior")
+        .add_filter("Models and interiors", &["glb", "zip"])
         .pick_file()
         .map(|path| path.display().to_string())
 }
@@ -4757,7 +4778,7 @@ fn dialogs(build: &mut BuildMode, root: &mut Ui) {
         let mut action = None;
         let dismissed = dialog(&ctx, "Import model", 460.0, |ui| {
             ui.label(
-                RichText::new("The .glb file is copied into this world's assets folder, so the world stays portable. You can also drag .glb files onto this window.")
+                RichText::new("A .glb model, or an interior (.zip) from the SARE Interiors add-on for Blender. It is copied into this world's folder, so the world stays portable. You can also drag files onto this window.")
                     .color(MUTED),
             );
             dialog_field(ui, "File", path, "C:/Users/me/Desktop/bench.glb");
@@ -4780,15 +4801,10 @@ fn dialogs(build: &mut BuildMode, root: &mut Ui) {
             Some(true) => {
                 let source = std::path::PathBuf::from(path.trim().trim_matches('"'));
                 let category = category.clone();
-                match build.project.import_model(&source, &category) {
-                    Ok(asset) => {
-                        build.info(format!("Imported {asset}"));
+                match import_file(build, &source, &category) {
+                    Ok((asset, label)) => {
                         build.refresh_catalog();
                         build.ui.import = None;
-                        let label = source
-                            .file_stem()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_default();
                         build.placing = Some(Placing {
                             asset,
                             label,

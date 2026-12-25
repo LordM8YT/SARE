@@ -8,6 +8,7 @@
 //! - [`catalog`]: the asset catalog and its providers.
 //! - [`viewport`]: picking, gizmo maths, snapping and the editor camera.
 //! - [`thumbnail`]: Asset Browser pictures, drawn on the CPU.
+//! - [`interior`]: interiors made in Blender, imported from their ZIP.
 //! - [`world_position`]: positions as server scripts write them.
 //!
 //! The runtime (`sa-runtime`, `build_mode` module) draws the editor with
@@ -16,6 +17,7 @@ pub mod catalog;
 pub mod command_bar;
 pub mod discover;
 pub mod history;
+pub mod interior;
 pub mod ops;
 pub mod project;
 pub mod publish;
