@@ -331,7 +331,10 @@ impl Upload {
                         alpha: batch.alpha,
                         animated: batch.animated,
                         uv_animation: batch.uv_animation.clone(),
-                        base: if batch.animated || batch.uv_animation.is_some() {
+                        base: if batch.animated
+                            || batch.uv_animation.is_some()
+                            || crate::screens::is_screen(&batch.key)
+                        {
                             bytemuck::cast_slice(&batch.vertices).to_vec()
                         } else {
                             Vec::new()

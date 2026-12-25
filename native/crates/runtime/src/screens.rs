@@ -10,6 +10,7 @@
 //! (`sa_net::screens`) and each game plays the nearest screen on it.
 use crate::{mipmaps, ui_theme, State};
 use anyhow::{bail, ensure, Context, Result};
+use glam::Vec3;
 use sa_net::screens::{self as rules, Answer, Video};
 use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
@@ -32,6 +33,8 @@ const LOUD: f32 = 10.0;
 const SILENT: f32 = 60.0;
 /// Farther away than this the video is paused.
 const PAUSE: f32 = 90.0;
+/// The concert view ends this far from the screen.
+const CONCERT: f32 = 45.0;
 /// A player who hosts, on their own board: no guest has this number.
 const HOST: u32 = u32::MAX;
 /// How long to wait before a player that stopped by itself starts again.
@@ -77,6 +80,93 @@ struct Frame {
     height: u32,
     /// Blue first; the shader swaps it.
     pixels: Vec<u8>,
+}
+
+/// Whether a texture key belongs to a video screen.
+pub(crate) fn is_screen(key: &str) -> bool {
+    key.starts_with(sa_scene::gltf_model::SCREEN_KEY)
+}
+
+/// The flat surface of a screen, as seen by someone in front of it.
+#[derive(Clone, Copy, Debug)]
+struct Surface {
+    centre: Vec3,
+    /// Towards the viewer, level with the ground.
+    normal: Vec3,
+    width: f32,
+    height: f32,
+}
+impl Surface {
+    /// The surface nearest `viewer` in a batch's triangles (nine numbers a
+    /// vertex, its place first). Screens that lie down have none.
+    fn nearest(vertices: &[f32], viewer: Vec3) -> Option<Self> {
+        let points: Vec<Vec3> = vertices
+            .as_chunks::<9>()
+            .0
+            .iter()
+            .map(|v| Vec3::new(v[0], v[1], v[2]))
+            .collect();
+        let plane = |t: &[Vec3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        let middle = |t: &[Vec3]| (t[0] + t[1] + t[2]) / 3.0;
+        let first = points.as_chunks::<3>().0.iter().min_by(|a, b| {
+            let far = |t: &[Vec3; 3]| middle(t).distance_squared(viewer);
+            far(a).total_cmp(&far(b))
+        })?;
+        let normal = plane(first);
+        let level = Vec3::new(normal.x, 0.0, normal.z);
+        if level.length() < 0.5 {
+            return None;
+        }
+        let side = if (viewer - first[0]).dot(level) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let level = level.normalize() * side;
+        let right = Vec3::Y.cross(level);
+        let (mut low, mut high) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for t in points.as_chunks::<3>().0 {
+            if plane(t).dot(normal).abs() < 0.99 || (t[0] - first[0]).dot(normal).abs() > 0.2 {
+                continue;
+            }
+            for p in t {
+                let p = Vec3::new(p.dot(right), p.y, p.dot(level));
+                low = low.min(p);
+                high = high.max(p);
+            }
+        }
+        let (size, at) = (high - low, (low + high) * 0.5);
+        (size.x > 0.1 && size.y > 0.1).then(|| Self {
+            centre: right * at.x + Vec3::Y * at.y + level * at.z,
+            normal: level,
+            width: size.x,
+            height: size.y,
+        })
+    }
+    /// A camera behind someone standing at `feet`, looking at the screen over
+    /// their head: where it is, what it looks at and how many metres it shows
+    /// from top to bottom there. The screen fills most of the picture; the
+    /// crowd in front of it stands along the bottom.
+    fn concert(&self, feet: Vec3, aspect: f32, widest: f32) -> (Vec3, Vec3, f32) {
+        const BEHIND: f32 = 6.0;
+        const HEAD: f32 = 1.9;
+        let shown = (self.height / 0.74).max(self.width / (0.94 * aspect));
+        let across = Vec3::Y.cross(self.normal);
+        let from = feet - self.centre;
+        let least = shown * 0.5 / (widest.to_radians() * 0.5).tan();
+        let away = (from.dot(self.normal) + BEHIND).max(least);
+        let bottom = self.centre.y - self.height * 0.5;
+        // Heads reach the lower edge of the screen, no higher.
+        let along = (BEHIND / away).min(0.9);
+        let height = (feet.y + HEAD - bottom * along) / (1.0 - along);
+        let height = height.clamp(feet.y + 1.2, (feet.y + 1.2).max(self.centre.y));
+        let sideways = (from.dot(across) * 0.3).clamp(-self.width * 0.25, self.width * 0.25);
+        let flat = Vec3::new(self.centre.x, 0.0, self.centre.z);
+        let eye = flat + self.normal * away + across * sideways + Vec3::Y * height;
+        let spare = shown - self.height;
+        let target = self.centre - Vec3::Y * spare * 0.3;
+        (eye, target, shown)
+    }
 }
 
 /// The running video player. Dropping it stops it.
@@ -340,6 +430,13 @@ pub(crate) struct Screens {
     asked: Option<Instant>,
     /// Do not start the player before this.
     retry: Option<Instant>,
+    /// The concert view: whether it is on, how far the camera has moved
+    /// there (0 to 1), and the surface it looks at.
+    concert: bool,
+    moved: f32,
+    surface: Option<Surface>,
+    /// Whether the player looked from behind their character before it.
+    third_person: bool,
     /// The record itself, when this player hosts.
     board: rules::Board,
 }
@@ -470,10 +567,7 @@ impl State {
         let ear = self.position;
         let mut loaded: Vec<Near> = Vec::new();
         for batch in self.drawn_everywhere() {
-            if !batch
-                .texture_key
-                .starts_with(sa_scene::gltf_model::SCREEN_KEY)
-            {
+            if !is_screen(&batch.texture_key) {
                 continue;
             }
             let Some(distance) = batch.bounds.map(|b| b.distance(ear)) else {
@@ -682,6 +776,93 @@ impl State {
         }
     }
 
+    /// C at a screen with a picture: watch it from a camera in front of it,
+    /// or go back.
+    pub(crate) fn toggle_concert_view(&mut self) {
+        let screens = &mut self.screens;
+        if screens.concert {
+            screens.concert = false;
+            return;
+        }
+        let near = screens.near.as_ref().map(|near| &near.key);
+        if !self.walking
+            || self.driving
+            || screens.live.is_none()
+            || near != screens.playing.as_ref()
+        {
+            return;
+        }
+        let (key, viewer) = (screens.playing.clone(), self.position);
+        let surface = self
+            .drawn_everywhere()
+            .filter(|batch| Some(&batch.texture_key) == key.as_ref())
+            .filter_map(|batch| Surface::nearest(&batch.base, viewer))
+            .min_by(|a, b| {
+                let far = |s: &Surface| s.centre.distance_squared(viewer);
+                far(a).total_cmp(&far(b))
+            });
+        let Some(surface) = surface else { return };
+        self.screens.surface = Some(surface);
+        self.screens.concert = true;
+        self.screens.third_person = self.third_person;
+        self.third_person = true;
+        self.ped_yaw = (-surface.normal.x).atan2(-surface.normal.z);
+    }
+    /// Moves the camera (eye, target, field of view) to and from the concert
+    /// view. It ends by itself when the video does or the player leaves.
+    pub(crate) fn concert_camera(
+        &mut self,
+        dt: f32,
+        eye: Vec3,
+        target: Vec3,
+        fov: f32,
+    ) -> (Vec3, Vec3, f32) {
+        let Some(surface) = self.screens.surface else {
+            return (eye, target, fov);
+        };
+        let feet = self
+            .player
+            .as_ref()
+            .map_or(self.position - Vec3::Y * 1.6, |player| player.feet);
+        if !self.walking
+            || self.driving
+            || self.screens.live.is_none()
+            || feet.distance(surface.centre) > CONCERT
+        {
+            self.screens.concert = false;
+        }
+        self.menu.clear_view = self.screens.concert;
+        if self.screens.concert {
+            // Forward stays towards the screen, whatever the mouse does.
+            self.yaw = (-surface.normal.x).atan2(-surface.normal.z);
+            self.pitch = 0.0;
+        }
+        let step = dt / 0.6 * if self.screens.concert { 1.0 } else { -1.0 };
+        self.screens.moved = (self.screens.moved + step).clamp(0.0, 1.0);
+        if self.screens.moved == 0.0 {
+            self.screens.surface = None;
+            self.third_person = self.screens.third_person;
+            return (eye, target, fov);
+        }
+        let aspect = self.size.width.max(1) as f32 / self.size.height.max(1) as f32;
+        let (there, screen, shown) = surface.concert(feet, aspect, fov);
+        // Not through a wall behind the crowd.
+        let head = feet + Vec3::Y * 1.9;
+        let there = self
+            .collision
+            .as_ref()
+            .map_or(there, |world| world.clip_camera(head, there));
+        let narrow = 2.0 * (shown * 0.5 / there.distance(screen).max(1.0)).atan();
+        let narrow = narrow.to_degrees().min(fov);
+        let t = self.screens.moved;
+        let t = t * t * (3.0 - 2.0 * t);
+        (
+            eye.lerp(there, t),
+            target.lerp(screen, t),
+            fov + (narrow - fov) * t,
+        )
+    }
+
     /// E at a screen: choose what it shows.
     pub(crate) fn interact_screen(&mut self) -> bool {
         if !self.walking || self.driving || self.screens.near.is_none() {
@@ -705,26 +886,49 @@ impl State {
         let ready = self.walking && !self.driving;
         let screens = &mut self.screens;
         let Some(link) = &mut screens.dialog else {
-            if let Some(near) = screens.near.as_ref().filter(|_| ready) {
+            let concert = screens.concert;
+            let near = screens.near.as_ref().map(|near| &near.key);
+            if ready && (near.is_some() || concert) {
                 // Others watch something this game has no player for yet.
-                let missing = screens.shared.contains_key(&near.key) && screens.turn.is_none();
+                let missing = near.is_some_and(|key| screens.shared.contains_key(key))
+                    && screens.turn.is_none();
                 let hint = if missing && installed().is_none() {
                     "Watch the video"
                 } else {
                     "Choose a video"
                 };
+                // The way back out sits in the corner, off the picture and the
+                // crowd.
+                let watch = concert || screens.live.is_some() && screens.playing.as_ref() == near;
+                let (corner, offset) = if concert {
+                    (egui::Align2::LEFT_BOTTOM, [16.0 * scale, -14.0 * scale])
+                } else {
+                    (egui::Align2::CENTER_BOTTOM, [0.0, -120.0 * scale])
+                };
                 egui::Area::new("screen-hint".into())
-                    .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -120.0 * scale])
+                    .anchor(corner, offset)
                     .interactable(false)
                     .show(ctx, |ui| {
                         look::glass(scale).show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                look::key(ui, "E", scale);
-                                ui.label(
-                                    egui::RichText::new(hint)
+                                let mut line = |key: &str, text: &str| {
+                                    look::key(ui, key, scale);
+                                    let text = egui::RichText::new(text)
                                         .size(15.0 * scale)
-                                        .color(ui_theme::TEXT),
-                                );
+                                        .color(ui_theme::TEXT);
+                                    ui.add(egui::Label::new(text).extend());
+                                };
+                                if !concert {
+                                    line("E", hint);
+                                }
+                                if watch {
+                                    let view = if concert {
+                                        "Leave concert view"
+                                    } else {
+                                        "Concert view"
+                                    };
+                                    line("C", view);
+                                }
                             });
                         });
                     });
@@ -834,6 +1038,42 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_concert_view_shows_the_whole_screen_over_the_crowd() {
+        // 10 x 6 m, its lower edge 1 m up, turned 30 degrees, and a wall far
+        // behind it with the same name.
+        let turn = glam::Quat::from_rotation_y(0.5);
+        let mut vertices = Vec::new();
+        for z in [0.0, -30.0] {
+            let corners = [(-5.0, 1.0), (5.0, 1.0), (5.0, 7.0), (-5.0, 7.0)];
+            for i in [0, 1, 2, 0, 2, 3] {
+                let (x, y) = corners[i];
+                vertices.extend((turn * Vec3::new(x, y, z)).to_array());
+                vertices.extend([0.0; 6]);
+            }
+        }
+        let feet = turn * Vec3::new(2.0, 0.0, 9.0);
+        let surface = Surface::nearest(&vertices, feet).unwrap();
+        assert!((surface.width - 10.0).abs() < 0.01 && (surface.height - 6.0).abs() < 0.01);
+        assert!(surface.centre.distance(Vec3::Y * 4.0) < 0.01);
+        assert!(surface.normal.distance(turn * Vec3::Z) < 0.01);
+        for aspect in [1.3, 1.6, 21.0 / 9.0] {
+            let (eye, target, shown) = surface.concert(feet, aspect, 75.0);
+            let fov = 2.0 * (shown * 0.5 / eye.distance(target)).atan();
+            assert!(fov.to_degrees() <= 75.1);
+            let camera = glam::Mat4::perspective_rh(fov, aspect, 0.1, 100.0)
+                * glam::Mat4::look_at_rh(eye, target, Vec3::Y);
+            for (x, y) in [(-5.0, 1.0), (5.0, 1.0), (5.0, 7.0), (-5.0, 7.0)] {
+                let seen = camera.project_point3(turn * Vec3::new(x, y, 0.0));
+                assert!(seen.x.abs() < 1.0 && seen.y.abs() < 1.0, "{aspect} {seen}");
+            }
+            // The player's head is in the picture, below the middle.
+            let head = camera.project_point3(feet + Vec3::Y * 1.7);
+            assert!((-1.0..-0.4).contains(&head.y), "{aspect} {head}");
+        }
+        assert!(Surface::nearest(&[], feet).is_none());
+    }
 
     #[test]
     fn only_the_player_we_started_may_connect() {

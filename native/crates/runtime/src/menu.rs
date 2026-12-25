@@ -348,6 +348,8 @@ pub struct Menu {
     pub cars: Vec<String>,
     pub peds: Vec<String>,
     pub command: String,
+    /// Hides the HUD without changing its setting: the concert view is on.
+    pub clear_view: bool,
     pub player_name: String,
     pub host_address: String,
     pub join_address: String,
@@ -632,6 +634,7 @@ impl Menu {
             cars: Vec::new(),
             peds: Vec::new(),
             command: String::new(),
+            clear_view: false,
             player_name: "Player".into(),
             host_address: "0.0.0.0:7777".into(),
             join_address: "127.0.0.1:7777".into(),
@@ -926,7 +929,8 @@ impl Menu {
         let screen = ctx.content_rect();
         let scale = (screen.height() / 900.0).clamp(0.8, 1.5);
         if self.page.is_none() {
-            if self.settings.show_hud {
+            let hud = self.settings.show_hud && !self.clear_view;
+            if hud {
                 self.status_hud(ctx, scale, fps);
                 let map = if self.settings.show_minimap {
                     minimap_size(screen).y + 74.0
@@ -951,7 +955,7 @@ impl Menu {
                             });
                     });
             }
-            if self.settings.show_hud && self.settings.show_minimap {
+            if hud && self.settings.show_minimap {
                 egui::Area::new("freeroam-minimap".into())
                     .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -64.0))
                     .interactable(false)
@@ -968,7 +972,7 @@ impl Menu {
                         );
                     });
             }
-            if self.settings.show_hud {
+            if hud {
                 let now = ctx.input(|input| input.time);
                 if self.zone != self.zone_announced.0 {
                     self.zone_announced = (self.zone.clone(), now);
@@ -1016,7 +1020,7 @@ impl Menu {
             }
             self.busted_banner(ctx, scale);
             self.world_error_banner(ctx, scale);
-            if let (true, Some((_, _, _, aiming, _))) = (self.settings.show_hud, &self.weapon_hud) {
+            if let (true, Some((_, _, _, aiming, _))) = (hud, &self.weapon_hud) {
                 if *aiming {
                     let center = screen.center();
                     let painter = ctx.layer_painter(egui::LayerId::new(
@@ -1037,7 +1041,7 @@ impl Menu {
                     }
                 }
             }
-            if self.settings.show_hud && self.settings.show_speedometer {
+            if hud && self.settings.show_speedometer {
                 if let Some(speed) = car_speed {
                     self.speedometer(ctx, scale, speed);
                 }

@@ -247,6 +247,10 @@ the same name show the same video.
   staff (`sv_videoScreens`, see [server-hosting.md](server-hosting.md)), and
   each instance has its own screens. Adverts differ per player, so after one
   the video jumps to where the others are. Twitch recordings can drift apart.
+- C turns on the concert view: the camera moves in front of the screen, which
+  fills most of the picture, with the player and the crowd along the bottom.
+  Leave open space in front of a big screen; walls there bring the camera
+  closer.
 - Each game plays the nearest screen only. Scripts cannot start a video yet.
 - The picture comes from YouTube's and Twitch's own players, adverts included,
   in a separate program (Electron, about 120 MB) that SARE downloads the first

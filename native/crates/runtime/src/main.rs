@@ -1425,7 +1425,10 @@ impl State {
                 alpha: batch.alpha,
                 animated: batch.animated,
                 uv_animation: batch.uv_animation.clone(),
-                base: if batch.animated || batch.uv_animation.is_some() {
+                base: if batch.animated
+                    || batch.uv_animation.is_some()
+                    || screens::is_screen(&batch.key)
+                {
                     raw.to_vec()
                 } else {
                     Vec::new()
@@ -2335,13 +2338,14 @@ impl State {
         } else {
             (self.position, target)
         };
-        self.ped_visible =
-            view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
-        let view = Mat4::look_at_rh(view_position, target, Vec3::Y);
         let fov = camera_time
             .map(|(_, _, fov)| fov)
             .or_else(|| self.animation.as_ref().map(|cut| cut.fov))
             .unwrap_or(self.menu.settings.fov);
+        let (view_position, target, fov) = self.concert_camera(dt, view_position, target, fov);
+        self.ped_visible =
+            view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
+        let view = Mat4::look_at_rh(view_position, target, Vec3::Y);
         let projection = Mat4::perspective_rh(
             fov.to_radians(),
             self.size.width.max(1) as f32 / self.size.height.max(1) as f32,
@@ -5396,6 +5400,9 @@ impl ApplicationHandler for App {
                             }
                             KeyCode::KeyV if !event.repeat => {
                                 state.third_person = !state.third_person;
+                            }
+                            KeyCode::KeyC if !event.repeat => {
+                                state.toggle_concert_view();
                             }
                             // SA's on-foot weapon switch keys, besides the mouse wheel.
                             KeyCode::KeyQ | KeyCode::KeyE
