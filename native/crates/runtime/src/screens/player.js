@@ -3,9 +3,10 @@
 // only one it talks to. It can open nothing but those two players.
 const { app, BrowserWindow, session } = require('electron')
 const net = require('net')
+const path = require('path')
 
 const { SARE_SCREEN_PORT: port, SARE_SCREEN_TOKEN: token } = process.env
-const SIZE = { width: 960, height: 540 }
+const SIZE = { width: 1280, height: 720 }
 const FPS = 30
 // Who is showing the video, as YouTube asks apps to say.
 const APP = 'https://com.github.lordm8yt.sare/'
@@ -46,7 +47,7 @@ app.whenReady().then(() => {
     show: false,
     frame: false,
     webPreferences: {
-      session: own, offscreen: { deviceScaleFactor: 1 }, sandbox: true, contextIsolation: true,
+      session: own, preload: path.join(__dirname, 'preload.js'), offscreen: { deviceScaleFactor: 1 }, sandbox: true, contextIsolation: true,
       nodeIntegration: false, backgroundThrottling: false
     }
   })
@@ -77,6 +78,22 @@ app.whenReady().then(() => {
     game.write(newest.toBitmap())
     newest = null
   }, 1000 / FPS)
+
+  // The game's log says how sharp the video itself is: the services choose
+  // that, and it is often less than the picture has room for.
+  let sharpness = ''
+  setInterval(() => {
+    page.executeJavaScript(
+      `(() => { const v = document.querySelector('video'); return v && v.videoWidth ? v.videoWidth + ' x ' + v.videoHeight : '' })()`
+    ).then(now => {
+      if (!now || now === sharpness) return
+      sharpness = now
+      const text = Buffer.from(`${playing.service} sends ${now}`)
+      const head = Buffer.alloc(8)
+      head.writeUInt32LE(text.length, 4)
+      game.write(Buffer.concat([head, text]))
+    }).catch(() => {})
+  }, 2000)
 
   let volume = 0
   let paused = false

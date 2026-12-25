@@ -41,6 +41,7 @@ const ANSWER: Duration = Duration::from_secs(5);
 
 const ELECTRON: &str = "45.8.2";
 const PLAYER: &str = include_str!("screens/player.js");
+const PRELOAD: &str = include_str!("screens/preload.js");
 /// The download for this computer: name and SHA-256.
 const DOWNLOAD: Option<(&str, &str)> = if cfg!(all(
     windows,
@@ -166,6 +167,18 @@ fn receive(
         stream.read_exact(&mut head)?;
         let width = u32::from_le_bytes([head[0], head[1], head[2], head[3]]);
         let height = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+        // No width: a line of text for the log.
+        if width == 0 {
+            ensure!(height <= 200, "a line of {height} bytes");
+            let mut text = vec![0; height as usize];
+            stream.read_exact(&mut text)?;
+            let text: String = String::from_utf8_lossy(&text)
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+            crate::runtime_log::line(format!("Video player: {text}"));
+            continue;
+        }
         ensure!(
             (1..=1920).contains(&width) && (1..=1080).contains(&height),
             "a {width} x {height} picture"
@@ -227,6 +240,7 @@ fn start() -> Result<Player> {
     let app = sa_client::config_dir().join("video-player/app");
     std::fs::create_dir_all(&app)?;
     std::fs::write(app.join("main.js"), PLAYER)?;
+    std::fs::write(app.join("preload.js"), PRELOAD)?;
     std::fs::write(
         app.join("package.json"),
         r#"{"name":"sare-video-player","version":"1.0.0","main":"main.js"}"#,
@@ -821,6 +835,8 @@ mod tests {
             wrong.write_all(b"wrong").unwrap();
             let mut right = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
             right.write_all(b"right").unwrap();
+            right.write_all(&[0, 0, 0, 0, 2, 0, 0, 0]).unwrap();
+            right.write_all(b"hi").unwrap();
             right.write_all(&[2, 0, 0, 0, 1, 0, 0, 0]).unwrap();
             right.write_all(&[7; 8]).unwrap();
         });
