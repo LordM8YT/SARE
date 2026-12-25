@@ -6,7 +6,10 @@ const net = require('net')
 const path = require('path')
 
 const { SARE_SCREEN_PORT: port, SARE_SCREEN_TOKEN: token } = process.env
-const SIZE = { width: 1280, height: 720 }
+// Pictures of 1920 x 1080: the page is half that with two pixels to a point,
+// because a window cannot be larger than the computer's own display.
+const SIZE = { width: 960, height: 540 }
+const SCALE = 2
 const FPS = 30
 // Who is showing the video, as YouTube asks apps to say.
 const APP = 'https://com.github.lordm8yt.sare/'
@@ -47,7 +50,7 @@ app.whenReady().then(() => {
     show: false,
     frame: false,
     webPreferences: {
-      session: own, preload: path.join(__dirname, 'preload.js'), offscreen: { deviceScaleFactor: 1 }, sandbox: true, contextIsolation: true,
+      session: own, preload: path.join(__dirname, 'preload.js'), offscreen: { deviceScaleFactor: SCALE }, sandbox: true, contextIsolation: true,
       nodeIntegration: false, backgroundThrottling: false
     }
   })

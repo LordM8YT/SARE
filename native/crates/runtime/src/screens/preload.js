@@ -1,8 +1,8 @@
 // Runs before the page's own scripts. Twitch often starts, and stays, at a low
-// quality here, so this picks 720p the way its settings menu does. Without a
-// 720p version Twitch chooses for itself.
+// quality here, so this picks the channel's own quality ("Source" in Twitch's
+// settings menu, 1080p for most) the way that menu does.
 if (location.hostname === 'player.twitch.tv') {
   try {
-    localStorage.setItem('video-quality', JSON.stringify({ default: '720p60' }))
+    localStorage.setItem('video-quality', JSON.stringify({ default: 'chunked' }))
   } catch {}
 }
