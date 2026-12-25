@@ -5,9 +5,13 @@
 //! hidden program (Electron, see `screens/player.js`) that the game starts
 //! when a player picks a video. It is downloaded the first time, so nobody
 //! else has to carry a browser. The rest of the game still opens no web pages.
+//!
+//! In a session everyone sees the same: the host keeps the list of what is on
+//! (`sa_net::screens`) and each game plays the nearest screen on it.
 use crate::{mipmaps, ui_theme, State};
 use anyhow::{bail, ensure, Context, Result};
-use serde_json::json;
+use sa_net::screens::{self as rules, Answer, Video};
+use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
@@ -28,6 +32,12 @@ const LOUD: f32 = 10.0;
 const SILENT: f32 = 60.0;
 /// Farther away than this the video is paused.
 const PAUSE: f32 = 90.0;
+/// A player who hosts, on their own board: no guest has this number.
+const HOST: u32 = u32::MAX;
+/// How long to wait before a player that stopped by itself starts again.
+const RETRY: Duration = Duration::from_secs(30);
+/// How long the host may take to answer a request.
+const ANSWER: Duration = Duration::from_secs(5);
 
 const ELECTRON: &str = "45.8.2";
 const PLAYER: &str = include_str!("screens/player.js");
@@ -60,84 +70,6 @@ const DOWNLOAD: Option<(&str, &str)> = if cfg!(all(
 };
 /// No Electron download is near this big.
 const MAX_DOWNLOAD: u64 = 400 << 20;
-
-/// What a screen shows. Only the parts of a link that name the video are
-/// kept; the player builds the address itself.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Video {
-    service: &'static str,
-    id: String,
-    /// Seconds into the video.
-    start: u32,
-}
-impl Video {
-    /// Reads a link to a YouTube video, a Twitch channel or a Twitch video.
-    pub fn from_link(link: &str) -> Option<Self> {
-        let link = link.trim();
-        let rest = link
-            .strip_prefix("https://")
-            .or_else(|| link.strip_prefix("http://"))
-            .unwrap_or(link);
-        let rest = rest.split('#').next()?;
-        let (address, query) = rest.split_once('?').unwrap_or((rest, ""));
-        let mut parts = address.split('/').filter(|part| !part.is_empty());
-        let host = parts.next()?.to_ascii_lowercase();
-        let host = host
-            .strip_prefix("www.")
-            .or_else(|| host.strip_prefix("m."))
-            .unwrap_or(&host);
-        let first = parts.next().unwrap_or("");
-        let second = parts.next().unwrap_or("");
-        let value = |name: &str| {
-            query
-                .split('&')
-                .filter_map(|pair| pair.split_once('='))
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| value)
-        };
-        let (service, id) = match host {
-            "youtu.be" => ("youtube", first),
-            "youtube.com" | "music.youtube.com" | "youtube-nocookie.com" => match first {
-                "watch" => ("youtube", value("v")?),
-                "live" | "shorts" | "embed" => ("youtube", second),
-                _ => return None,
-            },
-            "twitch.tv" if first == "videos" => ("twitch_video", second),
-            "twitch.tv" if second.is_empty() => ("twitch", first),
-            _ => return None,
-        };
-        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-        let good = match service {
-            "youtube" => id.len() == 11 && id.chars().all(|c| word(c) || c == '-'),
-            "twitch" => (3..=25).contains(&id.len()) && id.chars().all(word),
-            _ => (1..=12).contains(&id.len()) && id.chars().all(|c| c.is_ascii_digit()),
-        };
-        good.then(|| Self {
-            service,
-            id: id.to_owned(),
-            start: value("t").or(value("start")).map_or(0, seconds),
-        })
-    }
-}
-/// `90`, `90s` or `1h2m3s` as seconds.
-fn seconds(text: &str) -> u32 {
-    let (mut total, mut number) = (0u32, 0u32);
-    for c in text.chars() {
-        let unit = match c {
-            '0'..='9' => {
-                number = number.saturating_mul(10).saturating_add(c as u32 - 48);
-                continue;
-            }
-            'h' => 3600,
-            'm' => 60,
-            's' => 1,
-            _ => return 0,
-        };
-        total = total.saturating_add(number.saturating_mul(unit));
-        number = 0;
-    }
-    total.saturating_add(number)
-}
 
 struct Frame {
     width: u32,
@@ -377,6 +309,16 @@ pub(crate) struct Screens {
     /// What to play on the first screen that loads (`--video`).
     first: Option<Video>,
     sent: Option<(u32, bool)>,
+    /// In a session: what is on for everyone, and which of it plays here.
+    online: bool,
+    shared: rules::Screens,
+    turn: Option<u64>,
+    /// When this game asked the host for a video, until it answers.
+    asked: Option<Instant>,
+    /// Do not start the player before this.
+    retry: Option<Instant>,
+    /// The record itself, when this player hosts.
+    board: rules::Board,
 }
 impl Screens {
     /// The picture to draw on the surface with this texture key.
@@ -401,18 +343,22 @@ impl Screens {
     }
     pub fn close_dialog(&mut self) {
         self.dialog = None;
+        self.asked = None;
     }
     fn stop(&mut self) {
         self.player = None;
         self.playing = None;
         self.live = None;
         self.sent = None;
+        self.turn = None;
     }
-    fn play(&mut self, key: String, video: &Video) -> Result<()> {
+    /// Plays `video` from its start, or keeps it at the moment everyone is at.
+    fn play(&mut self, key: String, video: &Video, position: Option<f64>) -> Result<()> {
         self.stop();
         let player = start()?;
         player.order(json!({ "play": {
             "service": video.service, "id": video.id, "start": video.start,
+            "position": position,
         } }));
         self.player = Some(player);
         self.playing = Some(key);
@@ -428,11 +374,55 @@ impl Screens {
             self.error = Some("Paste a link to a YouTube video or a Twitch channel.".into());
             return;
         };
-        match self.play(key, &video) {
+        match self.play(key, &video, None) {
             Ok(()) => self.dialog = None,
             Err(error) => {
                 crate::runtime_log::line(format!("Video player FAILED: {error:#}"));
                 self.error = Some(format!("The video player did not start: {error}"));
+            }
+        }
+    }
+    /// Starts, changes or stops the player so that it shows the nearest
+    /// screen that is on. `loaded` is every screen and how far away it is.
+    fn follow(&mut self, loaded: &[Near], now: Instant) {
+        if self
+            .playing
+            .as_ref()
+            .is_some_and(|key| !self.shared.contains_key(key))
+        {
+            self.stop();
+        }
+        // Between two screens the one that plays wins, so it does not flicker.
+        let far = |near: &Near| {
+            near.distance
+                - if self.playing.as_ref() == Some(&near.key) {
+                    5.0
+                } else {
+                    0.0
+                }
+        };
+        let Some((near, showing)) = loaded
+            .iter()
+            .filter(|near| near.distance <= PAUSE)
+            .filter_map(|near| Some((near, self.shared.get(&near.key)?)))
+            .min_by(|a, b| far(a.0).total_cmp(&far(b.0)))
+        else {
+            return;
+        };
+        if self.turn == Some(showing.turn) || self.retry.is_some_and(|at| now < at) {
+            return;
+        }
+        self.retry = None;
+        if installed().is_none() {
+            self.retry = Some(now + Duration::from_secs(1));
+            return;
+        }
+        let (key, showing) = (near.key.clone(), showing.clone());
+        match self.play(key, &showing.video, Some(showing.position(now))) {
+            Ok(()) => self.turn = Some(showing.turn),
+            Err(error) => {
+                crate::runtime_log::line(format!("Video player FAILED: {error:#}"));
+                self.retry = Some(now + RETRY);
             }
         }
     }
@@ -452,10 +442,10 @@ impl State {
     /// Follows the screens round the player: which is near, how loud the
     /// video is, and its newest picture.
     pub(crate) fn update_screens(&mut self) {
+        let now = Instant::now();
+        self.share_screens(now);
         let ear = self.position;
-        let mut near: Option<Near> = None;
-        // A screen that is not loaded is too far away to see.
-        let mut playing = f32::MAX;
+        let mut loaded: Vec<Near> = Vec::new();
         for batch in self.drawn_everywhere() {
             if !batch
                 .texture_key
@@ -466,26 +456,39 @@ impl State {
             let Some(distance) = batch.bounds.map(|b| b.distance(ear)) else {
                 continue;
             };
-            if self.screens.playing.as_ref() == Some(&batch.texture_key) {
-                playing = playing.min(distance);
-            }
-            if near.as_ref().is_none_or(|n| distance < n.distance) {
-                near = Some(Near {
+            match loaded.iter_mut().find(|near| near.key == batch.texture_key) {
+                Some(near) => near.distance = near.distance.min(distance),
+                None => loaded.push(Near {
                     key: batch.texture_key.clone(),
                     distance,
-                });
+                }),
             }
         }
         let volume = self.menu.settings.master_volume * self.menu.settings.effects_volume;
         let screens = &mut self.screens;
+        if screens.online {
+            screens.follow(&loaded, now);
+        }
+        // A screen that is not loaded is too far away to see.
+        let playing = loaded
+            .iter()
+            .find(|near| screens.playing.as_ref() == Some(&near.key))
+            .map_or(f32::MAX, |near| near.distance);
+        let near = loaded
+            .into_iter()
+            .min_by(|a, b| a.distance.total_cmp(&b.distance));
         if let Some((near, video)) = near.as_ref().zip(screens.first.take_if(|_| near.is_some())) {
-            if let Err(error) = screens.play(near.key.clone(), &video) {
+            if let Err(error) = screens.play(near.key.clone(), &video, None) {
                 crate::runtime_log::line(format!("Video player FAILED: {error:#}"));
             }
         }
         screens.near = near.filter(|n| n.distance <= REACH);
         if screens.near.is_none() {
-            screens.dialog = None;
+            screens.close_dialog();
+        }
+        if screens.asked.is_some_and(|at| now - at > ANSWER) {
+            screens.asked = None;
+            screens.error = Some("The server did not answer. It may need an update.".into());
         }
         if let Some(installing) = &screens.installing {
             match installing.result.try_recv() {
@@ -507,6 +510,7 @@ impl State {
         };
         if player.closed.load(Ordering::Acquire) {
             screens.stop();
+            screens.retry = Some(now + RETRY);
             return;
         }
         let heard = volume
@@ -569,6 +573,92 @@ impl State {
         screens.live = Some(live);
     }
 
+    /// Keeps the list of what is on up to date with the session: a host sends
+    /// it to the guests, and leaving or joining starts over.
+    fn share_screens(&mut self, now: Instant) {
+        let online = self.network_session.is_some();
+        if self.screens.online != online {
+            self.screens.stop();
+            self.screens.online = online;
+            self.screens.shared.clear();
+            self.screens.board = Default::default();
+            self.screens.retry = None;
+            self.screens.asked = None;
+        }
+        let Some(session) = self.network_session.as_ref().filter(|_| self.network_host) else {
+            return;
+        };
+        let mut players = vec![(HOST, 0)];
+        players.extend(self.network_peer_ids.iter().map(|id| (*id, 0)));
+        for (id, list) in self.screens.board.updates(&players, now) {
+            if id == HOST {
+                self.screens.shared = rules::read_list(&list, now);
+            } else {
+                let _ = session.trigger(Some(id), rules::LIST, &Json::Array(list).to_string());
+            }
+        }
+    }
+    /// What the host says about the screens; false for other events.
+    pub(crate) fn handle_screen_event(&mut self, name: &str, args: &[Json]) -> bool {
+        match name {
+            rules::LIST => {
+                self.screens.shared = rules::read_list(args, Instant::now());
+                self.screens.retry = None;
+                if self.screens.asked.is_some() {
+                    self.screens.close_dialog();
+                    self.capture(true);
+                }
+            }
+            rules::REFUSED => {
+                self.screens.asked = None;
+                let why = args
+                    .first()
+                    .and_then(Json::as_str)
+                    .unwrap_or("Not allowed.");
+                self.screens.error = Some(why.chars().take(200).collect());
+            }
+            _ => return false,
+        }
+        true
+    }
+    /// A guest's request, when this player hosts.
+    pub(crate) fn host_screen_request(&mut self, source: u32, args: &[Json]) {
+        if let Answer::Refused(why) = self.screens.board.ask(source, 0, args, Instant::now()) {
+            if let Some(session) = &self.network_session {
+                let _ = session.trigger(Some(source), rules::REFUSED, &json!([why]).to_string());
+            }
+        }
+    }
+    /// Play or Stop in the dialog; no link stops the video.
+    fn choose_video(&mut self, link: Option<&str>) {
+        let screens = &mut self.screens;
+        let Some(session) = &self.network_session else {
+            match link {
+                Some(link) => screens.submit(link),
+                None => {
+                    screens.stop();
+                    screens.close_dialog();
+                }
+            }
+            return;
+        };
+        let Some(near) = &screens.near else { return };
+        screens.error = None;
+        let mut args = vec![json!(near.key)];
+        args.extend(link.map(|link| json!(link)));
+        if self.network_host {
+            match screens.board.ask(HOST, 0, &args, Instant::now()) {
+                Answer::Refused(why) => screens.error = Some(why.into()),
+                _ => screens.close_dialog(),
+            }
+        } else if session
+            .trigger(None, rules::ASK, &Json::Array(args).to_string())
+            .is_ok()
+        {
+            screens.asked = Some(Instant::now());
+        }
+    }
+
     /// E at a screen: choose what it shows.
     pub(crate) fn interact_screen(&mut self) -> bool {
         if !self.walking || self.driving || self.screens.near.is_none() {
@@ -577,6 +667,7 @@ impl State {
         self.screens.dialog = Some(String::new());
         self.screens.focus = true;
         self.screens.error = None;
+        self.screens.asked = None;
         self.keys.clear();
         self.capture(false);
         true
@@ -591,7 +682,14 @@ impl State {
         let ready = self.walking && !self.driving;
         let screens = &mut self.screens;
         let Some(link) = &mut screens.dialog else {
-            if screens.near.is_some() && ready {
+            if let Some(near) = screens.near.as_ref().filter(|_| ready) {
+                // Others watch something this game has no player for yet.
+                let missing = screens.shared.contains_key(&near.key) && screens.turn.is_none();
+                let hint = if missing && installed().is_none() {
+                    "Watch the video"
+                } else {
+                    "Choose a video"
+                };
                 egui::Area::new("screen-hint".into())
                     .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -120.0 * scale])
                     .interactable(false)
@@ -600,7 +698,7 @@ impl State {
                             ui.horizontal(|ui| {
                                 look::key(ui, "E", scale);
                                 ui.label(
-                                    egui::RichText::new("Choose a video")
+                                    egui::RichText::new(hint)
                                         .size(15.0 * scale)
                                         .color(ui_theme::TEXT),
                                 );
@@ -640,7 +738,14 @@ impl State {
                         ui.add_space(6.0 * scale);
                         install = look::button(ui, "Download", true, false, scale).clicked();
                     } else {
-                        ui.label(text("YouTube or Twitch link".into()));
+                        let label = if screens.asked.is_some() {
+                            "Asking the server…"
+                        } else if screens.online {
+                            "YouTube or Twitch link, for everyone here"
+                        } else {
+                            "YouTube or Twitch link"
+                        };
+                        ui.label(text(label.into()));
                         let field = ui.add(
                             egui::TextEdit::singleline(link)
                                 .hint_text("https://www.youtube.com/watch?v=…")
@@ -655,9 +760,19 @@ impl State {
                         ui.add_space(6.0 * scale);
                         ui.horizontal(|ui| {
                             submit |= look::button(ui, "Play", true, false, scale).clicked();
-                            if screens.playing.is_some() {
-                                stop =
-                                    look::button(ui, "Stop video", false, false, scale).clicked();
+                            let on = if screens.online {
+                                let near = screens.near.as_ref();
+                                near.is_some_and(|n| screens.shared.contains_key(&n.key))
+                            } else {
+                                screens.playing.is_some()
+                            };
+                            if on {
+                                let label = if screens.online {
+                                    "Stop for everyone"
+                                } else {
+                                    "Stop video"
+                                };
+                                stop = look::button(ui, label, false, false, scale).clicked();
                             }
                             cancel = look::button(ui, "Cancel", false, false, scale).clicked();
                         });
@@ -670,16 +785,15 @@ impl State {
             });
         if submit {
             let link = link.clone();
-            screens.submit(&link);
+            self.choose_video(Some(&link));
         } else if stop {
-            screens.stop();
-            screens.dialog = None;
+            self.choose_video(None);
         } else if cancel {
-            screens.dialog = None;
+            screens.close_dialog();
         } else if install {
             screens.install();
         }
-        if screens.dialog.is_none() {
+        if self.screens.dialog.is_none() {
             self.capture(true);
         }
     }
@@ -697,52 +811,6 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn links_give_the_video_and_nothing_else() {
-        let video = |service, id: &str, start| {
-            Some(Video {
-                service,
-                id: id.into(),
-                start,
-            })
-        };
-        for (link, expected) in [
-            (
-                "https://www.youtube.com/watch?v=A32FYuuD7RU&list=x&t=1m5s",
-                video("youtube", "A32FYuuD7RU", 65),
-            ),
-            (
-                " youtu.be/A32FYuuD7RU?t=90 ",
-                video("youtube", "A32FYuuD7RU", 90),
-            ),
-            (
-                "https://m.youtube.com/shorts/A32FYuuD7RU",
-                video("youtube", "A32FYuuD7RU", 0),
-            ),
-            (
-                "https://www.twitch.tv/some_channel",
-                video("twitch", "some_channel", 0),
-            ),
-            (
-                "https://twitch.tv/videos/123456",
-                video("twitch_video", "123456", 0),
-            ),
-            ("https://evil.example/watch?v=A32FYuuD7RU", None),
-            ("https://youtube.com.evil.example/watch?v=A32FYuuD7RU", None),
-            (
-                "https://www.youtube.com@evil.example/watch?v=A32FYuuD7RU",
-                None,
-            ),
-            ("https://www.youtube.com/watch?v=A32FYuuD7R%22", None),
-            ("https://www.youtube.com/redirect?q=evil", None),
-            ("https://www.twitch.tv/a&parent=x", None),
-            ("file:///etc/passwd", None),
-            ("", None),
-        ] {
-            assert_eq!(Video::from_link(link), expected, "{link}");
-        }
-    }
 
     #[test]
     fn only_the_player_we_started_may_connect() {

@@ -10,13 +10,13 @@ const FPS = 30
 // Who is showing the video, as YouTube asks apps to say.
 const APP = 'https://com.github.lordm8yt.sare/'
 
-function address({ service, id, start }) {
+function address({ service, id, start }, position) {
   if (service === 'youtube' && /^[\w-]{11}$/.test(id)) {
     return `https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&rel=0&start=${Number(start) || 0}`
   }
   const parent = 'parent=com.github.lordm8yt.sare&autoplay=true&muted=false'
   if (service === 'twitch' && /^\w{3,25}$/.test(id)) return `https://player.twitch.tv/?channel=${id}&${parent}`
-  if (service === 'twitch_video' && /^\d{1,12}$/.test(id)) return `https://player.twitch.tv/?video=v${id}&${parent}`
+  if (service === 'twitch_video' && /^\d{1,12}$/.test(id)) return `https://player.twitch.tv/?video=v${id}&time=${Math.floor(position)}s&${parent}`
   return null
 }
 function allowed(url) {
@@ -80,6 +80,27 @@ app.whenReady().then(() => {
 
   let volume = 0
   let paused = false
+  // Watching together: when the video would have been at 0:00. Null alone.
+  let began = null
+  let playing = null
+  const open = () => {
+    const position = began === null ? Number(playing.start) || 0 : (Date.now() - began) / 1000
+    const url = address(playing, position)
+    if (url) page.loadURL(url, { httpReferrer: APP }).catch(() => {})
+  }
+  // Goes to where the others are when this video is more than two seconds off:
+  // after an advert, a pause or a late start. Live streams are left alone, and
+  // so are adverts and the end of the video.
+  const together = () => {
+    if (began === null || paused || playing.service !== 'youtube') return
+    page.executeJavaScript(
+      `(() => { const p = document.getElementById('movie_player'); const at = ${(Date.now() - began) / 1000};
+        if (!p || !p.seekTo || p.classList.contains('ad-showing') || p.getPlayerState() !== 1) return
+        if (p.getVideoData().isLive || at > p.getDuration() - 2) return
+        if (Math.abs(p.getCurrentTime() - at) > 2) p.seekTo(at, true) })()`).catch(() => {})
+  }
+  // Not more often, so a slow connection can load what it was sent to.
+  setInterval(together, 5000)
   const apply = () => {
     page.setAudioMuted(volume <= 0)
     page.executeJavaScript(
@@ -97,11 +118,17 @@ app.whenReady().then(() => {
     for (const line of lines) {
       const order = JSON.parse(line)
       if (order.play) {
-        const url = address(order.play)
-        if (url) page.loadURL(url, { httpReferrer: APP }).catch(() => {})
+        playing = order.play
+        began = typeof playing.position === 'number' ? Date.now() - playing.position * 1000 : null
+        open()
       }
       if (order.volume !== undefined) volume = Math.min(1, Math.max(0, Number(order.volume) || 0))
-      if (order.paused !== undefined) paused = order.paused === true
+      if (order.paused !== undefined) {
+        const back = paused && order.paused !== true
+        paused = order.paused === true
+        // Twitch's player can only be told the time when it opens.
+        if (back && began !== null && playing?.service === 'twitch_video') open()
+      }
       apply()
     }
   })

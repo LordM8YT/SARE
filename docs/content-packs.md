@@ -242,8 +242,12 @@ YouTube video or a Twitch channel. Make the surface 16:9 with UVs from 0,0 to
 1,1. The material's own picture shows while the screen is off. Surfaces with
 the same name show the same video.
 
-- One screen plays at a time, and each player sees only what they chose
-  themselves. Servers cannot start a video yet.
+- In multiplayer everyone sees the same video at the same moment, also players
+  who come later; anyone can change or stop it. A server can keep that for
+  staff (`sv_videoScreens`, see [server-hosting.md](server-hosting.md)), and
+  each instance has its own screens. Adverts differ per player, so after one
+  the video jumps to where the others are. Twitch recordings can drift apart.
+- Each game plays the nearest screen only. Scripts cannot start a video yet.
 - The picture comes from YouTube's and Twitch's own players, adverts included,
   in a separate program (Electron, about 120 MB) that SARE downloads the first
   time a player uses a screen. It opens nothing else and keeps no cookies.
