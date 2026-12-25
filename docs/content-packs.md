@@ -261,8 +261,9 @@ the same name show the same video.
 ## Music and lights
 
 Put songs (MP3, OGG, FLAC or WAV) in a folder called `music` in the pack. At a
-video screen players can then pick one of them instead of a link: it plays from
-the screen, over and over, and everything in the world that follows music
+video screen players then pick one of them (a world with songs of its own does
+not take YouTube or Twitch links): it plays from the screen, over and over, and
+everything in the world that follows music
 lights up with it. [`music-stage`](../content/music-stage) shows all of it.
 
 - **Surfaces:** call a material `MUSIC_BASS`, `MUSIC_LOW` (low mids),
@@ -278,8 +279,9 @@ lights up with it. [`music-stage`](../content/music-stage) shows all of it.
 - In multiplayer everyone hears the song and sees the lights at the same
   moment, and `sv_videoScreens` decides who may choose. Players get the songs
   with the world: each file may be 64 MB, the whole world 256 MB.
-- The lights read the song file itself, so they do not follow YouTube or Twitch
-  videos. Without a song they glow faintly.
+- While nothing plays, the lights go through a slow show of their own.
+- The lights read the song file itself and cannot follow YouTube or Twitch. In
+  a world without songs they go dark during a video.
 - Flashing lights can trigger seizures in some people. Keep big white areas
   off the beat.
 - Only add music you made or may share: everyone who joins gets the file.

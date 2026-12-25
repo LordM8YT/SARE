@@ -474,15 +474,26 @@ impl Screens {
     }
     pub fn songs_from(&mut self, folder: Option<PathBuf>) {
         self.music_folder = folder;
+        self.find_songs();
+    }
+    /// A world with songs of its own plays only those: its lights need them.
+    fn find_songs(&mut self) {
+        self.songs = match &self.music_folder {
+            Some(folder) => music::songs(folder),
+            None => Vec::new(),
+        };
     }
     pub fn song_on(&self) -> bool {
         self.song.is_some()
     }
     /// What the lights that follow the music do now.
     pub fn music(&self) -> [f32; 4] {
-        self.song
-            .as_ref()
-            .map_or(music::IDLE, |song| song.levels(Instant::now()))
+        match &self.song {
+            Some(song) => song.levels(Instant::now()),
+            // They can't follow a video, so they leave the stage to it.
+            None if self.player.is_some() => [0.0; 4],
+            None => music::show_now(),
+        }
     }
     pub fn dialog_open(&self) -> bool {
         self.dialog.is_some()
@@ -513,6 +524,7 @@ impl Screens {
             self.playing = Some(key);
             return Ok(());
         }
+        ensure!(self.songs.is_empty(), "this world plays only its own songs");
         let player = start()?;
         player.order(json!({ "play": {
             "service": video.service, "id": video.id, "start": video.start,
@@ -929,10 +941,7 @@ impl State {
             return false;
         }
         self.screens.dialog = Some(String::new());
-        self.screens.songs = match &self.screens.music_folder {
-            Some(folder) => music::songs(folder),
-            None => Vec::new(),
-        };
+        self.screens.find_songs();
         self.screens.focus = true;
         self.screens.error = None;
         self.screens.asked = None;
@@ -958,6 +967,8 @@ impl State {
                     && screens.turn.is_none();
                 let hint = if missing && installed().is_none() {
                     "Watch the video"
+                } else if !screens.songs.is_empty() {
+                    "Choose a song"
                 } else {
                     "Choose a video"
                 };
@@ -1017,7 +1028,46 @@ impl State {
                             .color(ui_theme::TEXT),
                     );
                     ui.add_space(4.0 * scale);
-                    if let Some(installing) = &screens.installing {
+                    let on = if screens.online {
+                        let near = screens.near.as_ref();
+                        near.is_some_and(|n| screens.shared.contains_key(&n.key))
+                    } else {
+                        screens.playing.is_some()
+                    };
+                    let mut stop_or_cancel = |ui: &mut egui::Ui| {
+                        if on {
+                            let label = if screens.online {
+                                "Stop for everyone"
+                            } else {
+                                "Stop"
+                            };
+                            stop = look::button(ui, label, false, false, scale).clicked();
+                        }
+                        cancel = look::button(ui, "Cancel", false, false, scale).clicked();
+                    };
+                    if !screens.songs.is_empty() {
+                        let label = if screens.asked.is_some() {
+                            "Asking the server…"
+                        } else if screens.online {
+                            "Choose a song, for everyone here"
+                        } else {
+                            "Choose a song"
+                        };
+                        ui.label(text(label.into()));
+                        ui.add_space(4.0 * scale);
+                        egui::ScrollArea::vertical()
+                            .max_height(170.0 * scale)
+                            .show(ui, |ui| {
+                                for name in &screens.songs {
+                                    let title = name.rsplit_once('.').map_or(&**name, |n| n.0);
+                                    if look::button(ui, title, false, false, scale).clicked() {
+                                        song = Some(format!("music:{name}"));
+                                    }
+                                }
+                            });
+                        ui.add_space(6.0 * scale);
+                        ui.horizontal(|ui| stop_or_cancel(ui));
+                    } else if let Some(installing) = &screens.installing {
                         let mb = installing.done.load(Ordering::Relaxed) >> 20;
                         ui.label(text(format!("Downloading the video player: {mb} MB")));
                         ctx.request_repaint_after(Duration::from_millis(200));
@@ -1052,36 +1102,8 @@ impl State {
                         ui.add_space(6.0 * scale);
                         ui.horizontal(|ui| {
                             submit |= look::button(ui, "Play", true, false, scale).clicked();
-                            let on = if screens.online {
-                                let near = screens.near.as_ref();
-                                near.is_some_and(|n| screens.shared.contains_key(&n.key))
-                            } else {
-                                screens.playing.is_some()
-                            };
-                            if on {
-                                let label = if screens.online {
-                                    "Stop for everyone"
-                                } else {
-                                    "Stop video"
-                                };
-                                stop = look::button(ui, label, false, false, scale).clicked();
-                            }
-                            cancel = look::button(ui, "Cancel", false, false, scale).clicked();
+                            stop_or_cancel(ui);
                         });
-                    }
-                    if !screens.songs.is_empty() {
-                        ui.add_space(8.0 * scale);
-                        ui.label(text("Or a song from this world, with lights".into()));
-                        egui::ScrollArea::vertical()
-                            .max_height(170.0 * scale)
-                            .show(ui, |ui| {
-                                for name in &screens.songs {
-                                    let title = name.rsplit_once('.').map_or(&**name, |n| n.0);
-                                    if look::button(ui, title, false, false, scale).clicked() {
-                                        song = Some(format!("music:{name}"));
-                                    }
-                                }
-                            });
                     }
                     if let Some(error) = &screens.error {
                         ui.add_space(4.0 * scale);

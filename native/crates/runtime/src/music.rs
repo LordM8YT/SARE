@@ -9,11 +9,11 @@ use sa_audio::music::{Analysis, BANDS, BARS};
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-/// How strongly everything that follows music glows when none plays.
-pub(crate) const IDLE: [f32; BANDS] = [0.1; BANDS];
+/// The light show when no song plays repeats after this many seconds.
+const SHOW: f64 = 32.0;
 /// The game's sound may be this far from the moment everyone is at, in
 /// seconds, before it jumps there.
 const DRIFT: f64 = 0.12;
@@ -35,6 +35,28 @@ pub(crate) fn songs(folder: &Path) -> Vec<String> {
         .collect();
     songs.sort_by_key(|name| name.to_lowercase());
     songs
+}
+
+/// The light show when nothing plays. It goes by the
+/// computer's clock, so players next to each other see the same without a word
+/// from the server.
+pub(crate) fn show_now() -> [f32; BANDS] {
+    let clock = SystemTime::now().duration_since(UNIX_EPOCH);
+    show(clock.unwrap_or_default().as_secs_f64())
+}
+/// Slow waves only, with no beat to miss.
+fn show(seconds: f64) -> [f32; BANDS] {
+    let through = (seconds.rem_euclid(SHOW) / SHOW) as f32;
+    let wave = |turns: f32| 0.5 - 0.5 * (std::f32::consts::TAU * turns).cos();
+    // One look after the other, each fading into the next.
+    let swap = ((wave(through) - 0.5) * 4.0 + 0.5).clamp(0.0, 1.0);
+    std::array::from_fn(|band| {
+        // Bass to treble, one after the other, every four seconds.
+        let chase = wave(through * 8.0 - band as f32 / BANDS as f32).powi(3);
+        // Every other one, swapping places.
+        let pairs = wave(through * 6.0 + (band % 2) as f32 * 0.5);
+        0.08 + 0.6 * (chase * (1.0 - swap) + pairs * swap)
+    })
 }
 
 /// A song that is on.
@@ -128,7 +150,7 @@ impl Song {
     }
     pub fn levels(&self, now: Instant) -> [f32; BANDS] {
         // Squared, for eyes see a light at a fifth of its power as half.
-        self.analysis.as_ref().map_or(IDLE, |analysis| {
+        self.analysis.as_ref().map_or_else(show_now, |analysis| {
             analysis.levels(self.heard(now)).map(|level| level * level)
         })
     }
@@ -189,6 +211,27 @@ mod tests {
         let red = |x: usize, y: usize| picture[(y * width + x) * 4 + 2];
         assert!(red(8, height / 4) > 200, "the first bar reaches up");
         assert!(red(width - 8, height / 4) < 50, "the last one does not");
+    }
+
+    #[test]
+    fn the_show_without_a_song_moves_softly_and_repeats() {
+        let step = 1.0 / 60.0;
+        let mut brightest = [0.0_f32; BANDS];
+        for frame in 0..(SHOW / step) as u32 {
+            let at = f64::from(frame) * step;
+            let (now, next) = (show(at), show(at + step));
+            for band in 0..BANDS {
+                assert!((0.0..=1.0).contains(&now[band]));
+                assert!((now[band] - next[band]).abs() < 0.04, "no flashes");
+                brightest[band] = brightest[band].max(now[band]);
+            }
+            let apart = now.iter().cloned().fold(0.0, f32::max);
+            assert!(apart > 0.15, "never dark: {now:?}");
+        }
+        assert!(brightest.iter().all(|&level| level > 0.6));
+        for (start, end) in show(0.0).iter().zip(show(SHOW)) {
+            assert!((start - end).abs() < 1e-4);
+        }
     }
 
     #[test]

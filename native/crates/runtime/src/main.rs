@@ -373,6 +373,8 @@ struct State {
     /// Object lights lighting the scene per pixel this frame (their painted
     /// pools are skipped; every other lamp keeps its pool).
     lit_lamps: std::collections::HashSet<sa_scene::world_layout::NodeId>,
+    /// Some of those near the camera follow the music.
+    music_lamps: bool,
     /// The parts look the player's car was last drawn with.
     car_render_look: sa_scene::vehicle::Look,
     /// Weapon model id to (model, txd), and the meshes of guns drawn so far.
@@ -1305,6 +1307,7 @@ impl State {
             fire_glows,
             fire_glow_count: 0,
             lit_lamps: Default::default(),
+            music_lamps: false,
             car_render_look: Default::default(),
             weapon_models: None,
             gun_meshes: std::collections::HashMap::new(),
@@ -2461,6 +2464,7 @@ impl State {
             Vec::new()
         };
         self.lit_lamps = lights.iter().map(|(id, ..)| *id).collect();
+        self.music_lamps = lights.iter().any(|(.., band)| band.is_some());
         let mut data = vec![lights.len() as f32, 0.0, 0.0, 0.0];
         let music = self.screens.music();
         for (_, position, radius, colour, band) in &lights {
@@ -3267,7 +3271,7 @@ impl State {
         let night = self.lighting.daylight < 1.0 || self.interior != 0;
         // Lamps that follow the music shine by day too; the shader keeps the
         // others dark.
-        let glows = night || self.screens.song_on();
+        let glows = night || self.music_lamps || self.screens.song_on();
         if glows || self.fire_glow_count > 0 {
             // Reuses the scene depth from the world pass.
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
