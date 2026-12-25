@@ -258,6 +258,33 @@ the same name show the same video.
 - Sound fades out up to 60 m away and the video pauses beyond 90 m.
 - For testing: `--video LINK` plays a link on the nearest screen at start.
 
+## Music and lights
+
+Put songs (MP3, OGG, FLAC or WAV) in a folder called `music` in the pack. At a
+video screen players can then pick one of them instead of a link: it plays from
+the screen, over and over, and everything in the world that follows music
+lights up with it. [`music-stage`](../content/music-stage) shows all of it.
+
+- **Surfaces:** call a material `MUSIC_BASS`, `MUSIC_LOW` (low mids),
+  `MUSIC_HIGH` (high mids) or `MUSIC_TREBLE`, or that and `_ANYTHING`. It
+  gives its own light, in the colour of the material (its emission colour, if
+  it has one), stronger the stronger that part of the song is.
+- **Light beams:** the same names on a see-through (Alpha Blend) material. The
+  surface fades in and out with the music. Paint the vertex colours' alpha
+  towards 0 where the beam should thin out.
+- **Lamps:** in Build Mode choose *Follows music* under an object's *Light*
+  (`"music": "bass"`, `"low"`, `"high"` or `"treble"` in `layout.json`). They
+  light the ground and the people near them, by day too.
+- In multiplayer everyone hears the song and sees the lights at the same
+  moment, and `sv_videoScreens` decides who may choose. Players get the songs
+  with the world: each file may be 64 MB, the whole world 256 MB.
+- The lights read the song file itself, so they do not follow YouTube or Twitch
+  videos. Without a song they glow faintly.
+- Flashing lights can trigger seizures in some people. Keep big white areas
+  off the beat.
+- Only add music you made or may share: everyone who joins gets the file.
+- For testing: `--video "music:My song.ogg?t=30"` starts one 30 seconds in.
+
 ## Size and performance
 
 Small packs load whole. Tens of thousands of triangles run well on weak PCs,

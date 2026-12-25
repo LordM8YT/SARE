@@ -6,9 +6,16 @@
 //! when a player picks a video. It is downloaded the first time, so nobody
 //! else has to carry a browser. The rest of the game still opens no web pages.
 //!
+//! A screen can also play a song from the world's own `music` folder, with
+//! lights that follow it (`music.rs`).
+//!
 //! In a session everyone sees the same: the host keeps the list of what is on
 //! (`sa_net::screens`) and each game plays the nearest screen on it.
-use crate::{mipmaps, ui_theme, State};
+use crate::{
+    mipmaps,
+    music::{self, Song},
+    ui_theme, State,
+};
 use anyhow::{bail, ensure, Context, Result};
 use glam::Vec3;
 use sa_net::screens::{self as rules, Answer, Video};
@@ -27,7 +34,7 @@ use std::{
 };
 
 /// How close a player must be to choose what a screen shows, in metres.
-const REACH: f32 = 18.0;
+const REACH: f32 = 24.0;
 /// The sound is full this close to the screen and gone at `SILENT`.
 const LOUD: f32 = 10.0;
 const SILENT: f32 = 60.0;
@@ -412,6 +419,12 @@ pub(crate) struct Screens {
     player: Option<Player>,
     /// The screen that plays, by its texture key. One at a time.
     playing: Option<String>,
+    /// The song that plays there instead of a video.
+    song: Option<Song>,
+    /// The world's folder with songs, and what is in it (while the dialog is
+    /// open).
+    music_folder: Option<PathBuf>,
+    songs: Vec<String>,
     live: Option<Live>,
     near: Option<Near>,
     /// The link being typed, while the dialog is open.
@@ -456,7 +469,20 @@ impl Screens {
     }
     /// A video was asked for but has no picture yet.
     pub fn starting(&self) -> bool {
-        self.first.is_some() || self.player.is_some() && self.live.is_none()
+        self.first.is_some()
+            || (self.player.is_some() || self.song.is_some()) && self.live.is_none()
+    }
+    pub fn songs_from(&mut self, folder: Option<PathBuf>) {
+        self.music_folder = folder;
+    }
+    pub fn song_on(&self) -> bool {
+        self.song.is_some()
+    }
+    /// What the lights that follow the music do now.
+    pub fn music(&self) -> [f32; 4] {
+        self.song
+            .as_ref()
+            .map_or(music::IDLE, |song| song.levels(Instant::now()))
     }
     pub fn dialog_open(&self) -> bool {
         self.dialog.is_some()
@@ -467,6 +493,7 @@ impl Screens {
     }
     fn stop(&mut self) {
         self.player = None;
+        self.song = None;
         self.playing = None;
         self.live = None;
         self.sent = None;
@@ -475,6 +502,17 @@ impl Screens {
     /// Plays `video` from its start, or keeps it at the moment everyone is at.
     fn play(&mut self, key: String, video: &Video, position: Option<f64>) -> Result<()> {
         self.stop();
+        if video.service == "music" {
+            let folder = self.music_folder.as_ref();
+            let path = folder.context("this world has no songs")?.join(&video.id);
+            ensure!(path.is_file(), "this world has no song called {}", video.id);
+            self.song = Some(Song::start(
+                path,
+                position.unwrap_or(f64::from(video.start)),
+            ));
+            self.playing = Some(key);
+            return Ok(());
+        }
         let player = start()?;
         player.order(json!({ "play": {
             "service": video.service, "id": video.id, "start": video.start,
@@ -498,7 +536,7 @@ impl Screens {
             Ok(()) => self.dialog = None,
             Err(error) => {
                 crate::runtime_log::line(format!("Video player FAILED: {error:#}"));
-                self.error = Some(format!("The video player did not start: {error}"));
+                self.error = Some(format!("It did not start: {error}"));
             }
         }
     }
@@ -533,7 +571,7 @@ impl Screens {
             return;
         }
         self.retry = None;
-        if installed().is_none() {
+        if showing.video.service != "music" && installed().is_none() {
             self.retry = Some(now + Duration::from_secs(1));
             return;
         }
@@ -622,6 +660,27 @@ impl State {
                 }
             }
         }
+        let heard = (1.0 - (playing - LOUD) / (SILENT - LOUD))
+            .clamp(0.0, 1.0)
+            .powi(2);
+        if let Some(song) = &mut screens.song {
+            if !song.update(self.audio.as_mut(), heard, now) {
+                screens.error = Some("The song could not be played.".into());
+                let turn = screens.turn;
+                screens.stop();
+                // Not again until someone chooses something else.
+                screens.turn = turn;
+                return;
+            }
+            if let Some((width, height, pixels)) = song.picture(now) {
+                self.show_picture(Frame {
+                    width,
+                    height,
+                    pixels,
+                });
+            }
+            return;
+        }
         let Some(player) = &screens.player else {
             return;
         };
@@ -630,18 +689,19 @@ impl State {
             screens.retry = Some(now + RETRY);
             return;
         }
-        let heard = volume
-            * (1.0 - (playing - LOUD) / (SILENT - LOUD))
-                .clamp(0.0, 1.0)
-                .powi(2);
-        let orders = ((heard * 50.0).round() as u32, playing > PAUSE);
+        let orders = ((volume * heard * 50.0).round() as u32, playing > PAUSE);
         if screens.sent != Some(orders) {
             screens.sent = Some(orders);
             player.order(json!({ "volume": orders.0 as f32 / 50.0, "paused": orders.1 }));
         }
-        let Some(frame) = player.frame.lock().unwrap().take() else {
-            return;
-        };
+        let frame = player.frame.lock().unwrap().take();
+        if let Some(frame) = frame {
+            self.show_picture(frame);
+        }
+    }
+    /// Puts a new picture on the screen that plays.
+    fn show_picture(&mut self, frame: Frame) {
+        let screens = &mut self.screens;
         let size = wgpu::Extent3d {
             width: frame.width,
             height: frame.height,
@@ -869,6 +929,10 @@ impl State {
             return false;
         }
         self.screens.dialog = Some(String::new());
+        self.screens.songs = match &self.screens.music_folder {
+            Some(folder) => music::songs(folder),
+            None => Vec::new(),
+        };
         self.screens.focus = true;
         self.screens.error = None;
         self.screens.asked = None;
@@ -936,6 +1000,7 @@ impl State {
             return;
         };
         let (mut submit, mut stop, mut cancel, mut install) = (false, false, false, false);
+        let mut song = None;
         egui::Area::new("screen-dialog".into())
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
@@ -1004,13 +1069,29 @@ impl State {
                             cancel = look::button(ui, "Cancel", false, false, scale).clicked();
                         });
                     }
+                    if !screens.songs.is_empty() {
+                        ui.add_space(8.0 * scale);
+                        ui.label(text("Or a song from this world, with lights".into()));
+                        egui::ScrollArea::vertical()
+                            .max_height(170.0 * scale)
+                            .show(ui, |ui| {
+                                for name in &screens.songs {
+                                    let title = name.rsplit_once('.').map_or(&**name, |n| n.0);
+                                    if look::button(ui, title, false, false, scale).clicked() {
+                                        song = Some(format!("music:{name}"));
+                                    }
+                                }
+                            });
+                    }
                     if let Some(error) = &screens.error {
                         ui.add_space(4.0 * scale);
                         ui.label(text(error.clone()));
                     }
                 });
             });
-        if submit {
+        if let Some(song) = song {
+            self.choose_video(Some(&song));
+        } else if submit {
             let link = link.clone();
             self.choose_video(Some(&link));
         } else if stop {

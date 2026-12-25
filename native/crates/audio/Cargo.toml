@@ -8,4 +8,6 @@ license.workspace = true
 anyhow.workspace = true
 glam = "0.33"
 kira.workspace = true
+# The decoder kira uses, for reading a song without playing it.
+symphonia = { version = "0.6", default-features = false }
 sa-assets = { path = "../assets" }

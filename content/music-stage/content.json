@@ -1,0 +1,16 @@
+{
+  "id": "music-stage",
+  "name": "Music Stage",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "author": "SARE contributors",
+  "description": "A festival stage with lights that follow the music. Put your own songs in its music folder, or copy the lights into your world.",
+  "world": {
+    "layout": "layout.json",
+    "spawn": [
+      0,
+      9,
+      0.1
+    ]
+  }
+}

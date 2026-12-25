@@ -435,6 +435,10 @@ pub struct PointLight {
     /// Where the lamp is, in the object's own axes (metres, Blender).
     #[serde(default = "light_offset")]
     pub offset: [f32; 3],
+    /// The part of the music it follows, day and night, when a song plays
+    /// in the world; an ordinary lamp has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<crate::lights::MusicBand>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -457,6 +461,7 @@ impl PointLight {
             size: light_size(),
             radius: light_radius(),
             offset: light_offset(),
+            music: None,
             extra: Map::new(),
         }
     }

@@ -14,6 +14,9 @@ struct Camera {
     // and strength.
     point: vec4<f32>,
     lights: array<vec4<f32>, 64>,
+    // How strong the bass, low mids, high mids and treble of the song that
+    // plays are, 0 to 1.
+    music: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(1) @binding(0) var image: texture_2d<f32>;
@@ -138,6 +141,21 @@ fn point_lights(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     }
     return sum;
 }
+// Surfaces that follow the music say so in their colour's alpha: 2.25 and up
+// for bass, 4.25 for low mids and so on (MusicBand::alpha).
+fn follows_music(alpha: f32) -> bool { return alpha >= 2.0; }
+fn music_level(alpha: f32) -> f32 { return camera.music[clamp(u32(alpha * 0.5), 1u, 4u) - 1u]; }
+fn music_alpha(alpha: f32) -> f32 { return clamp(fract(alpha * 0.5) * 2.0 - 0.25, 0.0, 1.0); }
+// They give their own light; see-through ones (light beams) fade with it.
+fn music_glow(texel: vec4<f32>, input: VertexOut, see_through: bool) -> vec4<f32> {
+    let level = music_level(input.color.a);
+    let density = 0.00045 * max(camera.environment.w, 0.2);
+    let haze = (1.0 - exp(-distance(input.world_position, camera.eye.xyz) * density)) * camera.environment.x;
+    let strength = select(0.04 + 1.7 * level, 0.6 + 1.1 * level, see_through);
+    let color = mix(texel.rgb * input.color.rgb * strength, camera.sky.rgb, haze);
+    let alpha = texel.a * music_alpha(input.color.a);
+    return vec4<f32>(color, select(alpha, alpha * level, see_through));
+}
 fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>) -> vec4<f32> {
     let density = 0.00045 * max(camera.environment.w, 0.2);
     let haze = (1.0 - exp(-distance(input.world_position, camera.eye.xyz) * density)) * camera.environment.x;
@@ -148,7 +166,9 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
     // Derivatives are taken before any discard.
     let normal = face_normal(input.world_position);
     let light = sun_light(input.world_position, normal) + point_lights(input.world_position, normal);
-    let color = textureSample(image, image_sampler, input.uv) * input.color;
+    let texel = textureSample(image, image_sampler, input.uv);
+    if (follows_music(input.color.a)) { return music_glow(texel, input, false); }
+    let color = texel * input.color;
     if (color.a < 0.5) { discard; }
     return shade(color, input, light, normal);
 }
@@ -156,7 +176,9 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
     // Derivatives are taken before any discard.
     let normal = face_normal(input.world_position);
     let light = sun_light(input.world_position, normal) + point_lights(input.world_position, normal);
-    let color = textureSample(image, image_sampler, input.uv) * input.color;
+    let texel = textureSample(image, image_sampler, input.uv);
+    if (follows_music(input.color.a)) { return music_glow(texel, input, true); }
+    let color = texel * input.color;
     if (color.a < 0.04) { discard; }
     return shade(color, input, light, normal);
 }
@@ -180,11 +202,13 @@ struct ShadowOut {
     return out;
 }
 @fragment fn fs_shadow(input: ShadowOut) {
-    if (textureSample(image, image_sampler, input.uv).a * input.alpha < 0.5) { discard; }
+    let alpha = select(input.alpha, music_alpha(input.alpha), follows_music(input.alpha));
+    if (textureSample(image, image_sampler, input.uv).a * alpha < 0.5) { discard; }
 }
 // Night glows from original 2DFX lights, drawn additively after the scene.
 // Colour alpha 1 marks night-only lights, 0.5 always-lit ones.
 fn glow_visibility(alpha: f32) -> f32 {
+    if (follows_music(alpha)) { return music_level(alpha); }
     let night = 1.0 - camera.sun.w;
     return select(night, max(night, 0.35), alpha < 0.75);
 }

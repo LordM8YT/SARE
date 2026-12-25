@@ -14,6 +14,7 @@ use kira::{
 use std::path::{Path, PathBuf};
 pub mod archive;
 pub mod gameplay;
+pub mod music;
 
 /// Two original looping samples on an effects-bus spatial child. Dropping the
 /// emitter stops both voices and releases its mixer track.
@@ -351,6 +352,12 @@ impl AudioEngine {
         let handle = self.music.play(data).context("play music stream")?;
         self.music_handle = Some(handle);
         Ok(())
+    }
+
+    /// Starts a song in the world `at` seconds in, silent until it is given
+    /// a volume.
+    pub fn play_song(&mut self, path: &Path, at: f64) -> Result<music::Song> {
+        music::Song::start(&mut self.music, path, at)
     }
 
     /// Stops the current music stream with a short fade.

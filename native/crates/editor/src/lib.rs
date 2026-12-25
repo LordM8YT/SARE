@@ -625,6 +625,32 @@ mod tests {
     }
 
     #[test]
+    fn the_music_stage_has_a_screen_a_song_and_lights_for_every_band() {
+        use sa_scene::lights::MusicBand;
+        let folder = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/music-stage"
+        ));
+        assert!(folder.join("music/Night Shift.ogg").is_file());
+        let (_, doc) = Project::open(&folder).unwrap();
+        let mut world = PackWorld::open(&folder).unwrap();
+        let origin = sa_scene::content_pack::ANCHOR;
+        let scene = world.load(origin, origin, 300.0).unwrap();
+        assert!(scene
+            .batches
+            .iter()
+            .any(|b| b.key.starts_with(sa_scene::gltf_model::SCREEN_KEY)));
+        for band in MusicBand::ALL {
+            let follows = |light: &Option<sa_scene::world_layout::PointLight>| {
+                light.as_ref().is_some_and(|l| l.music == Some(band))
+            };
+            assert!(doc.layout.nodes.iter().any(|n| follows(&n.light)));
+            let mut glowing = scene.batches.iter().flat_map(|b| &b.vertices);
+            assert!(glowing.any(|v| v.color[3] == band.alpha(1.0)), "{band:?}");
+        }
+    }
+
+    #[test]
     fn the_studio_templates_are_clean_and_stand_on_ground() {
         use sa_scene::world_logic::{self, Logic};
         for id in ["obstacle-course", "racing-track"] {

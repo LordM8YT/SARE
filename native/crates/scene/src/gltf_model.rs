@@ -12,7 +12,7 @@
 //! OPAQUE/MASK/BLEND alpha modes. Lighting is baked into vertex colours from
 //! the normals, as the renderer expects pre-lit geometry. Not supported yet:
 //! skins, animation, morph targets, JPEG/KTX2 textures and data: URIs.
-use crate::{Batch, Vertex};
+use crate::{lights::MusicBand, Batch, Vertex};
 use anyhow::{bail, ensure, Context, Result};
 use glam::{Mat4, Vec3};
 use sa_assets::Texture;
@@ -516,7 +516,14 @@ fn parse_sharing(
 
             let material = primitive.material();
             let pbr = material.pbr_metallic_roughness();
-            let factor = pbr.base_color_factor();
+            let mut factor = pbr.base_color_factor();
+            // A surface that follows the music gives its own light: the
+            // colour it shines with in Blender, when it does.
+            let music = material.name().and_then(MusicBand::of_material);
+            let shine = material.emissive_factor();
+            if music.is_some() && shine.iter().any(|v| *v > 0.0) {
+                factor[..3].copy_from_slice(&shine);
+            }
             let mut uv_set = 0;
             let mut key = white.clone();
             if let Some(info) = pbr.base_color_texture() {
@@ -599,11 +606,15 @@ fn parse_sharing(
                         .filter(|n| *n != Vec3::ZERO)
                         .unwrap_or(face);
                     // Soft sky light plus one sun-like direction.
-                    let shade = 0.6 + 0.4 * n.dot(light).max(0.0);
+                    let shade = match music {
+                        Some(_) => 1.0,
+                        None => 0.6 + 0.4 * n.dot(light).max(0.0),
+                    };
                     let vc = colors
                         .as_ref()
                         .and_then(|c| c.get(i).copied())
                         .unwrap_or([1.0; 4]);
+                    let opacity = factor[3] * vc[3];
                     out.push(Vertex {
                         position: positions[i].to_array(),
                         uv: uvs
@@ -614,7 +625,7 @@ fn parse_sharing(
                             factor[0] * vc[0] * shade,
                             factor[1] * vc[1] * shade,
                             factor[2] * vc[2] * shade,
-                            factor[3] * vc[3],
+                            music.map_or(opacity, |band| band.alpha(opacity)),
                         ],
                     });
                 }
@@ -778,6 +789,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_music_material_tells_the_shader_which_band_it_follows() {
+        for (name, alpha) in [
+            ("MUSIC_BASS", 3.25),
+            ("Music_Low.001", 5.25),
+            ("MUSIC_TREBLE_WALL", 9.25),
+            ("MUSIC_BASSOON", 1.0),
+            ("Music", 1.0),
+        ] {
+            let bytes = quad_glb_edited("Lamp", [0.0; 3], |json| {
+                json.replace(
+                    r#""materials":[{"#,
+                    &format!(r#""materials":[{{"name":"{name}","#),
+                )
+            });
+            let model = parse(&bytes, Path::new("."), "m").unwrap();
+            assert_eq!(model.drawn[0].vertices[0].color[3], alpha, "{name}");
+        }
+    }
+
+    #[test]
     fn a_video_screen_material_gives_the_surface_its_own_texture() {
         let named = |name: &str| {
             let bytes = quad_glb_edited("Board", [0.0; 3], |json| {
@@ -795,6 +826,7 @@ pub(crate) mod tests {
             assert!(model.textures.contains_key(&model.drawn[0].key));
             key
         };
+        assert_eq!(named("MUSIC_BASS"), "m:white");
         assert_eq!(named("VIDEO_SCREEN"), "screen:video_screen");
         assert_eq!(named("Video_Screen_Bar.001"), "screen:video_screen_bar");
         assert_eq!(named("VIDEO_SCREENSHOT"), "m:white");

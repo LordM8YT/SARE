@@ -92,7 +92,8 @@ def upstream_notices(dependency, cache):
 
 # Content packs ship with the client so SARE RP Town and Example Town run
 # out of the box, without San Andreas. Only these file types are copied.
-CONTENT_SUFFIXES = ('.json', '.glb', '.gltf', '.bin', '.png', '.md', '.txt')
+CONTENT_SUFFIXES = ('.json', '.glb', '.gltf', '.bin', '.png', '.md', '.txt',
+                    '.ogg', '.mp3', '.flac', '.wav')
 LFS_POINTER = b'version https://git-lfs.github.com/spec/'
 
 def content_files(repo: Path):
