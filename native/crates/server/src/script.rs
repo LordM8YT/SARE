@@ -213,8 +213,9 @@ pub fn out_for(shared: &Shared, resource: &str, text: impl AsRef<str>) {
 }
 /// The server and scripts write plain text, so the words decide.
 fn level(text: &str) -> Level {
-    const ERRORS: [&str; 6] = [
-        "error",
+    const ERRORS: [&str; 7] = [
+        "error:",
+        "error in",
         "couldn't",
         "cannot ",
         "could not ",
@@ -222,7 +223,7 @@ fn level(text: &str) -> Level {
         "is damaged",
     ];
     const WARNINGS: [&str; 9] = [
-        "warning",
+        "warning:",
         "movement check",
         "access denied",
         "no file matches",

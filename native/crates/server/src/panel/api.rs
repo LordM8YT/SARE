@@ -442,7 +442,11 @@ impl Api<'_> {
                 },
                 None => match script::resolve(&self.shared, dependency) {
                     None => {
-                        problems.push(format!("It needs {dependency}, which is not installed."));
+                        // The failed start says so already.
+                        if problems.is_empty() {
+                            problems
+                                .push(format!("It needs {dependency}, which is not installed."));
+                        }
                         "missing"
                     }
                     Some(found) => {
