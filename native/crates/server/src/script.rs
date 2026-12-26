@@ -986,17 +986,19 @@ fn publish_client(shared: &Shared, name: &str, path: &Path) -> Result<()> {
         return Ok(());
     };
     let sha = session.publish_script(name, bundle.to_bytes())?;
-    {
+    // Only players who have the earlier ones: somebody who is joining right
+    // now would start this one without the resources it includes. They get
+    // all of them in order from `announce_client_bundles`.
+    let players: Vec<u32> = {
         let mut state = shared.borrow_mut();
         state.client_bundles.retain(|(r, _)| r != name);
         state.client_bundles.push((name.to_string(), sha.clone()));
+        state.joined.keys().copied().collect()
+    };
+    for player in players {
+        let args = [Json::from(name), Json::from(sha.as_str())];
+        crate::natives::send_client(shared, Some(player), "__sare:resource", &args);
     }
-    crate::natives::send_client(
-        shared,
-        None,
-        "__sare:resource",
-        &[Json::from(name), Json::from(sha)],
-    );
     Ok(())
 }
 fn unpublish_client(shared: &Shared, name: &str) {

@@ -5,6 +5,7 @@ Version 0.63.0 — Server update:
 - Server owners: a script that hangs is stopped instead of freezing the server (`sv_scriptTimeout`). `resmon` shows which resources use time and memory, and `profiler` records every script call.
 - Script authors: `PerformHttpRequest` for Discord webhooks and other web services, events up to 256 KiB (was 4 KiB), and `dependency '/sare:0.63'` for resources that need a newer server.
 - Fixed: many script messages at once could end a player's connection. Update the game as well as the server for this one and for large events.
+- Fixed: a player who joined while the server was starting could get a script without the library it needs.
 - The console, and `playerDropped` in scripts, now say why a player left: left, lost connection, kicked or banned.
 
 Version 0.62.1:
