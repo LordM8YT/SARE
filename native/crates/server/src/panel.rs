@@ -403,6 +403,10 @@ fn api(console: &mut Console, call: &Call) -> (u16, Json) {
 }
 
 fn overview(shared: &Shared) -> Json {
+    let usage: HashMap<String, crate::monitor::Usage> = crate::monitor::usage(shared)
+        .into_iter()
+        .map(|u| (u.resource.clone(), u))
+        .collect();
     let state = shared.borrow();
     let session = state.session.clone();
     let players: Vec<Json> = state
@@ -421,7 +425,17 @@ fn overview(shared: &Shared) -> Json {
     let resources: Vec<Json> = state
         .resources
         .iter()
-        .map(|(name, r)| json!({ "name": name, "started": r.started }))
+        .map(|(name, r)| {
+            let mut entry = json!({ "name": name, "started": r.started });
+            if let Some(u) = usage.get(name) {
+                entry["cpu"] = json!(u.cpu);
+                entry["memory"] = json!(u.memory);
+                entry["longest_ms"] = json!(u.longest_ms);
+                entry["longest_cause"] = json!(u.longest_cause);
+                entry["errors"] = json!(u.errors);
+            }
+            entry
+        })
         .collect();
     json!({
         "hostname": state.convar("sv_hostname").unwrap_or("SARE server"),

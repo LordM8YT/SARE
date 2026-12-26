@@ -11,6 +11,7 @@ mod db;
 mod entities;
 mod kvp;
 mod manifest;
+mod monitor;
 mod natives;
 mod networking;
 mod panel;
@@ -537,6 +538,7 @@ fn pump(
     vehicles::track(shared);
     networking::tick(shared, session);
     script::replicate_entities(shared);
+    monitor::finish_recording(shared, false);
     for _ in 0..64 {
         let pending = std::mem::take(&mut shared.borrow_mut().pending);
         if pending.is_empty() {
@@ -854,6 +856,8 @@ fn serve_rcon(
     }
 }
 
+#[cfg(test)]
+mod monitor_tests;
 #[cfg(test)]
 mod networking_tests;
 #[cfg(test)]

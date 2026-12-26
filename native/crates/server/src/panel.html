@@ -168,11 +168,17 @@ function draw() {
         ? [['Restart', `restart ${r.name}`], ['Stop', `stop ${r.name}`]]
         : [['Start', `ensure ${r.name}`]];
       return el('tr', {}, el('td', {}, r.name), el('td', { className: r.started ? 'green' : 'dim' }, r.started ? 'started' : 'stopped'),
+        el('td', { className: r.cpu >= 10 ? 'red' : '' }, r.started ? (r.cpu || 0).toFixed(1) + ' %' : ''),
+        el('td', {}, r.memory ? (r.memory / 1048576).toFixed(1) + ' MB' : ''),
+        el('td', { title: r.longest_cause || '' }, r.longest_ms ? r.longest_ms.toFixed(1) + ' ms' : ''),
+        el('td', { className: r.errors ? 'red' : 'dim' }, r.started ? (r.errors || 0) : ''),
         el('td', {}, ...buttons.map(([label, line]) => { const b = el('button', { className: 'act' }, label); b.onclick = () => command(line); return b; })));
     });
     const rescan = el('button', { className: 'btn' }, 'Rescan resources');
     rescan.onclick = () => command('refresh');
-    view.replaceChildren(el('div', { className: 'card' }, rescan, el('table', {}, ...rows)));
+    view.replaceChildren(el('div', { className: 'card' }, rescan,
+      el('p', { className: 'dim' }, 'CPU is the share of one processor core over the last seconds. Point at the longest call to see what caused it.'),
+      el('table', {}, el('tr', {}, ...['Resource', '', 'CPU', 'Memory', 'Longest call', 'Errors', 'Actions'].map((h) => el('th', {}, h))), ...rows)));
   } else if (tab === 'Server') {
     const restart = el('button', { className: 'btn' }, 'Restart in…');
     restart.onclick = () => { const m = ask('Restart in how many minutes? Players are warned in chat.', '5'); if (m === null) return; const r = ask('Reason shown to players:', 'Server restart') ?? ''; command(`restart_in ${parseInt(m, 10) || 0} ${r}`); };

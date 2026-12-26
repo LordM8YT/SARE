@@ -4,6 +4,7 @@
 use crate::{
     acl::Acl,
     manifest::{self, Manifest},
+    monitor::{self, Cause},
 };
 use anyhow::{bail, Context, Result};
 use mlua::{serde::SerializeOptions, Function, Lua, LuaSerdeExt, Table, Value};
@@ -25,6 +26,9 @@ pub struct Resource {
     pub lua: Option<Lua>,
     /// Names from `provide`, read at refresh and start: `provide 'qb-core'`.
     pub provides: Vec<String>,
+    /// Events the resource has ever added a handler for: it is not called
+    /// for the others.
+    pub listens: BTreeSet<String>,
 }
 pub struct Command {
     pub resource: String,
@@ -95,6 +99,8 @@ pub struct State {
     pub requests: crate::networking::Requests,
     /// Players' health and deaths (combat.rs).
     pub lives: crate::combat::Lives,
+    /// Processor time and errors per resource (monitor.rs).
+    pub monitor: monitor::Monitor,
 }
 pub struct Restart {
     pub at: Instant,
@@ -121,6 +127,7 @@ impl State {
             spawns: Vec::new(),
             requests: Default::default(),
             lives: Default::default(),
+            monitor: monitor::Monitor::new(),
             session: None,
             peers: Vec::new(),
             convars: BTreeMap::new(),
@@ -215,14 +222,29 @@ fn started_states(shared: &Shared) -> Vec<(String, Lua)> {
         .collect()
 }
 fn report_error(shared: &Shared, resource: &str, error: impl std::fmt::Display) {
+    shared.borrow_mut().monitor.error(resource);
     out(shared, format!("SCRIPT ERROR in {resource}: {error}"));
 }
 
 /// Fire an event in every started resource; returns whether one cancelled it.
 pub fn dispatch(shared: &Shared, name: &str, source: u32, args: &[Json], from_net: bool) -> bool {
     let mut cancelled = false;
-    for (resource, lua) in started_states(shared) {
-        let result = (|| -> mlua::Result<bool> {
+    let listeners: Vec<(String, Lua)> = shared
+        .borrow()
+        .resources
+        .iter()
+        .filter(|(_, r)| r.listens.contains(name))
+        .filter_map(|(resource, r)| Some((resource.clone(), r.lua.clone()?)))
+        .collect();
+    for (resource, lua) in listeners {
+        let own_start = matches!(name, "onResourceStart" | "onServerResourceStart")
+            && args.first().and_then(Json::as_str) == Some(resource.as_str());
+        let cause = if own_start {
+            Cause::Start(name)
+        } else {
+            Cause::Event(name)
+        };
+        let result = monitor::enter(shared, &resource, cause, || {
             let handler: Function = lua.globals().get("__sare_event")?;
             let packed = json_to_pack(&lua, args)?;
             let source = if source == 0 {
@@ -230,8 +252,8 @@ pub fn dispatch(shared: &Shared, name: &str, source: u32, args: &[Json], from_ne
             } else {
                 Value::Integer(source as i64)
             };
-            handler.call((name, source, packed, from_net))
-        })();
+            handler.call::<bool>((name, source, packed, from_net))
+        });
         match result {
             Ok(c) => cancelled |= c,
             Err(error) => report_error(shared, &resource, error),
@@ -245,11 +267,11 @@ pub fn dispatch(shared: &Shared, name: &str, source: u32, args: &[Json], from_ne
 /// handlers run before the value is stored.
 pub fn set_bag(shared: &Shared, bag: &str, key: &str, value: Json, replicated: bool) {
     for (resource, lua) in started_states(shared) {
-        let result = (|| -> mlua::Result<()> {
+        let result = monitor::enter(shared, &resource, Cause::StateBag(key), || {
             let handler: Function = lua.globals().get("__sare_bag_change")?;
             let value = lua.to_value_with(&value, serialize())?;
-            handler.call((bag, key, value, replicated))
-        })();
+            handler.call::<()>((bag, key, value, replicated))
+        });
         if let Err(error) = result {
             report_error(shared, &resource, error);
         }
@@ -352,10 +374,11 @@ pub fn tick(shared: &Shared) {
     flush_kvp(shared, false);
     let now = shared.borrow().started.elapsed().as_millis() as i64;
     for (resource, lua) in started_states(shared) {
-        let result = lua
-            .globals()
-            .get::<Function>("__sare_tick")
-            .and_then(|tick| tick.call::<()>(now));
+        let result = monitor::enter(shared, &resource, Cause::Timers, || {
+            lua.globals()
+                .get::<Function>("__sare_tick")
+                .and_then(|tick| tick.call::<()>(now))
+        });
         if let Err(error) = result {
             report_error(shared, &resource, error);
         }
@@ -449,7 +472,7 @@ pub fn with_db<T>(
 
 /// Run a script command; returns false when no resource registered it.
 pub fn run_command(shared: &Shared, name: &str, source: u32, args: &[String], raw: &str) -> bool {
-    let lua = {
+    let (resource, lua) = {
         let state = shared.borrow();
         let Some(command) = state.commands.get(name) else {
             return false;
@@ -461,19 +484,19 @@ pub fn run_command(shared: &Shared, name: &str, source: u32, args: &[String], ra
         else {
             return false;
         };
-        lua
+        (command.resource.clone(), lua)
     };
-    let result = (|| -> mlua::Result<()> {
+    let result = monitor::enter(shared, &resource, Cause::Command(name), || {
         let handler: Function = lua.globals().get("__sare_command")?;
         let source = if source == 0 {
             Value::Integer(0)
         } else {
             Value::Integer(source as i64)
         };
-        handler.call((name, source, args.to_vec(), raw))
-    })();
+        handler.call::<()>((name, source, args.to_vec(), raw))
+    });
     if let Err(error) = result {
-        report_error(shared, name, error);
+        report_error(shared, &resource, error);
     }
     true
 }
@@ -500,6 +523,7 @@ pub fn refresh(shared: &Shared) -> Result<usize> {
                     started: false,
                     lua: None,
                     provides,
+                    listens: BTreeSet::new(),
                 },
             );
         }
@@ -551,8 +575,8 @@ fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
         bail!("{name} has native assets; clients receive assets at server start. Add `ensure {name}` to server.cfg and restart the server.");
     }
     for dependency in manifest.values("dependency") {
-        // FiveM allows version constraints such as `/server:5181`; skip them.
-        if dependency.starts_with('/') {
+        if let Some(constraint) = dependency.strip_prefix('/') {
+            check_constraint(name, constraint)?;
             continue;
         }
         let Some(target) = resolve(shared, dependency) else {
@@ -587,19 +611,28 @@ fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
         resource.manifest = manifest;
         resource.started = true;
         resource.lua = lua.clone();
+        state.monitor.forget(name);
     }
     let mut failed = 0;
     if let Some(lua) = &lua {
         for pattern in scripts {
             let (owner, folder, pattern) = script_source(shared, name, &path, &pattern)?;
-            for file in manifest::expand(&folder, &pattern)? {
+            let files = manifest::expand(&folder, &pattern)?;
+            if files.is_empty() {
+                out(shared, format!("{name}: no file matches {pattern}."));
+            }
+            for file in files {
                 let source = std::fs::read_to_string(&file)
                     .with_context(|| format!("Cannot read {}", file.display()))?;
                 let chunk_name = format!("@@{owner}/{}", relative(&folder, &file));
                 // FiveM's CfxLua syntax (`hash`, +=, ?.) becomes plain Lua;
                 // on a translation error Lua reports the original syntax error.
                 let source = sa_lua::cfxlua::translate(&source).unwrap_or(source);
-                if let Err(error) = lua.load(&source).set_name(chunk_name).exec() {
+                let cause = Cause::Start(&chunk_name[2..]);
+                let loaded = monitor::enter(shared, name, cause, || {
+                    lua.load(&source).set_name(chunk_name.as_str()).exec()
+                });
+                if let Err(error) = loaded {
                     report_error(shared, name, error);
                     failed += 1;
                 }
@@ -625,6 +658,30 @@ fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
     let args = [Json::String(name.into())];
     dispatch(shared, "onResourceStart", 0, &args, false);
     dispatch(shared, "onServerResourceStart", 0, &args, false);
+    Ok(())
+}
+
+/// `dependency '/sare:0.63'`: the resource needs that SARE version or a newer
+/// one. Constraints of FiveM (`/server:5181`, `/onesync`) say nothing about
+/// SARE and are skipped.
+fn check_constraint(name: &str, constraint: &str) -> Result<()> {
+    let Some(wanted) = constraint.strip_prefix("sare:") else {
+        return Ok(());
+    };
+    let version = |text: &str| -> Option<Vec<u32>> {
+        let parts: Option<Vec<u32>> = text.trim().split('.').map(|p| p.parse().ok()).collect();
+        parts.filter(|p| p.len() <= 3).map(|mut p| {
+            p.resize(3, 0);
+            p
+        })
+    };
+    let here = env!("CARGO_PKG_VERSION");
+    let needed = version(wanted).with_context(|| {
+        format!("{name}: '/{constraint}' is not a version; write it like '/sare:0.62'")
+    })?;
+    if version(here).is_some_and(|have| have < needed) {
+        bail!("{name} needs SARE {wanted} or newer; this server is {here}. Update the server.");
+    }
     Ok(())
 }
 
@@ -721,6 +778,7 @@ fn stop_one(shared: &Shared, name: &str) -> Result<()> {
     let resource = state.resources.get_mut(name).unwrap();
     resource.started = false;
     resource.lua = None;
+    resource.listens.clear();
     state.commands.retain(|_, c| c.resource != name);
     state.exports.retain(|(r, _)| r != name);
     state

@@ -14,6 +14,9 @@ sv_maxclients <1-128>       player slots
 endpoint_add_tcp <ip:port>  game endpoint (also rcon over UDP)
 ensure|start|stop|restart <resource>
 refresh                     rescan resources/
+resmon [resource]           processor time, memory and errors of scripts
+profiler record <1-60>      record every script call to profiles/ (profiler stop)
+sv_scriptTimeout <0-600>    seconds before a hanging script is stopped (default 10, 0 = never)
 world_reset [instance]      reset a Build Mode world instance (all: no number)
 add_ace|remove_ace <principal> <object> <allow|deny>
 add_principal|remove_principal <child> <parent>
@@ -130,6 +133,23 @@ impl Console {
                 drop(state);
                 self.say(message);
             }
+            "resmon" => {
+                let name = args.first().map(String::as_str);
+                for line in crate::monitor::report(&self.shared, name) {
+                    self.say(line);
+                }
+            }
+            "profiler" => match (arg(0), arg(1).parse::<u64>()) {
+                ("record", Ok(seconds)) => {
+                    let message = crate::monitor::record(&self.shared, seconds);
+                    self.say(message);
+                }
+                ("stop", _) => crate::monitor::finish_recording(&self.shared, true),
+                _ => self.say(format!(
+                    "Usage: profiler record <seconds 1-{}>, profiler stop",
+                    crate::monitor::MAX_RECORDING
+                )),
+            },
             "refresh" => match script::refresh(&self.shared) {
                 Ok(added) => self.say(format!("Found {added} new resources.")),
                 Err(error) => self.say(format!("Refresh failed: {error:#}")),

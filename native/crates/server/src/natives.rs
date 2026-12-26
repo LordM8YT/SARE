@@ -1,5 +1,6 @@
 //! Server natives with FiveM names. Player IDs are session IDs; a player's
 //! ped handle is the same number, as in single-ped FiveM servers.
+use crate::monitor::{self, Cause};
 use crate::script::{self, json_to_pack, out, pack_to_json, Shared};
 use anyhow::Result;
 use mlua::{Function, Lua, LuaOptions, LuaSerdeExt, StdLib, Table, Value};
@@ -198,11 +199,16 @@ fn call_into(
         .and_then(|r| r.lua.clone())
         .ok_or_else(|| mlua::Error::runtime(format!("Resource {target} is not started")))?;
     shared.borrow_mut().invoking.push(caller.to_string());
-    let result = (|| {
+    let cause = if entry == "__sare_export_call" {
+        Cause::Export(key)
+    } else {
+        Cause::Callback
+    };
+    let result = monitor::enter(shared, target, cause, || {
         let call: Function = other.globals().get(entry)?;
         let packed: Table = call.call((key, json_to_pack(&other, args)?))?;
         pack_to_json(&other, &packed)
-    })();
+    });
     shared.borrow_mut().invoking.pop();
     result
 }
@@ -212,6 +218,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     // Server resources are trusted code installed by the server owner.
     let lua = unsafe { Lua::unsafe_new_with(StdLib::ALL_SAFE | StdLib::DEBUG, LuaOptions::new()) };
     lua.set_memory_limit(256 * 1024 * 1024)?;
+    monitor::install(&lua)?;
     let g = lua.globals();
     let native = lua.create_table()?;
     let name = resource.to_string();
@@ -237,7 +244,14 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         Ok(())
     });
     func!(native, "error", shared, name, |_lua, text: String| {
+        monitor::thread_failed(&shared, &name);
         out(&shared, format!("SCRIPT ERROR in {name}: {text}"));
+        Ok(())
+    });
+    func!(native, "listen", shared, name, |_lua, event: String| {
+        if let Some(r) = shared.borrow_mut().resources.get_mut(&name) {
+            r.listens.insert(event);
+        }
         Ok(())
     });
     func!(native, "trigger", shared, name, |lua,
