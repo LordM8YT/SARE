@@ -88,6 +88,31 @@ impl EntityState {
     }
 }
 
+/// An entity with how it moves and who may move it, as replication carries
+/// it (older games only get the [`EntityState`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetEntity {
+    pub state: EntityState,
+    /// Metres a second, San Andreas world axes.
+    pub velocity: [f32; 3],
+    /// The player simulating it; 0 = the server.
+    pub owner: u32,
+    /// Raised whenever the owner changes or the server overrules the owner:
+    /// updates made under an older epoch no longer count.
+    pub epoch: u32,
+}
+impl NetEntity {
+    pub fn valid(&self) -> bool {
+        self.state.valid()
+            && self
+                .velocity
+                .iter()
+                .all(|v| v.is_finite() && v.abs() <= MAX_ENTITY_SPEED)
+    }
+}
+/// Fastest an entity may move, per axis, metres a second.
+pub const MAX_ENTITY_SPEED: f32 = 200.0;
+
 /// Parse the arguments of an `ENTITIES_EVENT`; invalid entries are skipped.
 pub fn parse_entities(payload: &str) -> Vec<EntityState> {
     let Ok((list,)) = serde_json::from_str::<(Vec<serde_json::Value>,)>(payload) else {

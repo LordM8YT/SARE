@@ -11,6 +11,7 @@ pub mod market;
 pub mod movement;
 pub mod passengers;
 pub mod relay;
+pub mod replication;
 pub mod resources;
 pub mod s3;
 mod secure;
