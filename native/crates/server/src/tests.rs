@@ -1551,6 +1551,73 @@ fn replicated_state_bags_reach_games_and_late_joiners() {
 }
 
 #[test]
+fn a_video_reaches_everyone_and_late_joiners_and_staff_can_keep_it() {
+    use sa_net::screens::{read_list, ASK, LIST, REFUSED};
+    let root = temp_root();
+    let commands = [words("endpoint_add_tcp 127.0.0.1:0")].into();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let join = |name| sa_net::Session::join(session.address, name).unwrap();
+    let (first, second) = (join("First"), join("Second"));
+    let mut known = BTreeMap::new();
+    let start = Instant::now();
+    while shared.borrow().peers.len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        first.update(sa_net::Pose::default());
+        second.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    // Runs the server until each of these games has heard `name`.
+    let mut hear = |games: &[&sa_net::Session], name: &str| -> Vec<Vec<Json>> {
+        let mut heard = vec![None; games.len()];
+        let start = Instant::now();
+        while heard.iter().any(Option::is_none) {
+            assert!(start.elapsed() < Duration::from_secs(30), "no {name}");
+            pump(&shared, &mut console, &session, &mut known).unwrap();
+            for (game, heard) in games.iter().zip(&mut heard) {
+                game.update(sa_net::Pose::default());
+                for event in game.events().iter().filter(|e| e.name == name) {
+                    *heard = serde_json::from_str(&event.payload).unwrap();
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        heard.into_iter().flatten().collect()
+    };
+    let ask = r#"["screen:square","https://youtu.be/A32FYuuD7RU"]"#;
+    first.trigger(None, ASK, ask).unwrap();
+    for list in hear(&[&first, &second], LIST) {
+        let on = read_list(&list, Instant::now());
+        assert_eq!(on["screen:square"].video.id, "A32FYuuD7RU");
+    }
+    let late = join("Late");
+    assert_eq!(hear(&[&late], LIST)[0].len(), 1);
+    let convars = |mode: &str| {
+        let mut state = shared.borrow_mut();
+        state.convars.insert("sv_videoScreens".into(), mode.into());
+    };
+    convars("staff");
+    second.trigger(None, ASK, r#"["screen:square"]"#).unwrap();
+    let why = hear(&[&second], REFUSED);
+    assert!(why[0][0].as_str().unwrap().contains("staff"), "{why:?}");
+    shared
+        .borrow_mut()
+        .acl
+        .add_ace("builtin.everyone", "sare.screens", true);
+    second.trigger(None, ASK, r#"["screen:square"]"#).unwrap();
+    assert!(hear(&[&first, &second, &late], LIST)
+        .iter()
+        .all(Vec::is_empty));
+    drop(session);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn server_card_convars_reach_the_server_list() {
     let root = temp_root();
     let commands = [

@@ -13,6 +13,7 @@ mod kvp;
 mod manifest;
 mod natives;
 mod panel;
+mod screens;
 mod script;
 mod template;
 mod update;
@@ -526,11 +527,15 @@ fn pump(
         if world::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
+        if screens::handle_event(shared, event.source, &event.name, &args) {
+            continue;
+        }
         script::dispatch(shared, &event.name, event.source, &args, true);
     }
     script::tick(shared);
     combat::tick(shared);
     world::tick(shared);
+    screens::tick(shared);
     vehicles::track(shared);
     script::replicate_entities(shared);
     for _ in 0..64 {

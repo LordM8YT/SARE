@@ -495,6 +495,21 @@ GOODS.add('atm', 96, 192, _machine('#12382f', 'CASH', '#12382f'))
 GOODS.add('pump', 96, 192, _machine('#e9e6da', 'FUEL', '#c4302b'))
 GOODS.add('vending', 96, 192, _vending)
 GOODS.add('screen', 128, 88, _screen)
+
+
+def _video_off():
+    """What a video screen shows before anyone picks a video: a play sign."""
+    v, u = np.mgrid[0:256, 0:512]
+    a = np.zeros((256, 512, 3)) + (0.035, 0.05, 0.075)
+    a += (0.05 * (1 - v / 256))[..., None]
+    x, y = (u - 256) / 1.125, v - 128            # the screen is 16:9, the picture 2:1
+    ring = np.abs(np.hypot(x, y) - 44) < 3
+    sign = (x > -14) & (np.abs(y) < (26 - x) * 0.6)
+    a[ring | sign] = (0.85, 0.72, 0.42)
+    return a
+
+
+material('VIDEO_SCREEN_SQUARE', 1.0, _video_off)
 GOODS.add('parcel', 96, 96, _parcel)
 GOODS.add('clock', 96, 96, _clock)
 GOODS.add('shutter', 128, 96, _shutter)

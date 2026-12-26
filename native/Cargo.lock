@@ -3648,8 +3648,11 @@ dependencies = [
  "sa-script",
  "serde",
  "serde_json",
+ "sha2",
+ "ureq",
  "wgpu",
  "winit",
+ "zip",
 ]
 
 [[package]]

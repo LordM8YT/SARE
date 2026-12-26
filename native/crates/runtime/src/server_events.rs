@@ -53,6 +53,7 @@ impl State {
                 }
                 name if self.server_entities.handle_event(name, &event.payload) => {}
                 name if self.handle_world_event(name, &event.payload) => {}
+                name if self.handle_screen_event(name, &args) => {}
                 name if self.handle_pack_event(name, &args, &event.payload) => {}
                 name => {
                     let chat = self.chat.handle_event(name, &args);
@@ -64,8 +65,13 @@ impl State {
             }
         }
     }
-    /// A player host has no Lua: mirror the chat resource's basic behaviour.
+    /// A player host has no Lua: mirror the chat resource's basic behaviour
+    /// and keep the video screens.
     fn host_event(&mut self, source: u32, name: &str, args: &[Json]) {
+        if name == sa_net::screens::ASK {
+            self.host_screen_request(source, args);
+            return;
+        }
         if name != "_chat:messageEntered" {
             return;
         }

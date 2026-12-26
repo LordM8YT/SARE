@@ -13,6 +13,7 @@ pub mod passengers;
 pub mod relay;
 pub mod resources;
 pub mod s3;
+pub mod screens;
 mod secure;
 pub mod stats;
 pub mod stripe;

@@ -160,6 +160,13 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
     if (color.a < 0.04) { discard; }
     return shade(color, input, light, normal);
 }
+// A video screen gives its own light. The pictures come blue first.
+@fragment fn fs_screen(input: VertexOut) -> @location(0) vec4<f32> {
+    let color = textureSample(image, image_sampler, input.uv).bgr;
+    let density = 0.00045 * max(camera.environment.w, 0.2);
+    let haze = (1.0 - exp(-distance(input.world_position, camera.eye.xyz) * density)) * camera.environment.x;
+    return vec4<f32>(mix(color, camera.sky.rgb, haze), 1.0);
+}
 struct ShadowOut {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
