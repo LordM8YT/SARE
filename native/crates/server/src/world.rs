@@ -215,7 +215,10 @@ pub fn load(shared: &Shared, server_root: &Path, id: &str) {
         return;
     };
     let mut first_vehicle = None;
+    let anchor = sa_scene::content_pack::ANCHOR;
+    let start = |[x, y, z]: [f32; 3]| [x + anchor[0], y + anchor[1], z];
     let layout = sa_scene::content_pack::Manifest::read(&folder).and_then(|manifest| {
+        shared.borrow_mut().spawns = vec![start(manifest.world.spawn)];
         first_vehicle = manifest.vehicles.first().map(|v| v.model.clone());
         let Some(file) = manifest.world.layout else {
             return Ok(None);
@@ -225,6 +228,9 @@ pub fn load(shared: &Shared, server_root: &Path, id: &str) {
     match layout {
         Ok(Some(layout)) => {
             let mut game = Game::new(&layout);
+            if let Some(spawn) = game.world.spawn() {
+                shared.borrow_mut().spawns.push(start(spawn.position));
+            }
             // Unanchored parts fall here, and players see them fall.
             let mut assets = sa_scene::content_pack::AssetResolver::new(&folder);
             game.world

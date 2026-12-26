@@ -272,8 +272,10 @@ end, false)
 server console. Join and type `/hello` in chat.
 
 **Step 3.** Go further with the examples that ship with the server:
-`[examples]/sare_vehicles` (spawn cars with `/car`, delete with `/dv`) and
-`[examples]/sare_instances` (private copies of the world with `/instance`).
+`[examples]/sare_vehicles` (spawn cars with `/car`, delete with `/dv`),
+`[examples]/sare_instances` (private copies of the world with `/instance`) and
+`[examples]/sare_networking` (a moving platform, a chest only one player at a
+time can open and a crate players carry, with `/netdemo`).
 
 Read the [server guide](server-guide.md) for setup and the
 [server API](server-hosting.md) for every supported function. Not every FiveM

@@ -4,7 +4,8 @@ use super::{
     menu::{blip_color, MapBlip, WAYPOINT},
     State, ORIGIN,
 };
-use sa_lua::client::{Output, PlayerView, View};
+use sa_lua::client::{EntityView, Output, PlayerView, View, INTERACT};
+use sa_net::entities::ModelRef;
 use winit::keyboard::KeyCode;
 
 /// SA world coordinates of a pose (`[x - ORIGIN.x, z, ORIGIN.y - y]`), as
@@ -53,7 +54,29 @@ impl State {
         self.scripts.tick(View {
             local_id: self.script_local_id,
             players,
+            entities: self.entity_views(),
+            network: self.script_network,
         });
+        let controlled = self.scripts.controlled();
+        if let Some(session) = &self.network_session {
+            let moves: Vec<sa_net::EntityMove> = controlled
+                .iter()
+                .map(|e| sa_net::EntityMove {
+                    handle: e.handle,
+                    epoch: e.epoch,
+                    position: e.position,
+                    heading: e.heading,
+                    velocity: e.velocity,
+                })
+                .collect();
+            session.set_entity_moves(&moves);
+        }
+        self.controlled = controlled.into_iter().map(|e| (e.handle, e)).collect();
+        self.entity_prompt = self
+            .player
+            .as_ref()
+            .filter(|_| self.walking && !self.driving && !self.dead)
+            .and_then(|p| self.scripts.interaction(world_position(p.feet.to_array())));
         for output in self.scripts.take_outputs() {
             match output {
                 Output::ServerEvent { name, payload } => {
@@ -77,6 +100,41 @@ impl State {
         } else if !wants {
             self.release_script_cursor();
         }
+    }
+    /// The server's entities as scripts may read them.
+    fn entity_views(&self) -> Vec<EntityView> {
+        let net = &self.server_entities.net;
+        self.server_entities
+            .entities
+            .values()
+            .map(|e| {
+                let more = net.get(&e.handle).map(|(n, _)| n);
+                EntityView {
+                    handle: e.handle,
+                    kind: e.kind.type_id(),
+                    model: match &e.model {
+                        ModelRef::Hash(hash) => *hash,
+                        ModelRef::Name(name) => sa_lua::cfxlua::joaat(name).into(),
+                    },
+                    position: e.position,
+                    heading: e.heading,
+                    velocity: more.map_or([0.0; 3], |n| n.velocity),
+                    owner: more.map_or(0, |n| n.owner),
+                    epoch: more.map_or(0, |n| n.epoch),
+                }
+            })
+            .collect()
+    }
+    /// E at an entity the server lets players use. True when there was one;
+    /// the server decides what comes of it.
+    pub(super) fn interact_entity(&mut self) -> bool {
+        let (Some((handle, _)), None) = (&self.entity_prompt, self.menu.page) else {
+            return false;
+        };
+        if let Some(session) = &self.network_session {
+            let _ = session.trigger(None, INTERACT, &format!("[{handle}]"));
+        }
+        true
     }
     /// Script blips and the GPS line, for radar and map. A script's route
     /// blip wins over the player's own waypoint, which clears on arrival.

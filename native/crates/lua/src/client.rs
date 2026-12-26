@@ -23,6 +23,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod entities;
+pub use entities::{EntityView, NetworkView, INTERACT};
+
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
 const CALL_LIMIT: Duration = Duration::from_millis(250);
@@ -44,6 +47,9 @@ pub struct View {
     pub local_id: u32,
     /// Everyone in the session, the local player included.
     pub players: Vec<PlayerView>,
+    /// The server's entities near the player.
+    pub entities: Vec<EntityView>,
+    pub network: NetworkView,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +101,7 @@ struct Shared {
     keys: BTreeMap<String, (String, String)>,
     refs: BTreeMap<String, usize>,
     next_ref: u64,
+    entities: entities::Entities,
     ref_checks: Vec<String>,
     invoking: Vec<String>,
     cancelled: bool,
@@ -277,6 +284,8 @@ impl Host {
                     self.stop(resource);
                 }
             }
+            // The server refused `NetworkRequestControlOfEntity` or a use.
+            "__sare:entityRefused" => self.dispatch_local(&["sare:entityRefused"], &args),
             "sare:ui:notify" => self.ui_mut().notify(&arg(0), now),
             "sare:ui:context" => {
                 self.ui_mut().context = Ui::parse_context(&arg(0), Owner::Server);
@@ -464,6 +473,8 @@ impl Host {
         state.ui = Ui::default();
         state.blips.clear();
         state.bags.clear();
+        state.entities = Default::default();
+        state.view = View::default();
     }
     /// Store a replicated state bag value and tell every resource's
     /// change handlers, as FiveM does on the client.
@@ -524,7 +535,9 @@ impl Host {
         {
             let mut state = self.shared.borrow_mut();
             state.view = view;
+            let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
+            state.follow_entities(seconds);
             state.ui.expire(now);
         }
         let finished = self
@@ -1359,39 +1372,11 @@ fn create_state(
     );
     func!(
         g,
-        "DoesEntityExist",
-        shared,
-        name,
-        deadline,
-        |_lua, entity: Value| Ok(player(shared, &entity).is_some())
-    );
-    func!(
-        g,
         "IsPedAPlayer",
         shared,
         name,
         deadline,
         |_lua, entity: Value| Ok(player(shared, &entity).is_some())
-    );
-    func!(
-        g,
-        "GetEntityCoords",
-        shared,
-        name,
-        deadline,
-        |lua, entity: Value| {
-            let [x, y, z] = player(shared, &entity).map_or([0.0; 3], |p| p.position);
-            let make: Function = lua.globals().get("vector3")?;
-            make.call::<Value>((x, y, z))
-        }
-    );
-    func!(
-        g,
-        "GetEntityHeading",
-        shared,
-        name,
-        deadline,
-        |_lua, entity: Value| Ok(player(shared, &entity).map_or(0.0, |p| p.heading))
     );
     func!(g, "IsPedInAnyVehicle", shared, name, deadline, |_lua,
                                                            (
@@ -1403,39 +1388,7 @@ fn create_state(
     )| {
         Ok(player(shared, &ped).is_some_and(|p| p.in_vehicle))
     });
-    let local_only = |shared: &SharedRef, entity: &Value| {
-        player(shared, entity).is_some_and(|p| p.id == shared.borrow().view.local_id)
-    };
-    func!(g, "SetEntityCoords", shared, name, deadline, |_lua,
-                                                         (
-        entity,
-        x,
-        y,
-        z,
-    ): (
-        Value,
-        f32,
-        f32,
-        f32
-    )| {
-        if local_only(shared, &entity) && [x, y, z].iter().all(|v| v.is_finite()) {
-            push(shared, Output::Teleport([x, y, z]));
-        }
-        Ok(())
-    });
-    func!(g, "SetEntityHeading", shared, name, deadline, |_lua,
-                                                          (
-        entity,
-        heading,
-    ): (
-        Value,
-        f32
-    )| {
-        if local_only(shared, &entity) && heading.is_finite() {
-            push(shared, Output::Heading(heading));
-        }
-        Ok(())
-    });
+    entities::natives(&lua, shared)?;
     func!(
         g,
         "ExecuteCommand",
@@ -1726,6 +1679,7 @@ mod tests {
                 heading: 90.0,
                 in_vehicle: false,
             }],
+            ..View::default()
         }
     }
     fn consoles(host: &mut Host) -> Vec<String> {
@@ -1790,6 +1744,96 @@ mod tests {
         assert!(consoles(&mut host).contains(&"[ok] CJ\t2495.0".to_string()));
     }
 
+    #[test]
+    fn entities_can_be_read_by_all_and_moved_by_who_controls_them() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "app",
+            &[(
+                "client.lua",
+                "RegisterCommand('look', function()
+                   print(#GetGamePool('CObject'), GetEntityType(7), GetEntityCoords(7).x,
+                     NetworkGetEntityOwner(7), DoesEntityExist(8), GetNetworkStatus().ping)
+                 end)
+                 RegisterCommand('take', function() print(NetworkRequestControlOfEntity(7)) end)
+                 RegisterCommand('move', function() SetEntityCoords(7, 50.0, 0.0, 0.0) end)
+                 RegisterCommand('push', function() SetEntityVelocity(7, 0.0, 10.0, 0.0) end)
+                 AddEventHandler('sare:entityRefused', function(e, why) print(e, why) end)",
+            )],
+        );
+        let see = |owner: u32, epoch: u32, x: f32| View {
+            entities: vec![EntityView {
+                handle: 7,
+                kind: 3,
+                position: [x, 0.0, 0.0],
+                owner,
+                epoch,
+                ..EntityView::default()
+            }],
+            network: NetworkView {
+                ping: 40,
+                ..NetworkView::default()
+            },
+            ..view()
+        };
+        host.take_outputs();
+        host.tick(see(0, 0, 1.0));
+        host.command("look");
+        host.command("move");
+        host.command("take");
+        host.command("take");
+        assert!(host.controlled().is_empty());
+        let out = host.take_outputs();
+        assert_eq!(
+            out[0],
+            Output::Console("[app] 1\t3\t1.0\t0\tfalse\t40".into())
+        );
+        // Asked once, however often the script tries.
+        let asks = |o: &&Output| matches!(o, Output::ServerEvent { name, .. } if name == "__sare:requestControl");
+        assert_eq!(out.iter().filter(asks).count(), 1, "{out:?}");
+        assert!(host.handle_event("__sare:entityRefused", "[7,\"taken\"]"));
+        assert_eq!(consoles(&mut host), ["[app] 7\ttaken"]);
+        // Ours now: moves at once, whatever older state still arrives.
+        host.tick(see(3, 1, 1.0));
+        host.command("take");
+        assert_eq!(consoles(&mut host), ["[app] true"]);
+        host.command("move");
+        host.tick(see(3, 1, 1.0));
+        assert_eq!(host.controlled()[0].position[0], 50.0);
+        host.command("push");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        host.tick(see(3, 1, 20.0));
+        let own = &host.controlled()[0];
+        assert!(own.position[0] == 50.0 && own.position[1] > 0.2, "{own:?}");
+        // The server overrules it, then takes it back.
+        host.tick(see(3, 2, 5.0));
+        assert_eq!(host.controlled()[0].position, [5.0, 0.0, 0.0]);
+        host.tick(see(0, 3, 5.0));
+        assert!(host.controlled().is_empty());
+    }
+    #[test]
+    fn the_nearest_usable_entity_in_reach_gets_the_prompt() {
+        let mut host = Host::new();
+        let entity = |handle: u32, x: f32| EntityView {
+            handle,
+            position: [x, 0.0, 0.0],
+            ..EntityView::default()
+        };
+        host.tick(View {
+            entities: vec![entity(7, 2.0), entity(8, 1.0), entity(9, 0.5)],
+            ..view()
+        });
+        for (handle, label) in [(7, "Open"), (8, "Sit")] {
+            let what = json!([format!("entity:{handle}"), "sare:interaction",
+                { "label": label, "distance": 2.5 }]);
+            host.handle_event("__sare:bag", &what.to_string());
+        }
+        assert_eq!(host.interaction([0.0; 3]), Some((8, "Sit".into())));
+        assert_eq!(host.interaction([4.0, 0.0, 0.0]), Some((7, "Open".into())));
+        assert_eq!(host.interaction([9.0, 0.0, 0.0]), None);
+    }
     #[test]
     fn events_commands_and_exports_cross_resources() {
         let mut host = Host::new();

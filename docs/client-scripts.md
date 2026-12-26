@@ -29,7 +29,8 @@ sandbox:
   250 ms, so an endless loop cannot freeze the game.
 - `LoadResourceFile` reads only files in the downloaded bundles.
 - `TriggerServerEvent` payloads are limited to 4 KiB, like other events.
-- `SetEntityCoords`/`SetEntityHeading` only move the local player. Teleport
+- `SetEntityCoords`/`SetEntityHeading` only move the local player and entities
+  the server let this player control ([below](#entities-and-control)). Teleport
   players from the server instead (server `SetEntityCoords`): a jump the
   server did not order is reported to staff as a possible teleport hack.
 
@@ -51,6 +52,32 @@ Natives: `PlayerId`, `PlayerPedId`, `GetPlayerServerId`, `GetPlayerFromServerId`
 `GetResourceState`, `GetCurrentResourceName`, `LoadResourceFile`.
 Coordinates are San Andreas world coordinates. Only events registered with
 `RegisterNetEvent` can be triggered by the server.
+
+### Entities and control
+
+The server's entities near the player: `GetGamePool('CObject')` (`'CVehicle'`,
+`'CPed'`), `DoesEntityExist`, `GetEntityType`, `GetEntityModel`,
+`GetEntityCoords`, `GetEntityHeading`, `GetEntityVelocity`, `GetEntitySpeed`,
+`GetHashKey`, `NetworkGetEntityOwner`, and the network ID natives (an entity's
+network ID is its handle).
+
+A script can move an entity when the server allows it
+(`SetEntityControllable`) and the player has control:
+
+```lua
+while not NetworkRequestControlOfEntity(crate) do Wait(50) end   -- add a time limit
+SetEntityCoords(crate, x, y, z)       -- also SetEntityHeading, SetEntityVelocity
+NetworkReleaseControlOfEntity(crate)
+```
+
+The move shows at once on this machine; the server checks it, passes it on and
+can overrule it. `NetworkHasControlOfEntity` turns false when the server takes
+control back. `InteractWithEntity(entity)` does the same as pressing E at an
+entity with `SetEntityInteraction`. When the server refuses a request, the
+local event `sare:entityRefused` (`entity`, `reason`) runs.
+
+`GetNetworkStatus()` returns `{ ping, loss, udp, connected }` for the player's
+own connection.
 
 ### Blips and GPS
 

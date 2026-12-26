@@ -16,8 +16,17 @@ pub struct Player {
     pub chat: Vec<String>,
     /// Every event the server sent this player: (name, payload).
     pub events: Vec<(String, String)>,
+    /// The server entities this player's game has now.
+    pub entities: Vec<sa_net::entities::NetEntity>,
+    /// This player's ID. Kept, as the game does: `Session::update` returns
+    /// nothing while the network thread is writing the report.
+    local_id: u32,
 }
 impl Player {
+    pub fn entity(&self, handle: u32) -> Option<&sa_net::entities::EntityState> {
+        let mut states = self.entities.iter().map(|e| &e.state);
+        states.find(|s| s.handle == handle)
+    }
     /// San Andreas world coordinates, as `GetEntityCoords` reports them.
     /// Moves the player now; see `Sarebox::settle` to wait until the server
     /// has seen it.
@@ -40,6 +49,22 @@ impl Player {
                 .trigger(None, "__cfx_internal:commandFallback", &payload)
                 .unwrap();
         }
+    }
+}
+
+fn entity_view(e: &sa_net::entities::NetEntity) -> sa_lua::client::EntityView {
+    sa_lua::client::EntityView {
+        handle: e.state.handle,
+        kind: e.state.kind.type_id(),
+        model: match &e.state.model {
+            sa_net::entities::ModelRef::Hash(hash) => *hash,
+            sa_net::entities::ModelRef::Name(name) => sa_lua::cfxlua::joaat(name).into(),
+        },
+        position: e.state.position,
+        heading: e.state.heading,
+        velocity: e.velocity,
+        owner: e.owner,
+        epoch: e.epoch,
     }
 }
 
@@ -113,17 +138,19 @@ impl Sarebox {
     }
     /// One server and client frame for every player.
     pub fn step(&mut self, players: &mut [&mut Player]) {
+        for player in players.iter_mut() {
+            if let Some(report) = player.client.update(player.pose) {
+                player.local_id = report.local_id;
+            }
+        }
         let views: Vec<PlayerView> = players
             .iter()
-            .filter_map(|p| {
-                let id = p.client.update(p.pose)?.local_id;
-                Some(PlayerView {
-                    id,
-                    name: "Tester".into(),
-                    position: natives::world_position(&p.pose),
-                    heading: 0.0,
-                    in_vehicle: p.pose.driving,
-                })
+            .map(|p| PlayerView {
+                id: p.local_id,
+                name: "Tester".into(),
+                position: natives::world_position(&p.pose),
+                heading: 0.0,
+                in_vehicle: p.pose.driving,
             })
             .collect();
         pump(
@@ -156,11 +183,28 @@ impl Sarebox {
             for (sha, bytes) in player.client.take_scripts() {
                 player.host.load(&sha, &bytes).unwrap();
             }
-            let local_id = player.client.update(player.pose).map_or(0, |r| r.local_id);
+            let report = player.client.update(player.pose);
+            if let Some(report) = &report {
+                player.local_id = report.local_id;
+            }
+            if let Some(list) = report.and_then(|r| r.entities) {
+                player.entities = list.iter().map(|(e, _)| e.clone()).collect();
+            }
             player.host.tick(View {
-                local_id,
+                local_id: player.local_id,
                 players: views.clone(),
+                entities: player.entities.iter().map(entity_view).collect(),
+                ..View::default()
             });
+            let moves = player.host.controlled();
+            let moves = moves.iter().map(|e| sa_net::EntityMove {
+                handle: e.handle,
+                epoch: e.epoch,
+                position: e.position,
+                heading: e.heading,
+                velocity: e.velocity,
+            });
+            player.client.set_entity_moves(&moves.collect::<Vec<_>>());
             for output in player.host.take_outputs() {
                 match output {
                     Output::ServerEvent { name, payload } => {
@@ -178,7 +222,7 @@ impl Sarebox {
         &mut self,
         players: &mut [&mut Player],
         what: &str,
-        mut done: impl FnMut(&Self, &[&mut Player]) -> bool,
+        mut done: impl FnMut(&Self, &mut [&mut Player]) -> bool,
     ) {
         let start = Instant::now();
         while !done(self, players) {
@@ -196,7 +240,10 @@ impl Sarebox {
         let pose = player.pose;
         self.until(&mut [player], "the server to see the pose", |s, _| {
             s.shared.borrow().peers.iter().any(|p| {
-                p.id == id && p.pose.position == pose.position && p.pose.driving == pose.driving
+                // Positions travel in steps of 1/256 m.
+                let there = p.pose.position.iter().zip(pose.position);
+                let there = there.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max) < 0.01;
+                p.id == id && there && p.pose.driving == pose.driving
             })
         });
     }
@@ -207,18 +254,24 @@ impl Sarebox {
         }
     }
     pub fn join(&mut self) -> Player {
-        let mut player = Player {
+        let mut player = self.connect();
+        self.until(&mut [&mut player], "the character to load", |_, p| {
+            p[0].host.ui().text.is_some()
+        });
+        player
+    }
+    /// A player on any server, without waiting for a character.
+    pub fn connect(&self) -> Player {
+        Player {
             client: sa_net::Session::join(self.session.address, "Tester").unwrap(),
             host: Host::new(),
             pose: sa_net::Pose::default(),
             teleports: Vec::new(),
             chat: Vec::new(),
             events: Vec::new(),
-        };
-        self.until(&mut [&mut player], "the character to load", |_, p| {
-            p[0].host.ui().text.is_some()
-        });
-        player
+            entities: Vec::new(),
+            local_id: 0,
+        }
     }
     pub fn leave(&mut self, player: Player) {
         let id = self.id(&player);
@@ -517,7 +570,11 @@ fn notified(player: &Player, text: &str) -> bool {
 }
 /// Pick a taxi menu option by title, as a player clicking it would.
 fn taxi_menu(server: &mut Sarebox, player: &mut Player, title: &str) {
-    player.command("/taxi");
+    // The script may still be on its way to a player who just joined.
+    server.until(&mut [player], "the taxi menu", |_, p| {
+        p[0].host.command("/taxi");
+        p[0].host.ui().context.is_some()
+    });
     let index = {
         let ui = player.host.ui();
         let menu = ui.context.as_ref().expect("taxi menu");

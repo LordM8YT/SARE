@@ -99,6 +99,9 @@ shared world.
     invite from convars, shown in the launcher. *Later:* banner images.
 13. **UDP transport.** Movement over an unreliable, encrypted channel (for
     example QUIC) with interest management, for lower lag.
+    *Done:* see [Multiplayer 2.0](multiplayer-2.md) (own UDP channel, not
+    QUIC), with reconnecting, entity control, checked interactions and
+    `sv_movementChecks enforce`.
 14. **Player-hosted games like servers.** "Host" in the game starts an
     embedded `sa-server`, so player-hosted games get Lua, world sync,
     moderation and the same safety.

@@ -89,6 +89,10 @@ pub struct State {
     pub restart: Option<Restart>,
     /// Recent speed strikes per player, for `sv_movementChecks kick`.
     pub movement_strikes: BTreeMap<u32, Vec<Instant>>,
+    /// Where the world lets players start, world coordinates.
+    pub spawns: Vec<[f32; 3]>,
+    /// Players' requests about entities (networking.rs).
+    pub requests: crate::networking::Requests,
     /// Players' health and deaths (combat.rs).
     pub lives: crate::combat::Lives,
 }
@@ -114,6 +118,8 @@ impl State {
             console_seq: 0,
             restart: None,
             movement_strikes: BTreeMap::new(),
+            spawns: Vec::new(),
+            requests: Default::default(),
             lives: Default::default(),
             session: None,
             peers: Vec::new(),
@@ -144,6 +150,11 @@ impl State {
             world: None,
             screens: Default::default(),
         }
+    }
+    /// Drop a state bag whose owner is gone.
+    pub fn forget_bag(&mut self, bag: &str) {
+        self.bags.remove(bag);
+        self.replicated.retain(|(b, _)| b != bag);
     }
     pub fn convar(&self, name: &str) -> Option<&str> {
         self.convars.get(name).map(String::as_str)
@@ -351,15 +362,28 @@ pub fn tick(shared: &Shared) {
     }
 }
 
-/// Send every player the server entities of their routing bucket that they
-/// do not have yet, and remove the ones that left their scope. Batches that
+/// Give the network layer every change to server entities, and send players
+/// with older games the entities of their routing bucket that they do not
+/// have yet, and remove the ones that left their scope. Batches that
 /// do not fit the outgoing queue are sent on a later frame.
 pub fn replicate_entities(shared: &Shared) {
     use sa_net::entities::{ENTITIES_EVENT, ENTITY_DELETE_EVENT};
     let Some(session) = shared.borrow().session.clone() else {
         return;
     };
-    let players: BTreeSet<u32> = shared.borrow().peers.iter().map(|p| p.id).collect();
+    for change in shared.borrow_mut().entities.take_changes() {
+        match change {
+            crate::entities::Change::Put(entity, place) => session.put_entity(*entity, place),
+            crate::entities::Change::Remove(handle) => session.remove_entity(handle),
+        }
+    }
+    let players: BTreeSet<u32> = shared
+        .borrow()
+        .peers
+        .iter()
+        .map(|p| p.id)
+        .filter(|id| !session.replicates_to(*id))
+        .collect();
     shared.borrow_mut().entities.retain_players(&players);
     for player in players {
         let bucket = session.routing_bucket(player);
@@ -715,7 +739,7 @@ fn stop_one(shared: &Shared, name: &str) -> Result<()> {
     let mut state = shared.borrow_mut();
     // Entities a resource created leave with it, as in FiveM.
     for handle in state.entities.delete_owned_by(name) {
-        state.bags.remove(&format!("entity:{handle}"));
+        state.forget_bag(&format!("entity:{handle}"));
     }
     drop(state);
     out(shared, format!("Stopping resource {name}"));

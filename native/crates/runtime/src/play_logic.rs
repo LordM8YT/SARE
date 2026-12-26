@@ -14,7 +14,7 @@ use sa_scene::collision::Player;
 use sa_scene::content_pack::AssetResolver;
 use sa_scene::world_layout::{blender_to_gltf, gltf_to_blender, Layout, NodeId, Transform};
 use sa_scene::world_logic::{self, Effect, Logic, Pose, Weather};
-use std::collections::HashMap;
+use std::collections::{btree_map::Entry, HashMap};
 use std::time::{Duration, Instant};
 
 pub struct PlayLogic {
@@ -55,9 +55,17 @@ pub struct PlayLogic {
     /// Scripts' on-screen text for this player alone, by name.
     hud: std::collections::BTreeMap<String, String>,
     /// Server objects (`CreateObject`) drawn as copies of the world object
-    /// with that name: drawn id -> (source object, where it is).
-    server_objects: std::collections::BTreeMap<NodeId, (NodeId, Transform)>,
+    /// with that name, by drawn id.
+    server_objects: std::collections::BTreeMap<NodeId, ServerObject>,
     server_objects_revision: Option<u64>,
+}
+struct ServerObject {
+    /// The world object it copies.
+    source: NodeId,
+    /// Where it was made solid, and where it is drawn and solid now.
+    made: Transform,
+    now: Transform,
+    track: sa_net::smooth::Track,
 }
 /// A lamp near the camera (see [`State::point_lights`]).
 type NearLight = (NodeId, Vec3, f32, Vec3, Option<sa_scene::lights::MusicBand>);
@@ -80,13 +88,27 @@ fn server_object_nodes<'a>(
                         ModelRef::Hash(hash) => sa_lua::cfxlua::joaat(&n.name) == *hash as i32,
                     }
             })?;
-            let mut at = source.transform;
-            // World coordinates are pack coordinates (east, north, up).
-            at.position = e.position;
-            at.rotation[2] = e.heading;
+            let at = pack_transform(source.transform, e.position, e.heading);
             Some((SERVER_OBJECTS + u64::from(e.handle), (source.id, at)))
         })
         .collect()
+}
+
+/// `base` at a place in world coordinates. The pack's axes are the world's
+/// (east, north, up) from another origin.
+fn pack_transform(base: Transform, [x, y, z]: [f32; 3], heading: f32) -> Transform {
+    let mut at = base;
+    at.position = [x - crate::ORIGIN[0], y - crate::ORIGIN[1], z];
+    at.rotation[2] = heading;
+    at
+}
+/// A placed object as the smoother takes it.
+fn object_pose(at: &Transform) -> sa_net::Pose {
+    sa_net::Pose {
+        position: at.position,
+        yaw: at.rotation[2].to_radians(),
+        ..Default::default()
+    }
 }
 
 /// The pack's merged scene leaves out objects gameplay can show or hide
@@ -595,28 +617,20 @@ impl State {
         if play.server_objects_revision != Some(revision) {
             play.server_objects_revision = Some(revision);
             let wanted = server_object_nodes(&play.layout, self.server_entities.entities.values());
-            let gone: Vec<NodeId> = play
-                .server_objects
-                .keys()
-                .filter(|id| !wanted.contains_key(id))
-                .copied()
-                .collect();
-            for id in gone {
-                objects.layout.nodes.retain(|n| n.id != id);
-                if let Some(collision) = &mut self.collision {
-                    collision.remove_switchable(id);
-                }
-                play.server_objects.remove(&id);
-            }
-            for (id, (source, at)) in wanted {
-                match play.server_objects.get(&id) {
-                    Some((_, old)) if *old == at => continue,
-                    Some(_) => {
-                        if let Some(node) = objects.layout.node_mut(id) {
-                            node.transform = at;
-                        }
+            play.server_objects.retain(|id, _| {
+                let keep = wanted.contains_key(id);
+                if !keep {
+                    objects.layout.nodes.retain(|n| n.id != *id);
+                    if let Some(collision) = &mut self.collision {
+                        collision.remove_switchable(*id);
                     }
-                    None => {
+                }
+                keep
+            });
+            for (id, (source, at)) in wanted {
+                let object = match play.server_objects.entry(id) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
                         let Some(node) = play.layout.node(source) else {
                             continue;
                         };
@@ -628,37 +642,76 @@ impl State {
                         node.light = None;
                         node.transform = at;
                         objects.layout.nodes.push(node);
+                        entry.insert(ServerObject {
+                            source,
+                            made: at,
+                            now: at,
+                            track: Default::default(),
+                        })
+                    }
+                };
+                let handle = (id - SERVER_OBJECTS) as u32;
+                match self.server_entities.net.get(&handle) {
+                    Some((_, time)) => object.track.push(*time, object_pose(&at)),
+                    // Older servers: there at once.
+                    None => object.track = Default::default(),
+                }
+            }
+        }
+        // Where they are at this moment.
+        let now = std::time::Instant::now();
+        let mut changes = Vec::new();
+        for (id, object) in &mut play.server_objects {
+            let mut to = object.now;
+            let handle = (id - SERVER_OBJECTS) as u32;
+            match object.track.at(&self.network_clock, now) {
+                // Ours to move: no waiting for the server.
+                _ if self.controlled.contains_key(&handle) => {
+                    let own = &self.controlled[&handle];
+                    to = pack_transform(to, own.position, own.heading);
+                }
+                Some(pose) => {
+                    to.position = pose.position;
+                    to.rotation[2] = pose.yaw.to_degrees();
+                }
+                None => {
+                    if let Some(e) = self.server_entities.entities.get(&handle) {
+                        to = pack_transform(to, e.position, e.heading);
                     }
                 }
-                // Solid where it is now: rebuilt on every move.
-                if let Some(collision) = &mut self.collision {
-                    collision.remove_switchable(id);
+            }
+            if to != object.now {
+                changes.push((*id, object.made, object.now, to));
+                object.now = to;
+                if let Some(node) = objects.layout.node_mut(*id) {
+                    node.transform = to;
                 }
-                play.server_objects.insert(id, (source, at));
             }
         }
         // A newly loaded collision world has none of them yet.
         let Some(collision) = &mut self.collision else {
             return;
         };
-        for (id, (source, at)) in &play.server_objects {
+        for (id, object) in &mut play.server_objects {
             if collision.has_switchable(*id) {
                 continue;
             }
-            let Some(node) = play.layout.node(*source) else {
+            let Some(node) = play.layout.node(object.source) else {
                 continue;
             };
+            object.made = object.now;
             let mut node = node.clone();
-            node.transform = *at;
+            node.transform = object.now;
             match sa_scene::content_pack::node_model(&node, &mut objects.resolver) {
                 Ok(model) => {
-                    let (_, batches) = model.transformed(render_matrix(at));
+                    let (_, batches) = model.transformed(render_matrix(&object.now));
                     collision.add_switchable(*id, &batches);
                 }
                 // Not solid, and not tried again every frame.
                 Err(_) => collision.add_switchable(*id, &[]),
             }
         }
+        self.move_solids(&changes);
     }
 
     /// Objects scripts moved: drawn and solid where they are now. A player
@@ -722,6 +775,14 @@ impl State {
             }
             (None, None) => {}
         }
+        self.move_solids(&changes);
+    }
+    /// Move objects' collision: (object, where it was made solid, where it
+    /// was, where it is now). A player standing on one rides along.
+    fn move_solids(&mut self, changes: &[(NodeId, Transform, Transform, Transform)]) {
+        if changes.is_empty() {
+            return;
+        }
         let Some(collision) = &mut self.collision else {
             return;
         };
@@ -731,7 +792,7 @@ impl State {
             .filter(|_| self.walking)
             .map(|p| p.feet);
         let mut carried = None;
-        for (id, base, from, to) in &changes {
+        for (id, base, from, to) in changes {
             let (base, from, to) = (render_matrix(base), render_matrix(from), render_matrix(to));
             if feet.is_some_and(|feet| collision.standing_on(feet) == Some(*id)) {
                 carried = Some(to * from.inverse());
@@ -1254,16 +1315,6 @@ impl State {
         if self.menu.page.is_some() || self.build_mode_editing() {
             return;
         }
-        let Some(play) = &mut self.play_logic else {
-            return;
-        };
-        if play
-            .message
-            .as_ref()
-            .is_some_and(|(_, until)| Instant::now() >= *until)
-        {
-            play.message = None;
-        }
         let panel = |ui: &mut egui::Ui, text: egui::RichText| {
             // Short lines stay on one line; long messages wrap at a readable width.
             let wrap = if text.text().chars().count() > 60 {
@@ -1278,6 +1329,32 @@ impl State {
                 .inner_margin(egui::Margin::symmetric(16, 10))
                 .show(ui, |ui| ui.add(egui::Label::new(text).wrap_mode(wrap)));
         };
+        let world = self.play_logic.as_ref().and_then(|p| p.prompt.as_deref());
+        let entity = self.entity_prompt.as_ref().map(|(_, label)| label.as_str());
+        if let Some(prompt) = world.or(entity) {
+            egui::Area::new("world-prompt".into())
+                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -150.0 * scale])
+                .interactable(false)
+                .fade_in(false)
+                .show(ctx, |ui| {
+                    panel(
+                        ui,
+                        egui::RichText::new(format!("E   {prompt}"))
+                            .size(17.0 * scale)
+                            .color(ui_theme::TEXT),
+                    )
+                });
+        }
+        let Some(play) = &mut self.play_logic else {
+            return;
+        };
+        if play
+            .message
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            play.message = None;
+        }
         if let Some((text, _)) = &play.message {
             egui::Area::new("world-message".into())
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, -120.0 * scale])
@@ -1326,20 +1403,6 @@ impl State {
                         });
                 });
         }
-        if let Some(prompt) = &play.prompt {
-            egui::Area::new("world-prompt".into())
-                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -150.0 * scale])
-                .interactable(false)
-                .fade_in(false)
-                .show(ctx, |ui| {
-                    panel(
-                        ui,
-                        egui::RichText::new(format!("E   {prompt}"))
-                            .size(17.0 * scale)
-                            .color(ui_theme::TEXT),
-                    )
-                });
-        }
     }
 }
 
@@ -1365,7 +1428,7 @@ mod heading_tests {
             handle,
             kind,
             model,
-            position: [10.0, 20.0, 3.0],
+            position: [2510.0, -1650.0, 3.0],
             heading: 90.0,
             color: None,
         };

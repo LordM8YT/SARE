@@ -1,5 +1,14 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.62.0 — Multiplayer 2.0:
+- Smoother online play. Movement travels over a faster channel (UDP) next to the old one, so one lost packet no longer holds up everything behind it, and other players, cars and moving objects glide instead of stutter on Wi-Fi and mobile connections. Where UDP is blocked, SARE uses the old way by itself.
+- Lost your connection for a moment? SARE keeps your place for 30 seconds and picks up where you were, with everything you missed. The chat shows when the line breaks and when you are back.
+- Bigger servers: up to 128 players (`sv_maxclients`). Each player gets what is near and what changed, which is 30 to 70 times less data in a town and 3 to 14 times less in a crowd.
+- Moving objects made by a server are drawn smoothly in SARE worlds, and you can stand on a moving platform and ride along. Server objects also show in the right place; they could end up far outside the world before.
+- Server owners: open UDP as well as TCP on the game port (7777) for the smoother connection. New settings: `sv_reconnectGrace` and `sv_movementChecks enforce`, which puts speed hackers back instead of only reporting them. `/ping`-style scripts get real numbers from `GetPlayerPing`.
+- Creators: objects players can use with E, checked by the server so only one player opens the chest (`SetEntityInteraction`), objects players can pick up and move (`NetworkRequestControlOfEntity`), and objects that move by themselves (`SetEntityVelocity`). Try `/netdemo` in the new `sare_networking` example. See docs/server-hosting.md.
+- Older games and servers still work with this version, without the new parts.
+
 Version 0.61.0 — SARE Studio update:
 - Video screens (first version): walk up to the big screen on Meridian Square in Port Meridian, press E and paste a YouTube or Twitch link to watch it on the screen in the world. The first time, SARE downloads a small video player (about 120 MB). In multiplayer, everyone sees the same video at the same moment, also players who join later. Press C for the concert view: the camera moves in front of the screen, with you and the crowd along the bottom. Servers choose who may change the video (`sv_videoScreens`). Creators make a screen by calling a material `VIDEO_SCREEN`.
 - Music with lights: put songs in a world's `music` folder and its video screens play those, while lamps, panels and light beams follow the bass, mids and treble. In multiplayer everyone hears and sees the same. Try the new Music Stage template: press E at the stage. For creators: name materials `MUSIC_BASS`, `MUSIC_LOW`, `MUSIC_HIGH` or `MUSIC_TREBLE`, or choose *Follows music* on a lamp in Studio. Add `visuals.mp4` to the folder to show your own video on the screen during the songs. While nothing plays, the lights go through a slow show of their own. A world with its own songs does not take YouTube or Twitch links; other worlds still do.
