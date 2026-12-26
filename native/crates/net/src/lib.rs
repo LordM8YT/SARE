@@ -2079,7 +2079,15 @@ mod tests {
         let writer = std::thread::spawn(move || sender.write_all(&burst).map(|()| sender));
         let mut received = 0;
         wait(|| {
-            received += wire.read().unwrap().len();
+            // One read gives a few messages at a time: pause only when there
+            // are none, or slow machines sleep away the time limit.
+            loop {
+                let count = wire.read().unwrap().len();
+                received += count;
+                if count == 0 {
+                    break;
+                }
+            }
             received == 4000
         });
         writer.join().unwrap().unwrap();
