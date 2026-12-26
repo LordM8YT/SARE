@@ -10,6 +10,7 @@ pub mod directory;
 pub mod entities;
 mod host;
 pub mod identity;
+mod large;
 pub mod market;
 pub mod movement;
 mod packets;
@@ -26,6 +27,7 @@ pub mod smooth;
 pub mod stats;
 pub mod stripe;
 pub mod worlds;
+pub use large::MAX_LARGE_PAYLOAD;
 pub use packets::{EntityMove, MAX_MOVES};
 pub use passengers::{PassengerSeat, RideReply, RideRequest, RideResult};
 use std::{
@@ -59,8 +61,12 @@ const TELEPORT_GRACE: Duration = Duration::from_secs(10);
 pub const MAX_EVENT_NAME: usize = 64;
 pub const MAX_EVENT_PAYLOAD: usize = 4 * 1024;
 const MAX_INBOX: usize = 4096;
-/// Per-guest event budget per second; excess events are discarded, not queued.
-const EVENT_BUDGET: u32 = 30;
+/// Events a game may send per second for long; more are discarded, not queued.
+const EVENT_RATE: f32 = 30.0;
+/// Events it may send at once after a quiet time: room for one large event.
+const EVENT_BURST: f32 = 150.0;
+/// Discarded events are reported this often.
+const DROP_REPORT: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(50);
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Seconds a lost player's place is kept when a host does not say.
@@ -255,12 +261,16 @@ struct Challenge {
     legacy_salt: Option<String>,
 }
 
-pub fn valid_event(name: &str, payload: &str) -> bool {
+pub fn valid_event_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_EVENT_NAME
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_:-.".contains(&b))
+}
+/// An event that fits in one message.
+pub fn valid_event(name: &str, payload: &str) -> bool {
+    valid_event_name(name)
         && payload.len() <= MAX_EVENT_PAYLOAD
         && serde_json::from_str::<Vec<serde_json::Value>>(payload).is_ok()
 }
@@ -790,6 +800,11 @@ impl Wire {
         let mut buffer = [0; 4096];
         let mut messages = Vec::new();
         for _ in 0..4 {
+            // A burst of small messages takes several calls to work through.
+            // The rest waits in the socket, so the buffer stays bounded.
+            if self.incoming.len() >= MAX_FRAME + secure::TAG + 4 {
+                break;
+            }
             match self.stream.read(&mut buffer) {
                 Ok(0) => {
                     self.closed = true;
@@ -841,9 +856,6 @@ impl Wire {
             self.incoming.drain(..len + 4);
             self.last = Instant::now();
         }
-        if self.incoming.len() > MAX_FRAME + secure::TAG + 4 {
-            return Err(invalid());
-        }
         Ok(messages)
     }
 }
@@ -855,6 +867,9 @@ pub struct Session {
     report: Arc<Mutex<Report>>,
     mail: Arc<Mailbox>,
     script_keys: Mutex<HashMap<String, String>>,
+    /// Large events on their way in.
+    parts: Mutex<large::Assembler>,
+    discards_told: Mutex<Option<Instant>>,
 }
 #[derive(Default)]
 struct Mailbox {
@@ -893,6 +908,9 @@ struct Mailbox {
     /// Hosts: when set, only these licenses may join.
     whitelist: Mutex<Option<HashSet<String>>>,
     strikes: Mutex<Vec<(u32, movement::Strike)>>,
+    /// Hosts: events discarded per player because they sent too many, with
+    /// the name of the last one.
+    discarded: Mutex<HashMap<u32, (u32, String)>>,
     /// Hosts: players the server just moved, and when (allowed jumps).
     teleports: Mutex<HashMap<u32, Instant>>,
     /// Hosts: clients may not share their ambient traffic (`sv_entityLockdown`).
@@ -1070,6 +1088,8 @@ impl Session {
             })),
             mail: Arc::default(),
             script_keys: Mutex::default(),
+            parts: Mutex::default(),
+            discards_told: Mutex::default(),
         }
     }
     #[allow(clippy::type_complexity)]
@@ -1093,24 +1113,57 @@ impl Session {
     /// Latest-only mailbox: a slow renderer cannot grow a network queue.
     /// Queue a script event. Hosts send to one player (`Some(id)`) or all
     /// (`None`); clients always send to the server and ignore `target`.
+    /// Payloads over one message (4 KiB) travel in parts, up to
+    /// [`MAX_LARGE_PAYLOAD`].
     pub fn trigger(&self, target: Option<u32>, name: &str, payload: &str) -> io::Result<()> {
-        if !valid_event(name, payload) {
+        let large = payload.len() > MAX_EVENT_PAYLOAD;
+        let parts = if large {
+            if !valid_event_name(name)
+                || payload.len() > MAX_LARGE_PAYLOAD
+                || serde_json::from_str::<Vec<serde_json::Value>>(payload).is_err()
+            {
+                return Err(invalid());
+            }
+            large::split(name, payload)
+        } else if valid_event(name, payload) {
+            vec![payload.to_string()]
+        } else {
             return Err(invalid());
-        }
+        };
         let mut outbox = self.mail.outbox.lock().unwrap();
-        if outbox.len() >= MAX_INBOX {
+        if outbox.len() + parts.len() > MAX_INBOX {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        outbox.push(Outbound::Event {
+        outbox.extend(parts.into_iter().map(|payload| Outbound::Event {
             target,
-            name: name.into(),
-            payload: payload.into(),
-        });
+            name: if large { large::PART } else { name }.into(),
+            payload,
+        }));
         Ok(())
     }
     /// Received script events, oldest first.
     pub fn events(&self) -> Vec<NetEvent> {
-        self.mail.inbox.lock().unwrap().drain(..).collect()
+        let received: Vec<NetEvent> = self.mail.inbox.lock().unwrap().drain(..).collect();
+        let mut parts = self.parts.lock().unwrap();
+        parts.forget_stale();
+        received
+            .into_iter()
+            .filter_map(|event| parts.accept(event))
+            .collect()
+    }
+    /// Hosts only: players whose events were discarded because they sent
+    /// more than the limit, with how many and the last one's name. Empty
+    /// until a few seconds after the last report.
+    pub fn take_discarded_events(&self) -> HashMap<u32, (u32, String)> {
+        let mut told = self.discards_told.lock().unwrap();
+        if told.is_some_and(|at| at.elapsed() < DROP_REPORT) {
+            return HashMap::new();
+        }
+        let discarded = std::mem::take(&mut *self.mail.discarded.lock().unwrap());
+        if !discarded.is_empty() {
+            *told = Some(Instant::now());
+        }
+        discarded
     }
     /// Hosts only: disconnect a player with a reason shown to them.
     pub fn drop_player(&self, id: u32, reason: &str) {
@@ -2002,6 +2055,23 @@ mod tests {
         assert!(received
             .iter()
             .all(|m| matches!(m, Message::Welcome { id: 7, .. })));
+    }
+    #[test]
+    fn a_burst_of_small_messages_is_not_refused() {
+        let (mut sender, mut wire) = pair();
+        let frame = serde_json::to_vec(&Message::Ping(7)).unwrap();
+        let mut burst = Vec::new();
+        for _ in 0..4000 {
+            burst.extend((frame.len() as u32).to_le_bytes());
+            burst.extend(&frame);
+        }
+        let writer = std::thread::spawn(move || sender.write_all(&burst).map(|()| sender));
+        let mut received = 0;
+        wait(|| {
+            received += wire.read().unwrap().len();
+            received == 4000
+        });
+        writer.join().unwrap().unwrap();
     }
     #[test]
     fn oversized_frames_and_slow_writer_queues_are_bounded() {

@@ -504,6 +504,12 @@ fn pump(
         *known = current;
     }
     movement_strikes(shared, session);
+    for (id, (count, last)) in session.take_discarded_events() {
+        out(
+            shared,
+            format!("Player {id} sent too many events: {count} were discarded, the last was {last}. A script may be sending in a loop."),
+        );
+    }
     for event in session.events() {
         let Ok(args) = serde_json::from_str::<Vec<Json>>(&event.payload) else {
             continue;

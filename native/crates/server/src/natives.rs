@@ -130,7 +130,7 @@ pub fn send_client(shared: &Shared, target: Option<u32>, name: &str, args: &[Jso
                 shared,
                 format!(
                     "Event {name} dropped: invalid name or payload over {} bytes",
-                    sa_net::MAX_EVENT_PAYLOAD
+                    sa_net::MAX_LARGE_PAYLOAD
                 ),
             );
         }
