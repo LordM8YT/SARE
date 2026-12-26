@@ -40,6 +40,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Longest wait for a goodbye to arrive.
+const GOODBYE: Duration = Duration::from_millis(300);
 /// Most players one server admits (`sv_maxclients` upper bound).
 pub const MAX_PLAYERS: usize = 128;
 /// Player slots when a server does not set `sv_maxclients`.
@@ -677,6 +679,41 @@ impl Drop for Wire {
                 }
             });
     }
+}
+/// Close connections so that what was written last still arrives. Closing
+/// with unread data resets a connection, and a reset throws away what the
+/// other side had not read yet (on macOS and Windows, even what it had
+/// received), so first wait a moment for the other side to close.
+fn close_gently<'a>(streams: impl IntoIterator<Item = &'a TcpStream>) {
+    let mut open: Vec<&TcpStream> = streams.into_iter().collect();
+    for stream in &open {
+        let _ = stream.set_nonblocking(true);
+        let _ = stream.shutdown(std::net::Shutdown::Write);
+    }
+    let start = Instant::now();
+    let mut buffer = [0; 4096];
+    while !open.is_empty() && start.elapsed() < GOODBYE {
+        open.retain(|stream| {
+            let mut stream = *stream;
+            match stream.read(&mut buffer) {
+                Ok(size) => size > 0,
+                Err(e) => e.kind() == io::ErrorKind::WouldBlock,
+            }
+        });
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+/// Tell the other sides that the session ends here, and close.
+fn say_goodbye(mut wires: Vec<&mut Wire>) {
+    for wire in &mut wires {
+        let _ = wire.queue(&Message::Leave);
+    }
+    let start = Instant::now();
+    let waiting = |w: &mut &mut Wire| w.flush().is_ok() && w.backlog() > 0;
+    while wires.iter_mut().map(waiting).filter(|w| *w).count() > 0 && start.elapsed() < GOODBYE {
+        thread::sleep(Duration::from_millis(2));
+    }
+    close_gently(wires.iter().map(|w| &w.stream));
 }
 impl Wire {
     fn new(stream: TcpStream) -> io::Result<Self> {

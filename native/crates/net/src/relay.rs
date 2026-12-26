@@ -586,13 +586,19 @@ fn tunnel(mut a: TcpStream, mut b: TcpStream, stop: &AtomicBool) -> io::Result<(
             if pending.len() < 16 * 1024 {
                 let mut buffer = [0; 4096];
                 match source.read(&mut buffer) {
-                    Ok(0) => return Ok(()),
-                    Ok(n) => {
+                    Ok(n) if n > 0 => {
                         pending.extend_from_slice(&buffer[..n]);
                         last = Instant::now();
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                    Err(e) => return Err(e),
+                    // This side is done: the other still gets its last words.
+                    ended => {
+                        destination.set_nonblocking(false)?;
+                        destination.set_write_timeout(Some(GOODBYE))?;
+                        destination.write_all(pending)?;
+                        close_gently([&*destination]);
+                        return ended.map(|_| ());
+                    }
                 }
             }
             if !pending.is_empty() {
@@ -615,6 +621,7 @@ fn tunnel(mut a: TcpStream, mut b: TcpStream, stop: &AtomicBool) -> io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[track_caller]
     fn wait(mut condition: impl FnMut() -> bool) {
         let start = Instant::now();
         while !condition() {

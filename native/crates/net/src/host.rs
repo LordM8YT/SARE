@@ -1003,10 +1003,10 @@ pub(super) fn worker(
         thread::sleep(Duration::from_millis(5));
     }
     // The session is over: games should not try to come back.
-    for guest in guests.iter_mut().filter(|g| g.link.is_some()) {
-        let _ = guest.wire.queue(&Message::Leave);
-        let _ = guest.wire.flush();
-    }
+    let modern = guests
+        .iter_mut()
+        .filter(|g| g.link.is_some() && g.offline.is_none());
+    say_goodbye(modern.map(|g| &mut g.wire).collect());
     publish(&report, "Disconnected", false, 0, Vec::new());
 }
 /// The player `id` plus the `SNAPSHOT_PEERS - 1` others closest to them,

@@ -506,8 +506,7 @@ impl Game<'_> {
         }
         // Say goodbye, so the host does not keep the place.
         if place.as_ref().is_some_and(|p| p.modern) && welcomed {
-            let _ = wire.queue(&Message::Leave);
-            let _ = wire.flush();
+            say_goodbye(vec![&mut wire]);
         }
         Ok(())
     }
