@@ -5,7 +5,7 @@
 //! instance gets the whole list with [`LIST`]: also players who arrive later.
 //! The list says how long each video has been on, so all see the same moment.
 //! Only the name of a video travels, never an address: each game builds that
-//! itself and opens nothing but YouTube and Twitch.
+//! itself and opens nothing but YouTube, Twitch and the world's own songs.
 use serde_json::{json, Value as Json};
 use std::{
     collections::BTreeMap,
@@ -52,6 +52,9 @@ impl Video {
                 "twitch_video",
                 (1..=12).contains(&id.len()) && id.chars().all(|c| c.is_ascii_digit()),
             ),
+            // A file in the world's own `music` folder, which every player of
+            // the world has. Only a name: no folders.
+            "music" => ("music", is_song(id)),
             _ => return None,
         };
         good.then(|| Self {
@@ -60,9 +63,14 @@ impl Video {
             start,
         })
     }
-    /// Reads a link to a YouTube video, a Twitch channel or a Twitch video.
+    /// Reads a link to a YouTube video, a Twitch channel or a Twitch video,
+    /// or `music:` and the name of a song in the world.
     pub fn from_link(link: &str) -> Option<Self> {
         let link = link.trim();
+        if let Some(song) = link.strip_prefix("music:") {
+            let (song, start) = song.split_once("?t=").unwrap_or((song, "0"));
+            return Self::new("music", song, seconds(start));
+        }
         let rest = link
             .strip_prefix("https://")
             .or_else(|| link.strip_prefix("http://"))
@@ -98,6 +106,15 @@ impl Video {
         let start = value("t").or(value("start")).map_or(0, seconds);
         Self::new(service, id, start)
     }
+}
+fn is_song(name: &str) -> bool {
+    let name_only = |c: char| c.is_alphanumeric() || " _-.,()'&+!".contains(c);
+    name.len() <= 120
+        && !name.starts_with(['.', ' '])
+        && name.chars().all(name_only)
+        && name.rsplit_once('.').is_some_and(|(_, kind)| {
+            ["mp3", "ogg", "flac", "wav"].contains(&kind.to_ascii_lowercase().as_str())
+        })
 }
 /// `90`, `90s` or `1h2m3s` as seconds.
 fn seconds(text: &str) -> u32 {
@@ -305,6 +322,16 @@ mod tests {
             ("https://www.youtube.com/redirect?q=evil", None),
             ("https://www.twitch.tv/a&parent=x", None),
             ("file:///etc/passwd", None),
+            (
+                "music:Night Drive (club mix).ogg",
+                video("music", "Night Drive (club mix).ogg", 0),
+            ),
+            ("music:a.mp3?t=1m5s", video("music", "a.mp3", 65)),
+            ("music:../../secret.ogg", None),
+            ("music:C:song.mp3", None),
+            ("music:sub\\song.mp3", None),
+            ("music:.mp3", None),
+            ("music:world.lua", None),
             ("", None),
         ] {
             assert_eq!(Video::from_link(link), expected, "{link}");

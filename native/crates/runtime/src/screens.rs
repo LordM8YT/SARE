@@ -6,9 +6,16 @@
 //! when a player picks a video. It is downloaded the first time, so nobody
 //! else has to carry a browser. The rest of the game still opens no web pages.
 //!
+//! A screen can also play a song from the world's own `music` folder, with
+//! lights that follow it (`music.rs`) and a video of the world's own.
+//!
 //! In a session everyone sees the same: the host keeps the list of what is on
 //! (`sa_net::screens`) and each game plays the nearest screen on it.
-use crate::{mipmaps, ui_theme, State};
+use crate::{
+    mipmaps,
+    music::{self, Song},
+    ui_theme, State,
+};
 use anyhow::{bail, ensure, Context, Result};
 use glam::Vec3;
 use sa_net::screens::{self as rules, Answer, Video};
@@ -27,7 +34,7 @@ use std::{
 };
 
 /// How close a player must be to choose what a screen shows, in metres.
-const REACH: f32 = 18.0;
+const REACH: f32 = 24.0;
 /// The sound is full this close to the screen and gone at `SILENT`.
 const LOUD: f32 = 10.0;
 const SILENT: f32 = 60.0;
@@ -45,6 +52,7 @@ const ANSWER: Duration = Duration::from_secs(5);
 const ELECTRON: &str = "45.8.2";
 const PLAYER: &str = include_str!("screens/player.js");
 const PRELOAD: &str = include_str!("screens/preload.js");
+const VISUALS: &str = include_str!("screens/visuals.html");
 /// The download for this computer: name and SHA-256.
 const DOWNLOAD: Option<(&str, &str)> = if cfg!(all(
     windows,
@@ -340,6 +348,7 @@ fn start() -> Result<Player> {
     std::fs::create_dir_all(&app)?;
     std::fs::write(app.join("main.js"), PLAYER)?;
     std::fs::write(app.join("preload.js"), PRELOAD)?;
+    std::fs::write(app.join("visuals.html"), VISUALS)?;
     std::fs::write(
         app.join("package.json"),
         r#"{"name":"sare-video-player","version":"1.0.0","main":"main.js"}"#,
@@ -412,6 +421,14 @@ pub(crate) struct Screens {
     player: Option<Player>,
     /// The screen that plays, by its texture key. One at a time.
     playing: Option<String>,
+    /// The song that plays there instead of a video.
+    song: Option<Song>,
+    /// The world's own video to show with it, until the player has it.
+    visuals: Option<PathBuf>,
+    /// The world's folder with songs, and what is in it (while the dialog is
+    /// open).
+    music_folder: Option<PathBuf>,
+    songs: Vec<String>,
     live: Option<Live>,
     near: Option<Near>,
     /// The link being typed, while the dialog is open.
@@ -456,7 +473,31 @@ impl Screens {
     }
     /// A video was asked for but has no picture yet.
     pub fn starting(&self) -> bool {
-        self.first.is_some() || self.player.is_some() && self.live.is_none()
+        self.first.is_some()
+            || (self.player.is_some() || self.song.is_some()) && self.live.is_none()
+    }
+    pub fn songs_from(&mut self, folder: Option<PathBuf>) {
+        self.music_folder = folder;
+        self.find_songs();
+    }
+    /// A world with songs of its own plays only those: its lights need them.
+    fn find_songs(&mut self) {
+        self.songs = match &self.music_folder {
+            Some(folder) => music::songs(folder),
+            None => Vec::new(),
+        };
+    }
+    pub fn song_on(&self) -> bool {
+        self.song.is_some()
+    }
+    /// What the lights that follow the music do now.
+    pub fn music(&self) -> [f32; 4] {
+        match &self.song {
+            Some(song) => song.levels(Instant::now()),
+            // They can't follow a video, so they leave the stage to it.
+            None if self.player.is_some() => [0.0; 4],
+            None => music::show_now(),
+        }
     }
     pub fn dialog_open(&self) -> bool {
         self.dialog.is_some()
@@ -467,6 +508,8 @@ impl Screens {
     }
     fn stop(&mut self) {
         self.player = None;
+        self.song = None;
+        self.visuals = None;
         self.playing = None;
         self.live = None;
         self.sent = None;
@@ -475,6 +518,19 @@ impl Screens {
     /// Plays `video` from its start, or keeps it at the moment everyone is at.
     fn play(&mut self, key: String, video: &Video, position: Option<f64>) -> Result<()> {
         self.stop();
+        if video.service == "music" {
+            let folder = self.music_folder.as_ref();
+            let path = folder.context("this world has no songs")?.join(&video.id);
+            ensure!(path.is_file(), "this world has no song called {}", video.id);
+            self.visuals = folder.and_then(|folder| music::visuals(folder, &video.id));
+            self.song = Some(Song::start(
+                path,
+                position.unwrap_or(f64::from(video.start)),
+            ));
+            self.playing = Some(key);
+            return Ok(());
+        }
+        ensure!(self.songs.is_empty(), "this world plays only its own songs");
         let player = start()?;
         player.order(json!({ "play": {
             "service": video.service, "id": video.id, "start": video.start,
@@ -498,7 +554,7 @@ impl Screens {
             Ok(()) => self.dialog = None,
             Err(error) => {
                 crate::runtime_log::line(format!("Video player FAILED: {error:#}"));
-                self.error = Some(format!("The video player did not start: {error}"));
+                self.error = Some(format!("It did not start: {error}"));
             }
         }
     }
@@ -533,7 +589,7 @@ impl Screens {
             return;
         }
         self.retry = None;
-        if installed().is_none() {
+        if showing.video.service != "music" && installed().is_none() {
             self.retry = Some(now + Duration::from_secs(1));
             return;
         }
@@ -544,6 +600,25 @@ impl Screens {
                 crate::runtime_log::line(format!("Video player FAILED: {error:#}"));
                 self.retry = Some(now + RETRY);
             }
+        }
+    }
+    /// Shows the world's own video with the song, once there is a player for
+    /// it. Without one the screen shows the song itself.
+    fn start_visuals(&mut self, now: Instant) {
+        let Some(song) = self.song.as_ref() else {
+            return;
+        };
+        let Some(file) = self.visuals.take_if(|_| installed().is_some()) else {
+            return;
+        };
+        match start() {
+            Ok(player) => {
+                player.order(json!({ "play": {
+                    "service": "visuals", "file": file, "position": song.due(now),
+                } }));
+                self.player = Some(player);
+            }
+            Err(error) => crate::runtime_log::line(format!("Video player FAILED: {error:#}")),
         }
     }
     fn install(&mut self) {
@@ -622,6 +697,42 @@ impl State {
                 }
             }
         }
+        let heard = (1.0 - (playing - LOUD) / (SILENT - LOUD))
+            .clamp(0.0, 1.0)
+            .powi(2);
+        if let Some(song) = &mut screens.song {
+            if !song.update(self.audio.as_mut(), heard, now) {
+                screens.error = Some("The song could not be played.".into());
+                let turn = screens.turn;
+                screens.stop();
+                // Not again until someone chooses something else.
+                screens.turn = turn;
+                return;
+            }
+            let picture = song.picture(now);
+            screens.start_visuals(now);
+            let ended = |player: &mut Player| player.closed.load(Ordering::Acquire);
+            screens.player.take_if(ended);
+            let frame = if let Some(player) = &screens.player {
+                // The song is what is heard.
+                let orders = (0, playing > PAUSE);
+                if screens.sent != Some(orders) {
+                    screens.sent = Some(orders);
+                    player.order(json!({ "volume": 0, "paused": orders.1 }));
+                }
+                player.frame.lock().unwrap().take()
+            } else {
+                picture.map(|(width, height, pixels)| Frame {
+                    width,
+                    height,
+                    pixels,
+                })
+            };
+            if let Some(frame) = frame {
+                self.show_picture(frame);
+            }
+            return;
+        }
         let Some(player) = &screens.player else {
             return;
         };
@@ -630,18 +741,19 @@ impl State {
             screens.retry = Some(now + RETRY);
             return;
         }
-        let heard = volume
-            * (1.0 - (playing - LOUD) / (SILENT - LOUD))
-                .clamp(0.0, 1.0)
-                .powi(2);
-        let orders = ((heard * 50.0).round() as u32, playing > PAUSE);
+        let orders = ((volume * heard * 50.0).round() as u32, playing > PAUSE);
         if screens.sent != Some(orders) {
             screens.sent = Some(orders);
             player.order(json!({ "volume": orders.0 as f32 / 50.0, "paused": orders.1 }));
         }
-        let Some(frame) = player.frame.lock().unwrap().take() else {
-            return;
-        };
+        let frame = player.frame.lock().unwrap().take();
+        if let Some(frame) = frame {
+            self.show_picture(frame);
+        }
+    }
+    /// Puts a new picture on the screen that plays.
+    fn show_picture(&mut self, frame: Frame) {
+        let screens = &mut self.screens;
         let size = wgpu::Extent3d {
             width: frame.width,
             height: frame.height,
@@ -869,6 +981,7 @@ impl State {
             return false;
         }
         self.screens.dialog = Some(String::new());
+        self.screens.find_songs();
         self.screens.focus = true;
         self.screens.error = None;
         self.screens.asked = None;
@@ -894,6 +1007,8 @@ impl State {
                     && screens.turn.is_none();
                 let hint = if missing && installed().is_none() {
                     "Watch the video"
+                } else if !screens.songs.is_empty() {
+                    "Choose a song"
                 } else {
                     "Choose a video"
                 };
@@ -936,6 +1051,7 @@ impl State {
             return;
         };
         let (mut submit, mut stop, mut cancel, mut install) = (false, false, false, false);
+        let mut song = None;
         egui::Area::new("screen-dialog".into())
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
@@ -952,7 +1068,62 @@ impl State {
                             .color(ui_theme::TEXT),
                     );
                     ui.add_space(4.0 * scale);
-                    if let Some(installing) = &screens.installing {
+                    let on = if screens.online {
+                        let near = screens.near.as_ref();
+                        near.is_some_and(|n| screens.shared.contains_key(&n.key))
+                    } else {
+                        screens.playing.is_some()
+                    };
+                    let mut stop_or_cancel = |ui: &mut egui::Ui| {
+                        if on {
+                            let label = if screens.online {
+                                "Stop for everyone"
+                            } else {
+                                "Stop"
+                            };
+                            stop = look::button(ui, label, false, false, scale).clicked();
+                        }
+                        cancel = look::button(ui, "Cancel", false, false, scale).clicked();
+                    };
+                    if !screens.songs.is_empty() {
+                        let label = if screens.asked.is_some() {
+                            "Asking the server…"
+                        } else if screens.online {
+                            "Choose a song, for everyone here"
+                        } else {
+                            "Choose a song"
+                        };
+                        ui.label(text(label.into()));
+                        ui.add_space(4.0 * scale);
+                        egui::ScrollArea::vertical()
+                            .max_height(170.0 * scale)
+                            .show(ui, |ui| {
+                                for name in &screens.songs {
+                                    let title = name.rsplit_once('.').map_or(&**name, |n| n.0);
+                                    if look::button(ui, title, false, false, scale).clicked() {
+                                        song = Some(format!("music:{name}"));
+                                    }
+                                }
+                            });
+                        ui.add_space(6.0 * scale);
+                        ui.horizontal(|ui| stop_or_cancel(ui));
+                        if let Some(installing) = &screens.installing {
+                            let mb = installing.done.load(Ordering::Relaxed) >> 20;
+                            ui.add_space(8.0 * scale);
+                            ui.label(text(format!("Downloading the video player: {mb} MB")));
+                            ctx.request_repaint_after(Duration::from_millis(200));
+                        } else if screens.visuals.is_some() && installed().is_none() {
+                            ui.add_space(8.0 * scale);
+                            ui.label(text(
+                                "This world has its own video for the screen. To see it, \
+                                 download the video player once from GitHub (Electron, about \
+                                 120 MB)."
+                                    .into(),
+                            ));
+                            ui.add_space(6.0 * scale);
+                            install = look::button(ui, "Download", true, false, scale).clicked();
+                        }
+                    } else if let Some(installing) = &screens.installing {
                         let mb = installing.done.load(Ordering::Relaxed) >> 20;
                         ui.label(text(format!("Downloading the video player: {mb} MB")));
                         ctx.request_repaint_after(Duration::from_millis(200));
@@ -987,21 +1158,7 @@ impl State {
                         ui.add_space(6.0 * scale);
                         ui.horizontal(|ui| {
                             submit |= look::button(ui, "Play", true, false, scale).clicked();
-                            let on = if screens.online {
-                                let near = screens.near.as_ref();
-                                near.is_some_and(|n| screens.shared.contains_key(&n.key))
-                            } else {
-                                screens.playing.is_some()
-                            };
-                            if on {
-                                let label = if screens.online {
-                                    "Stop for everyone"
-                                } else {
-                                    "Stop video"
-                                };
-                                stop = look::button(ui, label, false, false, scale).clicked();
-                            }
-                            cancel = look::button(ui, "Cancel", false, false, scale).clicked();
+                            stop_or_cancel(ui);
                         });
                     }
                     if let Some(error) = &screens.error {
@@ -1010,7 +1167,9 @@ impl State {
                     }
                 });
             });
-        if submit {
+        if let Some(song) = song {
+            self.choose_video(Some(&song));
+        } else if submit {
             let link = link.clone();
             self.choose_video(Some(&link));
         } else if stop {

@@ -24,6 +24,7 @@ mod menu;
 mod metrics;
 mod mipmaps;
 mod multiplayer;
+mod music;
 mod pack_actors;
 mod pickups;
 mod play_logic;
@@ -372,6 +373,8 @@ struct State {
     /// Object lights lighting the scene per pixel this frame (their painted
     /// pools are skipped; every other lamp keeps its pool).
     lit_lamps: std::collections::HashSet<sa_scene::world_layout::NodeId>,
+    /// Some of those near the camera follow the music.
+    music_lamps: bool,
     /// The parts look the player's car was last drawn with.
     car_render_look: sa_scene::vehicle::Look,
     /// Weapon model id to (model, txd), and the meshes of guns drawn so far.
@@ -771,8 +774,9 @@ impl State {
         });
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
-            // The camera and lighting (224 bytes), then the object lights.
-            size: 224 + 16 + (MAX_POINT_LIGHTS * 32) as u64,
+            // The camera and lighting (224 bytes), then the object lights
+            // and the music.
+            size: 224 + 16 + (MAX_POINT_LIGHTS * 32) as u64 + 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1303,6 +1307,7 @@ impl State {
             fire_glows,
             fire_glow_count: 0,
             lit_lamps: Default::default(),
+            music_lamps: false,
             car_render_look: Default::default(),
             weapon_models: None,
             gun_meshes: std::collections::HashMap::new(),
@@ -2453,17 +2458,23 @@ impl State {
         // setting; light editor graphics turn it off).
         let night = 1.0 - lighting.daylight.clamp(0.0, 1.0);
         let lamps = self.draw_settings().lamp_lighting;
-        let lights = if lamps && self.interior == 0 && night > 0.02 {
-            self.point_lights(MAX_POINT_LIGHTS)
+        let lights = if lamps && self.interior == 0 {
+            self.point_lights(MAX_POINT_LIGHTS, night > 0.02)
         } else {
             Vec::new()
         };
         self.lit_lamps = lights.iter().map(|(id, ..)| *id).collect();
+        self.music_lamps = lights.iter().any(|(.., band)| band.is_some());
         let mut data = vec![lights.len() as f32, 0.0, 0.0, 0.0];
-        for (_, position, radius, colour) in &lights {
+        let music = self.screens.music();
+        for (_, position, radius, colour, band) in &lights {
+            // One that follows the music shines day and night.
+            let strength = band.map_or(night * 0.9, |band| music[band as usize] * 2.5);
             data.extend(position.extend(*radius).to_array());
-            data.extend(colour.extend(night * 0.9).to_array());
+            data.extend(colour.extend(strength).to_array());
         }
+        data.resize(4 + MAX_POINT_LIGHTS * 8, 0.0);
+        data.extend(music);
         self.queue
             .write_buffer(&self.camera, 224, bytemuck::cast_slice(&data));
     }
@@ -3276,7 +3287,10 @@ impl State {
             }
         }
         let night = self.lighting.daylight < 1.0 || self.interior != 0;
-        if night || self.fire_glow_count > 0 {
+        // Lamps that follow the music shine by day too; the shader keeps the
+        // others dark.
+        let glows = night || self.music_lamps || self.screens.song_on();
+        if glows || self.fire_glow_count > 0 {
             // Reuses the scene depth from the world pass.
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("night glows"),
@@ -3336,7 +3350,7 @@ impl State {
             let creator_glows = self
                 .creator_glows()
                 .filter(|(id, b)| {
-                    night
+                    glows
                         && !(b.texture_key == sa_scene::lights::POOL_KEY
                             && self.lit_lamps.contains(id))
                 })
@@ -3345,7 +3359,7 @@ impl State {
                 .batches
                 .iter()
                 .filter(|b| {
-                    night && is_glow(b) && (!self.culling_enabled || self.frustum.visible(b.bounds))
+                    glows && is_glow(b) && (!self.culling_enabled || self.frustum.visible(b.bounds))
                 })
                 .chain(creator_glows)
             {
@@ -3506,6 +3520,8 @@ struct App {
     pack_radar: Vec<sa_scene::RadarTile>,
     /// `--build`: the world folder Build Mode edits.
     build_folder: Option<PathBuf>,
+    /// The songs of the pack that is played or built.
+    music_folder: Option<PathBuf>,
     smoke: bool,
     smoke_region: usize,
     smoke_frames: usize,
@@ -4070,6 +4086,7 @@ impl ApplicationHandler for App {
                     state.apply_menu_action(Some(menu::Action::Play));
                     state.auto_enter = false;
                 }
+                state.screens.songs_from(self.music_folder.clone());
                 // `--video LINK`: play it on the first screen that loads.
                 if let Some(pair) = launch_args.windows(2).find(|a| a[0] == "--video") {
                     state.screens.play_first(&pair[1]);
@@ -6886,6 +6903,10 @@ fn run() -> Result<()> {
             _ => None,
         },
         build_folder,
+        music_folder: match &standalone_source {
+            Some(sa_scene::content::ContentSource::Pack(folder)) => Some(folder.join("music")),
+            _ => None,
+        },
         smoke: args.iter().any(|a| {
             a == "--smoke-save"
                 || a == "--smoke-tour"

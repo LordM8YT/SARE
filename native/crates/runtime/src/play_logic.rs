@@ -59,6 +59,8 @@ pub struct PlayLogic {
     server_objects: std::collections::BTreeMap<NodeId, (NodeId, Transform)>,
     server_objects_revision: Option<u64>,
 }
+/// A lamp near the camera (see [`State::point_lights`]).
+type NearLight = (NodeId, Vec3, f32, Vec3, Option<sa_scene::lights::MusicBand>);
 /// Drawn ids of server objects: far above any world or script copy id.
 const SERVER_OBJECTS: NodeId = 1 << 48;
 /// Where each server object is drawn: drawn id -> (the world object with
@@ -1138,11 +1140,13 @@ impl State {
     }
 
     /// The object lights nearest the camera, for lighting per pixel:
-    /// (object, render-space position, reach, colour). Lights of hidden
+    /// (object, render-space position, reach, colour, the part of the music it
+    /// follows). By day only those that follow music shine. Lights of hidden
     /// objects are off; moved objects take theirs along. A pack played from
     /// the launcher offers only the lamps it draws one by one (the others
-    /// are merged into its scene with their painted pools).
-    pub(crate) fn point_lights(&self, most: usize) -> Vec<(NodeId, Vec3, f32, Vec3)> {
+    /// are merged into its scene with their painted pools) and those that
+    /// follow music, which have no pool.
+    pub(crate) fn point_lights(&self, most: usize, night: bool) -> Vec<NearLight> {
         let (layout, visible): (&Layout, &dyn Fn(NodeId) -> bool) =
             match (&self.build, &self.play_logic) {
                 (Some(build), _) if !build.playtesting => (&build.doc.layout, &|id| {
@@ -1160,15 +1164,17 @@ impl State {
             .as_ref()
             .filter(|_| self.build.is_none())
             .and_then(|p| p.objects.as_ref());
-        let mut lights: Vec<(NodeId, Vec3, f32, Vec3)> = layout
+        let mut lights: Vec<NearLight> = layout
             .nodes
             .iter()
             .filter_map(|node| {
                 let light = node.light.as_ref()?;
-                if !visible(node.id) || light.radius <= 0.1 {
+                if !visible(node.id) || light.radius <= 0.1 || !night && light.music.is_none() {
                     return None;
                 }
-                if pack.is_some_and(|objects| objects.layout.node(node.id).is_none()) {
+                if light.music.is_none()
+                    && pack.is_some_and(|objects| objects.layout.node(node.id).is_none())
+                {
                     return None;
                 }
                 let transform = placed
@@ -1189,9 +1195,10 @@ impl State {
                     .min(sa_scene::world_layout::PointLight::MAX_RADIUS);
                 let height = (light.offset[2] * transform.scale[2].abs()).max(0.0);
                 let radius = pool * scale * 1.6 + height;
-                Some((node.id, position, radius, Vec3::from_array(light.color)))
+                let colour = Vec3::from_array(light.color);
+                Some((node.id, position, radius, colour, light.music))
             })
-            .filter(|(_, position, radius, _)| position.distance(self.position) < 250.0 + radius)
+            .filter(|(_, position, radius, ..)| position.distance(self.position) < 250.0 + radius)
             .collect();
         lights.sort_by(|a, b| {
             a.1.distance_squared(self.position)

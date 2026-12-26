@@ -111,7 +111,8 @@ class ClientPackageTests(unittest.TestCase):
         names = {name for _, name in package_client.content_files(package_client.REPO)}
         for expected in ['content/sare-rp-town/content.json', 'content/sare-rp-town/world.glb',
                          'content/sare-rp-town/characters.glb', 'content/sare-rp-town/vehicles/sedan.glb',
-                         'content/example-town/content.json', 'content/example-town/world.glb']:
+                         'content/example-town/content.json', 'content/example-town/world.glb',
+                         'content/music-stage/music/Night Shift.ogg']:
             self.assertIn(expected, names)
 
     def test_explicit_allowlist_excludes_assets_settings_cache_and_logs(self):
