@@ -108,4 +108,77 @@ is `[examples]/sare_networking`.
 
 ## Measured
 
-@@RESULTS@@
+On a 4-core cloud machine (Linux, release build, 2026-12-26), host and players
+as real sessions over loopback in one process:
+
+```text
+cargo run --release -p sa-net --example netbench -- players | entities | lines | soak 20
+```
+
+*Before* is a game without the new parts on the same server, which gets the
+full poses of the 20 nearest players over TCP, as in 0.61. *Now* knows every
+player: near ones in detail, far ones at a low rate. Half the players in the
+town drive.
+
+| Players | To each player, before | Now | Upload of the server, before | Now | Host network thread, before | Now |
+| --- | --- | --- | --- | --- | --- | --- |
+| 16 in a town (3 x 3 km) | 83 KiB/s | 1.2 | 1.3 MiB/s | 0.02 | 2.2 % of a core | 1.7 % |
+| 32 in a town | 102 | 1.6 | 3.2 | 0.05 | 3.7 % | 2.8 % |
+| 64 in a town | 103 | 2.2 | 6.4 | 0.14 | 8.6 % | 6.1 % |
+| 128 in a town | 104 | 3.5 | 13.0 | 0.44 | 19.9 % | 17.7 % |
+| 16 in one crowd (80 x 80 m) | 68 | 4.7 | 1.1 | 0.07 | 2.2 % | 1.7 % |
+| 32 in one crowd | 85 | 8.4 | 2.6 | 0.26 | 3.9 % | 3.5 % |
+| 64 in one crowd | 87 | 16.3 | 5.4 | 1.0 | 7.9 % | 7.9 % |
+| 128 in one crowd | 87 | 31.5 | 10.9 | 3.9 | 17.2 % | 25.4 % |
+
+| Server entities, 32 players in a town | To each player | Host network thread |
+| --- | --- | --- |
+| 0 | 1.6 KiB/s | 2.9 % of a core |
+| 500, a tenth of them moving | 2.0 | 4.2 % |
+| 2000, a tenth of them moving | 3.4 | 6.6 % |
+
+How old another player's position is when it arrives (that player drives at
+20 m/s; both send 20 times a second):
+
+| Connection | Before: median, 95 %, worst | Now |
+| --- | --- | --- |
+| Perfect | 53, 82, 108 ms | 53, 90, 107 ms |
+| Good home internet | 78, 111, 131 | 82, 118, 132 |
+| Wi-Fi far from the router | 110, 164, 358 | 111, 155, 373 |
+| Mobile 4G | 139, 196, 393 | 136, 177, 452 |
+| Bad connection | 268, 472, 643 | 258, 324, 602 |
+
+UDP helps where packets are lost (the 95 % column); on a good line there is
+nothing to win. The game shows others a little later than this to stay smooth
+(70 ms plus the measured jitter).
+
+**20-minute run.** 24 players on four kinds of connections, about 250 of them cut for 1 to 9
+seconds and 99 replaced by new players. All 12 000 events reached every player
+in order, none lost or repeated (about 260 000 deliveries). Memory
+rose from 22 to 33 MiB and stayed there; a separate run of 1100 joins and
+leaves levelled off at 8 MiB.
+
+**In the game.** Two real clients on one server: they see each other, the
+moving platform is in the same place for both, the chest answers one player
+at a time, a carried crate follows for the other player, and a client whose
+connection was cut came back by itself still holding it.
+
+**With 0.61.** Bots and server from main at e34d9c07: old bots on the new
+server, new bots and the new game on the old server, and old and new bots
+together all play.
+
+## Limits
+
+- Measured on loopback with a simulated line, not between homes. The numbers
+  say nothing about a real provider's routing.
+- 128 players is measured for the network layer only; resources with heavy
+  scripts will need their own test. Games before 0.62 do not list servers
+  with more than 64 slots.
+- Player-hosted games and servers use one UDP port. Relayed games and
+  TCP-only tunnels stay on TCP.
+- The server checks movement but does not simulate it. `enforce` is opt-in
+  and uses the world's spawn points as safe places, so it suits worlds that
+  have them.
+- Script events are still limited to 4 KiB, 2048 entities per server and 24
+  controlled entities per player.
+- A server restart ends the session; players join again.

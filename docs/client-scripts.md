@@ -113,7 +113,8 @@ Home, End, Insert, Delete, Page Up and Page Down.
 
 ## Script UI
 
-There are no web pages (NUI). Scripts describe UI with text and choices, and
+There are no web pages (NUI); the only web content is the video on a world's
+[video screens](content-packs.md#video-screens). Scripts describe UI with text and choices, and
 the game draws it with its own widgets, so a server cannot run HTML or
 JavaScript on players' machines. The API follows ox_lib:
 

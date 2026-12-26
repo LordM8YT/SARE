@@ -3409,7 +3409,7 @@ fn road_section(build: &mut BuildMode, ui: &mut Ui, id: NodeId, node: &Node) {
 
 /// The object's light: a corona and a pool of light on the ground.
 fn light_section(build: &mut BuildMode, ui: &mut Ui, id: NodeId, node: &Node) {
-    use sa_scene::world_layout::PointLight;
+    use sa_scene::{lights::MusicBand, world_layout::PointLight};
     section(ui, "Light");
     let locked = build.doc.layout.effective_locked(id);
     let Some(light) = &node.light else {
@@ -3445,6 +3445,21 @@ fn light_section(build: &mut BuildMode, ui: &mut Ui, id: NodeId, node: &Node) {
                 .text("ground light (m)"),
         );
         axis_row(ui, "Lamp at", &mut edited.offset, 0.05, " m");
+        ui.horizontal(|ui| {
+            ui.label("Follows music");
+            let name = |band: Option<MusicBand>| band.map_or("No", MusicBand::name);
+            egui::ComboBox::from_id_salt("light-music")
+                .selected_text(name(edited.music))
+                .show_ui(ui, |ui| {
+                    for band in std::iter::once(None).chain(MusicBand::ALL.map(Some)) {
+                        ui.selectable_value(&mut edited.music, band, name(band));
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "Shines with this part of a song played on a video screen in the world",
+                );
+        });
     });
     ui.label(
         RichText::new(

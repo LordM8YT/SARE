@@ -39,6 +39,7 @@ const KEYBOARD: [(&str, &[Binding]); 3] = [
             (&["F6"], "Wardrobe"),
             (&["F9"], "Spawn a car"),
             (&["V"], "First or third person"),
+            (&["C"], "Concert view at a video screen"),
             (&["R"], "Return to the start"),
             (&["P"], "Walk or fly freely"),
             (&["Q", "E"], "Fly down and up"),

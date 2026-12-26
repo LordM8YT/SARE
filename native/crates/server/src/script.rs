@@ -75,6 +75,8 @@ pub struct State {
     pub appearances: BTreeMap<u32, sa_net::appearance::Appearance>,
     /// Build Mode gameplay of the content pack world, run by the server.
     pub world: Option<crate::world::Game>,
+    /// What the world's video screens show.
+    pub screens: sa_net::screens::Board,
     /// Banned licenses, saved in `bans.json` next to server.cfg.
     pub bans: crate::bans::BanList,
     /// Licenses allowed when `sv_whitelist` is on, in `whitelist.json`
@@ -146,6 +148,7 @@ impl State {
             drivers: Default::default(),
             appearances: BTreeMap::new(),
             world: None,
+            screens: Default::default(),
         }
     }
     /// Drop a state bag whose owner is gone.

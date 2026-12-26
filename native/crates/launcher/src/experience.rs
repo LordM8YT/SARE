@@ -20,6 +20,7 @@ pub enum Kind {
 pub const TEMPLATES: &[&str] = &[
     "obstacle-course",
     "racing-track",
+    "music-stage",
     "example-town",
     "gameplay-sample",
     "sare-rp-town",

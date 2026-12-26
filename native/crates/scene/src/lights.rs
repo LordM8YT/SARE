@@ -5,6 +5,49 @@ use super::{place, Batch, Placement, Vertex};
 use sa_assets::Geometry;
 use std::collections::HashMap;
 
+/// The part of a song a light follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MusicBand {
+    Bass,
+    /// Low mids.
+    Low,
+    /// High mids.
+    High,
+    Treble,
+}
+impl MusicBand {
+    pub const ALL: [Self; 4] = [Self::Bass, Self::Low, Self::High, Self::Treble];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bass => "Bass",
+            Self::Low => "Low mids",
+            Self::High => "High mids",
+            Self::Treble => "Treble",
+        }
+    }
+    /// The band of a material called `MUSIC_BASS`, `MUSIC_LOW`, `MUSIC_HIGH`
+    /// or `MUSIC_TREBLE`, or that and `_…`: a surface that glows with it.
+    pub fn of_material(name: &str) -> Option<Self> {
+        let name = name.to_ascii_uppercase();
+        let rest = name.strip_prefix("MUSIC_")?;
+        let band = rest.split(['_', '.', ' ']).next()?;
+        Some(match band {
+            "BASS" => Self::Bass,
+            "LOW" => Self::Low,
+            "HIGH" => Self::High,
+            "TREBLE" => Self::Treble,
+            _ => return None,
+        })
+    }
+    /// The colour alpha that tells the shader about the band, for a surface
+    /// that is this opaque: from 2.25 for bass, 4.25 for low mids and so on
+    /// (`music_alpha` in shader.wgsl reads it back).
+    pub fn alpha(self, opacity: f32) -> f32 {
+        2.25 + 2.0 * self as u8 as f32 + opacity.clamp(0.0, 1.0)
+    }
+}
+
 pub const CORONA_KEY: &str = "runtime:corona";
 pub const POOL_KEY: &str = "runtime:lightpool";
 const CORNERS: [[f32; 2]; 6] = [
@@ -78,7 +121,8 @@ pub(super) fn add(
 pub fn point_light_model(light: &crate::world_layout::PointLight) -> crate::gltf_model::Model {
     use crate::world_layout::PointLight;
     let centre = crate::world_layout::blender_to_gltf(light.offset).to_array();
-    let color = [light.color[0], light.color[1], light.color[2], 1.0];
+    let alpha = light.music.map_or(1.0, |band| band.alpha(1.0));
+    let color = [light.color[0], light.color[1], light.color[2], alpha];
     let size = light.size.clamp(0.1, PointLight::MAX_SIZE);
     let mut batches = HashMap::new();
     batch(&mut batches, CORONA_KEY)
@@ -89,7 +133,8 @@ pub fn point_light_model(light: &crate::world_layout::PointLight) -> crate::gltf
             color,
         }));
     let radius = light.radius.min(PointLight::MAX_RADIUS);
-    if radius > 0.1 {
+    // One that follows music always lights what is near it per pixel.
+    if radius > 0.1 && light.music.is_none() {
         batch(&mut batches, POOL_KEY)
             .vertices
             .extend(CORNERS.map(|[x, z]| Vertex {
@@ -132,6 +177,11 @@ mod tests {
         assert!(pool.vertices.iter().all(|v| v.position[1] == 0.05));
         assert!(model.textures.contains_key(CORONA_KEY));
         assert!(model.textures.contains_key(POOL_KEY));
+        light.music = Some(MusicBand::Treble);
+        let model = point_light_model(&light);
+        assert_eq!(model.drawn.len(), 1, "no painted pool");
+        assert_eq!(model.drawn[0].vertices[0].color[3], 9.25);
+        light.music = None;
         light.radius = 0.0;
         assert_eq!(point_light_model(&light).drawn.len(), 1, "no pool");
     }

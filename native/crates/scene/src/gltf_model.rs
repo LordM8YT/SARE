@@ -12,7 +12,7 @@
 //! OPAQUE/MASK/BLEND alpha modes. Lighting is baked into vertex colours from
 //! the normals, as the renderer expects pre-lit geometry. Not supported yet:
 //! skins, animation, morph targets, JPEG/KTX2 textures and data: URIs.
-use crate::{Batch, Vertex};
+use crate::{lights::MusicBand, Batch, Vertex};
 use anyhow::{bail, ensure, Context, Result};
 use glam::{Mat4, Vec3};
 use sa_assets::Texture;
@@ -94,6 +94,19 @@ pub fn is_water(name: &str) -> bool {
         .find_map(|p| rest.strip_prefix(p))
         .unwrap_or(rest);
     rest == "WATER" || rest.starts_with("WATER_") || rest.starts_with("WATER.")
+}
+
+/// How the texture key of a video screen starts; the material's name follows.
+pub const SCREEN_KEY: &str = "screen:";
+/// The key of a material called `VIDEO_SCREEN` or `VIDEO_SCREEN_…`: a surface
+/// that players can show a video on. Surfaces with the same name show the
+/// same video, all of it from UV 0,0 to 1,1.
+fn screen_key(material: &str) -> Option<String> {
+    let name = material.to_ascii_lowercase();
+    // Blender names copies `.001`; they are the same screen.
+    let name = name.split('.').next().unwrap_or_default();
+    (name == "video_screen" || name.starts_with("video_screen_"))
+        .then(|| format!("{SCREEN_KEY}{name}"))
 }
 
 /// A loaded model in glTF space (Y up, -Z north), already lit.
@@ -503,7 +516,14 @@ fn parse_sharing(
 
             let material = primitive.material();
             let pbr = material.pbr_metallic_roughness();
-            let factor = pbr.base_color_factor();
+            let mut factor = pbr.base_color_factor();
+            // A surface that follows the music gives its own light: the
+            // colour it shines with in Blender, when it does.
+            let music = material.name().and_then(MusicBand::of_material);
+            let shine = material.emissive_factor();
+            if music.is_some() && shine.iter().any(|v| *v > 0.0) {
+                factor[..3].copy_from_slice(&shine);
+            }
             let mut uv_set = 0;
             let mut key = white.clone();
             if let Some(info) = pbr.base_color_texture() {
@@ -537,6 +557,12 @@ fn parse_sharing(
                 if let Some(k) = entry {
                     key = k.clone();
                 }
+            }
+            if let Some(screen) = material.name().and_then(screen_key) {
+                // Its own picture is what the screen shows when it is off.
+                let picture = model.textures[&key].clone();
+                model.textures.insert(screen.clone(), picture);
+                key = screen;
             }
             let normals: Option<Vec<Vec3>> = reader.read_normals().map(|n| {
                 n.map(|n| {
@@ -580,11 +606,15 @@ fn parse_sharing(
                         .filter(|n| *n != Vec3::ZERO)
                         .unwrap_or(face);
                     // Soft sky light plus one sun-like direction.
-                    let shade = 0.6 + 0.4 * n.dot(light).max(0.0);
+                    let shade = match music {
+                        Some(_) => 1.0,
+                        None => 0.6 + 0.4 * n.dot(light).max(0.0),
+                    };
                     let vc = colors
                         .as_ref()
                         .and_then(|c| c.get(i).copied())
                         .unwrap_or([1.0; 4]);
+                    let opacity = factor[3] * vc[3];
                     out.push(Vertex {
                         position: positions[i].to_array(),
                         uv: uvs
@@ -595,7 +625,7 @@ fn parse_sharing(
                             factor[0] * vc[0] * shade,
                             factor[1] * vc[1] * shade,
                             factor[2] * vc[2] * shade,
-                            factor[3] * vc[3],
+                            music.map_or(opacity, |band| band.alpha(opacity)),
                         ],
                     });
                 }
@@ -756,6 +786,51 @@ pub(crate) mod tests {
             bin.len()
         );
         glb(edit(json).as_bytes(), &bin)
+    }
+
+    #[test]
+    fn a_music_material_tells_the_shader_which_band_it_follows() {
+        for (name, alpha) in [
+            ("MUSIC_BASS", 3.25),
+            ("Music_Low.001", 5.25),
+            ("MUSIC_TREBLE_WALL", 9.25),
+            ("MUSIC_BASSOON", 1.0),
+            ("Music", 1.0),
+        ] {
+            let bytes = quad_glb_edited("Lamp", [0.0; 3], |json| {
+                json.replace(
+                    r#""materials":[{"#,
+                    &format!(r#""materials":[{{"name":"{name}","#),
+                )
+            });
+            let model = parse(&bytes, Path::new("."), "m").unwrap();
+            assert_eq!(model.drawn[0].vertices[0].color[3], alpha, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_video_screen_material_gives_the_surface_its_own_texture() {
+        let named = |name: &str| {
+            let bytes = quad_glb_edited("Board", [0.0; 3], |json| {
+                json.replace(
+                    r#""materials":[{"#,
+                    &format!(r#""materials":[{{"name":"{name}","#),
+                )
+            });
+            let mut model = parse(&bytes, Path::new("."), "m").unwrap();
+            assert!(model.textures.contains_key(&model.drawn[0].key));
+            let key = model.drawn[0].key.clone();
+            // Screens keep their name when a world shares its textures.
+            crate::content_pack::share_textures(&mut model);
+            assert_eq!(key.starts_with(SCREEN_KEY), model.drawn[0].key == key);
+            assert!(model.textures.contains_key(&model.drawn[0].key));
+            key
+        };
+        assert_eq!(named("MUSIC_BASS"), "m:white");
+        assert_eq!(named("VIDEO_SCREEN"), "screen:video_screen");
+        assert_eq!(named("Video_Screen_Bar.001"), "screen:video_screen_bar");
+        assert_eq!(named("VIDEO_SCREENSHOT"), "m:white");
+        assert_eq!(named("Screen"), "m:white");
     }
 
     pub(crate) fn glb(json: &[u8], bin: &[u8]) -> Vec<u8> {

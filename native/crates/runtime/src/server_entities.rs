@@ -12,6 +12,8 @@ use sa_net::entities::{
 use sa_net::{Peer, Pose, VehiclePose};
 use std::collections::{BTreeMap, HashMap};
 
+/// How many cars and peds the game knows.
+type CatalogSizes = (usize, usize);
 #[derive(Default)]
 pub(crate) struct ServerEntities {
     pub entities: BTreeMap<u32, EntityState>,
@@ -20,9 +22,9 @@ pub(crate) struct ServerEntities {
     pub net: HashMap<u32, (NetEntity, u32)>,
     /// `Report::entities_revision` last taken over.
     taken: Option<u64>,
-    /// Catalog entries by entity: the catalog sizes they were looked up in,
-    /// and the (ped, car) found.
-    models: HashMap<u32, ((usize, usize), Option<(usize, usize)>)>,
+    /// Catalog entries by entity: where they were looked up, and the
+    /// (ped, car) found.
+    models: HashMap<u32, (CatalogSizes, Option<(usize, usize)>)>,
     /// Bumped on every change, so remote actors are rebuilt once.
     pub revision: u64,
     /// Remote-actor poses for the entities, and the revision they show.

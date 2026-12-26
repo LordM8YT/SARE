@@ -24,6 +24,7 @@ mod menu;
 mod metrics;
 mod mipmaps;
 mod multiplayer;
+mod music;
 mod pack_actors;
 mod pickups;
 mod play_logic;
@@ -32,6 +33,7 @@ mod postprocess;
 mod progress;
 mod rain;
 mod runtime_log;
+mod screens;
 mod script_ui;
 mod server_entities;
 mod server_events;
@@ -193,6 +195,8 @@ struct State {
     opaque: wgpu::RenderPipeline,
     blended: wgpu::RenderPipeline,
     corona: wgpu::RenderPipeline,
+    screen: wgpu::RenderPipeline,
+    screens: screens::Screens,
     light_pool: wgpu::RenderPipeline,
     headlights: wgpu::Buffer,
     skids: skids::Skids,
@@ -369,6 +373,8 @@ struct State {
     /// Object lights lighting the scene per pixel this frame (their painted
     /// pools are skipped; every other lamp keeps its pool).
     lit_lamps: std::collections::HashSet<sa_scene::world_layout::NodeId>,
+    /// Some of those near the camera follow the music.
+    music_lamps: bool,
     /// The parts look the player's car was last drawn with.
     car_render_look: sa_scene::vehicle::Look,
     /// Weapon model id to (model, txd), and the meshes of guns drawn so far.
@@ -779,8 +785,9 @@ impl State {
         });
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
-            // The camera and lighting (224 bytes), then the object lights.
-            size: 224 + 16 + (MAX_POINT_LIGHTS * 32) as u64,
+            // The camera and lighting (224 bytes), then the object lights
+            // and the music.
+            size: 224 + 16 + (MAX_POINT_LIGHTS * 32) as u64 + 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -847,9 +854,9 @@ impl State {
             ],
             immediate_size: 0,
         });
-        let make_pipeline = |alpha: bool| {
+        let make_pipeline = |alpha: bool, fragment: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(if alpha { "SA alpha" } else { "SA opaque" }),
+                label: Some(fragment),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
@@ -859,7 +866,7 @@ impl State {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(if alpha { "fs_blended" } else { "fs_main" }),
+                    entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: postprocess::SCENE_FORMAT,
@@ -887,8 +894,9 @@ impl State {
                 cache: None,
             })
         };
-        let opaque = make_pipeline(false);
-        let blended = make_pipeline(true);
+        let opaque = make_pipeline(false, "fs_main");
+        let blended = make_pipeline(true, "fs_blended");
+        let screen = make_pipeline(false, "fs_screen");
         let make_glow = |vertex_entry: &str, fragment_entry: &str| {
             let additive = wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -1152,6 +1160,8 @@ impl State {
             opaque,
             blended,
             corona,
+            screen,
+            screens: Default::default(),
             light_pool,
             headlights,
             skids: skids::Skids::default(),
@@ -1308,6 +1318,7 @@ impl State {
             fire_glows,
             fire_glow_count: 0,
             lit_lamps: Default::default(),
+            music_lamps: false,
             car_render_look: Default::default(),
             weapon_models: None,
             gun_meshes: std::collections::HashMap::new(),
@@ -1436,7 +1447,10 @@ impl State {
                 alpha: batch.alpha,
                 animated: batch.animated,
                 uv_animation: batch.uv_animation.clone(),
-                base: if batch.animated || batch.uv_animation.is_some() {
+                base: if batch.animated
+                    || batch.uv_animation.is_some()
+                    || screens::is_screen(&batch.key)
+                {
                     raw.to_vec()
                 } else {
                     Vec::new()
@@ -1838,6 +1852,7 @@ impl State {
         self.tyre_smoke.update(right, Vec3::Y, dt);
         let stream_started = Instant::now();
         self.stream_world();
+        self.update_screens();
         self.metrics.stream_ms = stream_started.elapsed().as_secs_f64() * 1000.;
         if let Some(ref cut) = self.animation {
             let duration = cut
@@ -2345,13 +2360,14 @@ impl State {
         } else {
             (self.position, target)
         };
-        self.ped_visible =
-            view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
-        let view = Mat4::look_at_rh(view_position, target, Vec3::Y);
         let fov = camera_time
             .map(|(_, _, fov)| fov)
             .or_else(|| self.animation.as_ref().map(|cut| cut.fov))
             .unwrap_or(self.menu.settings.fov);
+        let (view_position, target, fov) = self.concert_camera(dt, view_position, target, fov);
+        self.ped_visible =
+            view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
+        let view = Mat4::look_at_rh(view_position, target, Vec3::Y);
         let projection = Mat4::perspective_rh(
             fov.to_radians(),
             self.size.width.max(1) as f32 / self.size.height.max(1) as f32,
@@ -2459,17 +2475,23 @@ impl State {
         // setting; light editor graphics turn it off).
         let night = 1.0 - lighting.daylight.clamp(0.0, 1.0);
         let lamps = self.draw_settings().lamp_lighting;
-        let lights = if lamps && self.interior == 0 && night > 0.02 {
-            self.point_lights(MAX_POINT_LIGHTS)
+        let lights = if lamps && self.interior == 0 {
+            self.point_lights(MAX_POINT_LIGHTS, night > 0.02)
         } else {
             Vec::new()
         };
         self.lit_lamps = lights.iter().map(|(id, ..)| *id).collect();
+        self.music_lamps = lights.iter().any(|(.., band)| band.is_some());
         let mut data = vec![lights.len() as f32, 0.0, 0.0, 0.0];
-        for (_, position, radius, colour) in &lights {
+        let music = self.screens.music();
+        for (_, position, radius, colour, band) in &lights {
+            // One that follows the music shines day and night.
+            let strength = band.map_or(night * 0.9, |band| music[band as usize] * 2.5);
             data.extend(position.extend(*radius).to_array());
-            data.extend(colour.extend(night * 0.9).to_array());
+            data.extend(colour.extend(strength).to_array());
         }
+        data.resize(4 + MAX_POINT_LIGHTS * 8, 0.0);
+        data.extend(music);
         self.queue
             .write_buffer(&self.camera, 224, bytemuck::cast_slice(&data));
     }
@@ -3101,6 +3123,7 @@ impl State {
             }
             let scale = (ui.ctx().content_rect().height() / 900.0).clamp(0.65, 1.5);
             self.play_logic_ui(ui.ctx(), scale);
+            self.screens_ui(ui.ctx(), scale);
             if let Some(text) = &debug {
                 egui::Area::new("performance".into())
                     .anchor(egui::Align2::RIGHT_TOP, [-12., 12.])
@@ -3229,6 +3252,14 @@ impl State {
             let mut alpha = false;
             pass.set_pipeline(&self.opaque);
             for b in self.nearest_first(self.reflections.eye) {
+                if let Some(picture) = self.screens.picture(&b.texture_key) {
+                    pass.set_pipeline(&self.screen);
+                    pass.set_bind_group(1, picture, &[]);
+                    pass.set_vertex_buffer(0, b.buffer.slice(..));
+                    pass.draw(0..b.count, 0..1);
+                    pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
+                    continue;
+                }
                 if b.alpha != alpha {
                     pass.set_pipeline(if b.alpha { &self.blended } else { &self.opaque });
                     alpha = b.alpha;
@@ -3273,7 +3304,10 @@ impl State {
             }
         }
         let night = self.lighting.daylight < 1.0 || self.interior != 0;
-        if night || self.fire_glow_count > 0 {
+        // Lamps that follow the music shine by day too; the shader keeps the
+        // others dark.
+        let glows = night || self.music_lamps || self.screens.song_on();
+        if glows || self.fire_glow_count > 0 {
             // Reuses the scene depth from the world pass.
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("night glows"),
@@ -3333,7 +3367,7 @@ impl State {
             let creator_glows = self
                 .creator_glows()
                 .filter(|(id, b)| {
-                    night
+                    glows
                         && !(b.texture_key == sa_scene::lights::POOL_KEY
                             && self.lit_lamps.contains(id))
                 })
@@ -3342,7 +3376,7 @@ impl State {
                 .batches
                 .iter()
                 .filter(|b| {
-                    night && is_glow(b) && (!self.culling_enabled || self.frustum.visible(b.bounds))
+                    glows && is_glow(b) && (!self.culling_enabled || self.frustum.visible(b.bounds))
                 })
                 .chain(creator_glows)
             {
@@ -3503,6 +3537,8 @@ struct App {
     pack_radar: Vec<sa_scene::RadarTile>,
     /// `--build`: the world folder Build Mode edits.
     build_folder: Option<PathBuf>,
+    /// The songs of the pack that is played or built.
+    music_folder: Option<PathBuf>,
     smoke: bool,
     smoke_region: usize,
     smoke_frames: usize,
@@ -4067,6 +4103,11 @@ impl ApplicationHandler for App {
                     state.apply_menu_action(Some(menu::Action::Play));
                     state.auto_enter = false;
                 }
+                state.screens.songs_from(self.music_folder.clone());
+                // `--video LINK`: play it on the first screen that loads.
+                if let Some(pair) = launch_args.windows(2).find(|a| a[0] == "--video") {
+                    state.screens.play_first(&pair[1]);
+                }
                 if self.smoke && !self.smoke_menus && !self.smoke_graphics {
                     state.menu.page = None;
                     state.menu.has_played = true;
@@ -4252,6 +4293,14 @@ impl ApplicationHandler for App {
                     }
                     return;
                 }
+                // So has the dialog that chooses a screen's video.
+                if state.screens.dialog_open() {
+                    if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                        state.screens.close_dialog();
+                        state.capture(true);
+                    }
+                    return;
+                }
                 // An open script menu or dialog has the mouse and keyboard.
                 if state.scripts.ui().wants_cursor() && state.menu.page.is_none() {
                     if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
@@ -4310,7 +4359,10 @@ impl ApplicationHandler for App {
                 }
             }
         }
-        if (state.menu.page.is_some() || state.chat.active() || state.scripts.ui().wants_cursor())
+        if (state.menu.page.is_some()
+            || state.chat.active()
+            || state.screens.dialog_open()
+            || state.scripts.ui().wants_cursor())
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. }
@@ -4675,8 +4727,9 @@ impl ApplicationHandler for App {
                 if self.smoke_signs && !self.smoke_views.is_empty() {
                     // Props use the level of detail for the place looked from.
                     let here = [ORIGIN[0] + state.position.x, ORIGIN[1] - state.position.z];
-                    let loading = self.smoke_frames == 2
-                        && (state.loading() || streaming::distance(here, state.region) > 140.0);
+                    let loading = state.screens.starting()
+                        || self.smoke_frames == 2
+                            && (state.loading() || streaming::distance(here, state.region) > 140.0);
                     if rendered && !loading {
                         self.smoke_frames += 1;
                         let view = self.smoke_views.last().expect("a view is left");
@@ -5400,6 +5453,9 @@ impl ApplicationHandler for App {
                             KeyCode::KeyV if !event.repeat => {
                                 state.third_person = !state.third_person;
                             }
+                            KeyCode::KeyC if !event.repeat => {
+                                state.toggle_concert_view();
+                            }
                             // SA's on-foot weapon switch keys, besides the mouse wheel.
                             KeyCode::KeyQ | KeyCode::KeyE
                                 if !event.repeat && state.walking && !state.driving =>
@@ -5407,7 +5463,8 @@ impl ApplicationHandler for App {
                                 if code != KeyCode::KeyE
                                     || !(state.interact_play_logic()
                                         || state.interact_entity()
-                                        || state.interact_map_door())
+                                        || state.interact_map_door()
+                                        || state.interact_screen())
                                 {
                                     state.arsenal.cycle(code == KeyCode::KeyE);
                                 }
@@ -6864,6 +6921,10 @@ fn run() -> Result<()> {
             _ => None,
         },
         build_folder,
+        music_folder: match &standalone_source {
+            Some(sa_scene::content::ContentSource::Pack(folder)) => Some(folder.join("music")),
+            _ => None,
+        },
         smoke: args.iter().any(|a| {
             a == "--smoke-save"
                 || a == "--smoke-tour"

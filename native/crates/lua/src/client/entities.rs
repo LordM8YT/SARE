@@ -4,7 +4,7 @@
 use super::{player, push, Host, Output, Shared, SharedRef};
 use mlua::{Function, Lua, Value};
 use serde_json::{json, Value as Json};
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry, BTreeMap};
 
 /// State bag key with what the server lets players do with an entity.
 const INTERACTION_KEY: &str = "sare:interaction";
@@ -268,9 +268,10 @@ pub(super) fn natives(lua: &Lua, shared: &SharedRef) -> mlua::Result<()> {
             if let Some(handle) = read(&shared, &id, |e| e.handle) {
                 let mut state = shared.borrow_mut();
                 let now = state.now_ms;
-                // Not renewed by asking on: `follow_entities` lets it ask again.
-                if !state.entities.asked.contains_key(&handle) {
-                    state.entities.asked.insert(handle, now);
+                // Asking on does not renew the time: `follow_entities` lets
+                // it ask again.
+                if let Entry::Vacant(entry) = state.entities.asked.entry(handle) {
+                    entry.insert(now);
                     drop(state);
                     ask(&shared, REQUEST, handle);
                 }

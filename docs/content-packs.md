@@ -234,6 +234,64 @@ Tips for good collision:
 - Walkable slopes are up to about 45°; the example's ramp is 11°.
 - Put `COL_` walls at the edge of the world so nobody falls off.
 
+## Video screens
+
+Call a material `VIDEO_SCREEN` (or `VIDEO_SCREEN_BAR` and so on) and its
+surface becomes a screen: players walk up, press E and paste a link to a
+YouTube video or a Twitch channel. Make the surface 16:9 with UVs from 0,0 to
+1,1. The material's own picture shows while the screen is off. Surfaces with
+the same name show the same video.
+
+- In multiplayer everyone sees the same video at the same moment, also players
+  who come later; anyone can change or stop it. A server can keep that for
+  staff (`sv_videoScreens`, see [server-hosting.md](server-hosting.md)), and
+  each instance has its own screens. Adverts differ per player, so after one
+  the video jumps to where the others are. Twitch recordings can drift apart.
+- C turns on the concert view: the camera moves in front of the screen, which
+  fills most of the picture, with the player and the crowd along the bottom.
+  Leave open space in front of a big screen; walls there bring the camera
+  closer.
+- Each game plays the nearest screen only. Scripts cannot start a video yet.
+- The picture comes from YouTube's and Twitch's own players, adverts included,
+  in a separate program (Electron, about 120 MB) that SARE downloads the first
+  time a player uses a screen. It opens nothing else and keeps no cookies.
+- Sound fades out up to 60 m away and the video pauses beyond 90 m.
+- For testing: `--video LINK` plays a link on the nearest screen at start.
+
+## Music and lights
+
+Put songs (MP3, OGG, FLAC or WAV) in a folder called `music` in the pack. At a
+video screen players then pick one of them (a world with songs of its own does
+not take YouTube or Twitch links): it plays from the screen, over and over, and
+everything in the world that follows music lights up with it. [`music-stage`](../content/music-stage) shows all of it.
+
+- **Your own video on the screen:** put `visuals.mp4` or `visuals.webm` in the
+  same folder and it plays there, over and over and without its sound, during
+  every song. A video with the name of a song (`My song.mp4` for
+  `My song.mp3`) plays during that one instead. Use 16:9, at most 1920 x 1080,
+  MP4 with H.264. A loop of 10 to 60 seconds is enough and keeps the download
+  small. Players without the video player see the song's spectrum instead.
+- **Surfaces:** call a material `MUSIC_BASS`, `MUSIC_LOW` (low mids),
+  `MUSIC_HIGH` (high mids) or `MUSIC_TREBLE`, or that and `_ANYTHING`. It
+  gives its own light, in the colour of the material (its emission colour, if
+  it has one), stronger the stronger that part of the song is.
+- **Light beams:** the same names on a see-through (Alpha Blend) material. The
+  surface fades in and out with the music. Paint the vertex colours' alpha
+  towards 0 where the beam should thin out.
+- **Lamps:** in Build Mode choose *Follows music* under an object's *Light*
+  (`"music": "bass"`, `"low"`, `"high"` or `"treble"` in `layout.json`). They
+  light the ground and the people near them, by day too.
+- In multiplayer everyone hears the song and sees the lights at the same
+  moment, and `sv_videoScreens` decides who may choose. Players get the songs
+  with the world: each file may be 64 MB, the whole world 256 MB.
+- While nothing plays, the lights go through a slow show of their own.
+- The lights read the song file itself and cannot follow YouTube or Twitch. In
+  a world without songs they go dark during a video.
+- Flashing lights can trigger seizures in some people. Keep big white areas
+  off the beat.
+- Only add music you made or may share: everyone who joins gets the file.
+- For testing: `--video "music:My song.ogg?t=30"` starts one 30 seconds in.
+
 ## Size and performance
 
 Small packs load whole. Tens of thousands of triangles run well on weak PCs,

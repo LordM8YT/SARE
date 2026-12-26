@@ -1099,6 +1099,13 @@ def square(world):
     st.tube('plain', [(-0.25, 0, 1.75), (-0.42, 0.02, 1.4), (-0.36, -0.12, 1.1)], [0.09, 0.07, 0.06], 6, bronze)
     st.tube('plain', [(-0.36, -0.12, 0.5), (-0.36, -0.12, 1.15)], 0.07, 6, '#8aa38f')
     m.add(st, (fx, fy, 3.4), 20, 1.35)
+    # --- the video screen, 16:9, on the terrace before City Hall: it faces the fountain
+    wide, low, high, back = 5.34, 3.0, 9.0, 47.6
+    m.box('plain', (0, back + 0.22, low - 0.18), (2 * wide + 0.36, 0.4, high - low + 0.36), colour='#22262b')
+    m.wall('VIDEO_SCREEN_SQUARE', (-wide, back), (wide, back), low, high, uv=(0, 0, 1, 1), role=NOCOL)
+    for e in (-1, 1):
+        m.box('pl_stone', (e * 4.6, back + 0.3, 0), (1.1, 1.1, 0.9), colour='#e6d9bf', grade=(0.6, 1))
+        m.box('plain', (e * 4.6, back + 0.3, 0.9), (0.4, 0.4, low - 1.0), colour='#22262b')
     y.add(cash_machine(), (-52, 2, 0.02), 90)
     y.add(cash_machine(), (-52, 3.2, 0.02), 90)
     s.mark('atm.square', -50.8, 2.6, 270, 0.0)

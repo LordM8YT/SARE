@@ -18,6 +18,7 @@ pub mod relay;
 pub mod replication;
 pub mod resources;
 pub mod s3;
+pub mod screens;
 mod secure;
 #[cfg(test)]
 mod session_tests;

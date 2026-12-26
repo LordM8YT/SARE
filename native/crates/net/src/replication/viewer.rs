@@ -216,8 +216,8 @@ impl Viewer {
                 continue;
             };
             let mut mask = 0_u16;
-            for index in 0..FIELDS {
-                if slot.changed[index] > k.confirmed {
+            for (index, changed) in slot.changed.iter().enumerate() {
+                if *changed > k.confirmed {
                     mask |= 1 << index;
                 }
             }
@@ -271,9 +271,9 @@ impl Viewer {
                 let start = packet.len();
                 bytes::varint(&mut packet, u64::from(id));
                 let mut sent = mask;
-                for index in 0..FIELDS {
+                for (index, field) in slot.fields.iter().enumerate() {
                     // In a full state, a missing field is the default.
-                    if full && slot.fields[index].is_empty() {
+                    if full && field.is_empty() {
                         sent &= !(1 << index);
                     }
                 }

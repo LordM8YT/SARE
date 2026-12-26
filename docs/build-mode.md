@@ -434,7 +434,9 @@ Only what SARE's renderer really draws is offered:
   keep the painted pool. Players who
   turn off *Lamp lighting* in their graphics settings (and the light editor
   graphics) see a painted pool of light on the ground instead. Set a fixed
-  time after 20:00 to see them while editing.
+  time after 20:00 to see them while editing. *Follows music* makes the lamp
+  shine with a part of the song played on a
+  [video screen](content-packs.md#music-and-lights), day and night.
 - **Explorer → Lighting**: the hour, the weather, *Fog* (density
   ×0.2 to ×10 over the time and weather's own), *Sky colour* (also the
   colour of the distant haze) and *Brightness* (ambient light ×0.3 to ×1.5).
@@ -617,7 +619,8 @@ content/my-town/
   material this SARE does not know is kept and drawn as a plastic block.
 - `light` is optional: `{ "color": [1, 0.85, 0.6], "size": 1, "radius": 6,
   "offset": [0, 1, 4.25] }` (linear RGB 0-1, metres, offset in the object's
-  axes). `settings.fog` (0.2-10), `sky` (RGB 0-1) and `brightness`
+  axes); `"music"` (`bass`, `low`, `high` or `treble`) makes it follow the
+  song. `settings.fog` (0.2-10), `sky` (RGB 0-1) and `brightness`
   (0.3-1.5) are optional too; values out of range are refused on load.
 - `gameplay` is optional. `kind` is `spawn`, `trigger` (`size`, `once`,
   `on_enter`, `on_leave`), `interact` (`size`, `prompt`, `actions`) or

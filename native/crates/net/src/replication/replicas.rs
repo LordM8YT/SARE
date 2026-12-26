@@ -16,6 +16,9 @@ pub struct Replica {
     /// Kept from before a reconnect and not confirmed since.
     stale: bool,
 }
+/// A packet that is not what a host sends.
+#[derive(Debug)]
+pub struct Malformed;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
     pub seq: u32,
@@ -55,7 +58,7 @@ impl Replicas {
     }
     /// Take in one packet. `Ok(None)`: seen before. `Err`: malformed; the
     /// packet changed nothing and is not confirmed.
-    pub fn apply(&mut self, packet: &[u8]) -> Result<Option<Header>, ()> {
+    pub fn apply(&mut self, packet: &[u8]) -> Result<Option<Header>, Malformed> {
         let mut r = Reader(packet);
         let mut header = || {
             Some(Header {
@@ -64,7 +67,7 @@ impl Replicas {
                 input_ack: r.u32()?,
             })
         };
-        let header = header().ok_or(())?;
+        let header = header().ok_or(Malformed)?;
         // Read it all first, so a bad packet leaves no half-applied state.
         type State<'a> = (u32, u16, Option<Kind>, Vec<(usize, &'a [u8])>);
         let mut parse = || -> Option<(Vec<u32>, Vec<State>)> {
@@ -90,7 +93,7 @@ impl Replicas {
             }
             Some((removals, states))
         };
-        let (removals, states) = parse().ok_or(())?;
+        let (removals, states) = parse().ok_or(Malformed)?;
         let mut ack = self.ack;
         if !ack.receive(header.seq) {
             return Ok(None);
@@ -105,7 +108,7 @@ impl Replicas {
                     .iter()
                     .any(|(b, seq)| b == id && later(*seq, header.seq))
         }) {
-            return Err(());
+            return Err(Malformed);
         }
         self.ack = ack;
         for id in removals {
