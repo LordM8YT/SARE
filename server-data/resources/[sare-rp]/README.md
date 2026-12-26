@@ -165,6 +165,9 @@ For the staged local-first rollout and acceptance checklist, see the
 
 ## Host it on a Linux VPS
 
+For Port Meridian on Ubuntu 24.04, one script does all of this, with backups
+and a firewall: [A public server on a VPS](../../../docs/vps.md). By hand:
+
 Any small VPS works (1 vCPU, 1 GB RAM); the server needs no GPU or game
 files.
 

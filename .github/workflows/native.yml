@@ -19,7 +19,9 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-          - os: ubuntu-latest
+          # Pinned: a binary only runs on Linux systems at least as new as the one it
+          # was built on, and most VPS hosts offer Ubuntu 24.04.
+          - os: ubuntu-24.04
             platform: linux
           - os: macos-15
             platform: macos-aarch64
