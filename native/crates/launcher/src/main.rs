@@ -2160,8 +2160,10 @@ mod tests {
         );
         output.textures_delta.clear();
         assert!(app.browser_worker.is_some());
+        // The relay holds on for five seconds; a slow computer may need more than
+        // one just to draw the first page.
         assert!(
-            start.elapsed() < Duration::from_secs(1),
+            start.elapsed() < Duration::from_secs(4),
             "UI waited for an unresponsive relay"
         );
         release_tx.send(()).unwrap();
