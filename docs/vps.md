@@ -58,7 +58,9 @@ ssh -L 40120:127.0.0.1:40120 root@<vps address>
 ```
 
 Then go to <http://127.0.0.1:40120/>. The password is in `public.cfg`:
-`sudo grep adminpanel_password /opt/sare/server-data/public.cfg`.
+`sudo grep adminpanel_password /opt/sare/server-data/public.cfg`. Then make
+accounts for yourself and your helpers under **Accounts**; see
+[the admin panel](server-hosting.md#admin-panel).
 
 **Open for everyone:** the server starts unlisted, so only people with the
 address find it. When it is ready, remove the `sv_master1 ""` line and add it

@@ -17,6 +17,7 @@ refresh                     rescan resources/
 resmon [resource]           processor time, memory and errors of scripts
 profiler record <1-60>      record every script call to profiles/ (profiler stop)
 sv_scriptTimeout <0-600>    seconds before a hanging script is stopped (default 10, 0 = never)
+set sv_httpAllow \"<hosts>\"   web hosts scripts may reach (default all, off = none)
 world_reset [instance]      reset a Build Mode world instance (all: no number)
 add_ace|remove_ace <principal> <object> <allow|deny>
 add_principal|remove_principal <child> <parent>

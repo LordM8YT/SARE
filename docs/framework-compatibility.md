@@ -26,8 +26,8 @@ GTA V-natives på klienten mangler.
 Prøvekjøringen av ox_lib brukte en testressurs med `shared_script
 '@ox_lib/init.lua'` som kalte `lib.table.contains`, `lib.math.round`,
 `lib.class`, `lib.locale`, `lib.addCommand`, `lib.timer`,
-`lib.callback.register` og `lib.string.random`; alle kjørte uten feil. ox_libs
-versjonssjekk feiler fordi `PerformHttpRequest` mangler. ox_libs klientdel og
+`lib.callback.register` og `lib.string.random`; alle kjørte uten feil. Den ble
+gjort før `PerformHttpRequest` fantes, så ox_libs versjonssjekk er ikke prøvd. ox_libs klientdel og
 NUI kjører ikke.
 
 ## Hva SARE støtter nå
@@ -50,7 +50,8 @@ NUI kjører ikke.
 | ACL med `identifier.license:...` | txAdmin-oppsett, Qbox-admin | **Støttet** (nytt) |
 | `GetConvarBool` | ox_lib | **Støttet** (nytt) |
 | Database (oxmysql-API) | qbx_core, ox_inventory | **Støttet** (nytt): `query`, `single`, `scalar`, `insert`, `update`, `prepare`, `transaction`, `.await`, `MySQL.Async`/`Sync`; SQLite, ikke MySQL |
-| `PerformHttpRequest`, `AddConvarChangeListener` | ox_lib | Mangler |
+| `PerformHttpRequest`, `PerformHttpRequestAwait` | ox_lib, Discord-webhooks | **Støttet** (nytt), se [Web requests](server-hosting.md#web-requests) |
+| `AddConvarChangeListener` | ox_lib | Mangler |
 | `glm`-matematikk, `Citizen.InvokeNative` | ox_lib | Mangler |
 | Serverentiteter (OneSync): `CreateVehicle`, `CreatePed`, `CreateObject`, `DeleteEntity`, `GetAllVehicles`, nettverks-ID-er | ox_lib, qbx_core | **Delvis** (nytt): serveren eier dem, de sendes til spillere i samme routing bucket, slettes når ressursen stopper; kjøretøy kan kjøres, objekter tegnes i verdener med egne modeller, `SetEntityVelocity`, `NetworkRequestControlOfEntity` og `GetGamePool` på klienten virker |
 | Routing buckets: `Set/GetPlayerRoutingBucket`, `Set/GetEntityRoutingBucket`, `SetRoutingBucketPopulationEnabled` | ox_lib, qbx_core | **Delvis** (nytt): spillere ser, deler trafikk og passasjerseter bare med spillere i samme bucket; entiteter er bare spillere, `SetRoutingBucketEntityLockdownMode` mangler |
@@ -68,8 +69,8 @@ NUI kjører ikke.
 3. **Database og server-API (database ferdig, SQLite):** en oxmysql-kompatibel ressurs skrevet i Rust
    (samme exports: `query`, `single`, `scalar`, `insert`, `update`,
    `transaction`, `prepare`) mot MySQL/MariaDB, slik at `@oxmysql/lib/MySQL.lua`
-   fungerer uendret. I tillegg `PerformHttpRequest`, resource-KVP og
-   `AddConvarChangeListener`.
+   fungerer uendret. I tillegg `PerformHttpRequest` og resource-KVP
+   (ferdig), og `AddConvarChangeListener`.
 4. **Identitet (ferdig for serveren):** `license:` er spillerens Ed25519-nøkkel
    for akkurat denne serveren, sjekket med signert challenge-response på hver
    tilkobling (se [SARE Box](sarebox.md#player-identity)). Gjenstår: kryptert

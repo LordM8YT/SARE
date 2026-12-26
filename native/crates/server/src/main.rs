@@ -9,6 +9,7 @@ mod combat;
 mod console;
 mod db;
 mod entities;
+mod http;
 mod kvp;
 mod manifest;
 mod monitor;
@@ -562,6 +563,7 @@ fn pump(
         script::dispatch(shared, &event.name, event.source, &args, true);
     }
     script::tick(shared);
+    http::tick(shared);
     combat::tick(shared);
     world::tick(shared);
     screens::tick(shared);

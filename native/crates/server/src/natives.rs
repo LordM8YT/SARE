@@ -457,6 +457,35 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             }
         }
     );
+    func!(native, "http", shared, name, |_lua,
+                                         (
+        url,
+        method,
+        body,
+        headers,
+        redirects,
+    ): (
+        String,
+        String,
+        mlua::LuaString,
+        Table,
+        bool
+    )| {
+        let headers = headers
+            .pairs::<String, String>()
+            .collect::<mlua::Result<Vec<_>>>()?;
+        let mut state = shared.borrow_mut();
+        let allowed = state.convar("sv_httpAllow").map(str::to_string);
+        let request = crate::http::Request {
+            url,
+            method,
+            body: body.as_bytes().to_vec(),
+            headers,
+            // A redirect could leave the listed hosts.
+            redirects: redirects && allowed.as_deref().is_none_or(|a| a.trim().is_empty()),
+        };
+        Ok(state.http.begin(&name, request, allowed.as_deref()))
+    });
     func!(native, "json_encode", shared, name, |lua, value: Value| {
         let json: Json = sa_lua::json::to_json(&value)?;
         Ok(json.to_string())

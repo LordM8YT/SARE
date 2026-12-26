@@ -263,10 +263,14 @@ impl Config {
     fn backups(&self) -> PathBuf {
         self.root.join("panel/backups")
     }
-    /// Every line in the order the server runs them, following `exec`.
+    /// Every line in the order the server runs them, following `exec`. A file
+    /// that runs twice is here once, so that no line is changed twice.
     fn lines(&self) -> Vec<Line> {
-        fn walk(config: &Config, file: &Path, depth: usize, lines: &mut Vec<Line>) {
+        fn walk(config: &Config, file: &Path, seen: &mut BTreeSet<PathBuf>, lines: &mut Vec<Line>) {
             let Ok(text) = config.read(file) else { return };
+            if !config.path(file).is_ok_and(|path| seen.insert(path)) {
+                return;
+            }
             for (index, text) in text.lines().enumerate() {
                 let commands = cfg::parse_line(text);
                 let runs: Vec<PathBuf> = commands
@@ -280,16 +284,16 @@ impl Config {
                     text: text.into(),
                     commands,
                 });
-                if depth < 8 && lines.len() < 20_000 {
+                if seen.len() < 64 {
                     for file in runs {
-                        walk(config, &file, depth + 1, lines);
+                        walk(config, &file, seen, lines);
                     }
                 }
             }
         }
-        let mut lines = Vec::new();
+        let (mut seen, mut lines) = (BTreeSet::new(), Vec::new());
         for file in &self.main {
-            walk(self, file, 0, &mut lines);
+            walk(self, file, &mut seen, &mut lines);
         }
         lines
     }
@@ -755,6 +759,22 @@ mod tests {
         assert_eq!(names(&config), ["chat"]);
         assert!(config.save_startup(&order(&["a; quit"])).is_err());
         assert!(config.save_startup(&order(&["a\nquit"])).is_err());
+    }
+    #[test]
+    fn a_file_that_runs_twice_loses_one_line() {
+        let folder = Folder::new("exec more.cfg\nexec ./more.cfg\nexec server.cfg\n");
+        let more = folder.0.join("more.cfg");
+        let staff = "add_principal identifier.license:ab group.admin\n";
+        fs::write(&more, format!("{staff}ensure chat\nensure bank\n")).unwrap();
+        let config = folder.config();
+        let who = "identifier.license:ab";
+        config
+            .save_principal(who, "group.admin", "", false)
+            .unwrap();
+        let left = fs::read_to_string(&more).unwrap();
+        assert_eq!(left, "ensure chat\nensure bank\n");
+        config.save_startup(&["bank".into()]).unwrap();
+        assert_eq!(fs::read_to_string(&more).unwrap(), "ensure bank\n");
     }
     #[test]
     fn staff_are_added_and_removed() {

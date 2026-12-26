@@ -179,6 +179,6 @@ together all play.
 - The server checks movement but does not simulate it. `enforce` is opt-in
   and uses the world's spawn points as safe places, so it suits worlds that
   have them.
-- Script events hold up to 256 KiB, 2048 entities per server and 24
+- Limits: 256 KiB per script event, 2048 entities per server and 24
   controlled entities per player.
 - A server restart ends the session; players join again.

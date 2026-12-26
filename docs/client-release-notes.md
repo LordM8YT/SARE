@@ -1,5 +1,12 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.63.0 — Server update:
+- Server owners: a new admin panel in the browser, built into the server. A dashboard with up to 7 days of history, a live console, players, reports and bans, resources with the reason when one does not start, settings and server.cfg with checks before saving, and it works on a phone. Give each helper their own account and role; the audit log shows who did what. The old password still signs you in the first time. See docs/server-hosting.md.
+- Server owners: a script that hangs is stopped instead of freezing the server (`sv_scriptTimeout`). `resmon` shows which resources use time and memory, and `profiler` records every script call.
+- Script authors: `PerformHttpRequest` for Discord webhooks and other web services, events up to 256 KiB (was 4 KiB), and `dependency '/sare:0.63'` for resources that need a newer server.
+- Fixed: many script messages at once could end a player's connection. Update the game as well as the server for this one and for large events.
+- The console, and `playerDropped` in scripts, now say why a player left: left, lost connection, kicked or banned.
+
 Version 0.62.1:
 - Linux: the game and the server start again on Ubuntu 24.04. Recent builds only ran on the very newest ones.
 - Server owners: one script sets up a public server on a rented Ubuntu 24.04 machine, with the Port Meridian world, a firewall and nightly backups. See docs/vps.md. Not tried yet on a real rented server.

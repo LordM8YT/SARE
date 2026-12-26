@@ -109,6 +109,8 @@ pub struct State {
     pub lives: crate::combat::Lives,
     /// Processor time and errors per resource (monitor.rs).
     pub monitor: monitor::Monitor,
+    /// Web requests of scripts (http.rs).
+    pub http: crate::http::Http,
 }
 /// How serious a console line is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +164,7 @@ impl State {
             requests: Default::default(),
             lives: Default::default(),
             monitor: monitor::Monitor::new(),
+            http: Default::default(),
             session: None,
             peers: Vec::new(),
             convars: BTreeMap::new(),
@@ -302,7 +305,7 @@ fn started_states(shared: &Shared) -> Vec<(String, Lua)> {
         .filter_map(|(name, r)| r.lua.clone().map(|lua| (name.clone(), lua)))
         .collect()
 }
-fn report_error(shared: &Shared, resource: &str, error: impl std::fmt::Display) {
+pub fn report_error(shared: &Shared, resource: &str, error: impl std::fmt::Display) {
     shared.borrow_mut().monitor.error(resource);
     out_for(
         shared,
@@ -879,6 +882,7 @@ fn stop_one(shared: &Shared, name: &str) -> Result<()> {
     resource.listens.clear();
     state.commands.retain(|_, c| c.resource != name);
     state.exports.retain(|(r, _)| r != name);
+    state.http.forget(name);
     state
         .refs
         .retain(|key, _| key.rsplit_once(':').map(|(owner, _)| owner) != Some(name));

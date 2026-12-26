@@ -171,7 +171,7 @@ out=\$(mktemp -d); trap 'rm -rf "\$out"' EXIT
 mkdir -p $BACKUPS "\$out/db"
 cd $DATA
 [[ ! -f db/sare.db ]] || sqlite3 db/sare.db ".backup '\$out/db/sare.db'"
-for item in kvp server.key server.cfg public.cfg bans.json whitelist.json; do
+for item in kvp server.key server.cfg public.cfg bans.json whitelist.json panel; do
     [[ ! -e \$item ]] || cp -a "\$item" "\$out/"
 done
 tar -czf "$BACKUPS/sare-\$(date +%F-%H%M%S).tar.gz" -C "\$out" .

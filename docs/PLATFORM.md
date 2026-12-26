@@ -121,7 +121,7 @@ the next one.
 ### Phase 2 — Scripting platform
 
 1. **Server APIs creators expect:** `PerformHttpRequest` (with an allow-list
-   convar), `AddConvarChangeListener`, and an oxmysql-compatible database
+   convar; *done*), `AddConvarChangeListener`, and an oxmysql-compatible database
    resource in Rust (`query`, `single`, `scalar`, `insert`, `update`,
    `transaction`, `prepare`) with SQLite built in and MySQL/MariaDB optional.
 2. **Live development:** `sv_devMode` watches started script resources and

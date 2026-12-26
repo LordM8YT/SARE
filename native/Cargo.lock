@@ -3555,14 +3555,14 @@ dependencies = [
 
 [[package]]
 name = "sa-assets"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
 name = "sa-audio"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "glam 0.33.12",
@@ -3573,7 +3573,7 @@ dependencies = [
 
 [[package]]
 name = "sa-client"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -3588,7 +3588,7 @@ dependencies = [
 
 [[package]]
 name = "sa-editor"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "glam 0.30.10",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "sa-launcher"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
@@ -3629,7 +3629,7 @@ dependencies = [
 
 [[package]]
 name = "sa-lua"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "mlua",
  "rmp-serde",
@@ -3640,7 +3640,7 @@ dependencies = [
 
 [[package]]
 name = "sa-mcp"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "mlua",
@@ -3652,7 +3652,7 @@ dependencies = [
 
 [[package]]
 name = "sa-net"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
@@ -3667,7 +3667,7 @@ dependencies = [
 
 [[package]]
 name = "sa-runtime"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3700,7 +3700,7 @@ dependencies = [
 
 [[package]]
 name = "sa-scene"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3718,7 +3718,7 @@ dependencies = [
 
 [[package]]
 name = "sa-script"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "sa-assets",
@@ -3726,7 +3726,7 @@ dependencies = [
 
 [[package]]
 name = "sa-server"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "argon2",

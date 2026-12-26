@@ -266,3 +266,100 @@ fn version_constraints_and_missing_files_are_explained() {
         "{output}"
     );
 }
+
+/// A small web service: says what it was sent.
+fn echo_service() -> (String, std::sync::Arc<tiny_http::Server>) {
+    let server = std::sync::Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+    let url = format!("http://{}", server.server_addr());
+    let listening = server.clone();
+    std::thread::spawn(move || {
+        while let Ok(mut request) = listening.recv() {
+            let mut body = String::new();
+            let _ = request.as_reader().read_to_string(&mut body);
+            let token = request
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("X-Token"))
+                .map_or(String::new(), |h| h.value.to_string());
+            let missing = request.url() == "/missing";
+            let text = format!("{} {} {token} {body}", request.method(), request.url());
+            let mut answer = tiny_http::Response::from_string(text);
+            if missing {
+                answer = answer.with_status_code(404);
+            }
+            for header in ["X-Service: echo", "X-Many: a", "X-Many: b"] {
+                answer.add_header(header.parse::<tiny_http::Header>().unwrap());
+            }
+            let _ = request.respond(answer);
+        }
+    });
+    (url, server)
+}
+
+#[test]
+fn scripts_make_web_requests() {
+    let (url, service) = echo_service();
+    let script = format!(
+        r#"
+        local url = '{url}'
+        RegisterCommand('ask', function()
+            PerformHttpRequest(url .. '/hook', function(status, body, headers, err)
+                print('posted', status, body, headers['X-Service'], #(headers['x-many'] or ''), tostring(err))
+                error('after the answer')
+            end, 'POST', json.encode({{ content = 'hi' }}), {{ ['X-Token'] = 'secret' }})
+            CreateThread(function()
+                local status, body, _, err = PerformHttpRequestAwait(url .. '/missing')
+                print('awaited', status, body, err)
+            end)
+            PerformHttpRequest('file:///etc/passwd', function(status, body, _, err)
+                print('refused', status, tostring(body), err)
+            end)
+        end)
+        "#
+    );
+    let mut bench = Bench::new("http", &[("web", "", &script)]);
+    let mut said = bench.run("ask");
+    assert!(!said.contains("posted"), "the answer comes later: {said}");
+    let wait = |bench: &Bench, said: &mut String, until: &[&str]| {
+        let begun = Instant::now();
+        while !until.iter().all(|text| said.contains(text)) {
+            assert!(begun.elapsed() < Duration::from_secs(10), "{said}");
+            crate::http::tick(&bench.shared);
+            script::tick(&bench.shared);
+            said.push_str(&bench.output());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(&bench, &mut said, &["posted", "awaited", "refused"]);
+    assert!(
+        said.contains("posted\t200\tPOST /hook secret {\"content\":\"hi\"}\techo\t2\tnil"),
+        "{said}"
+    );
+    assert!(said.contains("awaited\t404\tGET /missing"), "{said}");
+    assert!(said.contains("HTTP 404"), "{said}");
+    assert!(said.contains("refused\t0\tnil\tThe address"), "{said}");
+    assert!(said.contains("after the answer"), "{said}");
+
+    bench.run("set sv_httpAllow example.com");
+    said = bench.run("ask");
+    wait(&bench, &mut said, &["posted", "awaited"]);
+    assert!(
+        said.contains("sv_httpAllow does not list 127.0.0.1"),
+        "{said}"
+    );
+
+    // A restarted resource does not get the answers of its earlier self.
+    bench.run("set sv_httpAllow \"\"");
+    bench.run("ask");
+    script::stop(&bench.shared, "web").unwrap();
+    script::start(&bench.shared, "web").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    crate::http::tick(&bench.shared);
+    script::tick(&bench.shared);
+    let after = bench.output();
+    assert!(
+        !after.contains("posted") && !after.contains("ERROR"),
+        "{after}"
+    );
+    service.unblock();
+}
