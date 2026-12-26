@@ -500,7 +500,7 @@ fn refused(player: &Player, handle: u32, reason: &str) -> bool {
 
 #[test]
 fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
-    use sa_net::entities::{parse_entities, EntityKind, ENTITIES_EVENT, ENTITY_DELETE_EVENT};
+    use sa_net::entities::EntityKind;
     let mut server = rp_server();
     let mut anna = server.join();
     let anna_id = server.id(&anna);
@@ -667,8 +667,7 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
     );
     enter(&mut anna, car);
     server.until(&mut [&mut anna, &mut bob], "the grant", |_, p| {
-        granted(p[0], car, "compact")
-            && got(p[1], ENTITY_DELETE_EVENT, |d| d.contains(&car.to_string()))
+        granted(p[0], car, "compact") && p[1].entity(car).is_none()
     });
     assert!(got(&anna, "__sare:vehicleGranted", |p| p
         .contains("[235,235,235]")));
@@ -701,11 +700,8 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
     anna.place([parked[0] - 2.0, parked[1], 0.2], false);
     exit(&mut anna, car);
     server.until(&mut [&mut anna, &mut bob], "the car back at bob", |_, p| {
-        got(p[1], ENTITIES_EVENT, |payload| {
-            parse_entities(payload)
-                .iter()
-                .any(|e| e.handle == car && (e.position[0] - parked[0]).abs() < 0.1)
-        })
+        p[1].entity(car)
+            .is_some_and(|e| (e.position[0] - parked[0]).abs() < 0.1)
     });
     assert_eq!(
         server.shared.borrow().entities.get(car).unwrap().driver,

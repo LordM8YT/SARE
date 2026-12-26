@@ -138,6 +138,16 @@ impl Guest {
             resume: None,
         }
     }
+    fn quality(&self) -> Option<LinkQuality> {
+        let link = self.link.as_ref()?;
+        let (ping, loss) = link.viewer.quality();
+        Some(LinkQuality {
+            ping,
+            loss,
+            udp: link.hears_udp && link.input_at.elapsed() < QUIET,
+            connected: self.offline.is_none(),
+        })
+    }
     /// The connection broke. Whether to keep the player's place.
     fn lost(&mut self, mail: &Mailbox) -> bool {
         if self.link.is_none() || !self.ready || mail.grace.load(Ordering::Relaxed) == 0 {
@@ -551,6 +561,7 @@ pub(super) fn worker(
     let status = format!("Hosting {}", listener.local_addr().unwrap());
     let socket = mail.socket.lock().unwrap().clone();
     let started = Instant::now();
+    let mut linked = started;
     let mut world = World::default();
     let mut buffer = vec![0_u8; 2048];
     while !stop.load(Ordering::Relaxed) {
@@ -976,6 +987,14 @@ pub(super) fn worker(
                 };
                 guest.wire.queue(snapshot).is_ok() && guest.wire.flush().is_ok()
             });
+            if linked.elapsed() >= Duration::from_secs(1) {
+                linked = Instant::now();
+                *mail.links.lock().unwrap() = guests
+                    .iter()
+                    .filter(|g| g.ready)
+                    .filter_map(|g| Some((g.peer.id, g.quality()?)))
+                    .collect();
+            }
             traffic_tick = !traffic_tick;
             if traffic_tick {
                 relay_traffic(&mut guests, host_player, &local, &mail, &bucket);

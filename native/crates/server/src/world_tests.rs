@@ -72,6 +72,7 @@ fn join(server: &mut Sarebox) -> Player {
         teleports: Vec::new(),
         chat: Vec::new(),
         events: Vec::new(),
+        entities: Vec::new(),
     };
     stand(&mut player, [0.0, -6.0, 0.0]);
     server.until(&mut [&mut player], "the world state", |_, p| {

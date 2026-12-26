@@ -12,6 +12,7 @@ mod entities;
 mod kvp;
 mod manifest;
 mod natives;
+mod networking;
 mod panel;
 mod script;
 mod template;
@@ -27,7 +28,7 @@ use std::{
     cell::RefCell,
     collections::BTreeMap,
     io::{self, BufRead},
-    net::{SocketAddr, UdpSocket},
+    net::SocketAddr,
     path::{Path, PathBuf},
     rc::Rc,
     sync::mpsc,
@@ -80,23 +81,15 @@ fn main() -> Result<()> {
         session,
         publication,
     } = boot(commands, PathBuf::from("resources"))?;
-    let rcon = if publication.is_none() {
-        match UdpSocket::bind(session.address) {
-            Ok(socket) => {
-                socket.set_nonblocking(true)?;
-                Some(socket)
-            }
-            Err(error) => {
-                out(
-                    &shared,
-                    format!("rcon unavailable on UDP {}: {error}", session.address),
-                );
-                None
-            }
-        }
-    } else {
-        None
-    };
+    if publication.is_none() && !session.has_udp() {
+        out(
+            &shared,
+            format!(
+                "UDP {} is taken: players use TCP only and rcon is off.",
+                session.address
+            ),
+        );
+    }
     let mut rcon_failures: BTreeMap<std::net::IpAddr, Instant> = BTreeMap::new();
     // Relayed servers are reached through the relay, not their own port.
     if publication.is_none() {
@@ -159,9 +152,7 @@ fn main() -> Result<()> {
         while let Ok(line) = input.try_recv() {
             console.execute_line(0, &line);
         }
-        if let Some(socket) = &rcon {
-            serve_rcon(socket, &mut console, &mut rcon_failures);
-        }
+        serve_rcon(&session, &mut console, &mut rcon_failures);
         if let Some(panel) = &panel {
             panel.poll(&mut console);
         }
@@ -363,6 +354,8 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
     session.set_join_queue(queue_size(&shared));
     session.set_entity_lockdown(entity_lockdown(&shared));
     apply_card(&shared, &session);
+    let spawns = shared.borrow().spawns.clone();
+    session.set_safe_places(spawns.into_iter().map(natives::runtime_position).collect());
     let key = server_key(&resources_dir)?;
     out(
         &shared,
@@ -395,6 +388,8 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
     }
     session.set_bans(bans.for_session());
     session.set_movement_checks(movement_mode(&shared) != "off");
+    session.set_movement_enforced(movement_mode(&shared) == "enforce");
+    session.set_reconnect_grace(reconnect_grace(&shared));
     shared.borrow_mut().bans = bans;
     let whitelist_path = resources_dir
         .parent()
@@ -478,7 +473,7 @@ fn pump(
                 }
                 let mut state = shared.borrow_mut();
                 state.peers.retain(|p| p.id != *id);
-                state.bags.remove(&bag);
+                state.forget_bag(&bag);
             }
         }
         shared.borrow_mut().peers = report.peers.clone();
@@ -523,6 +518,9 @@ fn pump(
         if vehicles::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
+        if networking::handle_event(shared, event.source, &event.name, &args) {
+            continue;
+        }
         if world::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
@@ -532,6 +530,7 @@ fn pump(
     combat::tick(shared);
     world::tick(shared);
     vehicles::track(shared);
+    networking::tick(shared, session);
     script::replicate_entities(shared);
     for _ in 0..64 {
         let pending = std::mem::take(&mut shared.borrow_mut().pending);
@@ -545,8 +544,18 @@ fn pump(
     Ok(())
 }
 
-/// `sv_movementChecks`: `off`, `warn` (default: log and tell scripts) or
-/// `kick` (also drop a player after 3 strikes in 2 minutes).
+/// `sv_reconnectGrace`: seconds a player whose connection broke may come
+/// back to the same place (0-300, default 30; 0 = they leave at once).
+pub fn reconnect_grace(shared: &Shared) -> u32 {
+    shared
+        .borrow()
+        .convar("sv_reconnectGrace")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .map_or(sa_net::DEFAULT_GRACE, |n| n.min(300))
+}
+/// `sv_movementChecks`: `off`, `warn` (default: log and tell scripts),
+/// `enforce` (also put the player back where the server last accepted them)
+/// or `kick` (also drop a player after 3 strikes in 2 minutes).
 pub fn movement_mode(shared: &Shared) -> &'static str {
     match shared
         .borrow()
@@ -555,6 +564,7 @@ pub fn movement_mode(shared: &Shared) -> &'static str {
     {
         Some(v) if ["off", "false", "0", "no"].contains(&v.as_str()) => "off",
         Some(v) if v == "kick" => "kick",
+        Some(v) if v == "enforce" => "enforce",
         _ => "warn",
     }
 }
@@ -782,16 +792,12 @@ fn boot_order(shared: &Shared, requested: &[String]) -> Vec<String> {
 
 /// Quake-style rcon as used by FiveM: `\xff\xff\xff\xffrcon <password> <command>`.
 fn serve_rcon(
-    socket: &UdpSocket,
+    session: &sa_net::Session,
     console: &mut Console,
     failures: &mut BTreeMap<std::net::IpAddr, Instant>,
 ) {
-    let mut buffer = [0u8; 2048];
-    for _ in 0..8 {
-        let Ok((size, from)) = socket.recv_from(&mut buffer) else {
-            return;
-        };
-        let Some(text) = buffer[..size]
+    for (from, data) in session.take_stray_packets() {
+        let Some(text) = data
             .strip_prefix(&[0xff; 4])
             .and_then(|rest| std::str::from_utf8(rest).ok())
             .and_then(|rest| rest.strip_prefix("rcon "))
@@ -839,10 +845,12 @@ fn serve_rcon(
         let mut packet = vec![0xff; 4];
         packet.extend(b"print ");
         packet.extend(reply.as_bytes().iter().take(1200));
-        let _ = socket.send_to(&packet, from);
+        session.send_packet(from, &packet);
     }
 }
 
+#[cfg(test)]
+mod networking_tests;
 #[cfg(test)]
 mod rp_tests;
 #[cfg(test)]

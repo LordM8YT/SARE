@@ -1,11 +1,12 @@
 //! Server-owned vehicles and peds from a SARE server (`CreateVehicle`,
 //! `CreatePed`). The server only sends the entities in this player's routing
 //! bucket; they are drawn through the remote-actor path, like other players'
-//! parked cars and avatars. Objects are drawn in content-pack worlds by
+//! parked cars and avatars. Current servers replicate them to the network
+//! thread ([`ServerEntities::take`]); older ones send events. Objects are drawn in content-pack worlds by
 //! `PlayLogic` (play_logic.rs, `sync_server_objects`).
 use crate::ORIGIN;
 use sa_net::entities::{
-    parse_deletes, parse_entities, EntityKind, EntityState, ModelRef, ENTITIES_EVENT,
+    parse_deletes, parse_entities, EntityKind, EntityState, ModelRef, NetEntity, ENTITIES_EVENT,
     ENTITY_DELETE_EVENT, MAX_ENTITIES,
 };
 use sa_net::{Peer, Pose, VehiclePose};
@@ -14,6 +15,14 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Default)]
 pub(crate) struct ServerEntities {
     pub entities: BTreeMap<u32, EntityState>,
+    /// Who controls each entity, how fast it moves and since which server
+    /// time it is where it is. Empty on older servers.
+    pub net: HashMap<u32, (NetEntity, u32)>,
+    /// `Report::entities_revision` last taken over.
+    taken: Option<u64>,
+    /// Catalog entries by entity: the catalog sizes they were looked up in,
+    /// and the (ped, car) found.
+    models: HashMap<u32, ((usize, usize), Option<(usize, usize)>)>,
     /// Bumped on every change, so remote actors are rebuilt once.
     pub revision: u64,
     /// Remote-actor poses for the entities, and the revision they show.
@@ -21,6 +30,41 @@ pub(crate) struct ServerEntities {
     pub peers_revision: Option<u64>,
 }
 impl ServerEntities {
+    /// Take over what the server replicates, if there is something new.
+    pub fn take(&mut self, report: &sa_net::Report) {
+        let Some(list) = &report.entities else { return };
+        if self.taken == Some(report.entities_revision) {
+            return;
+        }
+        self.taken = Some(report.entities_revision);
+        self.entities = list
+            .iter()
+            .map(|(e, _)| (e.state.handle, e.state.clone()))
+            .collect();
+        self.net = list
+            .iter()
+            .map(|(e, time)| (e.state.handle, (e.clone(), *time)))
+            .collect();
+        self.models.retain(|h, _| self.entities.contains_key(h));
+        self.revision += 1;
+    }
+    /// The catalog entries of an entity, looked up once: models never change,
+    /// catalogs only grow or shrink. True when it was looked up just now.
+    pub fn models(
+        &mut self,
+        handle: u32,
+        catalogs: (usize, usize),
+        find: impl FnOnce(&EntityState) -> Option<(usize, usize)>,
+    ) -> (Option<(usize, usize)>, bool) {
+        match self.models.get(&handle) {
+            Some((seen, found)) if *seen == catalogs => (*found, false),
+            _ => {
+                let found = self.entities.get(&handle).and_then(find);
+                self.models.insert(handle, (catalogs, found));
+                (found, true)
+            }
+        }
+    }
     /// Apply a replication event; false for other events.
     pub fn handle_event(&mut self, name: &str, payload: &str) -> bool {
         match name {
@@ -133,6 +177,45 @@ mod tests {
         // Unsigned hashes from scripts that use them wrap the same way.
         assert_eq!(resolve(ModelRef::Hash(i64::from(hash as u32))), Some(1));
         assert_eq!(resolve(ModelRef::Name("adder".into())), None);
+    }
+    #[test]
+    fn replicated_entities_replace_the_list_and_models_are_looked_up_once() {
+        let entity = |handle: u32| NetEntity {
+            state: EntityState {
+                handle,
+                kind: EntityKind::Vehicle,
+                model: ModelRef::Name("taxi".into()),
+                position: [0.0; 3],
+                heading: 0.0,
+                color: None,
+            },
+            velocity: [0.0; 3],
+            owner: 4,
+            epoch: 1,
+        };
+        let mut report = sa_net::Report {
+            entities: Some(vec![(entity(FIRST_HANDLE), 50)].into()),
+            entities_revision: 1,
+            ..Default::default()
+        };
+        let mut list = ServerEntities::default();
+        list.take(&report);
+        list.take(&report);
+        assert_eq!((list.entities.len(), list.revision), (1, 1));
+        assert_eq!(list.net[&FIRST_HANDLE].0.owner, 4);
+        let found = list.models(FIRST_HANDLE, (3, 3), |_| Some((0, 2)));
+        assert_eq!(found, (Some((0, 2)), true));
+        let found = list.models(FIRST_HANDLE, (3, 3), |_| unreachable!());
+        assert_eq!(found, (Some((0, 2)), false));
+        assert!(list.models(FIRST_HANDLE, (3, 4), |_| None).1);
+        report.entities = Some(vec![(entity(FIRST_HANDLE + 1), 90)].into());
+        report.entities_revision = 2;
+        list.take(&report);
+        assert_eq!(
+            list.entities.keys().copied().collect::<Vec<_>>(),
+            [FIRST_HANDLE + 1]
+        );
+        assert!(list.models.is_empty());
     }
     #[test]
     fn events_add_update_and_remove_entities_and_poses_use_world_coordinates() {

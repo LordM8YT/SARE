@@ -21,6 +21,7 @@ pub mod s3;
 mod secure;
 #[cfg(test)]
 mod session_tests;
+pub mod smooth;
 pub mod stats;
 pub mod stripe;
 pub mod worlds;
@@ -60,7 +61,8 @@ const EVENT_BUDGET: u32 = 30;
 const TICK: Duration = Duration::from_millis(50);
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Seconds a lost player's place is kept when a host does not say.
-const DEFAULT_GRACE: u32 = 30;
+/// Seconds a lost player may come back in, unless the server sets it.
+pub const DEFAULT_GRACE: u32 = 30;
 /// How often a waiting player hears their place in the join queue.
 const QUEUE_TELL: Duration = Duration::from_secs(2);
 /// A server that requires identities drops players who have not signed by then.
@@ -280,6 +282,17 @@ pub struct Quality {
     /// Bytes a second from the server, all packets together.
     pub down: u32,
     pub up: u32,
+}
+/// A player's connection as the server sees it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LinkQuality {
+    /// Milliseconds there and back, the wait for a server tick included.
+    pub ping: u32,
+    /// Share of the server's updates that got lost, 0-1.
+    pub loss: f32,
+    pub udp: bool,
+    /// False while a lost player may still come back.
+    pub connected: bool,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -855,6 +868,8 @@ struct Mailbox {
     /// Hosts: seconds a lost player's place is kept.
     grace: std::sync::atomic::AtomicU32,
     link_changes: Mutex<Vec<(u32, LinkChange)>>,
+    /// Hosts: how the players' connections do.
+    links: Mutex<HashMap<u32, LinkQuality>>,
     /// Hosts: entity changes for the network thread, in order.
     entity_changes: Mutex<Vec<EntityChange>>,
     /// Hosts: players that get entities by replication, not events.
@@ -1243,6 +1258,11 @@ impl Session {
     /// last call. A player who does not return simply leaves `peers`.
     pub fn take_link_changes(&self) -> Vec<(u32, LinkChange)> {
         std::mem::take(&mut *self.mail.link_changes.lock().unwrap())
+    }
+    /// Hosts only: how well this player's game reaches the server, checked
+    /// every second. `None` for older games.
+    pub fn link_quality(&self, id: u32) -> Option<LinkQuality> {
+        self.mail.links.lock().unwrap().get(&id).copied()
     }
     /// Hosts only: add an entity or update it. Players near `place` get it.
     pub fn put_entity(&self, entity: entities::NetEntity, place: replication::Placement) {

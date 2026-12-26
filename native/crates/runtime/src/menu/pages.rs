@@ -344,7 +344,7 @@ impl Menu {
         if self.network_active {
             label(
                 ui,
-                &format!("Players ({} of 20)", self.network_players.len()),
+                &format!("Players ({})", self.network_players.len()),
                 scale,
             );
             for name in &self.network_players {

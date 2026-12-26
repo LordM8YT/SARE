@@ -17,11 +17,15 @@ pub fn world_position(pose: &sa_net::Pose) -> [f32; 3] {
         pose.position[1],
     ]
 }
+/// The other way round: world coordinates as poses have them.
+pub fn runtime_position([x, y, z]: [f32; 3]) -> [f32; 3] {
+    [x - ORIGIN[0], z, ORIGIN[1] - y]
+}
 pub fn heading(pose: &sa_net::Pose) -> f32 {
     pose.yaw.to_degrees().rem_euclid(360.0)
 }
 
-fn player_id(value: &Value) -> Option<u32> {
+pub fn player_id(value: &Value) -> Option<u32> {
     match value {
         Value::Integer(i) => u32::try_from(*i).ok(),
         Value::Number(n) => Some(*n as u32),
@@ -33,7 +37,7 @@ fn peer(shared: &Shared, id: &Value) -> Option<sa_net::Peer> {
     let id = player_id(id)?;
     shared.borrow().peers.iter().find(|p| p.id == id).cloned()
 }
-fn server_entity(shared: &Shared, entity: &Value) -> Option<crate::entities::Entity> {
+pub fn server_entity(shared: &Shared, entity: &Value) -> Option<crate::entities::Entity> {
     let handle = player_id(entity)?;
     shared.borrow().entities.get(handle).cloned()
 }
@@ -71,7 +75,12 @@ fn create_entity(
         }
     }
 }
-fn vector3(lua: &Lua, [x, y, z]: [f32; 3]) -> mlua::Result<Value> {
+/// How well a connected player's game reaches the server.
+pub fn link(shared: &Shared, player: &Value) -> Option<sa_net::LinkQuality> {
+    let session = shared.borrow().session.clone()?;
+    session.link_quality(player_id(player)?)
+}
+pub fn vector3(lua: &Lua, [x, y, z]: [f32; 3]) -> mlua::Result<Value> {
     let make: Function = lua.globals().get("vector3")?;
     make.call((x, y, z))
 }
@@ -1016,8 +1025,8 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         name,
         |_lua, _player: Value| { Ok(0) }
     );
-    func!(g, "GetPlayerPing", shared, name, |_lua, _player: Value| {
-        Ok(0)
+    func!(g, "GetPlayerPing", shared, name, |_lua, player: Value| {
+        Ok(link(&shared, &player).map_or(0, |l| l.ping))
     });
     func!(
         g,
@@ -1198,7 +1207,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             crate::vehicles::revoke(&shared, handle);
             let mut state = shared.borrow_mut();
             if state.entities.delete(handle) {
-                state.bags.remove(&format!("entity:{handle}"));
+                state.forget_bag(&format!("entity:{handle}"));
             }
         }
         Ok(())
@@ -1346,8 +1355,12 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         });
     }
     func!(g, "GetEntitySpeed", shared, name, |_lua, entity: Value| {
+        if let Some(e) = server_entity(&shared, &entity) {
+            return Ok(e.velocity.iter().map(|v| v * v).sum::<f32>().sqrt());
+        }
         Ok(peer(&shared, &entity).map_or(0.0, |p| p.pose.speed))
     });
+    crate::networking::natives(&lua, shared)?;
     func!(g, "IsPedInAnyVehicle", shared, name, |_lua,
                                                  (ped, _last): (
         Value,

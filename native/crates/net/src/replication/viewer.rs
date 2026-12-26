@@ -52,6 +52,7 @@ pub struct Viewer {
     arrived: u32,
     lost: u32,
     judged_ms: u32,
+    loss: f32,
 }
 impl Default for Viewer {
     fn default() -> Self {
@@ -64,6 +65,7 @@ impl Default for Viewer {
             arrived: 0,
             lost: 0,
             judged_ms: 0,
+            loss: 0.0,
         }
     }
 }
@@ -96,6 +98,10 @@ impl Viewer {
     /// Bytes per tick this connection takes at the moment.
     pub fn budget(&self) -> usize {
         self.budget
+    }
+    /// Milliseconds until a confirmation, and the share of packets lost.
+    pub fn quality(&self) -> (u32, f32) {
+        (self.round_trip_ms as u32, self.loss)
     }
     #[cfg(test)]
     pub(super) fn set_budget(&mut self, bytes: usize) {
@@ -140,6 +146,7 @@ impl Viewer {
         });
         if now_ms.wrapping_sub(self.judged_ms) >= 1000 && self.arrived + self.lost >= 10 {
             let loss = self.lost as f32 / (self.arrived + self.lost) as f32;
+            self.loss = loss;
             self.budget = if loss > HEAVY_LOSS {
                 (self.budget * 3 / 4).max(MIN_BUDGET)
             } else {

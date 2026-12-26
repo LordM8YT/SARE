@@ -22,7 +22,8 @@ status, clientkick <id> <reason>, cmdlist, quit [reason]
 ban <id|license> [reason], unban <license>, banlist
 restart_in <minutes> [reason], restart_cancel
 sv_requireIdentity <true|false>  only signed players may join (default true)
-sv_movementChecks <off|warn|kick>  catch speed hacks (default warn)
+sv_movementChecks <off|warn|enforce|kick>  catch speed hacks (default warn)
+sv_reconnectGrace <0-300>   seconds to come back after a lost connection (default 30)
 sv_queueSize <0-64>         players who may wait while full (default 16)
 sv_entityLockdown <inactive|strict>  strict: clients share no traffic cars
 sv_whitelist <true|false>, whitelist_add <id|license> [name], whitelist_remove <license>, whitelist_list";
@@ -430,9 +431,16 @@ impl Console {
             }
         }
         if name.eq_ignore_ascii_case("sv_movementChecks") {
-            let on = crate::movement_mode(&self.shared) != "off";
+            let mode = crate::movement_mode(&self.shared);
             if let Some(session) = &self.shared.borrow().session {
-                session.set_movement_checks(on);
+                session.set_movement_checks(mode != "off");
+                session.set_movement_enforced(mode == "enforce");
+            }
+        }
+        if name.eq_ignore_ascii_case("sv_reconnectGrace") {
+            let seconds = crate::reconnect_grace(&self.shared);
+            if let Some(session) = &self.shared.borrow().session {
+                session.set_reconnect_grace(seconds);
             }
         }
         if name.eq_ignore_ascii_case("sv_requireIdentity") {

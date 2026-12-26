@@ -16,8 +16,14 @@ pub struct Player {
     pub chat: Vec<String>,
     /// Every event the server sent this player: (name, payload).
     pub events: Vec<(String, String)>,
+    /// The server entities this player's game has now.
+    pub entities: Vec<sa_net::entities::NetEntity>,
 }
 impl Player {
+    pub fn entity(&self, handle: u32) -> Option<&sa_net::entities::EntityState> {
+        let mut states = self.entities.iter().map(|e| &e.state);
+        states.find(|s| s.handle == handle)
+    }
     /// San Andreas world coordinates, as `GetEntityCoords` reports them.
     /// Moves the player now; see `Sarebox::settle` to wait until the server
     /// has seen it.
@@ -156,10 +162,15 @@ impl Sarebox {
             for (sha, bytes) in player.client.take_scripts() {
                 player.host.load(&sha, &bytes).unwrap();
             }
-            let local_id = player.client.update(player.pose).map_or(0, |r| r.local_id);
+            let report = player.client.update(player.pose);
+            let local_id = report.as_ref().map_or(0, |r| r.local_id);
+            if let Some(list) = report.and_then(|r| r.entities) {
+                player.entities = list.iter().map(|(e, _)| e.clone()).collect();
+            }
             player.host.tick(View {
                 local_id,
                 players: views.clone(),
+                ..View::default()
             });
             for output in player.host.take_outputs() {
                 match output {
@@ -196,7 +207,10 @@ impl Sarebox {
         let pose = player.pose;
         self.until(&mut [player], "the server to see the pose", |s, _| {
             s.shared.borrow().peers.iter().any(|p| {
-                p.id == id && p.pose.position == pose.position && p.pose.driving == pose.driving
+                // Positions travel in steps of 1/256 m.
+                let there = p.pose.position.iter().zip(pose.position);
+                let there = there.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max) < 0.01;
+                p.id == id && there && p.pose.driving == pose.driving
             })
         });
     }
@@ -214,6 +228,7 @@ impl Sarebox {
             teleports: Vec::new(),
             chat: Vec::new(),
             events: Vec::new(),
+            entities: Vec::new(),
         };
         self.until(&mut [&mut player], "the character to load", |_, p| {
             p[0].host.ui().text.is_some()

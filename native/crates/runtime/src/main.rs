@@ -395,6 +395,17 @@ struct State {
     traffic_models: Vec<usize>,
     traffic_models_for: usize,
     network_revision: u64,
+    /// The server's time, for even movement of everyone else.
+    network_clock: sa_net::smooth::Clock,
+    /// The last time the server put this player back.
+    network_corrected: u32,
+    network_reconnecting: bool,
+    /// What scripts may know about the connection.
+    script_network: sa_lua::client::NetworkView,
+    /// Server entities this player moves, shown where scripts here put them.
+    controlled: std::collections::HashMap<u32, sa_lua::client::EntityView>,
+    /// The entity E would use, and what the prompt says.
+    entity_prompt: Option<(u32, String)>,
     network_last: Instant,
     network_pose_last: Instant,
     active_car: usize,
@@ -1315,6 +1326,12 @@ impl State {
             traffic_models: Vec::new(),
             traffic_models_for: usize::MAX,
             network_revision: 0,
+            network_clock: Default::default(),
+            network_corrected: 0,
+            network_reconnecting: false,
+            script_network: Default::default(),
+            controlled: Default::default(),
+            entity_prompt: None,
             network_last: Instant::now(),
             network_pose_last: Instant::now(),
             active_car: 0,
@@ -5388,7 +5405,9 @@ impl ApplicationHandler for App {
                                 if !event.repeat && state.walking && !state.driving =>
                             {
                                 if code != KeyCode::KeyE
-                                    || !(state.interact_play_logic() || state.interact_map_door())
+                                    || !(state.interact_play_logic()
+                                        || state.interact_entity()
+                                        || state.interact_map_door())
                                 {
                                     state.arsenal.cycle(code == KeyCode::KeyE);
                                 }

@@ -30,7 +30,7 @@ SetConvar('tester_cfx', ('%d %d %s %d %s %s %s'):format(n, `adder`, tostring(non
   table.type({ 1, 2 }), table.type({ a = 1 }), (select(2, string.strsplit(':', 'a:b:c', 2)))))
 "#;
 
-fn temp_root() -> PathBuf {
+pub fn temp_root() -> PathBuf {
     // Servers only admit signed players (sv_requireIdentity), and the
     // identity is per process: every test signs with the same secret.
     sa_net::set_identity_secret(crate::sarebox_tests::SECRET);
@@ -55,7 +55,7 @@ fn temp_root() -> PathBuf {
     root
 }
 
-fn words(line: &str) -> Vec<String> {
+pub fn words(line: &str) -> Vec<String> {
     cfg::parse_line(line).remove(0)
 }
 
@@ -833,8 +833,8 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         session,
         publication: _,
     } = boot(commands, root.join("resources")).unwrap();
-    let a = sa_net::Session::join(session.address, "Alice").unwrap();
-    let b = sa_net::Session::join(session.address, "Bob").unwrap();
+    let a = sa_net::Session::join_as_older_game(session.address, "Alice").unwrap();
+    let b = sa_net::Session::join_as_older_game(session.address, "Bob").unwrap();
     let mut known = BTreeMap::new();
     // Each client's view: entity handle -> model, from replication events.
     type Views = [RefCell<BTreeMap<u32, String>>; 2];

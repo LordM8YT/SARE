@@ -1,4 +1,4 @@
-use super::{GpuBatch, State};
+use super::{GpuBatch, State, ORIGIN};
 use glam::{Quat, Vec3};
 use sa_net::{Peer, Pose, VehiclePose};
 use std::time::{Duration, Instant};
@@ -124,6 +124,8 @@ pub(super) struct RemoteActor {
     pub entity: Option<sa_net::entities::EntityKind>,
     pub current: Pose,
     pub target: Pose,
+    /// Recent updates, to move evenly between them.
+    track: sa_net::smooth::Track,
     pub visible: bool,
     pub car_visible: bool,
     pub ped_visible: bool,
@@ -360,6 +362,12 @@ impl State {
         self.scripts.stop_all();
         self.script_peers.clear();
         self.server_entities = Default::default();
+        self.network_clock = Default::default();
+        self.network_corrected = 0;
+        self.network_reconnecting = false;
+        self.script_network = Default::default();
+        self.controlled.clear();
+        self.entity_prompt = None;
         self.release_script_cursor();
         self.chat.reset_server_state();
     }
@@ -474,6 +482,7 @@ impl State {
             entity: self.server_entities.entities.get(&peer.id).map(|e| e.kind),
             current: peer.pose,
             target: peer.pose,
+            track: Default::default(),
             visible: false,
             car_visible: false,
             ped_visible: false,
@@ -502,38 +511,31 @@ impl State {
             return;
         }
         let no_ids = std::collections::HashMap::new();
+        let catalogs = (self.menu.peds.len(), self.menu.cars.len());
         let mut peers = Vec::new();
-        for entity in self.server_entities.entities.values() {
-            let (ped, car) = match entity.kind {
-                EntityKind::Vehicle => (
-                    Some(self.active_ped),
-                    resolve_model(
-                        &entity.model,
-                        &self.menu.cars,
-                        &self.original_car_models,
-                        &self.car_ids,
-                    ),
-                ),
-                EntityKind::Ped => (
-                    resolve_model(
-                        &entity.model,
-                        &self.menu.peds,
-                        &self.original_ped_models,
-                        &no_ids,
-                    ),
-                    Some(self.active_car),
-                ),
-                EntityKind::Object => continue,
+        let handles: Vec<u32> = self.server_entities.entities.keys().copied().collect();
+        for handle in handles {
+            let (menu, ped, car) = (&self.menu, self.active_ped, self.active_car);
+            let (cars, peds) = (&self.original_car_models, &self.original_ped_models);
+            let ids = &self.car_ids;
+            let find = |entity: &sa_net::entities::EntityState| match entity.kind {
+                EntityKind::Vehicle => {
+                    resolve_model(&entity.model, &menu.cars, cars, ids).map(|car| (ped, car))
+                }
+                EntityKind::Ped => {
+                    resolve_model(&entity.model, &menu.peds, peds, &no_ids).map(|ped| (ped, car))
+                }
+                EntityKind::Object => None,
             };
-            match ped
-                .zip(car)
-                .and_then(|(ped, car)| entity_peer(entity, ped, car))
-            {
+            let (found, first) = self.server_entities.models(handle, catalogs, find);
+            let entity = &self.server_entities.entities[&handle];
+            match found.and_then(|(ped, car)| entity_peer(entity, ped, car)) {
                 Some(peer) => peers.push(peer),
-                None => eprintln!(
+                None if first && entity.kind != EntityKind::Object => eprintln!(
                     "Server entity {}: model {:?} is not available",
                     entity.handle, entity.model
                 ),
+                None => {}
             }
         }
         self.server_entities.peers = peers;
@@ -690,6 +692,36 @@ impl State {
                 self.menu.network_status =
                     format!("{} | {}", self.menu.network_status, published.status);
             }
+            if report.reconnecting != self.network_reconnecting {
+                self.network_reconnecting = report.reconnecting;
+                let text = if report.reconnecting {
+                    "Connection lost. Reconnecting..."
+                } else {
+                    "Connected again."
+                };
+                self.chat.add_message("", text, egui::Color32::GRAY);
+            }
+            if let Some(correction) = report.correction {
+                if self.network_corrected != correction.number {
+                    self.network_corrected = correction.number;
+                    let [x, y, z] = correction.position;
+                    self.pending_coords = Some([x + ORIGIN[0], ORIGIN[1] - z, y]);
+                } else if self.pending_coords.is_none() {
+                    // Back there: from now on our position counts again.
+                    if let Some(session) = &self.network_session {
+                        session.corrected(correction.number);
+                    }
+                }
+            }
+            self.script_network = sa_lua::client::NetworkView {
+                ping: report.round_trip.map_or(0, |r| r.as_millis() as u32),
+                loss: report.quality.loss,
+                udp: report.quality.udp,
+                connected: report.connected && !report.reconnecting,
+            };
+            if let Some((ms, at)) = report.server_time {
+                self.network_clock.observe(ms, at);
+            }
             self.menu.network_active = true;
             self.network_peer_ids = report.peers.iter().map(|p| p.id).collect();
             self.script_peers = report.peers.clone();
@@ -713,23 +745,28 @@ impl State {
                     )
                 })
                 .collect();
+            self.server_entities.take(&report);
             self.refresh_entity_peers();
-            let mut actor_peers = report.peers.clone();
-            actor_peers.extend(self.server_entities.peers.iter().cloned());
+            let mut actor_peers: std::collections::HashMap<u32, Peer> = report
+                .peers
+                .iter()
+                .filter(|p| p.id != report.local_id)
+                .chain(&self.server_entities.peers)
+                .map(|p| (p.id, p.clone()))
+                .collect();
             if report.revision != self.network_revision
                 || self.server_entities.revision != self.server_entities_seen
             {
                 self.server_entities_seen = self.server_entities.revision;
                 self.network_revision = report.revision;
-                self.remote_actors.retain(|actor| {
-                    report
-                        .peers
-                        .iter()
-                        .any(|p| p.id == actor.id && p.id != report.local_id)
-                });
+                self.remote_actors
+                    .retain(|actor| actor_peers.contains_key(&actor.id));
                 for actor in &mut self.remote_actors {
-                    if let Some(peer) = actor_peers.iter().find(|p| p.id == actor.id) {
-                        actor.target = peer.pose;
+                    actor.target = actor_peers[&actor.id].pose;
+                    let time = report.times.get(&actor.id).copied();
+                    let entity = self.server_entities.net.get(&actor.id);
+                    if let Some(time) = time.or(entity.map(|e| e.1)) {
+                        actor.track.push(time, actor.target);
                     }
                 }
             }
@@ -743,33 +780,57 @@ impl State {
             });
             if let Some(index) = changed {
                 let id = self.remote_actors[index].id;
-                if let Some(peer) = actor_peers.iter().find(|p| p.id == id) {
+                if let Some(peer) = actor_peers.get(&id) {
                     if let Some((ped, car)) = self.appearance_indices(peer.pose) {
                         self.ensure_ped_loaded(ped);
                         self.ensure_car_loaded(car);
                     }
                     if let Some(mut actor) = self.make_remote(peer) {
-                        actor.current = self.remote_actors[index].current;
+                        let old = &mut self.remote_actors[index];
+                        actor.current = old.current;
+                        actor.track = std::mem::take(&mut old.track);
                         self.remote_actors[index] = actor;
                         self.network_pose_last = now - Duration::from_secs(1);
                     }
                 }
-            } else if let Some(peer) = actor_peers.iter().find(|p| {
-                p.id != report.local_id && !self.remote_actors.iter().any(|a| a.id == p.id)
-            }) {
-                if let Some((ped, car)) = self.appearance_indices(peer.pose) {
-                    self.ensure_ped_loaded(ped);
-                    self.ensure_car_loaded(car);
+            } else if actor_peers.len() > self.remote_actors.len() {
+                // The nearest first.
+                for actor in &self.remote_actors {
+                    actor_peers.remove(&actor.id);
                 }
-                if let Some(actor) = self.make_remote(peer) {
-                    self.remote_actors.push(actor);
-                    self.network_pose_last = now - Duration::from_secs(1);
+                let gap =
+                    |p: &Peer| Vec3::from_array(p.pose.position).distance_squared(self.position);
+                let nearest = actor_peers
+                    .values()
+                    .min_by(|a, b| gap(a).total_cmp(&gap(b)).then(a.id.cmp(&b.id)));
+                if let Some(peer) = nearest {
+                    if let Some((ped, car)) = self.appearance_indices(peer.pose) {
+                        self.ensure_ped_loaded(ped);
+                        self.ensure_car_loaded(car);
+                    }
+                    if let Some(actor) = self.make_remote(peer) {
+                        self.remote_actors.push(actor);
+                        self.network_pose_last = now - Duration::from_secs(1);
+                    }
                 }
             }
         }
         let mut visibility_changed = false;
         for actor in &mut self.remote_actors {
-            interpolate(&mut actor.current, actor.target, dt);
+            match actor.track.at(&self.network_clock, now) {
+                Some(pose) => actor.current = pose,
+                // Servers from before snapshot times.
+                None => interpolate(&mut actor.current, actor.target, dt),
+            }
+            if let Some(own) = self.controlled.get(&actor.id) {
+                // Ours to move: no waiting for the server.
+                let [x, y, z] = own.position;
+                let (position, yaw) = ([x - ORIGIN[0], z, ORIGIN[1] - y], own.heading.to_radians());
+                (actor.current.position, actor.current.yaw) = (position, yaw);
+                if let Some(car) = &mut actor.current.vehicle {
+                    (car.position, car.yaw) = (position, yaw);
+                }
+            }
             let previous_visibility = (actor.ped_visible, actor.car_visible);
             actor.ped_visible = actor.entity != Some(sa_net::entities::EntityKind::Vehicle)
                 && !actor.current.driving
