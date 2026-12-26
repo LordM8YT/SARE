@@ -334,6 +334,11 @@ at server start, because clients download them before joining; restart the
 server after changing them. Script resources can be restarted live. Only share
 mods you may redistribute.
 
+## On a VPS
+
+[A public server on a VPS](vps.md): one script installs the server, world,
+service, firewall and backups on Ubuntu 24.04.
+
 ## Public server list
 
 To show your server to every SARE Client player, add it to the

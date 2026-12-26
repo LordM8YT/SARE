@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.62.1:
+- Linux: the game and the server start again on Ubuntu 24.04. Recent builds only ran on the very newest ones.
+- Server owners: one script sets up a public server on a rented Ubuntu 24.04 machine, with the Port Meridian world, a firewall and nightly backups. See docs/vps.md. Not tried yet on a real rented server.
+
 Version 0.62.0 — Multiplayer 2.0:
 - Smoother online play. Movement travels over a faster channel (UDP) next to the old one, so one lost packet no longer holds up everything behind it, and other players, cars and moving objects glide instead of stutter on Wi-Fi and mobile connections. Where UDP is blocked, SARE uses the old way by itself.
 - Lost your connection for a moment? SARE keeps your place for 30 seconds and picks up where you were, with everything you missed. The chat shows when the line breaks and when you are back.
