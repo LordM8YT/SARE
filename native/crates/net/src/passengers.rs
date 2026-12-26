@@ -50,6 +50,19 @@ pub enum RideResult {
     Lost,
 }
 impl RideResult {
+    /// Every result in wire order: only ever add at the end.
+    pub(crate) const ALL: [Self; 10] = [
+        Self::Seated,
+        Self::Left,
+        Self::Full,
+        Self::TooFar,
+        Self::Missing,
+        Self::Moving,
+        Self::Driving,
+        Self::Interior,
+        Self::OwnCar,
+        Self::Lost,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Seated => "Passenger seat reserved. F to leave.",

@@ -114,6 +114,9 @@ fn guide(topic: &str) -> Result<Value> {
 const SERVER_RS: &str = include_str!("../../server/src/natives.rs");
 const SERVER_LUA: &str = include_str!("../../server/src/prelude.lua");
 const CLIENT_RS: &str = include_str!("../../lua/src/client.rs");
+/// Sources whose `natives` function names every global in a string.
+const SERVER_NETWORKING_RS: &str = include_str!("../../server/src/networking.rs");
+const CLIENT_ENTITIES_RS: &str = include_str!("../../lua/src/client/entities.rs");
 const CLIENT_LUA: &str = include_str!("../../lua/src/client.lua");
 const COMMON_LUA: &str = include_str!("../../lua/src/common.lua");
 
@@ -167,12 +170,27 @@ fn lua_globals(source: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Names like `GetEntityCoords` among the strings of a `natives` function.
+fn named_globals(source: &str) -> BTreeSet<String> {
+    let natives = source.split_once("fn natives(").map_or("", |(_, n)| n);
+    let is_native = |s: &&str| {
+        s.starts_with(|c: char| c.is_ascii_uppercase())
+            && s.bytes().all(|b| b.is_ascii_alphanumeric())
+            && s.as_bytes()
+                .windows(2)
+                .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase())
+    };
+    let strings = natives.split('"').filter(is_native);
+    strings.map(str::to_owned).collect()
+}
 fn lua_api() -> String {
     let common = lua_globals(COMMON_LUA);
     let mut server = rust_globals(SERVER_RS);
     server.extend(lua_globals(SERVER_LUA));
+    server.extend(named_globals(SERVER_NETWORKING_RS));
     let mut client = rust_globals(CLIENT_RS);
     client.extend(lua_globals(CLIENT_LUA));
+    client.extend(named_globals(CLIENT_ENTITIES_RS));
     let list = |set: &BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join(", ");
     format!(
         "# Lua globals in this SARE build\n\n\
@@ -218,12 +236,14 @@ mod tests {
             "GetPlayerName",
             "GetStateBagValue",
             "GlobalState",
+            "SetEntityInteraction",
         ] {
             assert!(server.contains(name), "server {name}");
         }
         for name in [
             "TriggerServerEvent",
             "GetEntityCoords",
+            "NetworkRequestControlOfEntity",
             "AddBlipForCoord",
             "UI.notify",
         ] {
@@ -232,6 +252,7 @@ mod tests {
         assert!(!client.contains("TriggerClientEvent"));
         assert!(!api.contains("__sare"), "internal helpers stay hidden");
         assert!(rust_globals(SERVER_RS).len() > 40);
+        assert!(!client.contains("CVehicle"), "a pool, not a function");
     }
 
     #[test]

@@ -241,19 +241,18 @@ impl Session {
         thread::Builder::new()
             .name("relay-guest".into())
             .spawn(move || {
-                let result = (|| {
-                    let stream = open_tunnel(address, &join_code)?;
-                    client_stream(
-                        stream,
-                        address,
-                        name,
-                        &stop,
-                        &local,
-                        &report,
-                        fingerprint,
-                        &mail,
-                    )
-                })();
+                // The relay passes TCP only, so there is no UDP side.
+                let result = client::Game {
+                    address,
+                    udp: None,
+                    name,
+                    fingerprint,
+                    stop: &stop,
+                    local: &local,
+                    report: &report,
+                    mail: &mail,
+                }
+                .run(|| open_tunnel(address, &join_code));
                 let status = match result {
                     Ok(()) => "Disconnected".into(),
                     Err(e) => format!("Session ended: {e}"),
@@ -587,13 +586,19 @@ fn tunnel(mut a: TcpStream, mut b: TcpStream, stop: &AtomicBool) -> io::Result<(
             if pending.len() < 16 * 1024 {
                 let mut buffer = [0; 4096];
                 match source.read(&mut buffer) {
-                    Ok(0) => return Ok(()),
-                    Ok(n) => {
+                    Ok(n) if n > 0 => {
                         pending.extend_from_slice(&buffer[..n]);
                         last = Instant::now();
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                    Err(e) => return Err(e),
+                    // This side is done: the other still gets its last words.
+                    ended => {
+                        destination.set_nonblocking(false)?;
+                        destination.set_write_timeout(Some(GOODBYE))?;
+                        destination.write_all(pending)?;
+                        close_gently([&*destination]);
+                        return ended.map(|_| ());
+                    }
                 }
             }
             if !pending.is_empty() {
@@ -616,6 +621,7 @@ fn tunnel(mut a: TcpStream, mut b: TcpStream, stop: &AtomicBool) -> io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[track_caller]
     fn wait(mut condition: impl FnMut() -> bool) {
         let start = Instant::now();
         while !condition() {
@@ -694,10 +700,22 @@ mod tests {
         };
         wait(|| {
             guest.update(pose);
-            report(&private)
-                .peers
-                .iter()
-                .any(|p| p.name == "Guest" && p.pose == pose)
+            report(&private).peers.iter().any(|p| {
+                // Angles travel as 1/65536 of a turn.
+                let close = |a: f32, b: f32| (a - b).abs() < 0.001;
+                let car = p.pose.vehicle.unwrap_or_default();
+                p.name == "Guest"
+                    && close(p.pose.yaw, 0.9)
+                    && close(car.pitch, 0.12)
+                    && p.pose.position == pose.position
+                    && car.position == pose.position
+                    && (
+                        p.pose.driving,
+                        p.pose.car_model,
+                        p.pose.ped_model,
+                        p.pose.clothes,
+                    ) == (true, 4, 2, 0b1001)
+            })
         });
         drop((private, private_listing));
         wait(|| !report(&guest).connected);

@@ -285,7 +285,7 @@ impl Menu {
                 note(
                     ui,
                     "Friends on your network join your PC's IP address. Over the internet, \
-                     forward TCP port 7777 or make a playit.gg TCP tunnel to it, and share \
+                     forward TCP and UDP port 7777 or make a playit.gg TCP tunnel to it, and share \
                      the address it shows.",
                     scale,
                 );
@@ -345,7 +345,7 @@ impl Menu {
         if self.network_active {
             label(
                 ui,
-                &format!("Players ({} of 20)", self.network_players.len()),
+                &format!("Players ({})", self.network_players.len()),
                 scale,
             );
             for name in &self.network_players {

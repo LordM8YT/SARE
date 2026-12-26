@@ -67,7 +67,7 @@ ensure basic-gamemode
 ensure sare-map-grove
 ```
 
-SARE gameplay uses **TCP** on the configured port. The remote console (rcon) uses **UDP** on that port. For direct internet hosting, allow/forward TCP; only expose UDP if you need rcon. Keep rcon disabled unless you have a strong password and actually need it.
+SARE uses **TCP and UDP** on the configured port. TCP carries joining, script events and downloads; UDP carries movement, so one lost packet does not hold up the rest. For direct internet hosting, allow/forward both. With only TCP open the game still works and sends everything over TCP. The remote console (rcon) also answers on the UDP port: keep it disabled unless you have a strong password and actually need it.
 
 The server configuration uses a familiar FiveM-style `server.cfg` format. This does **not** mean that every FiveM feature or resource works in SARE.
 
