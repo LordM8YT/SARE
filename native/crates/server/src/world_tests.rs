@@ -65,15 +65,7 @@ fn server_with(edit: impl FnOnce(&mut Json)) -> Sarebox {
 
 /// A connected player, once the server has sent them the world state.
 fn join(server: &mut Sarebox) -> Player {
-    let mut player = Player {
-        client: sa_net::Session::join(server.session.address, "Tester").unwrap(),
-        host: sa_lua::client::Host::new(),
-        pose: sa_net::Pose::default(),
-        teleports: Vec::new(),
-        chat: Vec::new(),
-        events: Vec::new(),
-        entities: Vec::new(),
-    };
+    let mut player = server.connect();
     stand(&mut player, [0.0, -6.0, 0.0]);
     server.until(&mut [&mut player], "the world state", |_, p| {
         snapshot(p[0]).is_some()
