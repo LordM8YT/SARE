@@ -632,6 +632,22 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
     }
+    /// Joins after a player left. The relay frees the slot a moment after the
+    /// host sees them go (a closing tunnel gets up to `GOODBYE` for its last
+    /// words), so "Session full" only means to try again.
+    #[track_caller]
+    fn join_freed_slot(relay: &Relay, code: &str) -> Session {
+        let join = || Session::join_relay(relay.address, code, "Replacement").unwrap();
+        let mut session = join();
+        wait(|| {
+            let now = report(&session);
+            if now.status.contains("Session full") {
+                session = join();
+            }
+            now.connected
+        });
+        session
+    }
     fn relay() -> Relay {
         Relay::start("127.0.0.1:0".parse().unwrap()).unwrap()
     }
@@ -756,8 +772,7 @@ mod tests {
         assert!(!report(&extra).connected);
         guests.pop();
         wait(|| report(&host).peers.len() == RELAY_PLAYERS - 1);
-        let replacement = Session::join_relay(relay.address, &code, "Replacement").unwrap();
-        wait(|| report(&replacement).connected);
+        let replacement = join_freed_slot(&relay, &code);
         assert!(report(&replacement).local_id > RELAY_PLAYERS as u32 - 1);
     }
 
@@ -828,8 +843,7 @@ mod tests {
         wait(|| report(&overflow).status.contains("Session full"));
         clients.pop();
         wait(|| report(&server).peers.len() == RELAY_PLAYERS - 1);
-        let replacement = Session::join_relay(relay.address, &code, "Replacement").unwrap();
-        wait(|| report(&replacement).connected);
+        let replacement = join_freed_slot(&relay, &code);
         drop(publication);
         drop(server);
         wait(|| !report(&replacement).connected && browse(relay.address).unwrap().is_empty());
