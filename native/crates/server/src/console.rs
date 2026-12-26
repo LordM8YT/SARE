@@ -14,6 +14,10 @@ sv_maxclients <1-128>       player slots
 endpoint_add_tcp <ip:port>  game endpoint (also rcon over UDP)
 ensure|start|stop|restart <resource>
 refresh                     rescan resources/
+resmon [resource]           processor time, memory and errors of scripts
+profiler record <1-60>      record every script call to profiles/ (profiler stop)
+sv_scriptTimeout <0-600>    seconds before a hanging script is stopped (default 10, 0 = never)
+set sv_httpAllow \"<hosts>\"   web hosts scripts may reach (default all, off = none)
 world_reset [instance]      reset a Build Mode world instance (all: no number)
 add_ace|remove_ace <principal> <object> <allow|deny>
 add_principal|remove_principal <child> <parent>
@@ -28,6 +32,49 @@ sv_queueSize <0-64>         players who may wait while full (default 16)
 sv_entityLockdown <inactive|strict>  strict: clients share no traffic cars
 sv_whitelist <true|false>, whitelist_add <id|license> [name], whitelist_remove <license>, whitelist_list";
 
+/// Every command the server itself knows, for checking a cfg file.
+pub const BUILTINS: [&str; 37] = [
+    "exec",
+    "set",
+    "sets",
+    "setr",
+    "seta",
+    "endpoint_add_tcp",
+    "endpoint_add_udp",
+    "ensure",
+    "start",
+    "stop",
+    "restart",
+    "refresh",
+    "resmon",
+    "profiler",
+    "world_reset",
+    "add_ace",
+    "remove_ace",
+    "add_principal",
+    "remove_principal",
+    "test_ace",
+    "list_aces",
+    "load_server_icon",
+    "status",
+    "players",
+    "resources",
+    "clientkick",
+    "ban",
+    "unban",
+    "banlist",
+    "restart_in",
+    "restart_cancel",
+    "whitelist_add",
+    "whitelist_remove",
+    "whitelist_list",
+    "cmdlist",
+    "help",
+    "quit",
+];
+/// Settings that may be written without `set`, besides `sv_...` and `rcon_...`.
+pub const BARE_CONVARS: [&str; 3] = ["steam_webapikey", "onesync", "gamename"];
+
 pub struct Console {
     pub shared: Shared,
     pub booting: bool,
@@ -35,6 +82,8 @@ pub struct Console {
     pub endpoints: Vec<SocketAddr>,
     pub icon: Option<PathBuf>,
     pub quit: Option<String>,
+    /// The cfg files the server started with, without those they `exec`.
+    pub files: Vec<PathBuf>,
     exec_depth: usize,
 }
 impl Console {
@@ -46,6 +95,7 @@ impl Console {
             endpoints: Vec::new(),
             icon: None,
             quit: None,
+            files: Vec::new(),
             exec_depth: 0,
         }
     }
@@ -130,6 +180,23 @@ impl Console {
                 drop(state);
                 self.say(message);
             }
+            "resmon" => {
+                let name = args.first().map(String::as_str);
+                for line in crate::monitor::report(&self.shared, name) {
+                    self.say(line);
+                }
+            }
+            "profiler" => match (arg(0), arg(1).parse::<u64>()) {
+                ("record", Ok(seconds)) => {
+                    let message = crate::monitor::record(&self.shared, seconds);
+                    self.say(message);
+                }
+                ("stop", _) => crate::monitor::finish_recording(&self.shared, true),
+                _ => self.say(format!(
+                    "Usage: profiler record <seconds 1-{}>, profiler stop",
+                    crate::monitor::MAX_RECORDING
+                )),
+            },
             "refresh" => match script::refresh(&self.shared) {
                 Ok(added) => self.say(format!("Found {added} new resources.")),
                 Err(error) => self.say(format!("Refresh failed: {error:#}")),
@@ -194,6 +261,8 @@ impl Console {
                         } else {
                             "Kicked.".into()
                         };
+                        let why = format!("Kicked: {reason}");
+                        self.shared.borrow_mut().leaving.insert(id, why);
                         session.drop_player(id, &reason);
                     }
                     _ => self.say("Usage: clientkick <id> <reason>"),
@@ -201,7 +270,7 @@ impl Console {
             }
             "ban" if !args.is_empty() => {
                 let reason = args[1..].join(" ");
-                let message = self.ban(arg(0), &reason);
+                let message = self.ban(arg(0), "", &reason);
                 self.say(message);
             }
             "unban" if args.len() == 1 => {
@@ -334,7 +403,11 @@ impl Console {
             }
             _ if args.is_empty() && self.shared.borrow().convars.contains_key(first.as_str()) => {
                 let value = self.shared.borrow().convars[first.as_str()].clone();
-                self.say(format!("\"{first}\" is \"{value}\""));
+                self.say(if cfg::is_secret(first) {
+                    format!("\"{first}\" is set (hidden)")
+                } else {
+                    format!("\"{first}\" is \"{value}\"")
+                });
             }
             _ => self.say(format!("No such command {first}.")),
         }
@@ -342,12 +415,12 @@ impl Console {
     fn is_convar(&self, name: &str) -> bool {
         name.starts_with("sv_")
             || name.starts_with("rcon_")
-            || ["steam_webapikey", "onesync", "gamename"].contains(&name)
+            || BARE_CONVARS.contains(&name)
             || self.shared.borrow().convars.contains_key(name)
     }
     /// `ban <player id | license> [reason]`: saves the ban and drops the
     /// player if they are online.
-    fn ban(&self, target: &str, reason: &str) -> String {
+    pub fn ban(&self, target: &str, name: &str, reason: &str) -> String {
         let session = self.shared.borrow().session.clone();
         let online = target.parse::<u32>().ok();
         let (license, name, id) = match online {
@@ -366,7 +439,7 @@ impl Console {
                     .unwrap_or_default();
                 (license, name, Some(id))
             }
-            None => (target.to_string(), String::new(), None),
+            None => (target.to_string(), name.to_string(), None),
         };
         let added = self.shared.borrow_mut().bans.add(&license, &name, reason);
         let license = match added {
@@ -385,6 +458,8 @@ impl Console {
                     } else {
                         format!("You are banned from this server: {reason}")
                     };
+                    let why = format!("Banned: {reason}");
+                    self.shared.borrow_mut().leaving.insert(peer, why);
                     session.drop_player(peer, &text);
                 }
             }
@@ -487,6 +562,9 @@ impl Console {
         };
         match text {
             Ok(text) => {
+                if self.booting && self.exec_depth == 0 {
+                    self.files.push(file.into());
+                }
                 self.exec_depth += 1;
                 for line in text.lines() {
                     self.execute_line(0, line);

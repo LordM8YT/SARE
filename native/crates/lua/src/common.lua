@@ -178,6 +178,8 @@ end
 
 function AddEventHandler(name, fn)
   next_handler = next_handler + 1
+  -- The server only calls resources that listen for an event.
+  if native.listen and not handlers[name] then native.listen(name) end
   local list = handlers[name] or {}
   handlers[name] = list
   list[#list + 1] = { id = next_handler, fn = fn }

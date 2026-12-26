@@ -105,7 +105,14 @@ impl Stage {
             if done(games, self) {
                 return;
             }
-            assert!(start.elapsed() < Duration::from_secs(20), "waiting: {what}");
+            let said: Vec<_> = games
+                .iter()
+                .map(|g| (g.report.connected, g.report.status.clone()))
+                .collect();
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "waiting: {what}: {said:?}"
+            );
             thread::sleep(Duration::from_millis(3));
         }
     }
@@ -438,5 +445,62 @@ fn the_example_resource_moves_opens_and_hands_over() {
     a.command("/carry");
     server.until(&mut [&mut a, &mut b], "handed over", |_, p| {
         find(p[1], "Crate").owner == ida && p[1].text().is_empty()
+    });
+}
+
+#[test]
+fn large_events_arrive_whole_and_floods_are_reported() {
+    let mut stage = Stage::new(&[]);
+    let mut a = Game::join(stage.address(), "A", [0.0; 3]);
+    let older = sa_net::Session::join_as_older_game(stage.address(), "Older").unwrap();
+    let mut older = Game::from(older, [0.0; 3]);
+    stage.lua::<()>(
+        "RegisterNetEvent('big', function(text, n)
+           TriggerClientEvent('big:back', source, text, n + 1)
+           TriggerClientEvent('after', source)
+         end)
+         -- More state than fits in one message, for players who join later.
+         for i = 1, 200 do GlobalState['key' .. i] = ('v'):rep(100) end",
+    );
+    let text = "\"æ\\🚗".repeat(12_000);
+    let payload = serde_json::json!([text, 1]).to_string();
+    assert!(payload.len() > 100_000);
+    stage.until(&mut [&mut a, &mut older], "joined", |g, _| {
+        g.iter()
+            .all(|g| g.report.connected && g.report.revision > 0)
+    });
+    for game in [&a, &older] {
+        game.session.trigger(None, "big", &payload).unwrap();
+    }
+    stage.until(&mut [&mut a, &mut older], "back", |g, _| {
+        g.iter().all(|g| g.events.iter().any(|e| e.name == "after"))
+    });
+    for game in [&a, &older] {
+        let names: Vec<&str> = game.events.iter().map(|e| e.name.as_str()).collect();
+        let at = names.iter().position(|n| *n == "big:back").unwrap();
+        assert!(at < names.iter().position(|n| *n == "after").unwrap());
+        let back: Vec<Json> = serde_json::from_str(&game.events[at].payload).unwrap();
+        assert_eq!(
+            (back[0].as_str(), back[1].as_i64()),
+            (Some(&*text), Some(2))
+        );
+    }
+    let too_big = format!("[\"{}\"]", "x".repeat(sa_net::MAX_LARGE_PAYLOAD));
+    assert!(a.session.trigger(None, "big", &too_big).is_err());
+
+    let mut late = Game::join(stage.address(), "Late", [0.0; 3]);
+    stage.until(&mut [&mut a, &mut late], "all state", |g, _| {
+        let bags = g[1].events.iter().find(|e| e.name == "__sare:bags");
+        bags.is_some_and(|e| e.payload.matches("key").count() == 200)
+    });
+
+    stage.server.shared.borrow_mut().capture = Some(String::new());
+    for _ in 0..400 {
+        a.session.trigger(None, "spam", "[]").unwrap();
+    }
+    stage.until(&mut [&mut a], "flood", |_, s| {
+        let state = s.server.shared.borrow();
+        let said = state.capture.as_deref().unwrap_or_default();
+        said.contains("sent too many events") && said.contains("spam")
     });
 }

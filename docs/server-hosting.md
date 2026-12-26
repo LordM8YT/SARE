@@ -319,8 +319,61 @@ RegisterCommand('lockdown', function()
 end, true)
 ```
 
-Not supported yet: NUI pages (by design: use the script UI), passenger seats in server vehicles, OneSync population, entity lockdown modes, replicated state bags,
-MySQL/MariaDB (the built-in database is SQLite, see [Server database](database.md)), `PerformHttpRequest`, and identifiers
+### Web requests
+
+`PerformHttpRequest(url, callback, method, body, headers, options)` calls a web
+service, such as a Discord webhook, without holding the server up:
+
+```lua
+PerformHttpRequest(webhook, function(status, body, headers, err)
+    if err then print('Webhook failed: ' .. err) end
+end, 'POST', json.encode({ content = 'Server is up' }), { ['Content-Type'] = 'application/json' })
+
+-- Inside a thread or event handler:
+local status, body = PerformHttpRequestAwait('https://example.com/news.json')
+```
+
+- `status` is 0 and `body` nil when nothing answered; `err` says why. For
+  answers of 400 and up, `err` is set and `body` is still there.
+- A header sent several times is a list. `options.followLocation = false`
+  turns off redirects.
+- Limits: 30 seconds, 16 MiB each way, 32 requests under way per resource.
+- `set sv_httpAllow "discord.com example.com"` lets scripts reach only these
+  hosts and their subdomains (and follows no redirects); `off` turns web
+  requests off. Without it scripts reach every host the server can, also on
+  your own network. This is for keeping your own scripts tidy, not a cage:
+  server scripts also have Lua's `io` and `os`, so only run resources you trust.
+- Keep webhook addresses and keys in `server.cfg` (`set`, never `sets` or
+  `setr`) and read them with `GetConvar` in server scripts.
+
+### Large and frequent events
+
+An event holds up to 256 KiB. A game may send 30 events a second for long and
+150 at once, where each 4 KiB of a large event counts as one; more are
+discarded and the console says who sent them.
+
+### Slow and hanging scripts
+
+- `set sv_scriptTimeout 10`: a script that runs this many seconds without a
+  `Wait` is stopped with an error that names the line; the rest of the server
+  goes on. 0 turns it off.
+- `resmon` shows processor time, memory, longest call and errors for each
+  resource; `resmon <resource>` shows which events, commands and exports used
+  the time. When a script holds everyone up, the console says which.
+- `profiler record <1-60>` writes every script call of that many seconds to
+  `profiles/`. Open the file in Chrome (`chrome://tracing`) or
+  [Perfetto](https://ui.perfetto.dev). `profiler stop` ends it early.
+
+### Needs a SARE version
+
+`dependency '/sare:0.63'` in `fxmanifest.lua` stops a resource from starting on
+an older server, with a message that says so. FiveM's own constraints
+(`/server:5181`, `/onesync`) are ignored.
+
+### Not supported yet
+
+NUI pages (by design: use the script UI), passenger seats in server vehicles, OneSync population,
+MySQL/MariaDB (the built-in database is SQLite, see [Server database](database.md)), and identifiers
 other than `license`, `sare` and `legacy`. `playerConnecting` runs after the player has
 joined, so a rejection drops them. FiveM resources that use GTA V natives must
 be adapted.
@@ -396,28 +449,79 @@ rcon uses UDP; add a UDP tunnel on the same local port only if you need it.
 
 ## Admin panel
 
-A web panel like txAdmin, built into `sa-server`. Turn it on in server.cfg:
+A web panel built into `sa-server`, for running the server from a browser on a
+PC or phone.
 
-```
-set adminpanel_password "choose-a-long-password"
-set adminpanel_endpoint "127.0.0.1:40120"
-```
+### Turn it on
 
-Then open `http://127.0.0.1:40120/` on the server PC and sign in. Tabs:
-Players (kick, warn, mute, unmute, ban), Reports (close them), Bans (ban a
-license, unban), Log (moderation log), Console (live output, run any command),
-Resources (start, stop, restart, rescan) and Server (announce, restart in N
-minutes with chat warnings, cancel).
+1. Set a first password in server.cfg and start the server:
 
-- The password needs at least 8 characters; without one the panel is off.
-  Both settings are read at start.
-- Every action runs as a console line and shows in the console as
-  `Admin panel (<ip>): <command>`.
-- Five wrong passwords lock that address out for 5 minutes. Sessions last
-  12 hours.
-- The panel is plain HTTP. Keep it on 127.0.0.1, or use `0.0.0.0:40120`
-  only on a trusted network; from the internet, put it behind an HTTPS
-  reverse proxy or an SSH tunnel.
+   ```
+   set adminpanel_password "choose-a-long-password"
+   set adminpanel_endpoint "127.0.0.1:40120"
+   ```
+
+2. Open `http://127.0.0.1:40120/` on the server PC and sign in with an empty
+   name and that password.
+3. Make an account for yourself under **Accounts** with the role *owner*, and
+   one for each helper. A helper chooses their own password the first time.
+4. Remove `adminpanel_password` from server.cfg. The panel stays on as long as
+   there is an owner account, and every action now has a name behind it. Lost
+   the password? Put the line back and restart.
+
+### Pages
+
+| Page | What it does |
+| --- | --- |
+| Dashboard | Players, processor, memory, server frame, network and ping now and for up to 7 days; why players left; starts, stops and crashes; announce, restart with chat warnings, stop. |
+| Live console | Output as it happens, with filters for resource and errors; run commands. |
+| Resources | State, processor time, memory and errors; start, stop, restart; why one did not start and what it needs. |
+| Players, Reports, Bans, Whitelist | Details, warn, mute, kick, ban, unban, close reports. |
+| Settings | The common settings, checked and saved on the line where they already are. Most apply at once; the page says which need a restart. |
+| Startup order, In-game staff | `ensure` lines, and who is staff in the game. |
+| server.cfg | Edit whole cfg files. Unknown commands and missing resources are pointed out before saving. |
+| Accounts, Audit log | Who may do what, who is signed in, and who did what and when. |
+
+### Roles
+
+| Role | May |
+| --- | --- |
+| owner | Everything, including accounts. |
+| admin | Everything except running console commands, editing files and accounts. |
+| moderator | Kick, warn, mute, handle reports, ban, announce. |
+| viewer | See the dashboard, players and resources. |
+
+Owners can make more roles from ten permissions. *Run any console command* and
+*edit cfg files* amount to full control of the server: give them only to people
+you would give the machine to. The server checks every call; the page only
+hides what would be refused.
+
+### Files
+
+All in `server-data/panel/`. Do not share the folder, and keep `accounts.json`
+in your backups.
+
+| File | Contents |
+| --- | --- |
+| `accounts.json` | Accounts and roles. Passwords are stored as Argon2id hashes. |
+| `audit.jsonl` | The audit log. |
+| `history.jsonl` | Measurements and events of the last 7 days. |
+| `backups/` | The last 50 versions of cfg files changed in the panel. |
+
+### Safety
+
+- The panel is plain HTTP and listens on 127.0.0.1. From somewhere else, use an
+  SSH tunnel (`ssh -L 40120:127.0.0.1:40120 user@server`) or an HTTPS reverse
+  proxy that sets `X-Forwarded-Proto: https`. Use `0.0.0.0:40120` only on a
+  network you trust.
+- Five wrong passwords for a name lock it out from that address for 5 minutes.
+  Behind a reverse proxy every visitor has the proxy's address, so limit
+  sign-ins there too.
+- Sessions end after 12 hours, or an hour without use.
+- Passwords and keys in convars are hidden in the console and the audit log.
+  Whoever may edit cfg files sees them there.
+
+### Restarts
 
 `restart_in <minutes> [reason]` warns players at 15, 10, 5 and 1 minutes and
 30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the

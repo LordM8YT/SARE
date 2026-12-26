@@ -1,5 +1,6 @@
 //! Server natives with FiveM names. Player IDs are session IDs; a player's
 //! ped handle is the same number, as in single-ped FiveM servers.
+use crate::monitor::{self, Cause};
 use crate::script::{self, json_to_pack, out, pack_to_json, Shared};
 use anyhow::Result;
 use mlua::{Function, Lua, LuaOptions, LuaSerdeExt, StdLib, Table, Value};
@@ -129,7 +130,7 @@ pub fn send_client(shared: &Shared, target: Option<u32>, name: &str, args: &[Jso
                 shared,
                 format!(
                     "Event {name} dropped: invalid name or payload over {} bytes",
-                    sa_net::MAX_EVENT_PAYLOAD
+                    sa_net::MAX_LARGE_PAYLOAD
                 ),
             );
         }
@@ -198,11 +199,16 @@ fn call_into(
         .and_then(|r| r.lua.clone())
         .ok_or_else(|| mlua::Error::runtime(format!("Resource {target} is not started")))?;
     shared.borrow_mut().invoking.push(caller.to_string());
-    let result = (|| {
+    let cause = if entry == "__sare_export_call" {
+        Cause::Export(key)
+    } else {
+        Cause::Callback
+    };
+    let result = monitor::enter(shared, target, cause, || {
         let call: Function = other.globals().get(entry)?;
         let packed: Table = call.call((key, json_to_pack(&other, args)?))?;
         pack_to_json(&other, &packed)
-    })();
+    });
     shared.borrow_mut().invoking.pop();
     result
 }
@@ -212,6 +218,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     // Server resources are trusted code installed by the server owner.
     let lua = unsafe { Lua::unsafe_new_with(StdLib::ALL_SAFE | StdLib::DEBUG, LuaOptions::new()) };
     lua.set_memory_limit(256 * 1024 * 1024)?;
+    monitor::install(&lua)?;
     let g = lua.globals();
     let native = lua.create_table()?;
     let name = resource.to_string();
@@ -233,11 +240,18 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
 
     // Internal natives used by prelude.lua.
     func!(native, "print", shared, name, |_lua, text: String| {
-        out(&shared, format!("[{name}] {text}"));
+        script::out_for(&shared, &name, format!("[{name}] {text}"));
         Ok(())
     });
     func!(native, "error", shared, name, |_lua, text: String| {
-        out(&shared, format!("SCRIPT ERROR in {name}: {text}"));
+        monitor::thread_failed(&shared, &name);
+        script::out_for(&shared, &name, format!("SCRIPT ERROR in {name}: {text}"));
+        Ok(())
+    });
+    func!(native, "listen", shared, name, |_lua, event: String| {
+        if let Some(r) = shared.borrow_mut().resources.get_mut(&name) {
+            r.listens.insert(event);
+        }
         Ok(())
     });
     func!(native, "trigger", shared, name, |lua,
@@ -443,6 +457,35 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             }
         }
     );
+    func!(native, "http", shared, name, |_lua,
+                                         (
+        url,
+        method,
+        body,
+        headers,
+        redirects,
+    ): (
+        String,
+        String,
+        mlua::LuaString,
+        Table,
+        bool
+    )| {
+        let headers = headers
+            .pairs::<String, String>()
+            .collect::<mlua::Result<Vec<_>>>()?;
+        let mut state = shared.borrow_mut();
+        let allowed = state.convar("sv_httpAllow").map(str::to_string);
+        let request = crate::http::Request {
+            url,
+            method,
+            body: body.as_bytes().to_vec(),
+            headers,
+            // A redirect could leave the listed hosts.
+            redirects: redirects && allowed.as_deref().is_none_or(|a| a.trim().is_empty()),
+        };
+        Ok(state.http.begin(&name, request, allowed.as_deref()))
+    });
     func!(native, "json_encode", shared, name, |lua, value: Value| {
         let json: Json = sa_lua::json::to_json(&value)?;
         Ok(json.to_string())
@@ -1049,7 +1092,10 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     )| {
         let session = shared.borrow().session.clone();
         if let (Some(session), Some(id)) = (session, player_id(&player)) {
-            session.drop_player(id, reason.as_deref().unwrap_or("Dropped by the server."));
+            let reason = reason.as_deref().unwrap_or("Dropped by the server.");
+            let why = format!("Kicked: {reason}");
+            shared.borrow_mut().leaving.insert(id, why);
+            session.drop_player(id, reason);
         }
         Ok(())
     });

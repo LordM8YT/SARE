@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SARE Server Panel</title>
+<link rel="stylesheet" href="/panel.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div id="login" hidden>
+  <form id="loginForm" class="card">
+    <div class="brand"><span class="mark" aria-hidden="true"></span> SARE <span>Server Panel</span></div>
+    <label>Name <input id="loginName" autocomplete="username" placeholder="Empty for the server password"></label>
+    <label>Password <input id="loginPassword" type="password" autocomplete="current-password" required></label>
+    <p id="loginError" class="bad" role="alert"></p>
+    <button class="main" type="submit">Sign in</button>
+    <p class="dim small">The first time, sign in with <code>adminpanel_password</code> from server.cfg.</p>
+  </form>
+</div>
+<div id="app" hidden>
+  <header>
+    <button id="menu" class="icon" aria-label="Menu" aria-controls="side" aria-expanded="false">&#9776;</button>
+    <div class="brand"><span class="mark" aria-hidden="true"></span> SARE</div>
+    <div id="server"><b id="hostname"></b> <span id="summary" class="dim"></span></div>
+    <span id="link" class="tag" role="status"></span>
+    <button id="account" class="plain"></button>
+  </header>
+  <nav id="side" aria-label="Pages"></nav>
+  <main id="view" tabindex="-1"></main>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<noscript>The panel needs JavaScript.</noscript>
+<script src="/panel.js"></script>
+</body>
+</html>

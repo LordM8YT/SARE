@@ -3,7 +3,7 @@ members = ["crates/assets", "crates/audio", "crates/scene", "crates/script", "cr
 resolver = "2"
 
 [workspace.package]
-version = "0.62.1"
+version = "0.63.0"
 edition = "2021"
 license = "MIT"
 
@@ -16,3 +16,8 @@ wgpu = "30.0.1"
 winit = "0.30.13"
 kira = { version = "0.12.5", default-features = false, features = ["cpal", "cpal-realtime", "cpal-realtime-dbus", "ogg", "vorbis", "wav", "flac", "mp3", "pcm"] }
 
+# Password hashing is slow by design, and unbearable without optimization.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

@@ -9,8 +9,10 @@ mod combat;
 mod console;
 mod db;
 mod entities;
+mod http;
 mod kvp;
 mod manifest;
+mod monitor;
 mod natives;
 mod networking;
 mod panel;
@@ -107,7 +109,7 @@ fn main() -> Result<()> {
         }
         // EOF is normal under systemd/hosting panels; it must not stop a server.
     });
-    let panel = panel::Panel::start(&shared);
+    let mut panel = panel::Panel::start(&shared);
     out(&shared, "Server started. Type help for commands.");
     let mut updater = update::install_root()
         .filter(|_| {
@@ -139,6 +141,7 @@ fn main() -> Result<()> {
     let mut known: BTreeMap<u32, String> = BTreeMap::new();
     let mut published = String::new();
     loop {
+        let begun = Instant::now();
         if let Some(publication) = &publication {
             let report = publication.report();
             if !report.code.is_empty() && report.code != published {
@@ -154,7 +157,7 @@ fn main() -> Result<()> {
             console.execute_line(0, &line);
         }
         serve_rcon(&session, &mut console, &mut rcon_failures);
-        if let Some(panel) = &panel {
+        if let Some(panel) = &mut panel {
             panel.poll(&mut console);
         }
         if let Some(reason) = console::restart_due(&shared) {
@@ -193,6 +196,9 @@ fn main() -> Result<()> {
         }
         if let Some(reason) = console.quit.take() {
             out(&shared, format!("Stopping server: {reason}"));
+            if let Some(panel) = &mut panel {
+                panel.stopping(&reason);
+            }
             for peer in shared.borrow().peers.clone() {
                 session.drop_player(peer.id, &reason);
             }
@@ -213,6 +219,9 @@ fn main() -> Result<()> {
                 std::process::exit(update::RESTART_CODE);
             }
             return Ok(());
+        }
+        if let Some(panel) = &mut panel {
+            panel.frame(&shared, begun.elapsed());
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -427,6 +436,23 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
     })
 }
 
+/// Notes that a player is gone, and returns why.
+fn departed(shared: &Shared, id: u32, name: &str) -> String {
+    let mut state = shared.borrow_mut();
+    let reason = state.leaving.remove(&id);
+    let reason = reason.unwrap_or_else(|| "Exiting".into());
+    let license = state.joined.remove(&id).and_then(|(license, _)| license);
+    state.departures.push_back(script::Departure {
+        name: name.into(),
+        license,
+        reason: reason.clone(),
+    });
+    if state.departures.len() > 256 {
+        state.departures.pop_front();
+    }
+    reason
+}
+
 /// One server frame: membership changes, network events, Lua timers and
 /// queued `ExecuteCommand` lines.
 fn pump(
@@ -449,14 +475,9 @@ fn pump(
         // Departed peers stay resolvable (GetPlayerName) during playerDropped.
         for (id, name) in known.iter() {
             if !current.contains_key(id) {
-                out(shared, format!("Player {name} ({id}) left."));
-                script::dispatch(
-                    shared,
-                    "playerDropped",
-                    *id,
-                    &[Json::from("Exiting")],
-                    false,
-                );
+                let reason = departed(shared, *id, name);
+                out(shared, format!("Player {name} ({id}) left ({reason})."));
+                script::dispatch(shared, "playerDropped", *id, &[Json::from(reason)], false);
                 crate::vehicles::release(shared, *id);
                 let forgot = shared.borrow_mut().appearances.remove(id).is_some();
                 if forgot {
@@ -484,6 +505,11 @@ fn pump(
                     .identity(*id)
                     .map_or("no license".into(), |l| format!("license:{l}"));
                 out(shared, format!("Player {name} ({id}) joined, {license}."));
+                let license = session.identity(*id);
+                let mut state = shared.borrow_mut();
+                state.leaving.remove(id);
+                state.joined.insert(*id, (license, Instant::now()));
+                drop(state);
                 script::announce_client_bundles(shared, *id);
                 script::send_bags(shared, *id);
                 natives::send_appearances(shared, *id);
@@ -503,6 +529,12 @@ fn pump(
         *known = current;
     }
     movement_strikes(shared, session);
+    for (id, (count, last)) in session.take_discarded_events() {
+        out(
+            shared,
+            format!("Player {id} sent too many events: {count} were discarded, the last was {last}. A script may be sending in a loop."),
+        );
+    }
     for event in session.events() {
         let Ok(args) = serde_json::from_str::<Vec<Json>>(&event.payload) else {
             continue;
@@ -531,12 +563,14 @@ fn pump(
         script::dispatch(shared, &event.name, event.source, &args, true);
     }
     script::tick(shared);
+    http::tick(shared);
     combat::tick(shared);
     world::tick(shared);
     screens::tick(shared);
     vehicles::track(shared);
     networking::tick(shared, session);
     script::replicate_entities(shared);
+    monitor::finish_recording(shared, false);
     for _ in 0..64 {
         let pending = std::mem::take(&mut shared.borrow_mut().pending);
         if pending.is_empty() {
@@ -630,8 +664,11 @@ fn movement_strikes(shared: &Shared, session: &sa_net::Session) {
                 shared,
                 format!("Movement check: kicked {name} ({id}) after {recent} strikes."),
             );
-            session.drop_player(id, "Kicked: moving faster than the game allows.");
-            shared.borrow_mut().movement_strikes.remove(&id);
+            const WHY: &str = "Kicked: moving faster than the game allows.";
+            session.drop_player(id, WHY);
+            let mut state = shared.borrow_mut();
+            state.leaving.insert(id, WHY.into());
+            state.movement_strikes.remove(&id);
         }
     }
 }
@@ -854,6 +891,8 @@ fn serve_rcon(
     }
 }
 
+#[cfg(test)]
+mod monitor_tests;
 #[cfg(test)]
 mod networking_tests;
 #[cfg(test)]

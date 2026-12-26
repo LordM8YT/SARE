@@ -329,6 +329,52 @@ fn category_ensure_starts_scripts_and_enabled_native_resources_only() {
 }
 
 #[test]
+fn a_player_joining_during_a_start_gets_client_scripts_in_order() {
+    let root = temp_root();
+    template::create(&root, "freeroam").unwrap();
+    let commands = ["endpoint_add_tcp 127.0.0.1:0", "ensure sare_lib"]
+        .iter()
+        .map(|l| words(l))
+        .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let client = sa_net::Session::join(session.address, "Early").unwrap();
+    let begun = Instant::now();
+    let wait = |until: &mut dyn FnMut() -> bool| {
+        while !until() {
+            assert!(begun.elapsed() < Duration::from_secs(30), "timed out");
+            client.update(sa_net::Pose::default());
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    // Connected, but the server's main loop has not greeted them yet.
+    wait(&mut || {
+        let report = session.update(sa_net::Pose::default());
+        report.is_some_and(|r| !r.peers.is_empty())
+    });
+    script::start(&shared, "sare_core").unwrap();
+    script::start(&shared, "sare_jobs").unwrap();
+    let mut known = BTreeMap::new();
+    let mut announced: Vec<String> = Vec::new();
+    wait(&mut || {
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        for event in client.events() {
+            if event.name == "__sare:resource" {
+                let args: Vec<String> = serde_json::from_str(&event.payload).unwrap();
+                announced.push(args[0].clone());
+            }
+        }
+        announced.len() >= 2
+    });
+    assert_eq!(announced, ["sare_lib", "sare_jobs"]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn framework_examples_use_includes_provide_function_refs_and_state_bags() {
     let root = temp_root();
     let commands = [

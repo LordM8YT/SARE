@@ -83,7 +83,8 @@ struct Guest {
     assets: bool,
     transfer: Option<(String, Arc<[u8]>, usize)>,
     scripts: VecDeque<String>,
-    budget: (Instant, u32),
+    /// Events the guest may still send now, and when that was counted.
+    allowance: (Instant, f32),
     /// (client nonce, server nonce) while the identity check is open.
     challenge: Option<(String, String)>,
     /// When `Hello` arrived, for the identity deadline.
@@ -122,7 +123,7 @@ impl Guest {
             assets: false,
             transfer: None,
             scripts: VecDeque::new(),
-            budget: (Instant::now(), 0),
+            allowance: (Instant::now(), EVENT_BURST),
             challenge: None,
             hello_at: Instant::now(),
             movement: movement::Tracker::default(),
@@ -388,6 +389,7 @@ fn receive_packets(socket: &UdpSocket, guests: &mut [Guest], mail: &Mailbox, buf
         let Some((data, newest)) = link.datagrams.open(packet) else {
             continue;
         };
+        guest.wire.traffic.0 += size as u64;
         if newest {
             // Follows a player whose router picks a new port.
             link.address = Some(from);
@@ -531,7 +533,9 @@ fn send_snapshots(
         match udp {
             // A full or failing socket is a lost packet like any other.
             Some((socket, address)) => {
-                let _ = socket.send_to(&link.datagrams.seal(id, &data), address);
+                let packet = link.datagrams.seal(id, &data);
+                guest.wire.traffic.1 += packet.len() as u64;
+                let _ = socket.send_to(&packet, address);
             }
             None => guest.wire.queue_bytes(&data)?,
         }
@@ -855,12 +859,12 @@ pub(super) fn worker(
                             _ => return false,
                         };
                         if !valid_event(&name, &payload) { return false; }
-                        if guest.budget.0.elapsed() >= Duration::from_secs(1) {
-                            guest.budget = (Instant::now(), 0);
-                        }
-                        guest.budget.1 += 1;
-                        if guest.budget.1 <= EVENT_BUDGET {
+                        if spend_event(&mut guest.allowance, Instant::now()) {
                             mail.receive(NetEvent { source: guest.peer.id, name, payload });
+                        } else {
+                            let mut discarded = mail.discarded.lock().unwrap();
+                            let entry = discarded.entry(guest.peer.id).or_default();
+                            *entry = (entry.0 + 1, name);
                         }
                     }
                     _ => return false,
@@ -989,6 +993,11 @@ pub(super) fn worker(
             });
             if linked.elapsed() >= Duration::from_secs(1) {
                 linked = Instant::now();
+                for guest in &mut guests {
+                    let (read, written) = std::mem::take(&mut guest.wire.traffic);
+                    mail.bytes.0.fetch_add(read, Ordering::Relaxed);
+                    mail.bytes.1.fetch_add(written, Ordering::Relaxed);
+                }
                 *mail.links.lock().unwrap() = guests
                     .iter()
                     .filter(|g| g.ready)
@@ -1085,4 +1094,15 @@ fn relay_traffic(
             let _ = guest.wire.queue(&message);
         }
     }
+}
+
+/// Takes one event from the allowance, which refills with [`EVENT_RATE`].
+fn spend_event(allowance: &mut (Instant, f32), now: Instant) -> bool {
+    let refill = now.duration_since(allowance.0).as_secs_f32() * EVENT_RATE;
+    *allowance = (now, (allowance.1 + refill).min(EVENT_BURST));
+    if allowance.1 < 1.0 {
+        return false;
+    }
+    allowance.1 -= 1.0;
+    true
 }

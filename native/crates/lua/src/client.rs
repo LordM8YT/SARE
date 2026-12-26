@@ -29,6 +29,8 @@ pub use entities::{EntityView, NetworkView, INTERACT};
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
 const CALL_LIMIT: Duration = Duration::from_millis(250);
+/// The largest event, as `sa_net::MAX_LARGE_PAYLOAD`.
+const MAX_EVENT: usize = 256 * 1024;
 const MAX_OUTPUTS: usize = 256;
 const MAX_RESOURCES: usize = 64;
 
@@ -913,9 +915,9 @@ fn create_state(
         deadline,
         |lua, (event, args): (String, Table)| {
             let payload = Json::Array(pack_to_json(lua, &args)?).to_string();
-            if event.is_empty() || event.len() > 64 || payload.len() > 4096 {
+            if event.is_empty() || event.len() > 64 || payload.len() > MAX_EVENT {
                 return Err(mlua::Error::runtime(format!(
-                    "TriggerServerEvent {event}: name or arguments too large (4 KiB)"
+                    "TriggerServerEvent {event}: name or arguments too large (256 KiB)"
                 )));
             }
             push(

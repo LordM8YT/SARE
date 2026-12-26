@@ -64,6 +64,26 @@ impl Acl {
             }
         }
     }
+    /// The groups given directly to `child`.
+    pub fn parents(&self, child: &str) -> impl Iterator<Item = &str> {
+        let parents = self.parents.get(child).into_iter().flatten();
+        parents.map(String::as_str)
+    }
+    /// Every `add_principal`, sorted.
+    pub fn members(&self) -> impl Iterator<Item = (&str, &str)> {
+        let mut list: Vec<(&str, &str)> = self
+            .parents
+            .iter()
+            .flat_map(|(child, parents)| parents.iter().map(move |p| (child.as_str(), p.as_str())))
+            .collect();
+        list.sort_unstable();
+        list.into_iter()
+    }
+    /// Every `add_ace`: who, what, and whether it allows.
+    pub fn rules(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        let aces = self.aces.iter();
+        aces.map(|(who, what, allow)| (who.as_str(), what.as_str(), *allow))
+    }
     pub fn describe(&self) -> Vec<String> {
         let mut lines: Vec<String> = self
             .aces

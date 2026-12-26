@@ -180,6 +180,17 @@ pub fn tick(shared: &Shared, session: &sa_net::Session) {
             peer.map_or_else(|| format!("player {player}"), |p| p.name.clone())
         };
         out(shared, format!("Player {name} ({player}) {text}."));
+        // A player who does not come back in time left for this reason.
+        match change {
+            LinkChange::Lost => {
+                let mut state = shared.borrow_mut();
+                let why = state.leaving.entry(player);
+                why.or_insert_with(|| "Lost connection".into());
+            }
+            LinkChange::Back => {
+                shared.borrow_mut().leaving.remove(&player);
+            }
+        }
         if change == LinkChange::Lost {
             // Nobody steers what they control any more.
             let mut state = shared.borrow_mut();

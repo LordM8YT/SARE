@@ -33,3 +33,28 @@ end
 GlobalState = state_bag('global')
 function Player(id) return { state = state_bag(('player:%s'):format(tonumber(id) or id)) } end
 function Entity(handle) return { state = state_bag(('entity:%s'):format(handle)) } end
+
+-- Web requests (http.rs). The callback gets status, body, headers and, when
+-- something went wrong, why. Status 0: no answer at all.
+local http_callbacks = {}
+function PerformHttpRequest(url, callback, method, data, headers, options)
+  local follow = not (type(options) == 'table' and options.followLocation == false)
+  local id = native.http(url, tostring(method or 'GET'):upper(), data or '', headers or {}, follow)
+  http_callbacks[id] = callback
+end
+function PerformHttpRequestAwait(url, method, data, headers, options)
+  local answer = promise.new()
+  PerformHttpRequest(url, function(...) answer:resolve(table.pack(...)) end, method, data, headers, options)
+  local values = Citizen.Await(answer)
+  return table.unpack(values, 1, values.n)
+end
+local any_case = { __index = function(headers, name)
+  if type(name) == 'string' and name ~= name:lower() then return rawget(headers, name:lower()) end
+end }
+function __sare_http(id, status, body, headers, err)
+  local callback = http_callbacks[id]
+  http_callbacks[id] = nil
+  if callback then
+    resume(coroutine.create(callback), status, body, setmetatable(headers, any_case), err)
+  end
+end

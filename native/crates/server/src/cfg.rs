@@ -52,6 +52,42 @@ pub fn parse_line(line: &str) -> Vec<Vec<String>> {
     commands
 }
 
+/// Whether a setting holds something that must not be shown.
+pub fn is_secret(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "password",
+        "secret",
+        "token",
+        "apikey",
+        "api_key",
+        "webhook",
+        "connection_string",
+        "licensekey",
+    ]
+    .iter()
+    .any(|word| name.contains(word))
+}
+/// The line with the values of secret settings left out, for logs.
+pub fn redact(line: &str) -> String {
+    let mut commands = parse_line(line);
+    let mut found = false;
+    for words in &mut commands {
+        if let Some(at) = words.iter().take(2).position(|w| is_secret(w)) {
+            if words.len() > at + 1 {
+                words.truncate(at + 1);
+                words.push("***".into());
+                found = true;
+            }
+        }
+    }
+    if !found {
+        return line.into();
+    }
+    let commands: Vec<String> = commands.iter().map(|words| words.join(" ")).collect();
+    commands.join("; ")
+}
+
 /// FiveM launch arguments: `+exec server.cfg +set sv_maxclients 8`.
 pub fn parse_arguments(args: &[String]) -> Vec<Vec<String>> {
     let mut commands: Vec<Vec<String>> = Vec::new();
@@ -69,6 +105,15 @@ pub fn parse_arguments(args: &[String]) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn secrets_stay_out_of_logs() {
+        assert_eq!(redact("status"), "status");
+        assert_eq!(redact("rcon_password \"a b\""), "rcon_password ***");
+        assert_eq!(
+            redact("say hi; set adminpanel_password abc"),
+            "say hi; set adminpanel_password ***"
+        );
+    }
     #[test]
     fn quotes_comments_and_separators() {
         assert_eq!(

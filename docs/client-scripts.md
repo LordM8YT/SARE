@@ -28,7 +28,7 @@ sandbox:
 - Any single call into Lua (a frame, an event, a command) is stopped after
   250 ms, so an endless loop cannot freeze the game.
 - `LoadResourceFile` reads only files in the downloaded bundles.
-- `TriggerServerEvent` payloads are limited to 4 KiB, like other events.
+- An event holds up to 256 KiB. A game may send 30 events a second for long and 150 at once; each 4 KiB of a large event counts as one. More are discarded, and the server console says so.
 - `SetEntityCoords`/`SetEntityHeading` only move the local player and entities
   the server let this player control ([below](#entities-and-control)). Teleport
   players from the server instead (server `SetEntityCoords`): a jump the

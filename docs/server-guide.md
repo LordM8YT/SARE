@@ -13,7 +13,7 @@ SARE currently has two ways to host multiplayer:
 
 The dedicated server does not need a GPU, a Steam installation or the original San Andreas game files. The players still need their own supported PC game installation and SARE client.
 
-A server has **20 player slots** by default and can raise `sv_maxclients` to **64**. Each player is sent only themselves and the 19 players nearest to them (in their routing bucket), so traffic per player stays the same on a big server. This is not a promise that every server setup can sustain 64 fully active players under all conditions. Clients older than this change can't join servers set above 20.
+A server has **20 player slots** by default and can raise `sv_maxclients` to **128**. Each player is sent only themselves and the 19 players nearest to them (in their routing bucket), so traffic per player stays the same on a big server. This is not a promise that every server setup can sustain 128 fully active players under all conditions. Clients older than this change can't join servers set above 20.
 
 ## 2. Install and start
 
@@ -90,9 +90,12 @@ Start resources in `server.cfg` with `ensure resource-name`. You can also use se
 - `restart name` — restart a resource
 - `status` — show connected players
 - `say message` — send a server message
+- `resmon` — which resources use processor time and memory
 - `quit` — shut down cleanly
 
-SARE supports a documented subset of FiveM-style server Lua APIs. Check [server hosting](server-hosting.md) and [framework compatibility](framework-compatibility.md) before porting a framework or resource. In particular, do not assume GTA V natives, OneSync, NUI, database resources or arbitrary FiveM scripts are available.
+Or use the [admin panel](server-hosting.md#admin-panel) in a browser: it does all of this, shows why a resource did not start, and gives each helper their own account.
+
+SARE supports a documented subset of FiveM-style server Lua APIs. Check [server hosting](server-hosting.md) and [framework compatibility](framework-compatibility.md) before porting a framework or resource. In particular, do not assume GTA V natives, OneSync, NUI or arbitrary FiveM scripts are available.
 
 ## 6. Add native asset resources
 
@@ -108,7 +111,7 @@ See [Creating native resources](creating-resources.md) for the asset workflow.
 
 - **Direct connection:** Share your public IP/hostname and TCP port. Direct internet hosting normally requires router port forwarding.
 - **LAN:** Players on the same local network can connect using the server's local address.
-- **Relay:** A separately hosted `sa-relay` can provide browser discovery and join codes without requiring the game host to accept inbound connections. The current relay is an experimental prototype and uses unencrypted TCP; use it only on a trusted network.
+- **Relay:** A separately hosted `sa-relay` can provide browser discovery and join codes without requiring the game host to accept inbound connections. The relay is still experimental. Game traffic is encrypted end to end, so the relay cannot read it.
 
 The relay is a separate process. It is not the dedicated game server and does not host the game simulation.
 
@@ -118,7 +121,7 @@ The relay is a separate process. It is not the dedicated game server and does no
 - Use ACL permissions for admin commands. Do not share your rcon password.
 - Back up `server-data/`, especially `server.key` and resource data. The server key is used for stable signed player identity on that server.
 - The current multiplayer simulation is still limited: movement is client-simulated, and features such as synchronized NPCs, weapons, shared vehicle collision and a full authoritative world simulation are not implemented.
-- The prototype network transport is not encrypted and does not provide complete anti-cheat protection. Do not treat an experimental public server as production-secure.
+- Connections are encrypted and movement is checked, but this is not complete anti-cheat protection.
 
 ## Further reading
 
