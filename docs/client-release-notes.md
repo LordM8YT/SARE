@@ -1,7 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Version 0.62.1:
-- Linux: the game and the server start again on Ubuntu 24.04 and other systems from 2022 or later. Recent builds only ran on the very newest ones.
+- Linux: the game and the server start again on Ubuntu 24.04. Recent builds only ran on the very newest ones.
 - Server owners: one script sets up a public server on a rented Ubuntu 24.04 machine, with the Port Meridian world, a firewall and nightly backups. See docs/vps.md. Not tried yet on a real rented server.
 
 Version 0.62.0 — Multiplayer 2.0:
