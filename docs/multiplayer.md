@@ -8,7 +8,7 @@ There are two connection modes: **direct IP** and **player hosting via relay**.
 The direct host normally listens on `0.0.0.0:7777`. Guests enter the host's actual IP,
 for example `192.168.1.10:7777`; do not join `0.0.0.0`. On the same computer,
 use `127.0.0.1:7777`. For an internet connection the host needs an accessible
-public address, a firewall rule allowing the application, and TCP port 7777
+public address, a firewall rule allowing the application, and TCP and UDP port 7777
 forwarded to their computer. CGNAT can prevent direct hosting; a shared VPN
 network is another option. There is no automatic NAT traversal, lobby service,
 UPnP or automatic matchmaking in direct mode.
@@ -179,9 +179,11 @@ running game; see [dedicated server setup](server-hosting.md).
 An optional independent `sa-relay` process supplies discovery and outbound
 tunnels. It is separate from the dedicated game server.
 
-The first transport uses TCP with `TCP_NODELAY` and 20 Hz pose/snapshot updates.
-Packet loss can delay subsequent TCP snapshots; UDP sequencing/interpolation
-and NAT traversal are future work. Socket reads/writes and connection attempts
+Joining, events and downloads use TCP; movement uses UDP on the same port and
+falls back to TCP where UDP does not get through. Only what is near a player
+and has changed is sent, 20 times a second, and a broken connection is picked
+up again. [Multiplayer 2.0](multiplayer-2.md) describes the design and the
+measurements. NAT traversal is future work. Socket reads/writes and connection attempts
 run on a background thread. Render-thread communication uses bounded,
 latest-only mailboxes. Length-prefixed messages support partial TCP reads and
 writes; frame sizes, pending connections, output buffers and work per peer are

@@ -1,8 +1,9 @@
 //! Replication, control, interactions and lost connections with real
 //! sessions over loopback, through the whole server.
+use super::sarebox_tests::{Player, Sarebox};
 use super::tests::{temp_root, words};
 use super::*;
-use sa_net::entities::{NetEntity, ENTITIES_EVENT};
+use sa_net::entities::{ModelRef, NetEntity, ENTITIES_EVENT};
 use sa_net::{EntityMove, NetEvent, Pose, Report};
 
 struct Game {
@@ -373,4 +374,69 @@ fn enforced_movement_puts_cheaters_back_and_script_teleports_through() {
     stage.lua::<()>(&format!("SetEntityCoords({id}, 3000.0, 0.0, 0.0)"));
     a.walk([3000.0, 0.0, 0.0]);
     stage.until(&mut [&mut a], "teleport", |_, s| s.placed(id, 3000.0));
+}
+
+/// The example resource, with its own client script on two players' machines.
+#[test]
+fn the_example_resource_moves_opens_and_hands_over() {
+    let resources = ["ensure chat", "ensure sare_networking"];
+    let mut server = Sarebox::boot_with("freeroam", &resources, &[], |_| {});
+    let (mut a, mut b) = (server.connect(), server.connect());
+    a.place([100.0, 50.0, 5.0], false);
+    b.place([97.0, 50.0, 5.0], false);
+    server.until(&mut [&mut a, &mut b], "both joined", |s, p| {
+        p.iter().all(|p| s.id(p) != 0)
+    });
+    server.settle(&mut a);
+    server.settle(&mut b);
+    let (ida, idb) = (server.id(&a), server.id(&b));
+    a.command("/netdemo");
+    server.until(&mut [&mut a, &mut b], "the demo", |_, p| {
+        p.iter().all(|p| p.entities.len() == 3)
+    });
+    let find = |p: &Player, name: &str| {
+        // A name with a space travels as its hash.
+        let hash = ModelRef::Hash(sa_lua::cfxlua::joaat(name).into());
+        let is = |e: &&NetEntity| [&ModelRef::Name(name.into()), &hash].contains(&&e.state.model);
+        p.entities.iter().find(is).unwrap().clone()
+    };
+    let position = |p: &Player, name: &str| find(p, name).state.position;
+    // The platform turns round at its end.
+    server.until(&mut [&mut a, &mut b], "the platform", |_, p| {
+        find(p[1], "Lift").velocity[0] < 0.0
+    });
+    assert!(position(&b, "Lift")[0] > 111.0);
+    // The chest opens for one who stands at it.
+    let chest = find(&a, "Signal crate").state.handle;
+    let use_it = |p: &Player| {
+        let payload = format!("[{chest}]");
+        let name = networking::INTERACT;
+        p.client.trigger(None, name, &payload).unwrap();
+    };
+    use_it(&b);
+    use_it(&a);
+    let told = |p: &Player, text: &str| p.chat.iter().any(|c| c.contains(text));
+    server.until(&mut [&mut a, &mut b], "the chest", |_, p| {
+        told(p[0], "opened 1 times") && p[1].host.ui().notifications.len() == 1
+    });
+    assert!(!told(&b, "You opened"));
+    // B carries the crate; A cannot take it until B puts it down.
+    b.command("/carry");
+    server.until(&mut [&mut a, &mut b], "carrying", |_, p| {
+        p[1].text().contains("Put down") && find(p[0], "Crate").owner == idb
+    });
+    b.place([95.0, 50.0, 5.0], false);
+    server.until(&mut [&mut a, &mut b], "carried", |_, p| {
+        (position(p[0], "Crate")[0] - 95.0).abs() < 0.1
+    });
+    a.place([96.0, 50.0, 5.0], false);
+    server.settle(&mut a);
+    a.command("/carry");
+    server.idle(&mut [&mut a, &mut b], 50);
+    assert_eq!(find(&a, "Crate").owner, idb);
+    b.command("/carry");
+    a.command("/carry");
+    server.until(&mut [&mut a, &mut b], "handed over", |_, p| {
+        find(p[1], "Crate").owner == ida && p[1].text().is_empty()
+    });
 }

@@ -284,7 +284,7 @@ impl Menu {
                 note(
                     ui,
                     "Friends on your network join your PC's IP address. Over the internet, \
-                     forward TCP port 7777 or make a playit.gg TCP tunnel to it, and share \
+                     forward TCP and UDP port 7777 or make a playit.gg TCP tunnel to it, and share \
                      the address it shows.",
                     scale,
                 );

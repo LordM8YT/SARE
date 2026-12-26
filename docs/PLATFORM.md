@@ -140,7 +140,7 @@ the next one.
    on the server, with an event hook so resources can reject movement.
 2. **Transport:** encrypted connections and a UDP gameplay channel with
    interest management by distance and bucket, so servers can grow beyond 20
-   players.
+   players. *Done:* see [Multiplayer 2.0](multiplayer-2.md).
 3. **Public discovery:** a documented, self-hostable directory service, so the
    server browser works without a shared trusted LAN relay; NAT traversal with
    relay fallback.

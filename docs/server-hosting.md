@@ -59,10 +59,11 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 
 | Line | Meaning |
 | --- | --- |
-| `endpoint_add_tcp "0.0.0.0:7777"` | Game endpoint. rcon answers over UDP on the same port. |
+| `endpoint_add_tcp "0.0.0.0:7777"` | Game endpoint, TCP and UDP. UDP carries movement; without it the game uses TCP for everything. rcon answers over UDP on the same port. |
 | `sv_hostname "Name"` | Server name (1–24 characters) in the browser. |
-| `sv_maxclients 20` | Player slots, 1–64 (default 20). Can be changed live. Relayed games stay at 20. |
-| `set sv_movementChecks warn` | Catch speed and teleport hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 speed strikes in 2 minutes, `off`. Server `SetEntityCoords` teleports are allowed. |
+| `sv_maxclients 20` | Player slots, 1–128 (default 20; games older than 0.62 do not list servers above 64). Can be changed live. Relayed games stay at 20. |
+| `set sv_movementChecks warn` | Catch speed and teleport hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 speed strikes in 2 minutes, `enforce` puts the player back where the movement was last possible, `off`. Server `SetEntityCoords` teleports are allowed. |
+| `set sv_reconnectGrace 30` | Seconds a player whose connection broke keeps their ID, place and missed events, 0–300 (default 30, 0 = dropped at once). |
 | `sets sv_projectDesc "..."`, `sets tags "rp, english"`, `sets locale en`, `set sv_rules "No RDM\|Be nice"`, `set sv_discord https://discord.gg/...` | The server's card in the server list: description (200 characters), up to 8 tags, language, up to 10 rules split by `\|`, and a Discord invite (only discord.gg/discord.com invites are shown). Players can search by tag. |
 | `set sv_respawnTime 5` | Seconds a dead player waits before the server revives them at their spawn (default 5). `0`: scripts decide with `RespawnPlayer(src)` (hospitals, last stand). |
 | `set sv_entityLockdown strict` | Clients stop sharing their traffic cars; only server entities are networked. Default `inactive`. |
@@ -78,8 +79,8 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `sv_master1 ""` | With a relay: hide from the browser, join code only. |
 
 `endpoint_add_udp`, `load_server_icon`, `sv_licenseKey`-style convars are accepted
-so FiveM cfg files keep working; SARE gameplay itself is TCP. Allow TCP (and UDP
-for rcon) on the port for internet hosting.
+so FiveM cfg files keep working. Allow TCP and UDP on the port for internet
+hosting; players behind a relay or a TCP-only tunnel use TCP for everything.
 
 ## Console
 
@@ -203,7 +204,9 @@ original model IDs (`411`). `CreateVehicleServerSetter`, `CreatePed`,
 `GetEntityCoords`, `GetEntityHeading`, `SetEntityCoords`, `SetEntityHeading`,
 `GetEntityModel`, `GetEntityType`, `GetAllVehicles`, `GetAllPeds`,
 `GetAllObjects` and the network ID natives are supported. Entities start in
-bucket 0; players only receive the entities of their own bucket. An entity
+bucket 0; players only receive the entities of their own bucket that are
+within 500 m (`SetEntityDistanceCullingRadius` changes the distance, for
+example for a landmark). An entity
 belongs to the resource that created it and is deleted when that resource
 stops. At most 2048 entities exist at a time; creation then returns 0.
 Players see server vehicles and peds whose models their game has (others are
@@ -223,6 +226,46 @@ the driver leaves or disconnects. Natives: `GetVehiclePedIsIn(ped)`,
 `GetVehicleCustomPrimaryColour` / `ClearVehicleCustomPrimaryColour` (the
 paint of content-pack cars). Deleting a driven car takes the driver out
 first.
+
+### Moving, controlling and using entities
+
+The example `[examples]/sare_networking` (`/netdemo`) shows all of this.
+
+**Movement.** `SetEntityVelocity(entity, x, y, z)` makes a server entity move
+at that speed (m/s) until told otherwise. Only the change is sent; every game
+moves the entity smoothly in between, and players standing on a moving object
+are carried along.
+
+**Control.** The server owns every entity and can let one player move it:
+
+| Native | Meaning |
+| --- | --- |
+| `SetEntityControllable(entity, true)` | Players within 50 m may ask with `NetworkRequestControlOfEntity` ([client scripts](client-scripts.md#entities-and-control)). |
+| `NetworkSetEntityOwner(entity, player)` | Give control to a player yourself; `0` takes it back. |
+| `NetworkGetEntityOwner(entity)` | The player who controls it, `0` for the server. |
+
+The first to ask gets it. The server limits the speed to 60 m/s, takes control
+back when the player leaves, changes instance, loses the connection or is more
+than 150 m away, and lets one player control 24 entities at most. A server
+`SetEntityCoords` always wins over the player's.
+
+**Interactions.** `SetEntityInteraction(entity, { label = 'Open', distance =
+2.5, cooldown = 1000 })` shows "E: Open" to players near the entity (`nil`
+turns it off). When someone presses E, the server first checks that the entity
+exists in their instance, that they are close enough, alive and on foot, and
+that nobody used it within `cooldown` milliseconds. Only then
+`sare:entityInteract` runs, so two players can never both open the same chest.
+Distance is 0.5–50 m.
+
+| Server event | When |
+| --- | --- |
+| `sare:entityInteract` (`entity`; `source`) | A player used the entity. |
+| `sare:entityControlRequested` (`entity`; `source`) | A player asks for control; `CancelEvent()` refuses. |
+| `sare:entityOwnerChanged` (`entity`, `new`, `old`) | Control changed hands, `0` = server. |
+| `sare:playerInterrupted` / `sare:playerResumed` (`source`) | A player's connection broke / came back within `sv_reconnectGrace`. `playerDropped` runs only if they do not come back. |
+
+`GetPlayerPing(player)` is the measured round trip, and
+`GetPlayerConnection(player)` returns `{ ping, loss, udp, connected }`.
 
 In content packs with [characters](content-packs.md#characters),
 `SetPlayerAppearance(source, look)` sets a player's look for everyone and
@@ -332,7 +375,7 @@ server from a generated `server-data` plus two Vulkan game instances.
 
 ## Hosting through playit.gg
 
-SARE gameplay is plain TCP, so a playit.gg tunnel works without port
+SARE falls back to plain TCP, so a playit.gg tunnel works without port
 forwarding:
 
 1. Start the server (or F5 → Host in the game) on port 7777.
@@ -342,6 +385,7 @@ forwarding:
    `connect name.gl.joinmc.link:12345`. Host names are resolved, so the
    playit address works as is.
 
+Movement then goes over TCP too, which works but suffers more from packet loss.
 rcon uses UDP; add a UDP tunnel on the same local port only if you need it.
 
 ## Admin panel

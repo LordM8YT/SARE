@@ -58,8 +58,15 @@ fn create_entity(
     position: [f32; 3],
     heading: f32,
 ) -> mlua::Result<u32> {
-    let model =
+    let mut model =
         model_ref(model).ok_or_else(|| mlua::Error::runtime("model must be a name or a hash"))?;
+    // Things in a world may be called anything ("Signal crate"); such names
+    // travel as their hash, which games look up the same way.
+    if let (EntityKind::Object, ModelRef::Name(name)) = (kind, &model) {
+        if name.contains(' ') || !name.is_ascii() {
+            model = ModelRef::Hash(sa_lua::cfxlua::joaat(name).into());
+        }
+    }
     let created = shared
         .borrow_mut()
         .entities

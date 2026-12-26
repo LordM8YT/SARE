@@ -49,6 +49,22 @@ impl Player {
     }
 }
 
+fn entity_view(e: &sa_net::entities::NetEntity) -> sa_lua::client::EntityView {
+    sa_lua::client::EntityView {
+        handle: e.state.handle,
+        kind: e.state.kind.type_id(),
+        model: match &e.state.model {
+            sa_net::entities::ModelRef::Hash(hash) => *hash,
+            sa_net::entities::ModelRef::Name(name) => sa_lua::cfxlua::joaat(name).into(),
+        },
+        position: e.state.position,
+        heading: e.state.heading,
+        velocity: e.velocity,
+        owner: e.owner,
+        epoch: e.epoch,
+    }
+}
+
 pub struct Sarebox {
     pub root: PathBuf,
     pub shared: Shared,
@@ -170,8 +186,18 @@ impl Sarebox {
             player.host.tick(View {
                 local_id,
                 players: views.clone(),
+                entities: player.entities.iter().map(entity_view).collect(),
                 ..View::default()
             });
+            let moves = player.host.controlled();
+            let moves = moves.iter().map(|e| sa_net::EntityMove {
+                handle: e.handle,
+                epoch: e.epoch,
+                position: e.position,
+                heading: e.heading,
+                velocity: e.velocity,
+            });
+            player.client.set_entity_moves(&moves.collect::<Vec<_>>());
             for output in player.host.take_outputs() {
                 match output {
                     Output::ServerEvent { name, payload } => {
@@ -221,7 +247,15 @@ impl Sarebox {
         }
     }
     pub fn join(&mut self) -> Player {
-        let mut player = Player {
+        let mut player = self.connect();
+        self.until(&mut [&mut player], "the character to load", |_, p| {
+            p[0].host.ui().text.is_some()
+        });
+        player
+    }
+    /// A player on any server, without waiting for a character.
+    pub fn connect(&self) -> Player {
+        Player {
             client: sa_net::Session::join(self.session.address, "Tester").unwrap(),
             host: Host::new(),
             pose: sa_net::Pose::default(),
@@ -229,11 +263,7 @@ impl Sarebox {
             chat: Vec::new(),
             events: Vec::new(),
             entities: Vec::new(),
-        };
-        self.until(&mut [&mut player], "the character to load", |_, p| {
-            p[0].host.ui().text.is_some()
-        });
-        player
+        }
     }
     pub fn leave(&mut self, player: Player) {
         let id = self.id(&player);

@@ -40,7 +40,7 @@ use std::{
 };
 
 /// Most players one server admits (`sv_maxclients` upper bound).
-pub const MAX_PLAYERS: usize = 64;
+pub const MAX_PLAYERS: usize = 128;
 /// Player slots when a server does not set `sv_maxclients`.
 pub const DEFAULT_MAX_CLIENTS: usize = 20;
 /// Most players in one snapshot: the player plus the nearest others in the

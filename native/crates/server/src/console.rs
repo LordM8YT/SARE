@@ -10,7 +10,7 @@ pub const HELP: &str = "\
 exec <file>                 run a cfg file
 set|sets|setr <name> <val>  set a convar (sets = shown as server info)
 sv_hostname <name>          server name (1-24 characters)
-sv_maxclients <1-64>        player slots
+sv_maxclients <1-128>       player slots
 endpoint_add_tcp <ip:port>  game endpoint (also rcon over UDP)
 ensure|start|stop|restart <resource>
 refresh                     rescan resources/

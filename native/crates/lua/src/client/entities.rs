@@ -152,6 +152,10 @@ pub(super) fn natives(lua: &Lua, shared: &SharedRef) -> mlua::Result<()> {
         player(shared, id).is_some_and(|p| p.id == shared.borrow().view.local_id)
     };
 
+    // As the hash literal `name` gives, to compare with GetEntityModel.
+    native!("GetHashKey", |_shared, name: String| {
+        i64::from(crate::cfxlua::joaat(&name))
+    });
     native!("DoesEntityExist", |shared, id: Value| {
         player(&shared, &id).is_some() || read(&shared, &id, |_| ()).is_some()
     });
@@ -264,7 +268,9 @@ pub(super) fn natives(lua: &Lua, shared: &SharedRef) -> mlua::Result<()> {
             if let Some(handle) = read(&shared, &id, |e| e.handle) {
                 let mut state = shared.borrow_mut();
                 let now = state.now_ms;
-                if state.entities.asked.insert(handle, now).is_none() {
+                // Not renewed by asking on: `follow_entities` lets it ask again.
+                if !state.entities.asked.contains_key(&handle) {
+                    state.entities.asked.insert(handle, now);
                     drop(state);
                     ask(&shared, REQUEST, handle);
                 }

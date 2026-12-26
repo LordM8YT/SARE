@@ -84,14 +84,28 @@ are only corrected when the server disagrees.
 its connection comes back with a proof made from a secret of the old one, and
 gets its ID, state and missed events back.
 
-## Phases
+**Limits kept on purpose.** The server does not run the game's physics: it
+checks movement against what is possible instead of simulating it again. A
+player's own movement is therefore predicted locally and corrected, not
+replayed from inputs.
 
-1. **Connection:** loss-free events, slow links no longer kicked, reconnect,
-   UDP next to TCP.
-2. **Replication core:** fields, confirmation, grid, budget; players first.
-3. **Entities:** server vehicles, peds and objects through replication, with
-   velocity, ownership and migration.
-4. **Authority:** enforced movement, corrections, checked interactions.
-5. **Client feel:** snapshot interpolation, extrapolation, reconciliation.
-6. **Developer API** and an example resource.
-7. **Proof:** multi-client tests under latency and loss, soak test, benchmark.
+## Where things are
+
+| Part | Code |
+| --- | --- |
+| Fields, confirmation, grid, budget | `sa-net` `replication/` |
+| Numbered events, resume | `sa-net` `delivery.rs` |
+| UDP packets, sealing, fallback | `sa-net` `packets.rs`, `host.rs`, `client.rs` |
+| Smooth playback of late and lost updates | `sa-net` `smooth.rs` |
+| Entity registry, ownership, limits | `sa-server` `entities.rs` |
+| Requests, interactions, natives, events | `sa-server` `networking.rs` |
+| Client natives and prediction of controlled entities | `sa-lua` `client/entities.rs` |
+| Drawing, carrying players, corrections | `sa-runtime` `multiplayer.rs`, `server_entities.rs`, `play_logic.rs` |
+
+The API for resources is in [server-hosting.md](server-hosting.md#moving-controlling-and-using-entities)
+and [client-scripts.md](client-scripts.md#entities-and-control); the example
+is `[examples]/sare_networking`.
+
+## Measured
+
+@@RESULTS@@

@@ -180,7 +180,7 @@ files.
 
    Stop it (type `quit`) and edit `server-data/server.cfg`: name, slots,
    `rcon_password`, your admin `add_principal` line.
-3. **Open the port.** SARE gameplay uses TCP 7777; rcon uses UDP 7777.
+3. **Open the port.** SARE uses TCP and UDP 7777 (movement goes over UDP, or over TCP when UDP is closed); rcon also uses UDP 7777.
 
    ```bash
    sudo ufw allow 7777/tcp
