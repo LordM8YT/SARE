@@ -18,8 +18,6 @@ pub struct Focus {
     pub own_skip: u16,
     pub bucket: u32,
     pub position: [f32; 3],
-    /// Round trip, for deciding when an unconfirmed packet is lost.
-    pub round_trip_ms: u32,
 }
 struct Known {
     /// Everything up to this change is confirmed; 0 = nothing yet.
@@ -33,14 +31,41 @@ struct Known {
 }
 struct Sent {
     seq: u32,
+    at_ms: u32,
     states: Vec<(u32, u64)>,
     removals: Vec<u32>,
 }
-#[derive(Default)]
+/// Bytes per tick a player gets: the start, and how far loss can push it
+/// down or a good connection up.
+const BUDGET: usize = 6_000;
+const MIN_BUDGET: usize = 1_500;
+const MAX_BUDGET: usize = 24_000;
+/// More lost packets than this mean the connection is full, not just bad.
+const HEAVY_LOSS: f32 = 0.15;
+
 pub struct Viewer {
     known: HashMap<u32, Known>,
     history: VecDeque<Sent>,
     seq: u32,
+    round_trip_ms: f32,
+    budget: usize,
+    arrived: u32,
+    lost: u32,
+    judged_ms: u32,
+}
+impl Default for Viewer {
+    fn default() -> Self {
+        Self {
+            known: HashMap::new(),
+            history: VecDeque::new(),
+            seq: 0,
+            round_trip_ms: 100.0,
+            budget: BUDGET,
+            arrived: 0,
+            lost: 0,
+            judged_ms: 0,
+        }
+    }
 }
 
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -68,12 +93,32 @@ impl Viewer {
     pub(super) fn known_is_forgotten(&self) -> bool {
         self.known.is_empty()
     }
+    /// Bytes per tick this connection takes at the moment.
+    pub fn budget(&self) -> usize {
+        self.budget
+    }
+    #[cfg(test)]
+    pub(super) fn set_budget(&mut self, bytes: usize) {
+        self.budget = bytes;
+    }
+    /// How long to wait for a confirmation before sending again.
+    fn patience(&self) -> u32 {
+        (self.round_trip_ms * 1.5 + 100.0).min(1000.0) as u32
+    }
     /// Take in which packets arrived.
-    pub fn confirm(&mut self, ack: &Ack) {
+    pub fn confirm(&mut self, ack: &Ack, now_ms: u32) {
+        let patience = self.patience();
         let known = &mut self.known;
         self.history.retain(|sent| {
+            let age = now_ms.wrapping_sub(sent.at_ms);
             if !ack.contains(sent.seq) {
-                return true;
+                let overdue = super::later(ack.latest, sent.seq) && age > patience;
+                self.lost += u32::from(overdue);
+                return !overdue;
+            }
+            self.arrived += 1;
+            if sent.seq == ack.latest {
+                self.round_trip_ms += (age as f32 - self.round_trip_ms) * 0.1;
             }
             for (id, version) in &sent.states {
                 if let Some(k) = known
@@ -93,9 +138,18 @@ impl Viewer {
             }
             false
         });
+        if now_ms.wrapping_sub(self.judged_ms) >= 1000 && self.arrived + self.lost >= 10 {
+            let loss = self.lost as f32 / (self.arrived + self.lost) as f32;
+            self.budget = if loss > HEAVY_LOSS {
+                (self.budget * 3 / 4).max(MIN_BUDGET)
+            } else {
+                (self.budget + self.budget / 8).min(MAX_BUDGET)
+            };
+            (self.arrived, self.lost, self.judged_ms) = (0, 0, now_ms);
+        }
     }
-    /// The packets for this tick, most important entities first, at most
-    /// `budget` bytes in all. Always at least one, so the game hears the
+    /// The packets for this tick, most important entities first, within
+    /// the connection's budget. Always at least one, so the game hears the
     /// server's clock and which input arrived.
     pub fn build(
         &mut self,
@@ -103,7 +157,6 @@ impl Viewer {
         focus: &Focus,
         now_ms: u32,
         input_ack: u32,
-        budget: usize,
     ) -> Vec<Vec<u8>> {
         let first = self.seq.wrapping_add(1).max(1);
         let fresh = |since| Known {
@@ -113,6 +166,7 @@ impl Viewer {
             since,
             leaving: false,
         };
+        let resend = self.patience();
         // Who is in scope now?
         let known = &mut self.known;
         let mut enter = |id: u32| {
@@ -133,7 +187,6 @@ impl Viewer {
             enter(*id);
         }
         // Who left, and what changed for the rest?
-        let resend = (focus.round_trip_ms + focus.round_trip_ms / 2 + 100).min(1000);
         let mut removals = Vec::new();
         let mut due = Vec::new();
         for (id, k) in known.iter_mut() {
@@ -239,13 +292,14 @@ impl Viewer {
             packets.push(packet);
             self.history.push_back(Sent {
                 seq: self.seq,
+                at_ms: now_ms,
                 states,
                 removals: gone,
             });
             if self.history.len() > HISTORY {
                 self.history.pop_front();
             }
-            if due.peek().is_none() || spent + MAX_PACKET / 2 > budget {
+            if due.peek().is_none() || spent + MAX_PACKET / 2 > self.budget {
                 return packets;
             }
         }

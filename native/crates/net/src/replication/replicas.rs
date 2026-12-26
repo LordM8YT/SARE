@@ -28,6 +28,8 @@ pub struct Replicas {
     entities: HashMap<u32, Replica>,
     buried: VecDeque<(u32, u32)>,
     pub ack: Ack,
+    /// Raised when anything but a player changes.
+    pub revision: u64,
 }
 impl Replicas {
     pub fn get(&self, id: u32) -> Option<&Replica> {
@@ -49,6 +51,7 @@ impl Replicas {
     }
     pub fn drop_stale(&mut self) {
         self.entities.retain(|_, r| !r.stale);
+        self.revision += 1;
     }
     /// Take in one packet. `Ok(None)`: seen before. `Err`: malformed; the
     /// packet changed nothing and is not confirmed.
@@ -112,6 +115,7 @@ impl Replicas {
                 .is_none_or(|e| !later(e.seq, header.seq))
             {
                 self.entities.remove(&id);
+                self.revision += 1;
                 self.buried.push_back((id, header.seq));
                 if self.buried.len() > TOMBSTONES {
                     self.buried.pop_front();
@@ -143,6 +147,7 @@ impl Replicas {
                 for (index, data) in fields {
                     replica.fields[index] = data.to_vec();
                 }
+                self.revision += u64::from(kind != Kind::Player);
                 self.entities.insert(id, replica);
             } else if let Some(replica) = self.entities.get_mut(&id) {
                 if !later(header.seq, replica.seq) {
@@ -152,6 +157,7 @@ impl Replicas {
                     replica.fields[index].clear();
                     replica.fields[index].extend(data);
                 }
+                self.revision += u64::from(replica.kind != Kind::Player);
                 replica.time = header.server_ms;
                 replica.seq = header.seq;
             }

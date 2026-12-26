@@ -2,7 +2,7 @@
 use super::bytes::{self, Reader};
 use super::{Fields, FIELDS};
 use crate::entities::{EntityKind, EntityState, ModelRef, NetEntity};
-use crate::{PassengerSeat, Pose, RideReply, RideRequest, RideResult, VehiclePose};
+use crate::{Correction, PassengerSeat, Pose, RideReply, RideRequest, RideResult, VehiclePose};
 
 const POSITION: usize = 0;
 const ROTATION: usize = 1;
@@ -15,6 +15,8 @@ const STATUS: usize = 6;
 const NAME: usize = 7;
 /// Only from games to the server.
 const REQUEST: usize = 8;
+/// Only for the player's own game.
+const CORRECTION: usize = 9;
 // Server entities.
 const VELOCITY: usize = 2;
 const MODEL: usize = 3;
@@ -80,9 +82,7 @@ pub fn pose_fields(name: &str, pose: &Pose) -> Fields {
         } else {
             out.push(2);
             out.push(car.interior);
-            car.position
-                .into_iter()
-                .for_each(|v| bytes::metres(out, v));
+            car.position.into_iter().for_each(|v| bytes::metres(out, v));
             bytes::speed(out, car.speed);
             rotation(out, car.yaw, car.pitch, car.roll);
         }
@@ -114,6 +114,21 @@ pub fn pose_fields(name: &str, pose: &Pose) -> Fields {
         }
     }
     fields
+}
+/// Tell this player's game to go back to where the server has them.
+pub fn set_correction(fields: &mut Fields, correction: Correction) {
+    bytes::varint(&mut fields[CORRECTION], correction.number.into());
+    correction
+        .position
+        .into_iter()
+        .for_each(|v| bytes::metres(&mut fields[CORRECTION], v));
+}
+pub fn read_correction(fields: &Fields) -> Option<Correction> {
+    let mut r = Reader(&fields[CORRECTION]);
+    Some(Correction {
+        number: r.int()?,
+        position: read_position(&mut r)?,
+    })
 }
 /// A player's name and pose, or `None` when anything is malformed.
 pub fn read_pose(fields: &Fields) -> Option<(String, Pose)> {

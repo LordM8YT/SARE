@@ -5,6 +5,8 @@
 //! a bandwidth cap and packet loss. SARE plays over TCP, which never loses
 //! bytes; a lost packet shows up as the sender waiting to resend it. So loss
 //! here holds the stream back for a resend timeout instead of dropping data.
+//! The game's UDP packets pass on the same port, and there a lost packet is
+//! really gone and jitter really reorders.
 //! Losses come in bursts (Gilbert–Elliott model), like on real Wi-Fi.
 //!
 //! The design follows lightyear's link conditioner
@@ -12,7 +14,7 @@
 //! SARE's TCP streams without Bevy.
 use std::{
     io::{self, Read, Write},
-    net::{Shutdown, SocketAddr, TcpListener, TcpStream},
+    net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc, Mutex,
@@ -137,6 +139,9 @@ pub struct Traffic {
 
 struct Shared {
     link: Mutex<Link>,
+    /// Nothing gets through, and new connections are left hanging.
+    down: AtomicBool,
+    udp_blocked: AtomicBool,
     stop: AtomicBool,
     connections: Mutex<Vec<(Arc<Traffic>, TcpStream, TcpStream)>>,
 }
@@ -159,9 +164,18 @@ impl Conditioner {
         let probe = probes.local_addr()?;
         let shared = Arc::new(Shared {
             link: Mutex::new(link.clamped()),
+            down: AtomicBool::new(false),
+            udp_blocked: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             connections: Mutex::new(Vec::new()),
         });
+        // Without UDP on this port the game plays over TCP only.
+        if let Ok(socket) = UdpSocket::bind(address) {
+            let shared = shared.clone();
+            thread::Builder::new()
+                .name("sare-conditioner-udp".into())
+                .spawn(move || packets(socket, server, shared))?;
+        }
         let worker = shared.clone();
         thread::Builder::new()
             .name("sare-conditioner".into())
@@ -182,6 +196,21 @@ impl Conditioner {
     /// Change the connection; open connections follow at once.
     pub fn set_link(&self, link: Link) {
         *self.shared.link.lock().unwrap() = link.clamped();
+    }
+    /// Pull the plug (`true`) or put it back. Pulling breaks every open
+    /// connection without a goodbye.
+    pub fn set_down(&self, down: bool) {
+        self.shared.down.store(down, Ordering::Relaxed);
+        if down {
+            for (_, a, b) in self.shared.connections.lock().unwrap().iter() {
+                let _ = a.shutdown(Shutdown::Both);
+                let _ = b.shutdown(Shutdown::Both);
+            }
+        }
+    }
+    /// Drop every UDP packet, as some firewalls do.
+    pub fn block_udp(&self, block: bool) {
+        self.shared.udp_blocked.store(block, Ordering::Relaxed);
     }
     /// Players' connections so far, in order, with their counters.
     pub fn traffic(&self) -> Vec<Arc<Traffic>> {
@@ -222,6 +251,9 @@ fn accept(listeners: [TcpListener; 2], server: SocketAddr, shared: Arc<Shared>) 
                 continue;
             };
             idle = false;
+            if shared.down.load(Ordering::Relaxed) {
+                continue;
+            }
             let probe = index == 1;
             let shared = shared.clone();
             let _ = thread::Builder::new()
@@ -284,6 +316,86 @@ fn connect(
         pipe(direction, from, to, shared, traffic)?;
     }
     Ok(())
+}
+
+/// Pass UDP packets on, late, reordered or not at all. Every player gets a
+/// socket of their own towards the server, as behind a router.
+fn packets(socket: UdpSocket, server: SocketAddr, shared: Arc<Shared>) {
+    struct Player {
+        address: SocketAddr,
+        upstream: UdpSocket,
+        shapers: [Shaper; 2],
+    }
+    let mut players: Vec<Player> = Vec::new();
+    // Packets under way: when to pass them on, player, direction, contents.
+    let mut waiting: Vec<(Instant, usize, usize, Vec<u8>)> = Vec::new();
+    let mut buffer = [0_u8; 2048];
+    if socket.set_nonblocking(true).is_err() {
+        return;
+    }
+    while !shared.stop.load(Ordering::Relaxed) {
+        let link = *shared.link.lock().unwrap();
+        let closed =
+            shared.down.load(Ordering::Relaxed) || shared.udp_blocked.load(Ordering::Relaxed);
+        let mut take = |players: &mut Vec<Player>, index: usize, way: usize, data: &[u8]| {
+            if let Some(at) = players[index].shapers[way].packet(Instant::now(), data.len(), link) {
+                if !closed && waiting.len() < QUEUE {
+                    waiting.push((at, index, way, data.to_vec()));
+                }
+            }
+        };
+        for _ in 0..1024 {
+            let (size, from) = match socket.recv_from(&mut buffer) {
+                Ok(received) => received,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => continue,
+            };
+            let index = players.iter().position(|p| p.address == from);
+            let index = match index {
+                Some(index) => index,
+                None => {
+                    let any = if server.is_ipv4() {
+                        "0.0.0.0:0"
+                    } else {
+                        "[::]:0"
+                    };
+                    let Ok(upstream) = UdpSocket::bind(any) else {
+                        continue;
+                    };
+                    if upstream.connect(server).is_err() || upstream.set_nonblocking(true).is_err()
+                    {
+                        continue;
+                    }
+                    players.push(Player {
+                        address: from,
+                        upstream,
+                        shapers: [Shaper::new(seed()), Shaper::new(seed())],
+                    });
+                    players.len() - 1
+                }
+            };
+            take(&mut players, index, 0, &buffer[..size]);
+        }
+        for index in 0..players.len() {
+            for _ in 0..256 {
+                let size = match players[index].upstream.recv(&mut buffer) {
+                    Ok(size) => size,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(_) => continue,
+                };
+                take(&mut players, index, 1, &buffer[..size]);
+            }
+        }
+        let now = Instant::now();
+        for (_, index, way, data) in waiting.extract_if(.., |(at, ..)| *at <= now) {
+            let player = &players[index];
+            let _ = match way {
+                0 => player.upstream.send(&data),
+                _ => socket.send_to(&data, player.address),
+            };
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -393,6 +505,26 @@ impl Shaper {
             self.next() < enter
         };
         self.bad
+    }
+    /// When a UDP packet arrives; `None`: never.
+    fn packet(&mut self, now: Instant, bytes: usize, link: Link) -> Option<Instant> {
+        let one_way = Duration::from_millis(u64::from(link.ping_ms) / 2);
+        let jitter = Duration::from_secs_f32(self.next() * link.jitter_ms as f32 / 1000.0);
+        if self.lose(link.loss) {
+            return None;
+        }
+        let mut release = now + one_way + jitter;
+        if link.bandwidth > 0 {
+            let start = self.free.map_or(now, |free| free.max(now));
+            // A router's queue holds about a quarter of a second.
+            if start.duration_since(now) > Duration::from_millis(250) {
+                return None;
+            }
+            let free = start + Duration::from_secs_f64(bytes as f64 / f64::from(link.bandwidth));
+            self.free = Some(free);
+            release = release.max(free + one_way);
+        }
+        Some(release)
     }
     fn release(&mut self, now: Instant, bytes: usize, link: Link) -> (Instant, bool) {
         let one_way = Duration::from_millis(u64::from(link.ping_ms) / 2);

@@ -42,7 +42,6 @@ fn focus() -> Focus {
         own_skip: 0,
         bucket: 0,
         position: [0.0; 3],
-        round_trip_ms: 50,
     }
 }
 fn deliver(replicas: &mut Replicas, packets: &[Vec<u8>]) {
@@ -75,19 +74,13 @@ fn acks_remember_the_last_packets_and_wrap_around() {
 fn only_changed_fields_travel_and_confirmed_state_costs_nothing() {
     let (mut world, mut viewer, mut game) = Default::default();
     let _: (&World, &Viewer, &Replicas) = (&world, &viewer, &game);
-    World::put(
-        &mut world,
-        7,
-        Kind::Object,
-        place(10.0),
-        fields(&[1, 2, 3]),
-    );
+    World::put(&mut world, 7, Kind::Object, place(10.0), fields(&[1, 2, 3]));
     let mut now = 0;
     let mut tick = |world: &World, viewer: &mut Viewer, game: &mut Replicas| {
         now += 50;
-        let packets = viewer.build(world, &focus(), now, 0, 4000);
+        let packets = viewer.build(world, &focus(), now, 0);
         deliver(game, &packets);
-        viewer.confirm(&game.ack);
+        viewer.confirm(&game.ack, now);
         packets.iter().map(Vec::len).sum::<usize>()
     };
     let full = tick(&world, &mut viewer, &mut game);
@@ -127,8 +120,8 @@ fn scope_follows_distance_and_bucket_without_flicker_at_the_edge() {
             bucket,
             ..focus()
         };
-        deliver(&mut game, &viewer.build(world, &at, now, 0, 4000));
-        viewer.confirm(&game.ack);
+        deliver(&mut game, &viewer.build(world, &at, now, 0));
+        viewer.confirm(&game.ack, now);
         let mut ids: Vec<u32> = game.iter().map(|(id, _)| id).collect();
         ids.sort_unstable();
         ids
@@ -164,10 +157,12 @@ fn a_small_budget_serves_near_things_first_and_everything_in_the_end() {
         world.put(id, Kind::Object, place(id as f32 * 6.0), big(id as u8));
     }
     for tick in 1..=20 {
-        let packets = viewer.build(&world, &focus(), tick * 50, 0, 1200);
+        viewer.set_budget(1200);
+        let now = tick * 50;
+        let packets = viewer.build(&world, &focus(), now, 0);
         assert_eq!(packets.len(), 1);
         deliver(&mut game, &packets);
-        viewer.confirm(&game.ack);
+        viewer.confirm(&game.ack, now);
         if tick == 1 {
             assert!((1..=4).all(|id| game.get(id).is_some()));
             assert!(game.get(60).is_none());
@@ -181,14 +176,14 @@ fn a_reconnected_game_keeps_its_copies_until_the_server_told_everything() {
     let (mut viewer, mut game) = (Viewer::default(), Replicas::default());
     world.put(1, Kind::Object, place(1.0), fields(&[1]));
     world.put(2, Kind::Object, place(2.0), fields(&[2]));
-    deliver(&mut game, &viewer.build(&world, &focus(), 50, 0, 4000));
+    deliver(&mut game, &viewer.build(&world, &focus(), 50, 0));
     // Away: 1 goes, 2 changes.
     world.remove(1);
     world.put(2, Kind::Object, place(2.0), fields(&[5]));
     game.restart();
     viewer = Viewer::default();
     assert_eq!(game.iter().count(), 2);
-    deliver(&mut game, &viewer.build(&world, &focus(), 99, 0, 4000));
+    deliver(&mut game, &viewer.build(&world, &focus(), 99, 0));
     game.drop_stale();
     assert!(game.get(1).is_none());
     assert_eq!(game.get(2).unwrap().fields, fields(&[5]));
@@ -227,7 +222,7 @@ fn lossy_reordered_and_repeated_packets_still_converge() {
                     }
                 }
             }
-            for packet in viewer.build(&world, &focus(), tick * 50, 0, 2500) {
+            for packet in viewer.build(&world, &focus(), tick * 50, 0) {
                 recent.push_back(packet.clone());
                 if calm && tick > 340 || !rng.chance(30) {
                     down.push((tick + rng.below(6) as u32, packet));
@@ -247,10 +242,11 @@ fn lossy_reordered_and_repeated_packets_still_converge() {
                 up.push((tick + rng.below(6) as u32, game.ack));
             }
             for (_, ack) in up.extract_if(.., |(at, _)| *at <= tick) {
-                viewer.confirm(&ack);
+                viewer.confirm(&ack, tick * 50);
             }
         }
-        let copies: BTreeMap<u32, Fields> = game.iter().map(|(id, r)| (id, r.fields.clone())).collect();
+        let copies: BTreeMap<u32, Fields> =
+            game.iter().map(|(id, r)| (id, r.fields.clone())).collect();
         assert_eq!(copies, truth, "seed {seed}");
     }
 }
@@ -317,8 +313,18 @@ fn poses_and_entities_survive_the_trip() {
         assert!(out.len() * 4 < serde_json::to_vec(&pose).unwrap().len());
     }
     for (kind, model, velocity, owner) in [
-        (EntityKind::Object, ModelRef::Name("crate_01".into()), [0.0; 3], 0),
-        (EntityKind::Vehicle, ModelRef::Hash(-1216765807), [1.5, -20.0, 0.25], 12),
+        (
+            EntityKind::Object,
+            ModelRef::Name("crate_01".into()),
+            [0.0; 3],
+            0,
+        ),
+        (
+            EntityKind::Vehicle,
+            ModelRef::Hash(-1216765807),
+            [1.5, -20.0, 0.25],
+            12,
+        ),
     ] {
         let entity = NetEntity {
             state: EntityState {
@@ -334,7 +340,10 @@ fn poses_and_entities_survive_the_trip() {
             epoch: owner,
         };
         let fields = codec::entity_fields(&entity);
-        assert_eq!(codec::read_entity(FIRST_HANDLE + 3, kind, &fields), Some(entity));
+        assert_eq!(
+            codec::read_entity(FIRST_HANDLE + 3, kind, &fields),
+            Some(entity)
+        );
     }
 }
 #[test]
@@ -343,7 +352,7 @@ fn garbage_is_refused_without_harm() {
     let mut viewer = Viewer::default();
     let entity = codec::pose_fields("A", &Pose::default());
     world.put(1, Kind::Player, place(0.0), entity);
-    let good = viewer.build(&world, &focus(), 50, 0, 4000).remove(0);
+    let good = viewer.build(&world, &focus(), 50, 0).remove(0);
     let mut rng = Rng(77);
     for _ in 0..20_000 {
         let mut packet = good.clone();

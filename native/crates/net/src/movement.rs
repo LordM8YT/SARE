@@ -28,7 +28,7 @@ const MIN_SPAN: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub struct Tracker {
-    samples: VecDeque<(Instant, [f32; 2], bool)>,
+    samples: VecDeque<(Instant, [f32; 3], bool)>,
     interior: u8,
     joined: Option<Instant>,
 }
@@ -41,6 +41,8 @@ pub struct Strike {
     pub speed: f32,
     pub limit: f32,
     pub teleport: bool,
+    /// Where the player was before it (runtime coordinates).
+    pub from: [f32; 3],
 }
 
 impl Tracker {
@@ -53,12 +55,10 @@ impl Tracker {
     ) -> Option<Strike> {
         let joined = *self.joined.get_or_insert(now);
         let driving = pose.driving && pose.vehicle.is_some();
-        let p = match (driving, pose.vehicle) {
+        let point = match (driving, pose.vehicle) {
             (true, Some(car)) => car.position,
             _ => pose.position,
         };
-        // Render space: Y is up, X and Z are the ground plane.
-        let point = [p[0], p[2]];
         if pose.interior != self.interior {
             self.interior = pose.interior;
             self.samples.clear();
@@ -66,6 +66,7 @@ impl Tracker {
         if let Some((at, last, _)) = self.samples.back() {
             let jump = distance(*last, point);
             let allowed = JUMP + MAX_DRIVING * now.duration_since(*at).as_secs_f32();
+            let from = *last;
             if jump > JUMP {
                 self.samples.clear();
             }
@@ -75,6 +76,7 @@ impl Tracker {
                     speed: jump,
                     limit: allowed,
                     teleport: true,
+                    from,
                 });
             }
         }
@@ -105,19 +107,27 @@ impl Tracker {
         };
         if speed > limit {
             // One strike per window.
+            let from = self.samples.front()?.1;
             self.samples.clear();
             return Some(Strike {
                 speed,
                 limit,
                 teleport: false,
+                from,
             });
         }
         None
     }
+    /// The server put the player back here: judge from this place on.
+    pub fn back_to(&mut self, now: Instant, position: [f32; 3], driving: bool) {
+        self.samples.clear();
+        self.samples.push_back((now, position, driving));
+    }
 }
 
-fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+/// On the ground plane: Y is up.
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
 #[cfg(test)]
