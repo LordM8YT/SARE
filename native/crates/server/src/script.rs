@@ -11,7 +11,7 @@ use mlua::{serde::SerializeOptions, Function, Lua, LuaSerdeExt, Table, Value};
 use serde_json::Value as Json;
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
     time::Instant,
@@ -86,9 +86,17 @@ pub struct State {
     /// Licenses allowed when `sv_whitelist` is on, in `whitelist.json`
     /// (same format as bans.json; the reason is a note).
     pub whitelist: crate::bans::BanList,
-    /// The last console lines with their sequence number, for the admin panel.
-    pub console_log: std::collections::VecDeque<(u64, String)>,
+    /// The last console lines, for the admin panel.
+    pub console_log: VecDeque<Line>,
     pub console_seq: u64,
+    /// Why resources did not start, or started with scripts missing.
+    pub start_errors: BTreeMap<String, String>,
+    /// Players online: their license and when they joined.
+    pub joined: BTreeMap<u32, (Option<String>, Instant)>,
+    /// Why players who are about to leave do so. Others leave by themselves.
+    pub leaving: BTreeMap<u32, String>,
+    /// Players who left, until the admin panel takes them.
+    pub departures: VecDeque<Departure>,
     /// A server restart announced with `restart_in`.
     pub restart: Option<Restart>,
     /// Recent speed strikes per player, for `sv_movementChecks kick`.
@@ -101,6 +109,28 @@ pub struct State {
     pub lives: crate::combat::Lives,
     /// Processor time and errors per resource (monitor.rs).
     pub monitor: monitor::Monitor,
+}
+/// How serious a console line is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Level {
+    Info,
+    Warning,
+    Error,
+}
+/// A console line as the admin panel shows it.
+pub struct Line {
+    pub seq: u64,
+    /// Unix time in seconds.
+    pub at: u64,
+    pub level: Level,
+    /// The resource that wrote it or that it is about.
+    pub resource: Option<String>,
+    pub text: String,
+}
+pub struct Departure {
+    pub name: String,
+    pub license: Option<String>,
+    pub reason: String,
 }
 pub struct Restart {
     pub at: Instant,
@@ -120,8 +150,12 @@ impl State {
         Self {
             bans,
             whitelist,
-            console_log: std::collections::VecDeque::new(),
+            console_log: VecDeque::new(),
             console_seq: 0,
+            start_errors: BTreeMap::new(),
+            joined: BTreeMap::new(),
+            leaving: BTreeMap::new(),
+            departures: VecDeque::new(),
             restart: None,
             movement_strikes: BTreeMap::new(),
             spawns: Vec::new(),
@@ -169,16 +203,62 @@ impl State {
 }
 
 /// Console lines the admin panel can scroll back through.
-pub const CONSOLE_LOG: usize = 1000;
+pub const CONSOLE_LOG: usize = 2000;
 pub fn out(shared: &Shared, text: impl AsRef<str>) {
-    let text = text.as_ref();
+    write_line(shared, None, text.as_ref());
+}
+/// A line from or about one resource.
+pub fn out_for(shared: &Shared, resource: &str, text: impl AsRef<str>) {
+    write_line(shared, Some(resource), text.as_ref());
+}
+/// The server and scripts write plain text, so the words decide.
+fn level(text: &str) -> Level {
+    const ERRORS: [&str; 6] = [
+        "error",
+        "couldn't",
+        "cannot ",
+        "could not ",
+        "failed",
+        "is damaged",
+    ];
+    const WARNINGS: [&str; 9] = [
+        "warning",
+        "movement check",
+        "access denied",
+        "no file matches",
+        "no such command",
+        "too many",
+        "stood still",
+        "lost the connection",
+        "dropped:",
+    ];
+    let text = text.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    if has(&ERRORS) {
+        Level::Error
+    } else if has(&WARNINGS) {
+        Level::Warning
+    } else {
+        Level::Info
+    }
+}
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+fn write_line(shared: &Shared, resource: Option<&str>, text: &str) {
     println!("{text}");
     let mut state = shared.borrow_mut();
     state.console_seq += 1;
     let seq = state.console_seq;
-    state
-        .console_log
-        .push_back((seq, text.chars().take(2000).collect()));
+    state.console_log.push_back(Line {
+        seq,
+        at: unix_now(),
+        level: level(text),
+        resource: resource.map(str::to_string),
+        text: text.chars().take(2000).collect(),
+    });
     if state.console_log.len() > CONSOLE_LOG {
         state.console_log.pop_front();
     }
@@ -223,7 +303,11 @@ fn started_states(shared: &Shared) -> Vec<(String, Lua)> {
 }
 fn report_error(shared: &Shared, resource: &str, error: impl std::fmt::Display) {
     shared.borrow_mut().monitor.error(resource);
-    out(shared, format!("SCRIPT ERROR in {resource}: {error}"));
+    out_for(
+        shared,
+        resource,
+        format!("SCRIPT ERROR in {resource}: {error}"),
+    );
 }
 
 /// Fire an event in every started resource; returns whether one cancelled it.
@@ -558,7 +642,16 @@ pub fn resolve(shared: &Shared, name: &str) -> Option<String> {
 pub fn start(shared: &Shared, name: &str) -> Result<()> {
     start_depth(shared, name, 0)
 }
+/// Starts `name` and remembers why if that goes wrong.
 fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
+    let result = start_one(shared, name, depth);
+    if let Err(error) = &result {
+        let text = format!("{error:#}");
+        shared.borrow_mut().start_errors.insert(name.into(), text);
+    }
+    result
+}
+fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
     anyhow::ensure!(depth < 16, "dependency chain too deep at {name}");
     let path = {
         let state = shared.borrow();
@@ -570,6 +663,7 @@ fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
         }
         resource.path.clone()
     };
+    shared.borrow_mut().start_errors.remove(name);
     let manifest = manifest::read(&path)?;
     if manifest.native_assets && shared.borrow().assets_locked {
         bail!("{name} has native assets; clients receive assets at server start. Add `ensure {name}` to server.cfg and restart the server.");
@@ -619,7 +713,7 @@ fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
             let (owner, folder, pattern) = script_source(shared, name, &path, &pattern)?;
             let files = manifest::expand(&folder, &pattern)?;
             if files.is_empty() {
-                out(shared, format!("{name}: no file matches {pattern}."));
+                out_for(shared, name, format!("{name}: no file matches {pattern}."));
             }
             for file in files {
                 let source = std::fs::read_to_string(&file)
@@ -648,12 +742,15 @@ fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
         }
     }
     if failed > 0 {
-        out(
+        let text = format!("{failed} script file(s) failed to load");
+        shared.borrow_mut().start_errors.insert(name.into(), text);
+        out_for(
             shared,
+            name,
             format!("Started resource {name}, but {failed} script file(s) failed to load (errors above); it may not work."),
         );
     } else {
-        out(shared, format!("Started resource {name}"));
+        out_for(shared, name, format!("Started resource {name}"));
     }
     let args = [Json::String(name.into())];
     dispatch(shared, "onResourceStart", 0, &args, false);
@@ -664,7 +761,7 @@ fn start_depth(shared: &Shared, name: &str, depth: usize) -> Result<()> {
 /// `dependency '/sare:0.63'`: the resource needs that SARE version or a newer
 /// one. Constraints of FiveM (`/server:5181`, `/onesync`) say nothing about
 /// SARE and are skipped.
-fn check_constraint(name: &str, constraint: &str) -> Result<()> {
+pub fn check_constraint(name: &str, constraint: &str) -> Result<()> {
     let Some(wanted) = constraint.strip_prefix("sare:") else {
         return Ok(());
     };
@@ -687,7 +784,7 @@ fn check_constraint(name: &str, constraint: &str) -> Result<()> {
 
 /// Started resources whose `dependency` names `name` or something it
 /// `provide`s.
-fn dependents(shared: &Shared, name: &str) -> Vec<String> {
+pub fn dependents(shared: &Shared, name: &str) -> Vec<String> {
     let started: Vec<(String, Vec<String>)> = {
         let state = shared.borrow();
         state

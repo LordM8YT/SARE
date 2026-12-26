@@ -240,12 +240,12 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
 
     // Internal natives used by prelude.lua.
     func!(native, "print", shared, name, |_lua, text: String| {
-        out(&shared, format!("[{name}] {text}"));
+        script::out_for(&shared, &name, format!("[{name}] {text}"));
         Ok(())
     });
     func!(native, "error", shared, name, |_lua, text: String| {
         monitor::thread_failed(&shared, &name);
-        out(&shared, format!("SCRIPT ERROR in {name}: {text}"));
+        script::out_for(&shared, &name, format!("SCRIPT ERROR in {name}: {text}"));
         Ok(())
     });
     func!(native, "listen", shared, name, |_lua, event: String| {
@@ -1063,7 +1063,10 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     )| {
         let session = shared.borrow().session.clone();
         if let (Some(session), Some(id)) = (session, player_id(&player)) {
-            session.drop_player(id, reason.as_deref().unwrap_or("Dropped by the server."));
+            let reason = reason.as_deref().unwrap_or("Dropped by the server.");
+            let why = format!("Kicked: {reason}");
+            shared.borrow_mut().leaving.insert(id, why);
+            session.drop_player(id, reason);
         }
         Ok(())
     });

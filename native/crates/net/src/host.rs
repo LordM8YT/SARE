@@ -389,6 +389,7 @@ fn receive_packets(socket: &UdpSocket, guests: &mut [Guest], mail: &Mailbox, buf
         let Some((data, newest)) = link.datagrams.open(packet) else {
             continue;
         };
+        guest.wire.traffic.0 += size as u64;
         if newest {
             // Follows a player whose router picks a new port.
             link.address = Some(from);
@@ -532,7 +533,9 @@ fn send_snapshots(
         match udp {
             // A full or failing socket is a lost packet like any other.
             Some((socket, address)) => {
-                let _ = socket.send_to(&link.datagrams.seal(id, &data), address);
+                let packet = link.datagrams.seal(id, &data);
+                guest.wire.traffic.1 += packet.len() as u64;
+                let _ = socket.send_to(&packet, address);
             }
             None => guest.wire.queue_bytes(&data)?,
         }
@@ -990,6 +993,11 @@ pub(super) fn worker(
             });
             if linked.elapsed() >= Duration::from_secs(1) {
                 linked = Instant::now();
+                for guest in &mut guests {
+                    let (read, written) = std::mem::take(&mut guest.wire.traffic);
+                    mail.bytes.0.fetch_add(read, Ordering::Relaxed);
+                    mail.bytes.1.fetch_add(written, Ordering::Relaxed);
+                }
                 *mail.links.lock().unwrap() = guests
                     .iter()
                     .filter(|g| g.ready)

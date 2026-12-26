@@ -35,7 +35,7 @@ use std::{
     io::{self, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream, UdpSocket},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
     thread,
@@ -926,6 +926,8 @@ struct Mailbox {
     link_changes: Mutex<Vec<(u32, LinkChange)>>,
     /// Hosts: how the players' connections do.
     links: Mutex<HashMap<u32, LinkQuality>>,
+    /// Hosts: bytes from and to all players, brought up to date every second.
+    bytes: (AtomicU64, AtomicU64),
     /// Hosts: entity changes for the network thread, in order.
     entity_changes: Mutex<Vec<EntityChange>>,
     /// Hosts: players that get entities by replication, not events.
@@ -1354,6 +1356,15 @@ impl Session {
     /// every second. `None` for older games.
     pub fn link_quality(&self, id: u32) -> Option<LinkQuality> {
         self.mail.links.lock().unwrap().get(&id).copied()
+    }
+    /// Hosts only: bytes received from and sent to players since the start,
+    /// brought up to date every second.
+    pub fn total_bytes(&self) -> (u64, u64) {
+        let (read, written) = &self.mail.bytes;
+        (
+            read.load(Ordering::Relaxed),
+            written.load(Ordering::Relaxed),
+        )
     }
     /// Hosts only: add an entity or update it. Players near `place` get it.
     pub fn put_entity(&self, entity: entities::NetEntity, place: replication::Placement) {

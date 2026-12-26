@@ -54,7 +54,8 @@ local function license(src)
 end
 
 local function name(src)
-  if src == 0 then return 'console' end
+  -- The admin panel says who is signed in.
+  if src == 0 then return GetConvar('sare_actor', 'console') end
   return GetPlayerName(src) or ('player ' .. tostring(src))
 end
 
