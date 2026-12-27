@@ -824,6 +824,11 @@ pub(crate) mod tests {
             crate::content_pack::share_textures(&mut model);
             assert_eq!(key.starts_with(SCREEN_KEY), model.drawn[0].key == key);
             assert!(model.textures.contains_key(&model.drawn[0].key));
+            // Models share one upload of every other picture.
+            assert_eq!(
+                crate::content_pack::is_shared_texture(&model.drawn[0].key),
+                !key.starts_with(SCREEN_KEY)
+            );
             key
         };
         assert_eq!(named("MUSIC_BASS"), "m:white");
