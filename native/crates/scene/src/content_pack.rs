@@ -725,6 +725,15 @@ impl AssetResolver {
     }
 }
 
+/// How the key of a texture named after its content starts.
+const CONTENT_KEY: &str = "image:";
+
+/// The texture key means the same picture in every model, so models can share
+/// one upload of it. Other keys are only unique within their model.
+pub fn is_shared_texture(key: &str) -> bool {
+    key.starts_with(gltf_model::SHARED_KEY) || key.starts_with(CONTENT_KEY)
+}
+
 /// Name a model's textures after what is in them, so models that use the same
 /// image (a building kit's brick wall, say) share one texture and are drawn
 /// together instead of once per model.
@@ -738,7 +747,7 @@ pub(crate) fn share_textures(model: &mut gltf_model::Model) {
         }
         let mut hash = std::hash::DefaultHasher::new();
         (texture.width, texture.height, &texture.rgba[..]).hash(&mut hash);
-        let shared = format!("image:{:016x}", hash.finish());
+        let shared = format!("{CONTENT_KEY}{:016x}", hash.finish());
         names.insert(key, shared.clone());
         model.textures.insert(shared, texture);
     }
