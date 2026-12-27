@@ -6,6 +6,7 @@ Config = {}
 Config.Job = {
   name = 'ambulance',
   label = 'EMS',
+  type = 'ems',
   defaultDuty = false,
   grades = {
     [0] = { name = 'Trainee', payment = 70 },

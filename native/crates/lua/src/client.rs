@@ -987,6 +987,7 @@ fn create_state(
         String,
         Table
     )| {
+        let target = resolve(shared, target);
         if !shared
             .borrow()
             .exports
@@ -1288,6 +1289,7 @@ fn create_state(
         name,
         deadline,
         |_lua, resource: String| {
+            let resource = resolve(shared, resource);
             Ok(if shared.borrow().resources.contains_key(&resource) {
                 "started"
             } else {
@@ -1623,6 +1625,18 @@ fn create_state(
     Ok(lua)
 }
 
+/// A resource name, or the running resource that `provide`s it.
+fn resolve(shared: &SharedRef, name: String) -> String {
+    let state = shared.borrow();
+    if state.resources.contains_key(&name) {
+        return name;
+    }
+    let provider = state
+        .resources
+        .iter()
+        .find(|(_, r)| r.bundle.provides.contains(&name));
+    provider.map_or(name, |(provider, _)| provider.clone())
+}
 fn call_into(
     shared: &SharedRef,
     caller: &str,
@@ -1668,6 +1682,7 @@ mod tests {
                 .iter()
                 .map(|(p, s)| (p.to_string(), s.to_string()))
                 .collect(),
+            provides: vec![format!("{resource}-core")],
         };
         host.load(&sha(n), &bundle.to_bytes()).unwrap();
     }
@@ -1890,6 +1905,34 @@ mod tests {
         host.handle_event("__sare:resourceStop", "[\"app\"]");
         assert!(!host.command("/hello"));
         assert_eq!(host.resources(), vec!["lib".to_string()]);
+    }
+
+    #[test]
+    fn exports_find_provided_names_and_keep_number_keys() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "lib",
+            &[(
+                "client.lua",
+                "exports('grades', function(t) return { [0] = 'new', [t[7]] = 'boss', list = { 'a', 'b' } } end)",
+            )],
+        );
+        start(
+            &mut host,
+            2,
+            "app",
+            &[(
+                "client.lua",
+                "local t = exports['lib-core']:grades({ [7] = 3 })\n\
+                 print(t[0], t[3], t.list[2], t['0'], t.__sare_numbered)\n\
+                 print(GetResourceState('lib-core'), GetResourceState('gone'))",
+            )],
+        );
+        let text = format!("{:?}", host.take_outputs());
+        assert!(text.contains("new\\tboss\\tb\\tnil\\tnil"), "{text}");
+        assert!(text.contains("started\\tmissing"), "{text}");
     }
 
     #[test]

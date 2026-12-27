@@ -36,6 +36,11 @@ RegisterNetEvent('sarebox:client:moneyChanged', function(account, amount)
 end)
 
 exports('GetPlayerData', function() return PlayerData end)
+exports('GetGroups', function() return GroupsOf(PlayerData) end)
+exports('HasGroup', function(filter) return MatchesGroup(GroupsOf(PlayerData), filter) end)
+exports('Notify', function(text, kind, duration, title)
+  UI.notify({ title = title or 'SARE Box', description = text, type = kind or 'inform', duration = duration })
+end)
 
 RegisterCommand('hud', function()
   hud = not hud
@@ -43,7 +48,7 @@ RegisterCommand('hud', function()
 end)
 
 -- Lines other resources add to the player menu, on the client:
---   exports.sarebox_core:AddMenuOption({ title = 'City guide', event = 'my:event' })
+--   exports.sarebox:AddMenuOption({ title = 'City guide', event = 'my:event' })
 -- Adding the same title again replaces it; it goes when its resource stops.
 local extra = {}
 exports('AddMenuOption', function(option)

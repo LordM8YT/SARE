@@ -1,12 +1,6 @@
 local Core = SareBox
 
 exports('GetCoreObject', function() return Core end)
-exports('GetPlayer', Core.Functions.GetPlayer)
-exports('GetPlayerByCitizenId', Core.Functions.GetPlayerByCitizenId)
-exports('GetPlayers', Core.Functions.GetPlayers)
-exports('GetJob', Core.Functions.GetJob)
-exports('AddJob', Core.Functions.AddJob)
-exports('AddJobs', Core.Functions.AddJobs)
 
 -- Spawning: saved characters return to where they left, new ones use the
 -- map's spawn points.
@@ -117,7 +111,7 @@ CreateThread(function()
     for _, src in ipairs(Core.Functions.GetPlayers()) do
       local player = Core.Functions.GetPlayer(src)
       local job = player.PlayerData.job
-      if minutes % Config.PaycheckMinutes == 0 and job.onduty and job.payment > 0 then
+      if minutes % Config.PaycheckMinutes == 0 and (job.onduty or Config.Jobs[job.name].offDutyPay) and job.payment > 0 then
         player.Functions.AddMoney('bank', job.payment, 'paycheck')
         Core.Functions.Notify(src, ('Paycheck: $%d'):format(job.payment), 'success', job.label)
       else

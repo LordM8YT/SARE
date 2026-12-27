@@ -10,6 +10,8 @@ Config.MaxMoney = 1000000000
 Config.PaycheckMinutes = 10
 
 -- Jobs and grades, like QBCore's shared jobs. Grade 0 is where new hires start.
+-- `type` groups jobs that do the same work ('leo', 'ems'); `offDutyPay = true`
+-- pays off duty too.
 Config.Jobs = {
   unemployed = { label = 'Unemployed', defaultDuty = true, grades = { [0] = { name = 'Freelancer', payment = 10 } } },
   taxi = {
@@ -23,6 +25,7 @@ Config.Jobs = {
   },
   mechanic = {
     label = 'Mechanic',
+    type = 'mechanic',
     defaultDuty = true,
     grades = {
       [0] = { name = 'Apprentice', payment = 60 },
@@ -32,6 +35,7 @@ Config.Jobs = {
   },
   ambulance = {
     label = 'EMS',
+    type = 'ems',
     defaultDuty = false,
     grades = {
       [0] = { name = 'Trainee', payment = 70 },
@@ -41,6 +45,7 @@ Config.Jobs = {
   },
   police = {
     label = 'LSPD',
+    type = 'leo',
     defaultDuty = false,
     grades = {
       [0] = { name = 'Cadet', payment = 80 },
