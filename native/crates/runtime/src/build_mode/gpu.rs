@@ -39,9 +39,14 @@ pub struct ObjectMesh {
     pub tint: [f32; 3],
 }
 
+/// Uploaded pictures by texture key.
+type Images = HashMap<String, wgpu::BindGroup>;
+
 #[derive(Default)]
 pub struct Gpu {
     assets: HashMap<AssetRef, AssetMesh>,
+    /// Pictures several models use, uploaded once.
+    images: Images,
     pub objects: HashMap<NodeId, ObjectMesh>,
     /// The placement preview, drawn like an object.
     pub ghost: Option<ObjectMesh>,
@@ -145,10 +150,10 @@ impl Gpu {
         if !self.assets.contains_key(asset) {
             let mesh = resolver
                 .model(asset)
-                .and_then(|model| upload(state, &model, false))
+                .and_then(|model| upload(state, &mut self.images, &model, false))
                 .or_else(|error| {
                     problems.push(format!("{asset}: {error:#}"));
-                    placeholder(state)
+                    placeholder(state, &mut self.images)
                 });
             match mesh {
                 Ok(mesh) => {
@@ -174,6 +179,7 @@ impl Gpu {
     /// Forget uploaded assets and objects (models changed on disk).
     pub fn clear(&mut self) {
         self.assets.clear();
+        self.images.clear();
         self.objects.clear();
         self.ghost = None;
     }
@@ -234,7 +240,7 @@ impl Gpu {
                     let Some(generated) = Generated::of(node) else {
                         continue;
                     };
-                    match upload(state, &generated.model(), false) {
+                    match upload(state, &mut self.images, &generated.model(), false) {
                         Ok(mesh) => {
                             let object = instance(state, &mesh, asset.clone(), transform);
                             self.objects.insert(node.id, object);
@@ -280,7 +286,7 @@ impl Gpu {
         let part = node.part.as_ref()?;
         let key = mesh_key(node)?;
         if !self.assets.contains_key(&key) {
-            match upload(state, &sa_scene::part::model(part), false) {
+            match upload(state, &mut self.images, &sa_scene::part::model(part), false) {
                 Ok(mesh) => {
                     self.assets.insert(key.clone(), mesh);
                 }
@@ -378,7 +384,7 @@ impl Gpu {
                 continue;
             }
             let model = sa_scene::lights::point_light_model(light);
-            match upload(state, &model, false) {
+            match upload(state, &mut self.images, &model, false) {
                 Ok(mesh) => {
                     let object =
                         instance(state, &mesh, AssetRef::Builtin("light".into()), transform);
@@ -399,6 +405,7 @@ impl Gpu {
 
 fn upload(
     state: &State,
+    images: &mut Images,
     model: &sa_scene::gltf_model::Model,
     placeholder: bool,
 ) -> anyhow::Result<AssetMesh> {
@@ -432,14 +439,18 @@ fn upload(
         collision: None,
         vehicle_pieces: HashMap::new(),
     };
-    let parts = State::upload_scene(
+    let parts = State::upload_scene_sharing(
         &state.device,
         &state.queue,
         &state.image_layout,
         &state.sampler,
         &state.mipmaps,
         scene,
-    )?;
+        images,
+    );
+    // The next model may use the other keys for pictures of its own.
+    images.retain(|key, _| sa_scene::content_pack::is_shared_texture(key));
+    let parts = parts?;
     Ok(AssetMesh {
         parts,
         triangles: Arc::new(triangles),
@@ -449,7 +460,7 @@ fn upload(
 }
 
 /// A magenta cube marking an object whose model could not be loaded.
-fn placeholder(state: &State) -> anyhow::Result<AssetMesh> {
+fn placeholder(state: &State, images: &mut Images) -> anyhow::Result<AssetMesh> {
     let mut model = sa_scene::builtin_assets::model("cube").expect("built-in cube");
     for batch in &mut model.drawn {
         for v in &mut batch.vertices {
@@ -457,7 +468,7 @@ fn placeholder(state: &State) -> anyhow::Result<AssetMesh> {
             v.color = [shade, 0.1 * shade, shade, 1.0];
         }
     }
-    upload(state, &model, true)
+    upload(state, images, &model, true)
 }
 
 fn editor_bounds(triangles: &[[Vec3; 3]]) -> (Vec3, Vec3) {
