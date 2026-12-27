@@ -416,27 +416,21 @@ fn rp_town_police_duty_jail_and_dealer() {
         vehicles(&server),
         vec![sa_net::entities::ModelRef::Name("sedan".into())]
     );
-    // The delivered car carries the plate: the garage takes it in...
+    // The car stayed at the dealer: the garage brings it over, with the
+    // player at the wheel; still one car.
     go(&mut server, &mut officer, GARAGE);
     interact(&mut server, &mut officer, "Public garage");
     pick(&mut server, &mut officer, "Sedan [");
-    server.until(&mut [&mut officer], "stored", |_, p| {
-        notified(p[0], "is back in the garage")
-    });
-    assert!(vehicles(&server).is_empty());
-    // ...and brings it out again; one car per player.
-    interact(&mut server, &mut officer, "Public garage");
-    pick(&mut server, &mut officer, "Sedan [");
     server.until(&mut [&mut officer], "taken out", |_, p| {
-        notified(p[0], "is parked outside")
+        notified(p[0], "Drive safely!")
     });
     assert_eq!(vehicles(&server).len(), 1);
+    // Parked outside, the same menu line puts it away.
     interact(&mut server, &mut officer, "Public garage");
     pick(&mut server, &mut officer, "Sedan [");
-    server.until(&mut [&mut officer], "stored again", |s, _| {
-        vehicles(s).is_empty()
+    server.until(&mut [&mut officer], "stored", |s, p| {
+        vehicles(s).is_empty() && notified(p[0], "is in the garage")
     });
-    assert!(vehicles(&server).is_empty());
     // The car is a row of its own, back in the garage, painted ocean blue.
     let cars = owned_cars(&server);
     assert_eq!(cars.as_array().map(Vec::len), Some(1), "{cars}");
@@ -626,7 +620,7 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
     });
     assert!(hud(&anna).starts_with("$380"), "{}", hud(&anna));
 
-    // A car from the dealer, in white.
+    // A car from the dealer, in white, with Anna at the wheel.
     go(&mut server, &mut anna, DEALER);
     interact(&mut server, &mut anna, "Premium Motors");
     pick(&mut server, &mut anna, "Compact");
@@ -646,6 +640,12 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
             .color,
         Some([235, 235, 235])
     );
+
+    server.until(&mut [&mut anna, &mut bob], "the delivery", |_, p| {
+        granted(p[0], car, "compact")
+    });
+    exit(&mut anna, car);
+    anna.events.clear();
 
     // Someone else cannot take it, and nobody drives it from afar.
     go(&mut server, &mut bob, [DELIVERY[0] + 2.0, DELIVERY[1], 0.2]);
@@ -1053,6 +1053,184 @@ fn uses_its_own_places(name: &str) {
     server.until(&mut [&mut anna], "on duty", |_, p| {
         hud(p[0]).contains("LSPD - Officer") && !hud(p[0]).contains("off duty")
     });
+}
+
+/// Buys a car, walks off, gets it from the garage, drives, and puts it away,
+/// with the hints and the map marker that explain each step.
+fn buys_and_garages_a_car(content_pack: &str, locations: &str) {
+    use sa_net::entities::EntityKind;
+    let place = |key: &str| match content_pack {
+        "sare-rp-town" => {
+            let text = rp_file("sare_rp_core/shared/locations.lua");
+            let start = format!("  {key} = {{");
+            let line = text.lines().find(|l| l.starts_with(&start)).unwrap();
+            let n = numbers(line.split_once('=').unwrap().1);
+            [n[0], n[1], n[2]]
+        }
+        _ => map_place(content_pack, locations, key),
+    };
+    let set = format!("sets content_pack {content_pack}");
+    let mut server = Sarebox::boot_with(
+        content_pack.trim_end_matches("-town"),
+        &[
+            set.as_str(),
+            "ensure mapmanager",
+            "ensure chat",
+            "ensure spawnmanager",
+            "ensure sarebox_core",
+            "ensure [sare-rp]",
+        ],
+        &[],
+        |_| {},
+    );
+    let mut anna = server.join();
+    make_character(&mut server, &mut anna);
+    let only_car = |server: &Sarebox| {
+        let cars = server.shared.borrow().entities.all(EntityKind::Vehicle);
+        assert!(cars.len() < 2, "one car at a time: {cars:?}");
+        cars.first().copied()
+    };
+    let marked = |p: &Player, name: &str| {
+        p.host
+            .blips()
+            .iter()
+            .any(|b| b.label.as_ref().is_some_and(|l| l.starts_with(name)))
+    };
+
+    // The city guide opens by itself and shows the way to the dealer.
+    wait_menu(&mut server, &mut anna, "City guide");
+    pick(&mut server, &mut anna, "Buy a car");
+    server.until(&mut [&mut anna], "the way", |_, p| {
+        marked(p[0], "Guide: Premium Motors") && p[0].text().contains("Premium Motors, ")
+    });
+    // It is in the player menu too.
+    anna.command("/playermenu");
+    pick(&mut server, &mut anna, "City guide");
+    wait_menu(&mut server, &mut anna, "City guide");
+
+    // Without a car the garage points to the dealer.
+    go(&mut server, &mut anna, place("garage"));
+    interact(&mut server, &mut anna, "Public garage");
+    pick(&mut server, &mut anna, "You own no vehicles yet");
+
+    // Bought: at the wheel outside the dealer.
+    go(&mut server, &mut anna, place("dealer"));
+    server.until(&mut [&mut anna], "arrival", |_, p| {
+        !marked(p[0], "Guide:") && p[0].text().contains("[H] Premium Motors")
+    });
+    interact(&mut server, &mut anna, "Premium Motors");
+    pick(&mut server, &mut anna, "Compact");
+    answer(&mut server, &mut anna, "Compact", vec![json!("2")]);
+    server.until(&mut [&mut anna], "the delivery", |s, p| {
+        only_car(s).is_some_and(|car| granted(p[0], car, "compact"))
+    });
+    let bought = only_car(&server).unwrap();
+    let delivery = place("dealer_delivery");
+    let at = |server: &Sarebox, car: u32| {
+        let state = server.shared.borrow();
+        state.entities.get(car).unwrap().state.position
+    };
+    let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.1);
+    assert!(close(at(&server, bought), delivery), "on this map's lot");
+    anna.place(delivery, true);
+    server.settle(&mut anna);
+    assert!(!marked(&anna, "Your Compact"), "no marker while driving");
+
+    // Out of the car: a marker on the map and the way back in.
+    exit(&mut anna, bought);
+    go(
+        &mut server,
+        &mut anna,
+        [delivery[0] + 2.0, delivery[1], delivery[2]],
+    );
+    server.until(&mut [&mut anna], "the parked car", |_, p| {
+        marked(p[0], "Your Compact [") && p[0].text().contains("[F] Drive your Compact")
+    });
+
+    // On foot at the garage, far from the car: it is brought over at once.
+    go(&mut server, &mut anna, place("garage_spawn"));
+    assert!(!anna.text().contains("Put your car"), "{}", anna.text());
+    go(&mut server, &mut anna, place("garage"));
+    interact(&mut server, &mut anna, "Public garage");
+    pick(&mut server, &mut anna, "Compact [");
+    server.until(&mut [&mut anna], "the car at the garage", |s, p| {
+        only_car(s).is_some_and(|car| car != bought && granted(p[0], car, "compact"))
+    });
+
+    let brought = only_car(&server).unwrap();
+    assert!(close(at(&server, brought), place("garage_spawn")));
+
+    // Driving at the parking spot: H puts it away.
+    anna.place(place("garage_spawn"), true);
+    server.settle(&mut anna);
+    server.until(&mut [&mut anna], "the parking hint", |_, p| {
+        p[0].text().contains("[H] Put your car in the garage")
+    });
+    press(&mut server, &mut anna);
+    server.until(&mut [&mut anna], "the car put away", |s, p| {
+        only_car(s).is_none() && notified(p[0], "is in the garage") && !marked(p[0], "Your Compact")
+    });
+    assert_eq!(owned_cars(&server)[0]["state"], 1);
+    let output = server.output();
+    assert!(!output.contains("SCRIPT ERROR"), "{output}");
+    assert!(!output.contains("Movement check"), "{output}");
+}
+
+/// A game starts at the world's own spawn, tells the server so, and only then
+/// hears where the character is: that first place must not be saved.
+#[test]
+fn a_character_comes_back_to_where_it_left() {
+    let start = [2660.0, -1705.0, 7.5];
+    let near = |a: &[f32; 3], b: [f32; 3]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1.0;
+    let mut server = rp_server();
+    let join = |server: &mut Sarebox| {
+        let mut player = server.connect();
+        player.place(start, false);
+        server.until(&mut [&mut player], "the character", |_, p| {
+            p[0].host.ui().text.is_some() && !p[0].teleports.is_empty()
+        });
+        player
+    };
+    // A new character starts at one of the map's spawn points.
+    let anna = join(&mut server);
+    let first = anna.teleports[0];
+    assert!((first[0] - 2445.0).abs() < 20.0, "{first:?}");
+    server.leave(anna);
+
+    // Leaving before the game got there changes nothing; from there it does.
+    let mut anna = join(&mut server);
+    assert!(!near(&anna.teleports[0], start), "{:?}", anna.teleports);
+    let to = anna.teleports[0];
+    go(&mut server, &mut anna, to);
+    let id = server.id(&anna);
+    server.run(&format!("givemoney {id} cash 1"));
+    go(&mut server, &mut anna, DEALER);
+    server.run(&format!("givemoney {id} cash 1"));
+    server.leave(anna);
+    for _ in 0..2 {
+        let anna = join(&mut server);
+        assert!(near(&anna.teleports[0], DEALER), "{:?}", anna.teleports);
+        server.leave(anna);
+    }
+}
+
+#[test]
+fn rp_town_buys_and_garages_a_car() {
+    buys_and_garages_a_car("sare-rp-town", "");
+}
+#[test]
+fn rp_fjordvik_buys_and_garages_a_car() {
+    buys_and_garages_a_car(
+        "sare-rp-fjordvik",
+        "sare_rp_core/shared/locations-fjordvik.lua",
+    );
+}
+#[test]
+fn rp_meridian_buys_and_garages_a_car() {
+    buys_and_garages_a_car(
+        "sare-rp-meridian",
+        "sare_rp_core/shared/locations-meridian.lua",
+    );
 }
 
 #[test]

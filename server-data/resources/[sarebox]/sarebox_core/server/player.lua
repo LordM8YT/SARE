@@ -4,6 +4,10 @@
 -- (kvp/sarebox_core.json); they are copied over once, on the first start.
 
 local Players = {}
+-- Players on their way to where they log in: [src] = { point or nil, until }.
+-- Until they are there, the game still reports the place it started at,
+-- which must not become the character's saved position.
+local Arriving = {}
 local Core = { Functions = {}, Config = Config }
 SareBox = Core
 
@@ -145,12 +149,22 @@ local function createPlayer(src, data)
     TriggerClientEvent('sarebox:client:setPlayerData', src, data)
   end
 
+  local function arrived(coords)
+    local trip = Arriving[src]
+    if not trip then return true end
+    local point = trip.point
+    local dx, dy = point and coords.x - point.x, point and coords.y - point.y
+    if GetGameTimer() < trip.till and not (point and dx * dx + dy * dy < 20.0 * 20.0) then return false end
+    Arriving[src] = nil
+    return true
+  end
+
   -- Saves into the database at once (see docs/sarebox.md, "When data is saved").
   function self.Functions.Save()
     if not data.license then return false end
     if DoesPlayerExist(src) then
       local coords = GetEntityCoords(GetPlayerPed(src))
-      if coords and (coords.x ~= 0 or coords.y ~= 0) then
+      if coords and (coords.x ~= 0 or coords.y ~= 0) and arrived(coords) then
         data.position = { x = coords.x, y = coords.y, z = coords.z, heading = GetEntityHeading(GetPlayerPed(src)) }
       end
     end
@@ -358,6 +372,12 @@ function Core.Functions.NewCharacter(src, license)
   return data
 end
 
+-- The player is being put at `point` (nil: somewhere new): keep the saved
+-- position until they are there. Big maps can take a while to load.
+function Core.Functions.SetArriving(src, point)
+  Arriving[src] = { point = point, till = GetGameTimer() + (point and 60000 or 10000) }
+end
+
 -- Load the character saved for this license, or create one. Players without
 -- a license (an old game build) get a character that is not saved.
 function Core.Functions.Login(src)
@@ -404,5 +424,5 @@ function Core.Functions.Logout(src)
   local player = Players[src]
   if not player then return end
   player.Functions.Save()
-  Players[src] = nil
+  Players[src], Arriving[src] = nil, nil
 end

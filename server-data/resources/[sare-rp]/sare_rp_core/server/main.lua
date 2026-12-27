@@ -17,11 +17,11 @@ end
 -- The location key and point a player stands at, or nil. The server decides
 -- this from the position it sees; the game only asks "use what is here".
 function RP.PlaceAt(src)
-  local here = RP.Coords(src)
+  local here, driving = RP.Coords(src), IsPedInAnyVehicle(GetPlayerPed(src))
   local best, bestKey, bestDistance
   for key, value in pairs(RPLocations) do
     local points = value.x and { value } or (type(value[1]) == 'table' and value or {})
-    if RPConfig.Places[key] then
+    if RPConfig.Places[key] and (driving or not RPConfig.Places[key].driving) then
       for _, point in ipairs(points) do
         local d = flat(here, point)
         if d <= (RPConfig.Places[key].radius or RPConfig.InteractRadius) + 0.5 and math.abs(here.z - point.z) < 3.0 and (not bestDistance or d < bestDistance) then

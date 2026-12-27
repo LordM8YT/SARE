@@ -1661,12 +1661,12 @@ impl State {
             }
         }
         if self.standalone
-            && self
-                .destination
-                .is_some_and(|target| target != ORIGIN && Some(target) != self.travel_target)
+            && self.destination.is_some_and(|target| {
+                streaming::outside_world(target, self.travel_target, self.pending_coords)
+            })
         {
-            // A standalone world is loaded whole: map teleports and
-            // interiors bring the player back to its centre instead.
+            // San Andreas map teleports and interiors are not in a standalone
+            // world: bring the player back to its centre instead.
             self.destination = Some(ORIGIN);
             self.pending_interior_id = Some(0);
             self.interior_destination = None;

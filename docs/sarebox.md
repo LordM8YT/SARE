@@ -130,7 +130,8 @@ connection, and leaving or rejoining does not repeat paychecks or taxi fares.
 
 ## In the game
 
-- **F1** or `/playermenu`: money, job, citizen ID, duty on or off, HUD on or off.
+- **F1** or `/playermenu`: money, job, citizen ID, duty on or off, HUD on or off,
+  and lines other resources add (RP Town's city guide).
 - **J** or `/taxi`: the taxi menu.
 - `/hud` hides or shows the money and job display.
 - `/id` shows your server ID and license.
@@ -282,7 +283,9 @@ Events: `sarebox:server:playerLoaded`, `sarebox:server:moneyChanged`
 `sarebox:server:jobAdded` (`name, job`); on the client
 `sarebox:client:playerLoaded`, `sarebox:client:setPlayerData`,
 `sarebox:client:onJobUpdate`. Client export:
-`exports.sarebox_core:GetPlayerData()`.
+`exports.sarebox_core:GetPlayerData()`, and
+`exports.sarebox_core:AddMenuOption({ title = 'My line', event = 'my:event' })` for
+a line in the F1 player menu (the same fields as a `UI.registerContext` option).
 
 The player object you get through an export is a copy of `PlayerData` at the
 time of the call, with functions that act on the live player; call

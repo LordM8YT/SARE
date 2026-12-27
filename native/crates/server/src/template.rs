@@ -46,7 +46,7 @@ pub const TEMPLATES: [(&str, &str, &str, &str); 5] = [
 ];
 
 /// Resources every template gets; server.cfg decides which ones start.
-pub const FILES: [(&str, &str); 95] = [
+pub const FILES: [(&str, &str); 96] = [
     data!("resources/[system]/chat/fxmanifest.lua"),
     data!("resources/[system]/chat/sv_chat.lua"),
     data!("resources/[system]/moderation/fxmanifest.lua"),
@@ -138,6 +138,7 @@ pub const FILES: [(&str, &str); 95] = [
     data!("resources/[sare-rp]/sare_rp_jobs/fxmanifest.lua"),
     data!("resources/[sare-rp]/sare_rp_jobs/server.lua"),
     data!("resources/[sare-rp]/sare_rp_vehicles/fxmanifest.lua"),
+    data!("resources/[sare-rp]/sare_rp_vehicles/client.lua"),
     data!("resources/[sare-rp]/sare_rp_vehicles/server.lua"),
     data!("resources/[sare-rp]/sare_rp_vehicles/migrations/001_player_vehicles.sql"),
     data!("resources/[sare-rp]/README.md"),

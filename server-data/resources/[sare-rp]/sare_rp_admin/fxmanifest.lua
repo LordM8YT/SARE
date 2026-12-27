@@ -6,5 +6,5 @@ description 'SARE RP admin extras: teleports to places and coordinates, items, v
 version '1.0.0'
 
 dependencies { 'sarebox', 'sare_rp_core', 'sare_rp_inventory' }
-shared_scripts { '@sare_rp_core/shared/locations.lua', '@sare_rp_core/shared/config.lua' }
+shared_script '@sare_rp_core/shared/config.lua'
 server_script 'server.lua'

@@ -228,7 +228,7 @@ files.
 | **H** | Use the place in front of you (a hint shows `[H] …`) |
 | **K** | Inventory (also `/inventory`, `/inv`) |
 | **F2** | Job menu: duty, fines, cuffs, search, jail, treat, bills |
-| **F1** | Player menu (SARE Box) |
+| **F1** | Player menu (SARE Box), with the city guide: where to get a car, a job and more, and the way there (also `/guide`) |
 | **F11** | Admin menu (admins) |
 | **F** | Get in or out of the car next to you (driver's seat) |
 | **T** | Chat |
@@ -272,6 +272,19 @@ press **H** at the clothes shop to change it for `RPConfig.Prices.clothes`
 ($120, cash first, then bank); walking out ends the fitting. If you closed
 the creator before *Done*, `/look` opens it again. Other
 scripts can read it with `exports.sare_rp_identity:GetAppearance(source)`.
+
+**Your first car.** Pick *Buy a car* in the city guide (it opens after you
+make your character, later under **F1**) and follow the yellow dot to Premium
+Motors. A new character has $5000 in the bank, enough for a Compact. You drive
+straight off. Leave the car anywhere: it is a blue dot on your map, and **F**
+gets you back in.
+
+**The garage.** Walk up to the public garage and press **H**: a car in the
+garage comes out with you at the wheel, one parked outside is put away, and
+one you left somewhere in the city is brought to you. Or drive to the parking
+spot outside and press **H** to put the car away. One car out at a time.
+Another map's garage needs `garage` (the counter) and `garage_spawn` (the
+parking spot, at most 40 m away) in its locations file.
 
 **Cars.** The pack has nine cars: compact, sedan, pickup, SUV, sports car,
 police cruiser, ambulance, taxi and tow truck. Walk up to one and press
