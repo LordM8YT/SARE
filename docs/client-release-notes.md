@@ -4,6 +4,7 @@ Version 0.65.0 — Closer to FiveM for script authors:
 - Script authors: more scripts written for FiveM run without changes, on the server and in the game. A script file can call `Wait` at its top level, exports and callbacks can `Wait` before they answer, and promises have `next` and a `state`.
 - Script authors: common MySQL queries work on SARE's database: `ON DUPLICATE KEY UPDATE`, `NOW()`, `UNIX_TIMESTAMP()`, `JSON_VALUE` and `JSON_UNQUOTE`. See `docs/database.md`.
 - Script authors, in the game: `msgpack`, `joaat`, `GetResourceMetadata` and `debug.getinfo` (file and line only). `source` is 65535 in events from the server, as in FiveM; it was empty before.
+- Script authors: `IsControlJustPressed(0, 38)` and the other `IsControl…` functions work, so "press E" is written as in FiveM.
 - Script authors: a menu with `canClose = false` stays open until the player picks something, and `onExit` runs when a menu is closed.
 - Fixed: `GetPlayerIdentifiers` was empty in `playerDropped`, so a script could not tell which account had left.
 

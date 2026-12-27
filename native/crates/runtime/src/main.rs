@@ -221,6 +221,9 @@ struct State {
     yaw: f32,
     pitch: f32,
     keys: HashSet<KeyCode>,
+    /// Every key held, also those `keys` leaves out because the game acts on
+    /// the press itself; scripts read these (`IsControlPressed`).
+    held: HashSet<KeyCode>,
     gamepad: controller::Input,
     captured: bool,
     last: Instant,
@@ -1199,6 +1202,7 @@ impl State {
             yaw: 0.0,
             pitch: 0.0,
             keys: HashSet::new(),
+            held: HashSet::new(),
             gamepad: controller::Input::default(),
             captured: false,
             last: Instant::now(),
@@ -5412,6 +5416,11 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if event.state == ElementState::Released {
+                        state.held.remove(&code);
+                    } else if !event.repeat {
+                        state.held.insert(code);
+                    }
                     if event.state == ElementState::Pressed {
                         match code {
                             KeyCode::Escape => state.capture(false),

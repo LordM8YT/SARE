@@ -52,6 +52,8 @@ pub struct View {
     /// The server's entities near the player.
     pub entities: Vec<EntityView>,
     pub network: NetworkView,
+    /// Keys held down, by FiveM key name; empty while a menu or the chat is open.
+    pub keys: Vec<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +95,8 @@ struct Resource {
 #[derive(Default)]
 struct Shared {
     view: View,
+    /// `view.keys` of the frame before.
+    last_keys: Vec<&'static str>,
     now_ms: i64,
     outputs: Vec<Output>,
     ui: Ui,
@@ -546,7 +550,7 @@ impl Host {
         let now = self.started.elapsed().as_millis() as i64;
         {
             let mut state = self.shared.borrow_mut();
-            state.view = view;
+            state.last_keys = std::mem::replace(&mut state.view, view).keys;
             let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
             state.follow_entities(seconds);
@@ -1455,6 +1459,22 @@ fn create_state(
     )| {
         Ok(player(shared, &ped).is_some_and(|p| p.in_vehicle))
     });
+    // The first argument is GTA V's input group; the keys are the same in all.
+    macro_rules! control {
+        ($($names:expr),+ => $test:expr) => {
+            $(func!(g, $names, shared, name, deadline, |_lua, (_group, control): (Value, i64)| {
+                let state = shared.borrow();
+                let now = crate::controls::held(&state.view.keys, control);
+                let before = crate::controls::held(&state.last_keys, control);
+                let test: fn(bool, bool) -> bool = $test;
+                Ok(test(before, now))
+            });)+
+        };
+    }
+    control!("IsControlPressed" => |_, now| now);
+    control!("IsControlReleased" => |_, now| !now);
+    control!("IsControlJustPressed" => |before, now| now && !before);
+    control!("IsControlJustReleased" => |before, now| before && !now);
     entities::natives(&lua, shared)?;
     func!(
         g,
@@ -1774,6 +1794,42 @@ mod tests {
             }],
             ..View::default()
         }
+    }
+    #[test]
+    fn controls_follow_the_keys() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "keys",
+            &[(
+                "client.lua",
+                "CreateThread(function()
+                   while true do
+                     Wait(0)
+                     if IsControlJustPressed(0, 38) then print('pressed') end
+                     if IsControlPressed(0, 51) then print('held') end
+                     if IsControlJustReleased(0, 46) then print('released') end
+                     if IsControlPressed(0, 47) or IsControlPressed(0, 9999) then print('wrong') end
+                   end
+                 end)",
+            )],
+        );
+        host.tick(view());
+        host.tick(view());
+        let quiet = consoles(&mut host).join(",");
+        assert!(!quiet.contains("released"), "{quiet}");
+        let mut frame = |keys: &[&'static str]| {
+            host.tick(View {
+                keys: keys.to_vec(),
+                ..view()
+            });
+            consoles(&mut host).join(",").replace("[keys] ", "")
+        };
+        assert_eq!(frame(&["W", "E"]), "pressed,held");
+        assert_eq!(frame(&["E"]), "held");
+        assert_eq!(frame(&[]), "released");
+        assert_eq!(frame(&[]), "");
     }
     fn consoles(host: &mut Host) -> Vec<String> {
         host.take_outputs()

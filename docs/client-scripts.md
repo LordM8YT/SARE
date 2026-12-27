@@ -117,6 +117,15 @@ EndTextCommandSetBlipName(blip)
 does not use itself: F1, F2, F11, F12, B, C, H, J, K, L, N, O, U, Y, Z, Tab,
 Home, End, Insert, Delete, Page Up and Page Down.
 
+`IsControlPressed(0, 38)`, `IsControlJustPressed`, `IsControlJustReleased` and
+`IsControlReleased` take FiveM's
+[control numbers](https://docs.fivem.net/docs/game-references/controls/) and
+also work for keys the game uses, such as E (38) and G (47). Ask every frame
+(`Wait(0)`), as in FiveM. They know the default QWERTY keyboard, not the mouse,
+a controller, Esc or the chat key, and nothing counts as pressed while the
+player types in the chat or has a menu open. A script cannot turn off what the
+game itself does with a key.
+
 ## Script UI
 
 There are no web pages (NUI); the only web content is the video on a world's
