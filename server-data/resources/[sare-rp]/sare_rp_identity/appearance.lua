@@ -13,8 +13,8 @@ local Editing = {}
 
 local function identity(src)
   local player = Core.Functions.GetPlayer(src)
-  local id = player and player.PlayerData.metadata.identity
-  return type(id) == 'table' and id.firstname and id or nil
+  local info = player and player.PlayerData.charinfo
+  return info and info.birthdate and info or nil
 end
 
 local function copy(look)
@@ -36,7 +36,7 @@ end
 -- A starting look: the body from the ID's gender, some variety by id.
 local function defaultLook(src)
   local id = identity(src)
-  local female = id and id.gender == 'f'
+  local female = id and id.gender == 1
   local pick = function(list, salt) return list[(src * 7 + salt) % #list + 1].rgb end
   return {
     body = female and 1 or 0,

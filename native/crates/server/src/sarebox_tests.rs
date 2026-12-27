@@ -342,7 +342,7 @@ pub fn saved_characters(shared: &Shared) -> Json {
         let mut data = serde_json::Map::new();
         for (key, value) in row.as_object().unwrap() {
             let value = match (key.as_str(), value.as_str()) {
-                ("money" | "job" | "metadata" | "position", Some(text)) => {
+                ("money" | "job" | "gang" | "charinfo" | "metadata" | "position", Some(text)) => {
                     serde_json::from_str(text).unwrap()
                 }
                 _ => value.clone(),
@@ -796,6 +796,13 @@ fn a_qbox_style_resource_works_with_the_exports() {
         assert(core:HasGroup(src, 'fisher') and core:HasGroup(src, { 'police', 'fisher' }) and core:HasGroup(src, { fisher = 1 }))
         assert(not core:HasGroup(src, 'police') and not core:HasGroup(src, { fisher = 2 }) and not core:HasGroup('nobody', 'fisher'))
         assert(core:GetDutyCountJob('fisher') == 0)
+        -- Character and gang.
+        assert(core:GetPlayer(src).PlayerData.gang.name == 'none' and core:GetPlayer(src).PlayerData.charinfo.firstname ~= nil)
+        core:SetCharInfo(src, 'lastname', 'Berg')
+        assert(core:GetPlayer(src).PlayerData.charinfo.lastname == 'Berg')
+        assert(core:CreateGangs({ harbour = { label = 'Harbour Crew', grades = { [0] = { name = 'Recruit' }, [1] = { name = 'Boss', isboss = true } } } }))
+        assert(not core:SetGang(src, 'nobody') and core:SetGang(src, 'harbour', 1))
+        assert(core:GetPlayer(src).PlayerData.gang.isboss and core:HasGroup(src, { harbour = 1 }) and core:GetGang('harbour').grades[0].name == 'Recruit')
         core:SetJobDuty(src, true)
         local count, list = core:GetDutyCountType('boat')
         assert(count == 1 and list[1] == src)
@@ -847,4 +854,55 @@ fn a_qbox_style_resource_works_with_the_exports() {
     let output = server.output();
     assert!(output.contains(r#"DEV ["left",true,8]"#), "{output}");
     assert!(output.contains(r#"DEV ["dropped",true]"#), "{output}");
+}
+
+#[test]
+fn old_names_move_to_charinfo_and_gangs_wait_for_their_resource() {
+    let gang = "exports.sarebox:CreateGang('harbour', { label = 'Harbour Crew', grades = {
+        [0] = { name = 'Recruit' }, [1] = { name = 'Boss', isboss = true } } })";
+    let mut server = Sarebox::boot(&[], |root| {
+        let folder = root.join("resources/[local]/harbour");
+        std::fs::create_dir_all(&folder).unwrap();
+        let manifest =
+            "fx_version 'cerulean'\ngame 'common'\ndependency 'sarebox'\nserver_script 's.lua'\n";
+        std::fs::write(folder.join("fxmanifest.lua"), manifest).unwrap();
+        std::fs::write(folder.join("s.lua"), gang).unwrap();
+    });
+    let player = server.join();
+    server.leave(player);
+    // A character from before `charinfo`, in a gang whose resource is not
+    // started yet.
+    script::with_db(&server.shared, |conn| {
+        crate::db::Db::execute(
+            conn,
+            crate::db::Mode::Query,
+            r#"UPDATE players SET charinfo = NULL, gang = '{"name":"harbour","grade":{"level":1}}',
+               metadata = '{"identity":{"firstname":"Anna","lastname":"Berg","dob":"1990-02-03","gender":"f"}}'"#,
+            &Json::Null,
+        )
+    })
+    .unwrap();
+    let mut player = server.join();
+    let character = |server: &Sarebox| {
+        let saved = server.saved();
+        let saved = saved.as_object().unwrap();
+        let (_, text) = saved
+            .iter()
+            .find(|(k, _)| k.starts_with("player:"))
+            .unwrap();
+        serde_json::from_str::<Json>(text.as_str().unwrap()).unwrap()
+    };
+    let data = character(&server);
+    let info = serde_json::json!({ "firstname": "Anna", "lastname": "Berg", "birthdate": "1990-02-03", "gender": 1 });
+    assert_eq!(data["charinfo"], info);
+    assert!(data["metadata"]["identity"].is_null(), "{data}");
+    assert_eq!(data["gang"]["name"], "none");
+    server.run("ensure harbour");
+    server.idle(&mut [&mut player], 5);
+    let data = character(&server);
+    assert_eq!(data["gang"]["label"], "Harbour Crew");
+    assert_eq!(data["gang"]["isboss"], true);
+    assert!(data["metadata"]["waitingGang"].is_null(), "{data}");
+    let output = server.output();
+    assert!(!output.contains("SCRIPT ERROR"), "{output}");
 }

@@ -54,3 +54,9 @@ Config.Jobs = {
     },
   },
 }
+
+-- Gangs and grades. `none` is every new character. Add your own here, or from
+-- a resource with exports.sarebox:CreateGang(name, gang).
+Config.Gangs = {
+  none = { label = 'No gang', grades = { [0] = { name = 'Unaffiliated' } } },
+}

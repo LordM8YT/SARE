@@ -1380,9 +1380,33 @@ impl State {
         mipmaps: &mipmaps::Generator,
         scene: Scene,
     ) -> Result<Vec<GpuBatch>> {
+        let mut images = Default::default();
+        Self::upload_scene_sharing(
+            device,
+            queue,
+            image_layout,
+            sampler,
+            mipmaps,
+            scene,
+            &mut images,
+        )
+    }
+    /// [`State::upload_scene`], using the pictures in `images` instead of
+    /// uploading ones with the same key again. New ones are added to it.
+    fn upload_scene_sharing(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        image_layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        mipmaps: &mipmaps::Generator,
+        scene: Scene,
+        images: &mut std::collections::HashMap<String, wgpu::BindGroup>,
+    ) -> Result<Vec<GpuBatch>> {
         let upload_started = Instant::now();
-        let mut images = std::collections::HashMap::new();
         for (key, image) in scene.textures {
+            if images.contains_key(&key) {
+                continue;
+            }
             let texture = mipmaps::texture(device, &key, image.width, image.height);
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {

@@ -56,7 +56,10 @@ a server ID, or the citizen ID of a player who is online.
 | `SetJobDuty(identifier, onDuty)` | |
 | `GetJob(name)`, `GetJobs()` | the job, or all jobs |
 | `CreateJob(name, job)`, `CreateJobs(jobs)` | `true`, or `false` and why (also as `AddJob`, `AddJobs`) |
-| `GetGroups(identifier)` | `{ police = 2 }` |
+| `SetGang(identifier, name, grade)`, `GetGang(name)`, `GetGangs()` | as for jobs |
+| `CreateGang(name, gang)`, `CreateGangs(gangs)` | `true`, or `false` and why |
+| `SetCharInfo(identifier, key, value)` | |
+| `GetGroups(identifier)` | the job and gang: `{ police = 2, harbour = 0 }` |
 | `HasGroup(identifier, filter)` | filter: `'police'`, `{ 'police', 'ambulance' }` or `{ police = 2 }` (lowest grade) |
 | `GetDutyCountJob(name)`, `GetDutyCountType(type)` | how many are on duty, and a list of their server IDs |
 | `Notify(source, text, type, duration, title)` | |
@@ -78,10 +81,11 @@ a line in the F1 menu.
 | `job.name`, `label`, `type`, `onduty`, `isboss`, `payment`, `grade.level`, `grade.name` | yes |
 | `metadata` | yes, but it starts empty: no hunger, thirst or stress |
 | `position` | `x`, `y`, `z`, `heading` instead of a `vector4` |
-| `charinfo` | not yet: SARE RP keeps the name in `metadata.identity`, see `exports.sare_rp_identity:GetIdentity(source)` |
-| `gang`, `jobs`, `gangs`, `items` | not yet |
+| `charinfo.firstname`, `lastname`, `birthdate`, `gender` | yes; `gender` is 0 male, 1 female, 2 other. No `birthdate` until the player has made a character. No `nationality`, `phone` or `account` |
+| `gang.name`, `label`, `isboss`, `grade.level`, `grade.name` | yes; `none` when not in one |
+| `jobs`, `gangs`, `items` | not yet |
 
-`Player(source).state` has `cash`, `bank`, `job` and `citizenid`.
+`Player(source).state` has `cash`, `bank`, `job`, `gang` and `citizenid`.
 
 ## Jobs
 
@@ -110,10 +114,12 @@ makes one for you ([guide](MODDING.md#6b-your-own-rp-job)).
 | `qbx_core:server:playerLoggedOut` | `sarebox:server:playerLoggedOut` | `source, citizenid` |
 | `QBCore:Server:OnMoneyChange` | `sarebox:server:moneyChanged` | `source, account, change, reason` (the change is negative when money is removed) |
 | `QBCore:Server:OnJobUpdate` | `sarebox:server:onJobUpdate` | `source, job` |
+| `QBCore:Server:OnGangUpdate` | `sarebox:server:onGangUpdate` | `source, gang` |
 | `QBCore:Server:SetDuty` | `sarebox:server:setDuty` | `source, onDuty` |
 | `QBCore:Client:OnPlayerLoaded` | `sarebox:client:playerLoaded` | `PlayerData` |
 | `QBCore:Player:SetPlayerData` | `sarebox:client:setPlayerData` | `PlayerData` |
 | `QBCore:Client:OnJobUpdate` | `sarebox:client:onJobUpdate` | `job` |
+| `QBCore:Client:OnGangUpdate` | `sarebox:client:onGangUpdate` | `gang` |
 | `QBCore:Client:SetDuty` | `sarebox:client:setDuty` | `onDuty` |
 
 ## Where things are
@@ -185,7 +191,7 @@ Check the amount on the server, as always: a player can send any event.
 
 ## Coming next
 
-1. `charinfo` in `PlayerData`, gangs, and more than one job per player.
+1. More than one job per player.
 2. `GetOfflinePlayer` and changes to players who are offline, hooks
    (`registerHook`) and `CreateUseableItem`.
 3. More than one character per player, with a selection screen.

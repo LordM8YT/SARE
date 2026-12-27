@@ -58,6 +58,19 @@ function actions.setjob(src, id, job, grade)
   end
 end
 
+function actions.setgang(src, id, gang, grade)
+  local player = target(src, id)
+  if not player then return end
+  if player.Functions.SetGang(gang, tonumber(grade) or 0) then
+    reply(src, ('%s: %s'):format(player.PlayerData.name, player.PlayerData.gang.label))
+  else
+    local names = {}
+    for name in pairs(Core.Config.Gangs) do names[#names + 1] = name end
+    table.sort(names)
+    reply(src, 'Gangs: ' .. table.concat(names, ', '))
+  end
+end
+
 actions['goto'] = function(src, id)
   local _, targetId = target(src, id)
   if not targetId or src == 0 then return end

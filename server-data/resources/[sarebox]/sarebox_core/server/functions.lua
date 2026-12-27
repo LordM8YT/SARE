@@ -39,7 +39,7 @@ end)
 for export, method in pairs({
   AddMoney = 'AddMoney', RemoveMoney = 'RemoveMoney', SetMoney = 'SetMoney', GetMoney = 'GetMoney',
   SetMetadata = 'SetMetaData', GetMetadata = 'GetMetaData',
-  SetJob = 'SetJob', SetJobDuty = 'SetJobDuty', Save = 'Save',
+  SetCharInfo = 'SetCharInfo', SetGang = 'SetGang', SetJob = 'SetJob', SetJobDuty = 'SetJobDuty', Save = 'Save',
 }) do
   exports(export, function(identifier, ...)
     local player = find(identifier)
@@ -53,6 +53,12 @@ exports('GetJob', Core.Functions.GetJob)
 exports('GetJobs', function() return Config.Jobs end)
 for _, name in ipairs({ 'AddJob', 'CreateJob' }) do exports(name, Core.Functions.AddJob) end
 for _, name in ipairs({ 'AddJobs', 'CreateJobs' }) do exports(name, Core.Functions.AddJobs) end
+
+-- Gangs
+exports('GetGang', Core.Functions.GetGang)
+exports('GetGangs', function() return Config.Gangs end)
+exports('CreateGang', Core.Functions.CreateGang)
+exports('CreateGangs', Core.Functions.CreateGangs)
 
 local function groups(identifier)
   local player = find(identifier)
