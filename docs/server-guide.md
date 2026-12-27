@@ -17,7 +17,7 @@ A server has **20 player slots** by default and can raise `sv_maxclients` to **1
 
 ## 2. Install and start
 
-1. Download the Windows or Linux server package from the [latest SARE release](https://github.com/LordM8YT/GTA-San-Andreas-Rust-Edition/releases/latest).
+1. Download the Windows or Linux server package from the [latest SARE release](https://github.com/LordM8YT/SARE/releases/latest).
 2. Extract the archive into its own folder.
 3. Run `start-server.cmd` on Windows or `./start-server.sh` on Linux.
 4. On first launch, choose the **Freeroam** or **SARE Box** template.
@@ -109,7 +109,7 @@ See [Creating native resources](creating-resources.md) for the asset workflow.
 
 ## 7. Let players connect
 
-- **Direct connection:** Share your public IP/hostname and TCP port. Direct internet hosting normally requires router port forwarding.
+- **Direct connection:** Share your public IP or hostname. Players paste it under **Servers › Join a friend**; the port is only needed when it is not 7777, and they get your world automatically. Direct internet hosting normally requires router port forwarding.
 - **LAN:** Players on the same local network can connect using the server's local address.
 - **Relay:** A separately hosted `sa-relay` can provide browser discovery and join codes without requiring the game host to accept inbound connections. The relay is still experimental. Game traffic is encrypted end to end, so the relay cannot read it.
 

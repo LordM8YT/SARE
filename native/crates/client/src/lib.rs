@@ -97,6 +97,8 @@ pub struct LauncherConfig {
     pub last_session: Option<Favorite>,
     pub game_dir: PathBuf,
     pub player: String,
+    /// The first-run welcome was answered.
+    pub welcomed: bool,
     pub relay: String,
     pub favorites: Vec<Favorite>,
     /// Friend codes the player added, with the name they gave each one.

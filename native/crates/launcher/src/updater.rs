@@ -51,10 +51,14 @@ struct Asset {
 enum Event {
     Status(String),
     Done(Option<PathBuf>),
-    Failed(String),
+    /// The message, and whether a found update could not be used (not just
+    /// that GitHub was out of reach).
+    Failed(String, bool),
 }
 pub struct Updates {
     pub status: String,
+    /// A new version exists, but this copy could not install it.
+    pub failed: bool,
     root: Option<PathBuf>,
     // Shared for the entire GUI lifetime. The helper obtains exclusive access after exit.
     lease: Option<File>,
@@ -318,7 +322,7 @@ impl Updates {
                     .flatten()
             })
             .unwrap_or_default();
-        Self {status:if recovery_blocked {"Interrupted update journal is invalid. Extract a fresh client package to recover."}else if recovery.is_some(){"Recovering interrupted client update..."}else if usable {"Updates ready to check."}else{"Automatic updates require an extracted client package in a writable folder. Source builds use Git/Cargo."}.into(),root:if usable && !recovery_blocked {root}else{None},lease,rx:None,staged:None,recovery,last_result,next:Instant::now()+Duration::from_secs(3),restarting:false,recovery_blocked}
+        Self {failed:false,status:if recovery_blocked {"Interrupted update journal is invalid. Extract a fresh client package to recover."}else if recovery.is_some(){"Recovering interrupted client update..."}else if usable {"Updates ready to check."}else{"Automatic updates require an extracted client package in a writable folder. Source builds use Git/Cargo."}.into(),root:if usable && !recovery_blocked {root}else{None},lease,rx:None,staged:None,recovery,last_result,next:Instant::now()+Duration::from_secs(3),restarting:false,recovery_blocked}
     }
     pub fn check(&mut self) {
         if self.rx.is_some() || self.staged.is_some() || self.restarting {
@@ -332,12 +336,14 @@ impl Updates {
         self.status = "Checking GitHub for a tested client update...".into();
         self.next = Instant::now() + Duration::from_secs(1800);
         std::thread::spawn(move || {
-            let result = prepare(&root, &tx);
+            let mut found = false;
+            let result = prepare(&root, &tx, &mut found);
             let _ = tx.send(match result {
                 Ok(stage) => Event::Done(stage),
-                Err(e) => Event::Failed(format!(
-                    "Update unavailable: {e:#}. Your current client is unchanged."
-                )),
+                Err(e) => Event::Failed(
+                    format!("Update unavailable: {e:#}. Your current client is unchanged."),
+                    found,
+                ),
             });
         });
     }
@@ -364,6 +370,7 @@ impl Updates {
                 Ok(Event::Done(stage)) => {
                     self.rx = None;
                     self.staged = stage;
+                    self.failed = false;
                     self.status = if self.staged.is_some() {
                         "Update verified. Waiting for the game to close..."
                     } else {
@@ -371,8 +378,9 @@ impl Updates {
                     }
                     .into();
                 }
-                Ok(Event::Failed(s)) => {
+                Ok(Event::Failed(s, found)) => {
                     self.rx = None;
+                    self.failed = found;
                     self.status = s;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -391,6 +399,7 @@ impl Updates {
                         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
                     }
                     Err(e) => {
+                        self.failed = true;
                         self.status =
                             format!("Could not start update: {e:#}. Current client is unchanged.")
                     }
@@ -469,7 +478,8 @@ fn select_asset(data: &[u8], current: &str) -> Result<Option<(String, Asset, Str
     ensure!(hex(&digest, 64), "Invalid GitHub asset digest");
     Ok(Some((commit, asset, digest)))
 }
-fn prepare(root: &Path, tx: &mpsc::Sender<Event>) -> Result<Option<PathBuf>> {
+/// `found` becomes true once a newer version exists.
+fn prepare(root: &Path, tx: &mpsc::Sender<Event>, found: &mut bool) -> Result<Option<PathBuf>> {
     let current = read_build(root)?;
     let http = agent();
     let latest = |repo: &str| {
@@ -500,6 +510,7 @@ fn prepare(root: &Path, tx: &mpsc::Sender<Event>) -> Result<Option<PathBuf>> {
     let Some((commit, asset, digest)) = select_asset(&metadata, &current.commit)? else {
         return Ok(None);
     };
+    *found = true;
     let stage = update_dir(root)?.join(format!(
         "{commit}-{}",
         std::time::SystemTime::now()

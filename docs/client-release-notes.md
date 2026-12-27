@@ -1,5 +1,17 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.67.0 — Easier for everyone:
+- Joining a friend is one box and one button. Open Servers, paste the address or join code, press Join. No port, no world to choose and no San Andreas folder: SARE asks the server which world it plays in and gets it for you.
+- Players without San Andreas can join every server that has its own SARE world. The Connect button stayed grey for them before.
+- When something goes wrong, SARE says what happened, what to do, and has a button for it: the server is off, your SARE is too old, the server is too old, the server needs San Andreas, or the graphics card ran out of memory.
+- If SARE cannot update itself, a line at the top says so and gets the installer for you.
+- First start: type your name, then choose Play a world, Join a friend or Build my own.
+- Discover shows worlds you can get at the top, and long descriptions no longer squeeze the Install button.
+- "Jump back in" shows the server's real name.
+- Fixed: SARE Client thought the game was closed after it moved to a server's world, so it could start an update while you played.
+- The windows are called SARE Client and SARE. The old name "San Andreas Rust Edition" and the line of technical numbers are gone; turn on the FPS counter under Settings › Interface.
+- Full servers: Join the queue from the server list.
+
 Version 0.65.1:
 - Fixed: SARE Client can update itself again. Since 26 December every update stopped with "Unexpected or duplicate ZIP path". Clients from before this version can update to it as usual.
 - The Music Stage template comes without its example song and video for now. Put your own in its `music` folder.

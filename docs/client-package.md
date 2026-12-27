@@ -8,8 +8,8 @@ executable is never launched and original files are never modified.
 
 **No San Andreas? Play SARE RP Town:** the `content/` folder holds the free
 SARE RP Town and Example Town packs. Click **SARE RP Town** under *Content
-packs* on the launcher's home page to walk around, or to join an RP server
-pick *World: SARE RP Town* on the Servers page and connect (command line:
+packs* on the launcher's home page to walk around, or join an RP server by
+pasting its address on the Servers page; SARE gets its world (command line:
 `sa-runtime --content sare-rp-town --join IP:7777`). If the map stays
 empty, send `sare-runtime.log` from this folder.
 
