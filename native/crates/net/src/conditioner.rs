@@ -156,8 +156,7 @@ pub struct Conditioner {
 impl Conditioner {
     /// Relay from a free port on 127.0.0.1 to `server`.
     pub fn start(server: SocketAddr, link: Link) -> io::Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        listener.set_nonblocking(true)?;
+        let (listener, socket) = crate::host::bind(([127, 0, 0, 1], 0).into())?;
         let address = listener.local_addr()?;
         let probes = TcpListener::bind("127.0.0.1:0")?;
         probes.set_nonblocking(true)?;
@@ -170,7 +169,7 @@ impl Conditioner {
             connections: Mutex::new(Vec::new()),
         });
         // Without UDP on this port the game plays over TCP only.
-        if let Ok(socket) = UdpSocket::bind(address) {
+        if let Some(socket) = socket {
             let shared = shared.clone();
             thread::Builder::new()
                 .name("sare-conditioner-udp".into())

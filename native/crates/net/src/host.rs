@@ -19,11 +19,21 @@ const QUIET: Duration = Duration::from_secs(1);
 /// TCP and UDP on the same port. UDP is a bonus: without it, everything
 /// goes over TCP.
 pub(super) fn bind(address: SocketAddr) -> io::Result<(TcpListener, Option<UdpSocket>)> {
-    // Port 0 picks a free TCP port that may be taken for UDP: try others.
-    for _ in 0..if address.port() == 0 { 8 } else { 1 } {
-        let listener = TcpListener::bind(address)?;
-        listener.set_nonblocking(true)?;
-        if let Ok(socket) = UdpSocket::bind(listener.local_addr()?) {
+    // Port 0 picks a port that is free for one of them and may be taken for the
+    // other. Windows keeps whole ranges from one of them and hands out ports in
+    // order, so take turns in who picks.
+    for attempt in 0..if address.port() == 0 { 16 } else { 1 } {
+        let pair = if attempt % 2 == 0 {
+            let listener = TcpListener::bind(address)?;
+            UdpSocket::bind(listener.local_addr()?).map(|socket| (listener, socket))
+        } else {
+            UdpSocket::bind(address).and_then(|socket| {
+                let listener = TcpListener::bind(socket.local_addr()?)?;
+                Ok((listener, socket))
+            })
+        };
+        if let Ok((listener, socket)) = pair {
+            listener.set_nonblocking(true)?;
             if socket.set_nonblocking(true).is_ok() {
                 return Ok((listener, Some(socket)));
             }
