@@ -5,6 +5,10 @@ Version 0.66.0 — Characters and gangs in SARE Box:
 - Admins: `/setgang <id> <gang> [grade]`.
 - Server owners: copy `[sarebox]` and `[sare-rp]` from the new server ZIP over yours, both together, or run the installer with `--update-scripts` on a rented server.
 
+Version 0.65.1:
+- Fixed: SARE Client can update itself again. Since 26 December every update stopped with "Unexpected or duplicate ZIP path". Clients from before this version can update to it as usual.
+- The Music Stage template comes without its example song and video for now. Put your own in its `music` folder.
+
 Version 0.65.0 — Closer to FiveM for script authors:
 - Script authors: more scripts written for FiveM run without changes, on the server and in the game. A script file can call `Wait` at its top level, exports and callbacks can `Wait` before they answer, and promises have `next` and a `state`.
 - Script authors: common MySQL queries work on SARE's database: `ON DUPLICATE KEY UPDATE`, `NOW()`, `UNIX_TIMESTAMP()`, `JSON_VALUE` and `JSON_UNQUOTE`. See `docs/database.md`.

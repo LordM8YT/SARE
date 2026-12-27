@@ -1,3 +1,4 @@
+import re
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -112,8 +113,14 @@ class ClientPackageTests(unittest.TestCase):
         for expected in ['content/sare-rp-town/content.json', 'content/sare-rp-town/world.glb',
                          'content/sare-rp-town/characters.glb', 'content/sare-rp-town/vehicles/sedan.glb',
                          'content/example-town/content.json', 'content/example-town/world.glb',
-                         'content/music-stage/music/Night Shift.ogg']:
+                         'content/music-stage/stage.glb']:
             self.assertIn(expected, names)
+
+    def test_every_installed_client_accepts_the_content_file_types(self):
+        updater = (package_client.REPO / 'native/crates/launcher/src/updater.rs').read_text(encoding='utf-8')
+        suffixes = re.search(r'const SUFFIXES: \[&str; \d+\] = \[(.*?)\];', updater, re.S).group(1)
+        self.assertEqual(set(re.findall(r'"(.*?)"', suffixes)), set(package_client.CONTENT_SUFFIXES))
+        self.assertFalse(package_client.updater_accepts('content/music-stage/music/Night Shift.ogg'))
 
     def test_explicit_allowlist_excludes_assets_settings_cache_and_logs(self):
         with tempfile.TemporaryDirectory() as temporary:
