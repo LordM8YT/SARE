@@ -30,7 +30,8 @@ def updater_accepts(name):
     return 0 < len(name) < 240 and all(
         part and part not in ('.', '..') and part.split('.')[0].upper() not in DEVICES
         and not part.endswith(('.', ' ')) and re.fullmatch(r'[A-Za-z0-9._+ -]+', part)
-        for part in name.split('/'))
+        for part in name.split('/')) and (
+        not name.startswith('content/') or name.lower().endswith(CONTENT_SUFFIXES))
 
 def upstream_notices(dependency, cache):
     """License text only, pinned to the registry package's source commit. Never executed."""
@@ -91,9 +92,11 @@ def upstream_notices(dependency, cache):
         return [(path, base + path.name) for path in workers.map(fetch, names) if path is not None]
 
 # Content packs ship with the client so SARE RP Town and Example Town run
-# out of the box, without San Andreas. Only these file types are copied.
-CONTENT_SUFFIXES = ('.json', '.glb', '.gltf', '.bin', '.png', '.md', '.txt',
-                    '.ogg', '.mp3', '.flac', '.wav', '.mp4', '.webm')
+# out of the box, without San Andreas. Only these file types are copied. The
+# updater in every client already installed refuses a package with any other
+# type (`content_file` in native/crates/launcher/src/updater.rs), so adding one
+# here would stop all updates. Songs and videos therefore stay in the repository.
+CONTENT_SUFFIXES = ('.json', '.glb', '.gltf', '.bin', '.png', '.md', '.txt')
 LFS_POINTER = b'version https://git-lfs.github.com/spec/'
 
 def content_files(repo: Path):

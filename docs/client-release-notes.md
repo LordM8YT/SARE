@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.65.1:
+- Fixed: SARE Client can update itself again. Since 26 December every update stopped with "Unexpected or duplicate ZIP path". Clients from before this version can update to it as usual.
+- The Music Stage template comes without its example song and video for now. Put your own in its `music` folder.
+
 Version 0.65.0 — Closer to FiveM for script authors:
 - Script authors: more scripts written for FiveM run without changes, on the server and in the game. A script file can call `Wait` at its top level, exports and callbacks can `Wait` before they answer, and promises have `next` and a `state`.
 - Script authors: common MySQL queries work on SARE's database: `ON DUPLICATE KEY UPDATE`, `NOW()`, `UNIX_TIMESTAMP()`, `JSON_VALUE` and `JSON_UNQUOTE`. See `docs/database.md`.
