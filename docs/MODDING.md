@@ -345,7 +345,7 @@ exports.sare_rp_core:AddPlace('fisher_pier', {
 
 Helpers from `exports.sare_rp_core:GetRP()`: `Notify`, `Menu`, `Dialog`,
 `Progress`, `Near`, `OnDuty`, `Coords`, `Distance`. Money and jobs come from
-SARE Box: `exports.sarebox:GetCoreObject()` (see [SARE Box](sarebox.md)).
+SARE Box: `exports.sarebox:GetCoreObject()` (see [SARE Box](sarebox.md) and [SARE Box for FiveM developers](sarebox-for-fivem-developers.md)).
 
 The job tools in `exports.sare_rp_jobs` do the parts most jobs share:
 

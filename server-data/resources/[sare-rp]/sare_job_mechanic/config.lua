@@ -5,6 +5,7 @@ Config = {}
 Config.Job = {
   name = 'mechanic',
   label = 'Mechanic',
+  type = 'mechanic',
   defaultDuty = true,
   grades = {
     [0] = { name = 'Apprentice', payment = 60 },

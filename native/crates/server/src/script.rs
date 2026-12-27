@@ -943,6 +943,7 @@ fn publish_client(shared: &Shared, name: &str, path: &Path) -> Result<()> {
     let manifest = shared.borrow().resources[name].manifest.clone();
     let mut bundle = sa_lua::bundle::Bundle {
         resource: name.to_string(),
+        provides: shared.borrow().resources[name].provides.clone(),
         ..Default::default()
     };
     let scripts: Vec<String> = manifest

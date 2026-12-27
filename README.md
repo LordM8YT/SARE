@@ -86,6 +86,7 @@ A dedicated SARE server runs separately from the game client and does not need a
 - [What SARE learned from FiveM, and the server roadmap](docs/fivem-comparison.md)
 - [Multiplayer modes and current limitations](docs/multiplayer.md)
 - [SARE Box roleplay framework](docs/sarebox.md)
+- [SARE Box for FiveM developers](docs/sarebox-for-fivem-developers.md)
 
 ## For creators and developers
 

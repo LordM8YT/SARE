@@ -117,6 +117,7 @@ local function jobData(name, grade)
   return {
     name = name,
     label = job.label,
+    type = job.type,
     payment = info.payment,
     onduty = job.defaultDuty == true,
     isboss = info.isboss == true,
@@ -216,6 +217,7 @@ local function createPlayer(src, data)
   function self.Functions.SetJobDuty(onDuty)
     data.job.onduty = onDuty == true
     sync()
+    TriggerEvent('sarebox:server:setDuty', src, data.job.onduty)
     TriggerClientEvent('sarebox:client:setDuty', src, data.job.onduty)
   end
 
@@ -268,7 +270,8 @@ local function cleanJob(name, job)
     grades[math.tointeger(n)] = { name = grade.name, payment = math.tointeger(payment), isboss = grade.isboss == true }
   end
   if not grades[0] then return nil, 'the job needs grade 0, where new hires start' end
-  return { label = job.label, defaultDuty = job.defaultDuty == true, grades = grades }
+  return { label = job.label, type = type(job.type) == 'string' and job.type or nil,
+    defaultDuty = job.defaultDuty == true, offDutyPay = job.offDutyPay == true, grades = grades }
 end
 function Core.Functions.AddJob(name, job)
   local clean, err = cleanJob(name, job)
@@ -298,8 +301,11 @@ function Core.Functions.AddJobs(jobs)
   if #failed > 0 then return false, table.concat(failed, '; ') end
   return true
 end
-function Core.Functions.Notify(src, text, kind, title)
-  TriggerClientEvent('sare:ui:notify', src, { title = title or 'SARE Box', description = text, type = kind or 'inform' })
+-- Notify(src, text, type, duration in ms, title); the duration can be left out:
+-- Notify(src, text, type, title).
+function Core.Functions.Notify(src, text, kind, duration, title)
+  if type(duration) == 'string' then duration, title = nil, duration end
+  TriggerClientEvent('sare:ui:notify', src, { title = title or 'SARE Box', description = text, type = kind or 'inform', duration = duration })
 end
 
 local function loadSaved(src, citizenid)
@@ -425,4 +431,5 @@ function Core.Functions.Logout(src)
   if not player then return end
   player.Functions.Save()
   Players[src], Arriving[src] = nil, nil
+  TriggerEvent('sarebox:server:playerLoggedOut', src, player.PlayerData.citizenid)
 end

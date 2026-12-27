@@ -13,6 +13,9 @@ pub struct Bundle {
     pub scripts: Vec<String>,
     /// Text files by path relative to the resource (or `@other/...`).
     pub files: BTreeMap<String, String>,
+    /// Other names it answers to (`provide 'sarebox'`). Older games ignore it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provides: Vec<String>,
 }
 
 /// Resource names as FiveM accepts them, without path separators.
@@ -74,6 +77,7 @@ mod tests {
                 ("client.lua".into(), "print(1)".into()),
                 ("@lib/init.lua".into(), "lib = {}".into()),
             ]),
+            provides: vec!["demo-core".into()],
         };
         assert_eq!(Bundle::from_bytes(&bundle.to_bytes()).unwrap(), bundle);
         bundle.files.insert("../x.lua".into(), String::new());

@@ -749,3 +749,87 @@ fn taxi_runs_are_started_checked_and_paid_by_the_server_once() {
     let saved = server.saved().to_string();
     assert!(saved.contains("\\\"cash\\\":584"), "{saved}");
 }
+
+/// A resource written the way a Qbox developer would, with only the resource
+/// name changed (docs/sarebox-for-fivem-developers.md).
+#[test]
+fn a_qbox_style_resource_works_with_the_exports() {
+    const SERVER: &str = r#"
+      local core = exports.sarebox
+      assert(core:CreateJobs({ fisher = { label = 'Fisher', type = 'boat', defaultDuty = false, offDutyPay = false,
+        grades = { [0] = { name = 'Deckhand', payment = 40 }, [1] = { name = 'Captain', payment = 90, isboss = true } } } }))
+      local function show(...) print('DEV ' .. json.encode({ ... })) end
+      AddEventHandler('sarebox:server:setDuty', function(src, onDuty) show('duty', src > 0, onDuty) end)
+      AddEventHandler('sarebox:server:playerLoggedOut', function(src, citizenid) show('left', src > 0, #citizenid) end)
+      RegisterNetEvent('dev:start', function()
+        local src = source
+        local player = core:GetPlayer(src)
+        local id = player.PlayerData.citizenid
+        assert(core:GetSource(id) == src and core:GetSource('nobody') == 0)
+        assert(core:GetPlayer(id).PlayerData.source == src and core:GetPlayer('nobody') == nil)
+        assert(core:GetQBPlayers()[src].PlayerData.citizenid == id)
+        assert(core:GetPlayersData()[1].citizenid == id)
+        -- By server ID or citizen ID; refused changes and strangers give false.
+        assert(core:AddMoney(src, 'cash', 100, 'test') and core:RemoveMoney(id, 'cash', 25, 'test'))
+        assert(core:GetMoney(src, 'cash') == 575 and player.Functions.GetMoney('cash') == 575)
+        assert(not core:RemoveMoney(src, 'cash', 576) and not core:AddMoney('nobody', 'cash', 1))
+        core:SetMetadata(src, 'thirst', 80)
+        assert(core:GetMetadata(id, 'thirst') == 80)
+        -- Jobs and groups.
+        assert(core:GetJobs().fisher.grades[1].isboss and core:GetJob('fisher').grades[0].payment == 40)
+        assert(core:SetJob(src, 'fisher', 1) and not core:SetJob(src, 'fisher', 9))
+        assert(core:GetGroups(src).fisher == 1)
+        assert(core:HasGroup(src, 'fisher') and core:HasGroup(src, { 'police', 'fisher' }) and core:HasGroup(src, { fisher = 1 }))
+        assert(not core:HasGroup(src, 'police') and not core:HasGroup(src, { fisher = 2 }) and not core:HasGroup('nobody', 'fisher'))
+        assert(core:GetDutyCountJob('fisher') == 0)
+        core:SetJobDuty(src, true)
+        local count, list = core:GetDutyCountType('boat')
+        assert(count == 1 and list[1] == src)
+        core:Notify(src, 'Hello', 'success', 4000)
+        show('server ok')
+        TriggerClientEvent('dev:client', src)
+      end)
+      RegisterNetEvent('dev:done', function(...) show('client', ...) end)
+    "#;
+    const CLIENT: &str = r#"
+      RegisterNetEvent('dev:client', function()
+        local core = exports.sarebox
+        local data = core:GetPlayerData()
+        core:Notify('From the game', 'inform', 4000)
+        TriggerServerEvent('dev:done', data.job.name, data.job.type, data.job.onduty, core:HasGroup({ fisher = 1 }),
+          core:HasGroup('police'), core:GetGroups().fisher, GetResourceState('sarebox'))
+      end)
+      RegisterCommand('dev', function() TriggerServerEvent('dev:start') end)
+    "#;
+    let mut server = Sarebox::boot(&["ensure dev"], |root| {
+        let folder = root.join("resources/[local]/dev");
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, text) in [
+            (
+                "fxmanifest.lua",
+                "fx_version 'cerulean'\ngame 'common'\ndependency 'sarebox'\n\
+                 server_script 'server.lua'\nclient_script 'client.lua'\n",
+            ),
+            ("server.lua", SERVER),
+            ("client.lua", CLIENT),
+        ] {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+    });
+    let mut player = server.join();
+    server.until(&mut [&mut player], "the client script", |_, p| {
+        p[0].host.resources().iter().any(|r| r == "dev")
+    });
+    player.command("/dev");
+    let mut output = String::new();
+    server.until(&mut [&mut player], "the client's answer", |s, _| {
+        output += &s.output();
+        assert!(!output.contains("SCRIPT ERROR"), "{output}");
+        output.contains(r#"DEV ["client","fisher","boat",true,true,false,1,"started"]"#)
+    });
+    assert!(output.contains(r#"DEV ["duty",true,true]"#), "{output}");
+    assert!(notified(&player, "Hello") && notified(&player, "From the game"));
+    server.leave(player);
+    let output = server.output();
+    assert!(output.contains(r#"DEV ["left",true,8]"#), "{output}");
+}

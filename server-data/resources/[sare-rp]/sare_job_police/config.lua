@@ -7,6 +7,7 @@ Config = {}
 Config.Job = {
   name = 'police',
   label = 'LSPD',
+  type = 'leo',
   defaultDuty = false,
   grades = {
     [0] = { name = 'Cadet', payment = 80 },

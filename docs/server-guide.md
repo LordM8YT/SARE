@@ -131,3 +131,4 @@ The relay is a separate process. It is not the dedicated game server and does no
 - [Client Lua scripts](client-scripts.md)
 - [Framework compatibility](framework-compatibility.md)
 - [SARE Box framework](sarebox.md)
+- [SARE Box for FiveM developers](sarebox-for-fivem-developers.md)

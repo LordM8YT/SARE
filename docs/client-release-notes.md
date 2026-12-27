@@ -1,5 +1,11 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.64.0 — SARE Box for FiveM developers:
+- Script authors: SARE Box has the exports you know from Qbox, on the server (`exports.sarebox:AddMoney(source, 'bank', 100)`, `HasGroup`, `GetQBPlayers`, `CreateJobs`, `GetDutyCountJob` and more) and in the game (`GetPlayerData`, `HasGroup`, `Notify`). `docs/sarebox-for-fivem-developers.md` shows names, events and fields side by side, and what is different.
+- Script authors: tables keep their number keys through exports, callbacks and local events, as in FiveM: `exports.sarebox:GetJob('police').grades[0]` works. A script that read `grades['0']` needs `grades[0]` now.
+- Script authors: `provide` works for exports in client scripts too, and jobs can have a `type` and `offDutyPay`.
+- Server owners: copy `[sarebox]` and `[sare-rp]` from the new server ZIP over yours to get these exports; the automatic update does not replace `server-data/resources`.
+
 Version 0.63.1 — SARE RP cars and city guide:
 - Fixed: your car could not be taken out. On Port Meridian and Fjordvik, cars appeared at another map's coordinates, often under the ground, and the first pick in the garage sent the car away instead of bringing it. Buying a car or taking it out now puts you at the wheel, and the garage brings a car you left elsewhere in the city.
 - Fixed: "Loading the area…" never ended when a server moved you far away in a SARE world.

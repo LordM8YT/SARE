@@ -15,6 +15,16 @@ local resource_name = GetCurrentResourceName()
 -- proxy. The server frees references that no proxy holds.
 local refs, released = {}, {}
 local ref_meta = {}
+-- Values cross between resources as JSON, where only lists keep their numbers
+-- as keys. `{ [0] = 'a' }` or `{ [7] = 'b' }` is marked, so that the other
+-- side gets the same numbers back and not '0' and '7', as in FiveM.
+local function numbered(value)
+  local length, integers, others = #value, 0, false
+  for key in pairs(value) do
+    if math.type(key) == 'integer' then integers = integers + 1 else others = true end
+  end
+  return integers > 0 and (others or integers ~= length)
+end
 local function encode(value, depth)
   local kind = type(value)
   if kind == 'function' then
@@ -26,6 +36,10 @@ local function encode(value, depth)
   local ref = rawget(value, '__cfx_functionReference')
   if ref then return { __cfx_functionReference = ref } end
   local copy
+  if depth > 0 and numbered(value) then
+    copy = { __sare_numbered = true }
+    for k, v in pairs(value) do copy[k] = v end
+  end
   for key, item in pairs(value) do
     local encoded = encode(item, depth + 1)
     if not rawequal(encoded, item) then
@@ -49,6 +63,15 @@ local function decode(value, depth)
     end
     native.ref_retain(ref)
     return setmetatable({ __cfx_functionReference = ref }, ref_meta)
+  end
+  if rawget(value, '__sare_numbered') then
+    local plain = {}
+    for key, item in pairs(value) do
+      if key ~= '__sare_numbered' then
+        plain[type(key) == 'string' and key:match('^%-?%d+$') and math.tointeger(tonumber(key)) or key] = item
+      end
+    end
+    value = plain
   end
   for key, item in pairs(value) do value[key] = decode(item, depth + 1) end
   return value

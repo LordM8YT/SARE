@@ -10,6 +10,10 @@ resources do not run on it, and SARE does not run Qbox itself yet: Qbox needs
 oxmysql, OneSync entities, NUI and GTA V natives, which SARE does not have.
 See [framework compatibility](framework-compatibility.md) for the exact state.
 
+**Coming from FiveM?** Start with
+[SARE Box for FiveM developers](sarebox-for-fivem-developers.md): the exports,
+events and fields side by side with Qbox.
+
 ## Install and start
 
 **New server.** On the first start without a `server.cfg`, `sa-server` asks
@@ -268,9 +272,12 @@ AddEventHandler('sarebox:server:playerLoaded', function(player)
 end)
 ```
 
-Server: `Core.Functions.GetPlayer(src)`, `GetPlayerByCitizenId`, `GetPlayers`,
-`GetJob`, `AddJob(name, job)`, `AddJobs(jobs)`, `Notify(src, text, type, title)`
-(also as exports: `exports.sarebox:AddJob(...)`). Player:
+Most things are one export away, with Qbox's names
+(`exports.sarebox:AddMoney(src, 'bank', 100)`, `HasGroup`, `GetDutyCountJob`);
+the [full list](sarebox-for-fivem-developers.md#server-exports) is in the guide
+for FiveM developers. On the core object: `Core.Functions.GetPlayer(src)`,
+`GetPlayerByCitizenId`, `GetPlayers`, `GetJob`, `AddJob(name, job)`,
+`AddJobs(jobs)`, `Notify(src, text, type, duration, title)`. Player:
 `player.PlayerData` (`citizenid`, `license`, `name`, `money`, `job`,
 `metadata`), `player.Functions.AddMoney/RemoveMoney/SetMoney/GetMoney`,
 `SetJob(name, grade)`, `SetJobDuty`, `SetMetaData/GetMetaData`, `Save`.
@@ -280,11 +287,12 @@ go below zero. State bags on `Player(src).state`: `cash`, `bank`, `job`,
 
 Events: `sarebox:server:playerLoaded`, `sarebox:server:moneyChanged`
 (`src, account, amount, reason`), `sarebox:server:onJobUpdate`,
-`sarebox:server:jobAdded` (`name, job`); on the client
+`sarebox:server:setDuty` (`src, onDuty`), `sarebox:server:playerLoggedOut`
+(`src, citizenid`), `sarebox:server:jobAdded` (`name, job`); on the client
 `sarebox:client:playerLoaded`, `sarebox:client:setPlayerData`,
 `sarebox:client:onJobUpdate`. Client export:
-`exports.sarebox_core:GetPlayerData()`, and
-`exports.sarebox_core:AddMenuOption({ title = 'My line', event = 'my:event' })` for
+`exports.sarebox:GetPlayerData()`, and
+`exports.sarebox:AddMenuOption({ title = 'My line', event = 'my:event' })` for
 a line in the F1 player menu (the same fields as a `UI.registerContext` option).
 
 The player object you get through an export is a copy of `PlayerData` at the

@@ -1,0 +1,142 @@
+# SARE Box for FiveM developers
+
+If you have written resources for Qbox or QBCore, you already know most of
+SARE Box: a resource with an `fxmanifest.lua`, a player object with
+`PlayerData`, exports on the core, jobs with grades, and `oxmysql`. The names
+and arguments below follow [Qbox](https://github.com/Qbox-project/qbx_core).
+SARE Box is its own code, not a port, so Qbox resources do not run unchanged:
+this page shows what is the same and what to change.
+
+## A first resource
+
+```lua
+-- resources/[local]/tips/fxmanifest.lua
+fx_version 'cerulean'
+game 'common'
+dependency 'sarebox'
+server_script 'server.lua'
+client_script 'client.lua'
+```
+
+```lua
+-- server.lua
+RegisterCommand('tip', function(source)
+  if exports.sarebox:RemoveMoney(source, 'cash', 5, 'tip') then
+    exports.sarebox:Notify(source, 'Thanks!', 'success')
+  end
+end, false)
+```
+
+```lua
+-- client.lua
+RegisterCommand('myjob', function()
+  local job = exports.sarebox:GetPlayerData().job
+  exports.sarebox:Notify(('%s, %s'):format(job.label, job.grade.name))
+end, false)
+```
+
+Add `ensure tips` to `server.cfg` after `ensure [sarebox]`, or type it in the
+server console.
+
+## Server exports
+
+Write `exports.sarebox` where you wrote `exports.qbx_core`. An *identifier* is
+a server ID, or the citizen ID of a player who is online.
+
+| Export | Gives |
+| --- | --- |
+| `GetPlayer(identifier)`, `GetPlayerByCitizenId(citizenid)` | the player object, or `nil` |
+| `GetQBPlayers()` | `{ [source] = player }` |
+| `GetPlayersData()` | a list of `PlayerData` |
+| `GetSource(citizenid or license)` | the server ID, or `0` |
+| `AddMoney`, `RemoveMoney`, `SetMoney` `(identifier, 'cash' or 'bank', amount, reason)` | `true`, or `false` when refused |
+| `GetMoney(identifier, account)` | the balance |
+| `SetMetadata(identifier, key, value)`, `GetMetadata(identifier, key)` | |
+| `SetJob(identifier, name, grade)` | `true` or `false` |
+| `SetJobDuty(identifier, onDuty)` | |
+| `GetJob(name)`, `GetJobs()` | the job, or all jobs |
+| `CreateJob(name, job)`, `CreateJobs(jobs)` | `true`, or `false` and why (also as `AddJob`, `AddJobs`) |
+| `GetGroups(identifier)` | `{ police = 2 }` |
+| `HasGroup(identifier, filter)` | filter: `'police'`, `{ 'police', 'ambulance' }` or `{ police = 2 }` (lowest grade) |
+| `GetDutyCountJob(name)`, `GetDutyCountType(type)` | how many are on duty, and a list of their server IDs |
+| `Notify(source, text, type, duration, title)` | |
+| `Save(identifier)` | |
+
+`exports.sarebox:GetCoreObject()` works as in QBCore:
+`Core.Functions.GetPlayer(source).Functions.AddMoney('cash', 50)`.
+
+On the client: `GetPlayerData()`, `HasGroup(filter)`, `GetGroups()`,
+`Notify(text, type, duration, title)`, and SARE Box's own `AddMenuOption` for
+a line in the F1 menu.
+
+## PlayerData
+
+| Field | Same as Qbox? |
+| --- | --- |
+| `source`, `citizenid`, `license`, `name` | yes |
+| `money.cash`, `money.bank` | yes; there is no `crypto` |
+| `job.name`, `label`, `type`, `onduty`, `isboss`, `payment`, `grade.level`, `grade.name` | yes |
+| `metadata` | yes, but it starts empty: no hunger, thirst or stress |
+| `position` | `x`, `y`, `z`, `heading` instead of a `vector4` |
+| `charinfo` | not yet: SARE RP keeps the name in `metadata.identity`, see `exports.sare_rp_identity:GetIdentity(source)` |
+| `gang`, `jobs`, `gangs`, `items` | not yet |
+
+`Player(source).state` has `cash`, `bank`, `job` and `citizenid`.
+
+## Jobs
+
+The same table as in Qbox's `shared/jobs.lua`, with grades from 0:
+
+```lua
+exports.sarebox:CreateJob('fisher', {
+  label = 'Fisher', type = 'boat', defaultDuty = false, offDutyPay = false,
+  grades = {
+    [0] = { name = 'Deckhand', payment = 40 },
+    [1] = { name = 'Captain', payment = 90, isboss = true },
+  },
+})
+```
+
+Keep a job in its own resource and create it when the resource starts: that
+is what `sare_job_police` and the other `sare_job_*` resources do, with
+places in `Config.Locations`. `tools/new-resource.py <name> --type rp-job`
+makes one for you ([guide](MODDING.md#6b-your-own-rp-job)).
+
+## Events
+
+| Qbox / QBCore | SARE Box | Arguments |
+| --- | --- | --- |
+| `QBCore:Server:OnPlayerLoaded` | `sarebox:server:playerLoaded` | `player` (Qbox: `source`) |
+| `qbx_core:server:playerLoggedOut` | `sarebox:server:playerLoggedOut` | `source, citizenid` |
+| `QBCore:Server:OnMoneyChange` | `sarebox:server:moneyChanged` | `source, account, change, reason` (the change is negative when money is removed) |
+| `QBCore:Server:OnJobUpdate` | `sarebox:server:onJobUpdate` | `source, job` |
+| `QBCore:Server:SetDuty` | `sarebox:server:setDuty` | `source, onDuty` |
+| `QBCore:Client:OnPlayerLoaded` | `sarebox:client:playerLoaded` | `PlayerData` |
+| `QBCore:Player:SetPlayerData` | `sarebox:client:setPlayerData` | `PlayerData` |
+| `QBCore:Client:OnJobUpdate` | `sarebox:client:onJobUpdate` | `job` |
+| `QBCore:Client:SetDuty` | `sarebox:client:setDuty` | `onDuty` |
+
+## Where things are
+
+| You look for | In SARE |
+| --- | --- |
+| `qbx_core` | `[sarebox]/sarebox_core` (`dependency 'sarebox'`) |
+| `ox_lib` menus, input, progress and notifications | the built-in [`UI`](client-scripts.md) with the same fields: `UI.registerContext`, `UI.notify`, ... |
+| `oxmysql` | the same API (`MySQL.query.await`, ...) on [SQLite](database.md) |
+| `ox_inventory` | `[sare-rp]/sare_rp_inventory`, a smaller one of its own |
+| `qbx_vehicleshop`, `qbx_garages` | `[sare-rp]/sare_rp_vehicles` |
+| `qbx_police`, `qbx_ambulancejob` | `[sare-rp]/sare_job_police`, `sare_job_ems` |
+| `ox_target`, NUI pages | not there; use a [place with a key](../server-data/resources/[sare-rp]/README.md) and the `UI` menus |
+| txAdmin | the [admin panel](server-hosting.md#admin-panel) in the server |
+| `sets`, `ensure`, `add_ace` in `server.cfg` | the same |
+
+What FiveM natives SARE has, and what a whole framework would still need, is
+in [framework compatibility](framework-compatibility.md).
+
+## Coming next
+
+1. `charinfo` in `PlayerData`, gangs, and more than one job per player.
+2. `GetOfflinePlayer` and changes to players who are offline, hooks
+   (`registerHook`) and `CreateUseableItem`.
+3. More than one character per player, with a selection screen.
+4. An optional bridge that answers to `qb-core` names and events.
