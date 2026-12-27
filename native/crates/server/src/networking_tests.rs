@@ -367,7 +367,8 @@ fn enforced_movement_puts_cheaters_back_and_script_teleports_through() {
     let mut x = 0.0;
     while a.report.correction.is_none() {
         assert!(start.elapsed() < Duration::from_secs(15));
-        x += 80.0 * 0.03;
+        // By the clock: a slow machine takes fewer steps, not a slower run.
+        x = 80.0 * start.elapsed().as_secs_f32();
         a.walk([x, 0.0, 0.0]);
         stage.settle(&mut [&mut a], Duration::from_millis(30));
     }
