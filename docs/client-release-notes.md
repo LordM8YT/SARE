@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.66.0 — Characters and gangs in SARE Box:
+- Script authors: `PlayerData` has `charinfo` (first name, last name, birthdate, gender) and `gang`, with `SetCharInfo`, `SetGang` and `CreateGangs`. Names from before move over by themselves; a script that read `metadata.identity` must read `charinfo`.
+- Admins: `/setgang <id> <gang> [grade]`.
+- Server owners: copy `[sarebox]` and `[sare-rp]` from the new server ZIP over yours, both together, or run the installer with `--update-scripts` on a rented server.
+
 Version 0.65.0 — Closer to FiveM for script authors:
 - Script authors: more scripts written for FiveM run without changes, on the server and in the game. A script file can call `Wait` at its top level, exports and callbacks can `Wait` before they answer, and promises have `next` and a `state`.
 - Script authors: common MySQL queries work on SARE's database: `ON DUPLICATE KEY UPDATE`, `NOW()`, `UNIX_TIMESTAMP()`, `JSON_VALUE` and `JSON_UNQUOTE`. See `docs/database.md`.
@@ -13,8 +18,6 @@ Version 0.64.0 — SARE Box for FiveM developers:
 - Script authors: SARE Box has the exports you know from Qbox, on the server (`exports.sarebox:AddMoney(source, 'bank', 100)`, `HasGroup`, `GetQBPlayers`, `CreateJobs`, `GetDutyCountJob` and more) and in the game (`GetPlayerData`, `HasGroup`, `Notify`). `docs/sarebox-for-fivem-developers.md` shows names, events and fields side by side, and what is different.
 - Script authors: tables keep their number keys through exports, callbacks and local events, as in FiveM: `exports.sarebox:GetJob('police').grades[0]` works. A script that read `grades['0']` needs `grades[0]` now.
 - Script authors: `provide` works for exports in client scripts too, and jobs can have a `type` and `offDutyPay`.
-- Script authors: `PlayerData` has `charinfo` (first name, last name, birthdate, gender) and `gang`, with `SetCharInfo`, `SetGang` and `CreateGangs`. Names from before move over by themselves; a script that read `metadata.identity` must read `charinfo`.
-- Admins: `/setgang <id> <gang> [grade]`.
 - Server owners: copy `[sarebox]` and `[sare-rp]` from the new server ZIP over yours to get these exports; the automatic update does not replace `server-data/resources`.
 
 Version 0.63.1 — SARE RP cars and city guide:
