@@ -22,7 +22,7 @@ local function spawnPlayer(player, point)
   SetEntityHeading(player, point.heading or 0.0)
   TriggerEvent('playerSpawned', player, point)
   TriggerClientEvent('playerSpawned', player, point)
-  return true
+  return true, point
 end
 
 exports('setAutoSpawn', function(enabled) autoSpawn = enabled end)

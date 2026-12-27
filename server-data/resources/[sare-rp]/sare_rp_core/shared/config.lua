@@ -11,7 +11,7 @@ RPConfig.InventoryKey = 'K'
 RPConfig.JobMenuKey = 'F2'
 
 -- What each location in locations.lua is. `job` limits it to that job,
--- `duty` also to players on duty. Job places (police station, hospital,
+-- `duty` also to players on duty, `driving` to players in a vehicle. Job places (police station, hospital,
 -- workshop, taxi depot) are in each job's own resource (sare_job_*), which
 -- adds them with exports.sare_rp_core:AddPlace.
 RPConfig.Places = {
@@ -22,7 +22,20 @@ RPConfig.Places = {
   city_hall = { label = 'City Hall', blip = 'City Hall', colour = 0 },
   dealer = { label = 'Premium Motors', blip = 'Car dealer', colour = 27 },
   garage = { label = 'Public garage', blip = 'Garage', colour = 27 },
+  garage_spawn = { label = 'Put your car in the garage', driving = true, radius = 6.0 },
   clothes = { label = 'Clothes shop', blip = 'Clothes', colour = 8 },
+}
+
+-- The city guide (F1 > City guide, or /guide): what a new player wants to
+-- know. Picking a line with a `place` shows the way there.
+RPConfig.Guide = {
+  { title = 'Buy a car', place = 'dealer', text = 'Premium Motors. You start with enough in the bank for a Compact.' },
+  { title = 'Take out or put away your car', place = 'garage', text = 'Public garage. Your parked car is a blue dot on the map.' },
+  { title = 'Get a job', place = 'city_hall', text = 'City Hall. Then go on duty where the job is and get a work vehicle.' },
+  { title = 'Get cash', place = 'atms', text = 'The nearest cash machine' },
+  { title = 'Buy food and a phone', place = 'shop_247', text = '24/7 shop' },
+  { title = 'Change clothes', place = 'clothes', text = 'Clothes shop' },
+  { title = 'Keys', text = 'H use a place, F car, K inventory, F1 player menu, F2 job menu, T chat, M map' },
 }
 
 -- Items for the inventory and the shops. `weight` in grams.

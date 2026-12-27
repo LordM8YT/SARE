@@ -25,13 +25,16 @@ AddEventHandler('onResourceStop', function(resource)
 end)
 
 local function loadPlayer(src)
+  Core.Functions.SetArriving(src)
   local player = Core.Functions.Login(src)
   local data = player.PlayerData
   if data.position then
+    Core.Functions.SetArriving(src, data.position)
     SetEntityCoords(GetPlayerPed(src), data.position.x, data.position.y, data.position.z)
     SetEntityHeading(GetPlayerPed(src), data.position.heading or 0.0)
   else
-    exports.spawnmanager:spawnPlayer(src)
+    local _, point = exports.spawnmanager:spawnPlayer(src)
+    Core.Functions.SetArriving(src, point)
   end
   if data.pendingMigration then
     Core.Functions.Notify(src, ('Your character from before the update (%s) waits for an admin to confirm it is yours. You play as a guest until then; nothing is saved.')

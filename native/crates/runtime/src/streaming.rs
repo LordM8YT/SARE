@@ -10,6 +10,15 @@ pub use locations::*;
 pub fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
+/// Is `target` no place in a standalone world? The centre, a waypoint the
+/// player travels to and a point the server moves the player to are.
+pub fn outside_world(
+    target: [f32; 2],
+    waypoint: Option<[f32; 2]>,
+    server: Option<[f32; 3]>,
+) -> bool {
+    target != ORIGIN && Some(target) != waypoint && server.map(|[x, y, _]| [x, y]) != Some(target)
+}
 /// Convert a GTA SA compass heading (0=north, clockwise) to runtime camera yaw
 /// (0=south, increasing toward east).
 pub fn camera_yaw_from_sa_heading(heading_degrees: f32) -> f32 {
@@ -230,6 +239,14 @@ impl Retired {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_server_teleport_goes_where_it_says_in_a_standalone_world() {
+        let dealer = [2380.9, -1788.0];
+        assert!(outside_world(dealer, None, None));
+        assert!(!outside_world(dealer, None, Some([2380.9, -1788.0, 6.3])));
+        assert!(!outside_world(dealer, Some(dealer), None));
+        assert!(!outside_world(ORIGIN, None, None));
+    }
     #[test]
     fn sa_enex_headings_face_the_correct_runtime_direction() {
         let close = |actual: f32, expected: f32| {

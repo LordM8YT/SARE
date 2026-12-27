@@ -1,13 +1,24 @@
 -- Owned vehicles (the `player_vehicles` table, see migrations/) and
 -- server-spawned cars.
 -- Cars taken out are server entities: everyone in the same instance sees
--- them. Walk up and press F to drive: the server checks the car is yours
--- (or your job's) through `sare:enteringVehicle`, and everyone sees you
--- drive it. Leave it anywhere; it stays where you parked it.
+-- them. A car you buy or take out has you at the wheel. Leave it anywhere:
+-- it stays where you parked it, with a blip on your map (client.lua), and F
+-- gets you back in (the server checks the car is yours, or your job's,
+-- through `sare:enteringVehicle`). Drive to a garage's parking spot and
+-- press H to put it away.
 local Core = exports.sarebox:GetCoreObject()
 local RP = exports.sare_rp_core:GetRP()
 
-local Out = {}  -- [server id] = { handle, plate, owned }
+local Out = {}  -- [server id] = { handle, plate, label, owned }
+
+-- Tell the player's game where the car they have out is parked (its blip);
+-- no blip while they drive it or have none out.
+local function shareCar(src)
+  local out = Out[src]
+  local at = out and GetVehiclePedIsIn(src) ~= out.handle and DoesEntityExist(out.handle) and GetEntityCoords(out.handle)
+  TriggerClientEvent('sare_rp_vehicles:client:car', src,
+    at and { label = out.label, plate = out.plate, x = at.x, y = at.y, z = at.z } or false)
+end
 
 -- The player's cars as { plate, model, label, colour }, oldest first.
 local function vehicles(src)
@@ -79,10 +90,12 @@ local function despawn(src)
   if out and DoesEntityExist(out.handle) then DeleteEntity(out.handle) end
   if out and out.owned then setState(out.plate, 1) end
   Out[src] = nil
+  if out then shareCar(src) end
 end
 
--- Spawn a car for `src` at a map point; replaces the car they had out.
-local function spawn(src, model, point, plate, kind, colour)
+-- Spawn a car for `src` at a map point, with them at the wheel; replaces the
+-- car they had out.
+local function spawn(src, model, label, point, plate, kind, colour)
   despawn(src)
   -- Entity model names cannot hold spaces; a hash of a catalog name
   -- resolves in every client, like a model file name would.
@@ -97,8 +110,11 @@ local function spawn(src, model, point, plate, kind, colour)
   state:set('owner', src, true)
   state:set('plate', plate, true)
   state:set('kind', kind, true)
-  Out[src] = { handle = handle, plate = plate, owned = kind == 'owned' }
+  state:set('label', label, true)
+  Out[src] = { handle = handle, plate = plate, label = label, owned = kind == 'owned' }
   if kind == 'owned' then setState(plate, 0) end
+  TaskWarpPedIntoVehicle(src, handle, -1)
+  shareCar(src)
   return handle
 end
 
@@ -120,6 +136,14 @@ AddEventHandler('sare:enteringVehicle', function(handle)
   end
 end)
 
+AddEventHandler('sare:vehicleEntered', function(handle)
+  if Out[source] and Out[source].handle == handle then shareCar(source) end
+end)
+AddEventHandler('sare:vehicleExited', function(handle)
+  if Out[source] and Out[source].handle == handle then shareCar(source) end
+end)
+RegisterNetEvent('sare_rp_vehicles:server:car', function() shareCar(source) end)
+
 local function dealerMenu(src)
   local options = {}
   for index, car in ipairs(RPConfig.Dealer) do
@@ -129,21 +153,39 @@ local function dealerMenu(src)
   RP.Menu(src, 'Premium Motors', options)
 end
 
+-- Is the car this player has out parked by the garage they stand at?
+local function parkedHere(src)
+  local here, car = RP.Coords(src), GetEntityCoords(Out[src].handle)
+  return RP.Distance(here, car) < 40.0
+end
+
 local function garageMenu(src)
   local list = vehicles(src)
   local options = {}
-  for index, car in ipairs(list) do
+  for _, car in ipairs(list) do
     local out = Out[src] and Out[src].plate == car.plate
     options[#options + 1] = { title = ('%s [%s]'):format(car.label, car.plate),
-      description = out and 'Out now: pick to put it back' or 'Take it out',
+      description = not out and 'In the garage: take it out'
+        or parkedHere(src) and 'Parked outside: put it away'
+        or 'Out in the city: bring it here and drive',
       serverEvent = 'sare_rp_vehicles:server:garage', args = car.plate }
   end
-  if #options == 0 then options[1] = { title = 'You own no vehicles. Visit Premium Motors.', disabled = true } end
+  if #options == 0 then options[1] = { title = 'You own no vehicles yet',
+    description = 'Pick this for the way to Premium Motors', event = 'sare_rp:client:showWay', args = 'dealer' } end
   RP.Menu(src, 'Public garage', options)
 end
 
 AddEventHandler('sare_rp:interact', function(src, key)
-  if key == 'dealer' then dealerMenu(src) elseif key == 'garage' then garageMenu(src) end
+  if key == 'dealer' then dealerMenu(src) elseif key == 'garage' then garageMenu(src)
+  elseif key == 'garage_spawn' then
+    -- Driving at the garage's parking spot: put the car away.
+    local out = Out[src]
+    if not out or not out.owned or GetVehiclePedIsIn(src) ~= out.handle then
+      return RP.Notify(src, 'Only your own cars can go in the garage.', 'error', 'Garage')
+    end
+    despawn(src)
+    RP.Notify(src, ('%s [%s] is in the garage.'):format(out.label, out.plate), 'success', 'Garage')
+  end
 end)
 
 local function buy(src, car, colour)
@@ -163,8 +205,10 @@ local function buy(src, car, colour)
     player.Functions.AddMoney('bank', car.price, 'vehicle refund')
     return RP.Notify(src, 'The dealer could not register the car. Your money is back.', 'error', 'Dealer')
   end
-  spawn(src, car.model, RPLocations.dealer_delivery, plate, 'owned', rgb)
-  RP.Notify(src, ('You bought the %s%s, plate %s. It waits outside: walk up and press F to drive. Later keep it at the public garage.'):format(
+  if not spawn(src, car.model, car.label, RP.Locations().dealer_delivery, plate, 'owned', rgb) then
+    return RP.Notify(src, ('You bought the %s, plate %s. Pick it up at the public garage.'):format(car.label, plate), 'success', 'Dealer')
+  end
+  RP.Notify(src, ('You bought the %s%s, plate %s. F gets you in and out. Put it away at the public garage.'):format(
     colour and (colour.label:lower() .. ' ') or '', car.label, plate), 'success', 'Dealer')
   print(('[sare_rp_vehicles] %s bought %s (%s) for $%d'):format(player.PlayerData.citizenid, car.label, plate, car.price))
 end
@@ -190,12 +234,12 @@ RegisterNetEvent('sare_rp_vehicles:server:garage', function(plate)
   if not RP.Near(src, 'garage') then return RP.Notify(src, 'Go to the public garage.', 'error', 'Garage') end
   for _, car in ipairs((vehicles(src))) do
     if car.plate == plate then
-      if Out[src] and Out[src].plate == plate then
+      if Out[src] and Out[src].plate == plate and parkedHere(src) then
         despawn(src)
-        return RP.Notify(src, ('%s [%s] is back in the garage.'):format(car.label, plate), 'success', 'Garage')
+        return RP.Notify(src, ('%s [%s] is in the garage.'):format(car.label, plate), 'success', 'Garage')
       end
-      if spawn(src, car.model, RPLocations.garage_spawn, plate, 'owned', car.colour) then
-        return RP.Notify(src, ('%s [%s] is parked outside.'):format(car.label, plate), 'success', 'Garage')
+      if spawn(src, car.model, car.label, RP.Locations().garage_spawn, plate, 'owned', car.colour) then
+        return RP.Notify(src, ('Drive safely! Bring the %s back here and press %s to put it away.'):format(car.label, RPConfig.InteractKey), 'success', 'Garage')
       end
       return RP.Notify(src, 'The garage could not bring that car.', 'error', 'Garage')
     end
@@ -214,9 +258,7 @@ local function SpawnJobVehicle(src, job, point, model)
     RP.Notify(src, 'Job vehicle returned.', 'inform')
     return true
   end
-  local handle = spawn(src, model, point, ('JOB%04d'):format(src % 10000), job)
-  if handle then TaskWarpPedIntoVehicle(src, handle, -1) end
-  return handle ~= nil
+  return spawn(src, model, 'work vehicle', point, ('JOB%04d'):format(src % 10000), job) ~= nil
 end
 exports('SpawnJobVehicle', SpawnJobVehicle)
 exports('Despawn', despawn)

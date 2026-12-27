@@ -17,11 +17,11 @@ end
 -- The location key and point a player stands at, or nil. The server decides
 -- this from the position it sees; the game only asks "use what is here".
 function RP.PlaceAt(src)
-  local here = RP.Coords(src)
+  local here, driving = RP.Coords(src), IsPedInAnyVehicle(GetPlayerPed(src))
   local best, bestKey, bestDistance
   for key, value in pairs(RPLocations) do
     local points = value.x and { value } or (type(value[1]) == 'table' and value or {})
-    if RPConfig.Places[key] then
+    if RPConfig.Places[key] and (driving or not RPConfig.Places[key].driving) then
       for _, point in ipairs(points) do
         local d = flat(here, point)
         if d <= (RPConfig.Places[key].radius or RPConfig.InteractRadius) + 0.5 and math.abs(here.z - point.z) < 3.0 and (not bestDistance or d < bestDistance) then
@@ -241,10 +241,21 @@ AddEventHandler('onResourceStop', function(resource)
     end
   end
 end)
+-- Players whose game runs our client script, and those waiting for the guide:
+-- a new character can be done before the scripts are downloaded.
+local ready, wantsGuide = {}, {}
+function RP.ShowGuide(src)
+  if ready[src] then TriggerClientEvent('sare_rp:client:guide', src) else wantsGuide[src] = true end
+end
 RegisterNetEvent('sare_rp:server:places', function()
-  TriggerClientEvent('sare_rp:client:map', source, RPMapName)
-  shareAdded(source)
+  local src = source
+  TriggerClientEvent('sare_rp:client:map', src, RPMapName)
+  shareAdded(src)
+  ready[src] = true
+  if wantsGuide[src] then RP.ShowGuide(src) end
+  wantsGuide[src] = nil
 end)
+AddEventHandler('playerDropped', function() ready[source], wantsGuide[source] = nil, nil end)
 
 -- The game presses the interaction key: find what the player stands at and
 -- let the resource that owns that kind of place answer.

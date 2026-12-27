@@ -1,5 +1,14 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.63.1 — SARE RP cars and city guide:
+- Fixed: your car could not be taken out. On Port Meridian and Fjordvik, cars appeared at another map's coordinates, often under the ground, and the first pick in the garage sent the car away instead of bringing it. Buying a car or taking it out now puts you at the wheel, and the garage brings a car you left elsewhere in the city.
+- Fixed: "Loading the area…" never ended when a server moved you far away in a SARE world.
+- Fixed: you come back where you logged off. New characters start at one of the map's spawn points.
+- Your parked car is a blue dot on the map, and "[F] Drive your Compact" shows when you are close enough. Drive to the garage's parking spot and press H to put it away.
+- New: a city guide for new players. It opens after you make your character and is in the F1 menu: where to buy a car, get a job, cash, food and clothes, with the distance and a yellow dot that shows the way.
+- Script authors: `exports.sarebox_core:AddMenuOption` adds a line to the F1 player menu.
+- Server owners: most of this is in `server-data/resources`, which the automatic update does not replace. Copy `[managers]`, `[sarebox]` and `[sare-rp]` from the new server ZIP over yours, and keep your own config changes.
+
 Version 0.63.0 — Server update:
 - Server owners: a new admin panel in the browser, built into the server. A dashboard with up to 7 days of history, a live console, players, reports and bans, resources with the reason when one does not start, settings and server.cfg with checks before saving, and it works on a phone. Give each helper their own account and role; the audit log shows who did what. The old password still signs you in the first time. See docs/server-hosting.md.
 - Server owners: a script that hangs is stopped instead of freezing the server (`sv_scriptTimeout`). `resmon` shows which resources use time and memory, and `profiler` records every script call.
