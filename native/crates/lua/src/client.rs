@@ -1796,6 +1796,24 @@ mod tests {
         }
     }
     #[test]
+    fn nui_calls_warn_once_and_the_script_goes_on() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "phone",
+            &[(
+                "client.lua",
+                "SendNUIMessage({ action = 'open' }) SetNuiFocus(true, true)
+                 RegisterNUICallback('close', function() end) print('went on')",
+            )],
+        );
+        host.tick(view());
+        let lines = consoles(&mut host).join("\n");
+        assert_eq!(lines.matches("does not support web UI").count(), 1);
+        assert!(lines.contains("went on"), "{lines}");
+    }
+    #[test]
     fn controls_follow_the_keys() {
         let mut host = Host::new();
         start(

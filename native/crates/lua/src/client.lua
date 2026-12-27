@@ -12,6 +12,18 @@ end
 -- so call them from a thread or event handler.
 local contexts, replies, next_token = {}, {}, 0
 UI = {}
+-- Web pages (NUI) are not supported. Say so once per resource, by name, and let
+-- the rest of the script go on.
+local nui_told = false
+for _, name in ipairs({ 'SendNUIMessage', 'SendNuiMessage', 'SetNuiFocus', 'SetNuiFocusKeepInput',
+  'RegisterNUICallback', 'RegisterNuiCallback', 'RegisterNuiCallbackType' }) do
+  _G[name] = function()
+    if nui_told then return end
+    nui_told = true
+    print(('WARNING: %s does nothing: SARE does not support web UI (NUI). This resource needs a SARE version of its screens, made with UI.registerContext, UI.inputDialog and the like.'):format(name))
+  end
+end
+
 function UI.notify(data) native.ui_notify(data) end
 function UI.registerContext(context)
   if context[1] then

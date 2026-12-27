@@ -697,6 +697,12 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
         .map(str::to_string)
         .collect();
     let client_scripts = manifest.values("client_script").count();
+    if manifest.values("ui_page").next().is_some() {
+        out(
+            shared,
+            format!("{name}: WARNING: this resource has its own web UI (ui_page/NUI), which SARE does not support. Its screens will not show unless you make a SARE version of them with the UI menus: docs/sarebox-for-fivem-developers.md#scripts-with-their-own-ui"),
+        );
+    }
     let lua = if scripts.is_empty() {
         None
     } else {

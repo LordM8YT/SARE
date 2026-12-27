@@ -126,12 +126,62 @@ makes one for you ([guide](MODDING.md#6b-your-own-rp-job)).
 | `ox_inventory` | `[sare-rp]/sare_rp_inventory`, a smaller one of its own |
 | `qbx_vehicleshop`, `qbx_garages` | `[sare-rp]/sare_rp_vehicles` |
 | `qbx_police`, `qbx_ambulancejob` | `[sare-rp]/sare_job_police`, `sare_job_ems` |
-| `ox_target`, NUI pages | not there; use a [place with a key](../server-data/resources/[sare-rp]/README.md) and the `UI` menus |
+| Scripts with a web page (`ui_page`, NUI) | not supported; [make a SARE version](#scripts-with-their-own-ui) |
+| `ox_target` | not there; use a [place with a key](../server-data/resources/[sare-rp]/README.md) and the `UI` menus |
 | txAdmin | the [admin panel](server-hosting.md#admin-panel) in the server |
 | `sets`, `ensure`, `add_ace` in `server.cfg` | the same |
 
 What FiveM natives SARE has, and what a whole framework would still need, is
 in [framework compatibility](framework-compatibility.md).
+
+## Scripts with their own UI
+
+**Scripts that draw their own web page (`ui_page`, `SendNUIMessage`) are not
+supported. Their screens do not show in SARE unless someone makes a SARE version
+of them.** That goes for most phones, HUDs, inventories and bank apps made for
+FiveM, also when the rest of the script works.
+
+How to see it:
+
+- `ui_page` in `fxmanifest.lua` means that the script has a web page.
+- The server console warns when such a resource starts, and the F8 console
+  when it calls `SendNUIMessage` or `SetNuiFocus`. Those calls do nothing; the
+  rest of the script goes on.
+- `python tools/framework-check.py <folder>` lists it before you install.
+
+Scripts that only use ox_lib's menus, dialogs and notifications have no page of
+their own and do not need this.
+
+How to make a SARE version: keep the server part, and replace the page with the
+[`UI` functions](client-scripts.md#script-ui). A message that opened the page
+becomes a menu, and a callback from the page becomes `onSelect`:
+
+```lua
+-- FiveM
+SendNUIMessage({ action = 'open', balance = balance })
+RegisterNUICallback('deposit', function(data, cb)
+  TriggerServerEvent('bank:deposit', data.amount)
+  cb('ok')
+end)
+
+-- SARE
+UI.registerContext({
+  id = 'bank',
+  title = 'Bank: $' .. balance,
+  options = {
+    {
+      title = 'Deposit',
+      onSelect = function()
+        local values = UI.inputDialog('Deposit', { { type = 'number', label = 'Amount', required = true } })
+        if values then TriggerServerEvent('bank:deposit', values[1]) end
+      end,
+    },
+  },
+})
+UI.showContext('bank')
+```
+
+Check the amount on the server, as always: a player can send any event.
 
 ## Coming next
 

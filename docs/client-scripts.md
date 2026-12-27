@@ -128,7 +128,9 @@ game itself does with a key.
 
 ## Script UI
 
-There are no web pages (NUI); the only web content is the video on a world's
+There are no web pages (NUI): a FiveM script with its own page needs
+[a SARE version of its screens](sarebox-for-fivem-developers.md#scripts-with-their-own-ui).
+The only web content is the video on a world's
 [video screens](content-packs.md#video-screens). Scripts describe UI with text and choices, and
 the game draws it with its own widgets, so a server cannot run HTML or
 JavaScript on players' machines. The API follows ox_lib:
