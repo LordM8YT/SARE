@@ -11,7 +11,7 @@ local Arriving = {}
 local Core = { Functions = {}, Config = Config }
 SareBox = Core
 
--- Storage: one row per character; money, job, metadata and position as JSON.
+-- Storage: one row per character; everything but the ids and name as JSON.
 local Store = {}
 function Store.exists(citizenid)
   return MySQL.scalar.await('SELECT 1 FROM players WHERE citizenid = ?', { citizenid }) ~= nil
@@ -32,6 +32,8 @@ function Store.load(citizenid)
     name = row.name,
     money = decoded(row.money),
     job = decoded(row.job),
+    gang = decoded(row.gang),
+    charinfo = decoded(row.charinfo),
     metadata = decoded(row.metadata),
     position = decoded(row.position),
   }
@@ -40,15 +42,17 @@ end
 -- and MigrateCharacter. A missing row is created without a license.
 function Store.save(data)
   MySQL.query.await([[
-    INSERT INTO players (citizenid, name, money, job, metadata, position) VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO players (citizenid, name, money, job, gang, charinfo, metadata, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (citizenid) DO UPDATE SET name = excluded.name, money = excluded.money, job = excluded.job,
-      metadata = excluded.metadata, position = excluded.position, last_updated = unixepoch()
-  ]], { data.citizenid, data.name, json.encode(data.money), json.encode(data.job), json.encode(data.metadata),
+      gang = excluded.gang, charinfo = excluded.charinfo, metadata = excluded.metadata, position = excluded.position, last_updated = unixepoch()
+  ]], { data.citizenid, data.name, json.encode(data.money), json.encode(data.job),
+    json.encode(data.gang), json.encode(data.charinfo), json.encode(data.metadata),
     data.position and json.encode(data.position) or nil })
 end
 function Store.insert(data)
-  MySQL.insert.await('INSERT INTO players (citizenid, license, name, money, job, metadata) VALUES (?, ?, ?, ?, ?, ?)',
-    { data.citizenid, data.license, data.name, json.encode(data.money), json.encode(data.job), json.encode(data.metadata) })
+  MySQL.insert.await([[INSERT INTO players (citizenid, license, name, money, job, gang, charinfo, metadata)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)]], { data.citizenid, data.license, data.name, json.encode(data.money),
+    json.encode(data.job), json.encode(data.gang), json.encode(data.charinfo), json.encode(data.metadata) })
 end
 
 -- Copies the characters of a server from before the database. The KVP file
@@ -125,6 +129,28 @@ local function jobData(name, grade)
   }
 end
 
+local function gangData(name, grade)
+  local gang = Config.Gangs[name]
+  grade = tonumber(grade) or 0
+  local info = gang and gang.grades[grade]
+  if not info then return nil end
+  return { name = name, label = gang.label, isboss = info.isboss == true, grade = { level = grade, name = info.name } }
+end
+
+-- Who the character is, with Qbox's field names. Until a script asks (SARE
+-- RP's identity form), there is no birthdate and the first name is the
+-- player's name, so that scripts always have a name to show.
+local Genders = { m = 0, f = 1, x = 2 }
+local function charinfo(src, saved, metadata)
+  if type(saved) == 'table' and saved.birthdate then return saved end
+  local old = metadata.identity
+  if type(old) == 'table' and old.firstname then
+    metadata.identity = nil
+    return { firstname = old.firstname, lastname = old.lastname or '', birthdate = old.dob, gender = Genders[old.gender] or 2 }
+  end
+  return { firstname = GetPlayerName(src), lastname = '', gender = 2 }
+end
+
 local function defaults(src, license, citizenid)
   return {
     citizenid = citizenid,
@@ -132,6 +158,8 @@ local function defaults(src, license, citizenid)
     name = GetPlayerName(src),
     money = { cash = Config.StartMoney.cash, bank = Config.StartMoney.bank },
     job = jobData('unemployed', 0),
+    gang = gangData('none', 0),
+    charinfo = charinfo(src, nil, {}),
     metadata = {},
     position = nil,
   }
@@ -146,6 +174,7 @@ local function createPlayer(src, data)
     state:set('cash', data.money.cash, true)
     state:set('bank', data.money.bank, true)
     state:set('job', data.job.name, true)
+    state:set('gang', data.gang.name, true)
     state:set('citizenid', data.citizenid, true)
     TriggerClientEvent('sarebox:client:setPlayerData', src, data)
   end
@@ -221,6 +250,26 @@ local function createPlayer(src, data)
     TriggerClientEvent('sarebox:client:setDuty', src, data.job.onduty)
   end
 
+  function self.Functions.SetGang(name, grade)
+    local gang = gangData(name, grade)
+    if not gang then return false end
+    data.gang = gang
+    data.metadata.waitingGang = nil
+    sync()
+    self.Functions.Save()
+    TriggerEvent('sarebox:server:onGangUpdate', src, gang)
+    TriggerClientEvent('sarebox:client:onGangUpdate', src, gang)
+    return true
+  end
+
+  -- SetCharInfo('firstname', 'Anna'), or several at once:
+  -- SetCharInfo({ firstname = 'Anna', lastname = 'Berg' }).
+  function self.Functions.SetCharInfo(key, value)
+    for k, v in pairs(type(key) == 'table' and key or { [key] = value }) do data.charinfo[k] = v end
+    sync()
+    self.Functions.Save()
+  end
+
   function self.Functions.SetMetaData(key, value)
     data.metadata[key] = value
     sync()
@@ -245,18 +294,19 @@ function Core.Functions.GetPlayers()
   return list
 end
 function Core.Functions.GetJob(name) return Config.Jobs[name] end
+function Core.Functions.GetGang(name) return Config.Gangs[name] end
 
 -- Jobs from other resources, like QBCore's exports['qb-core']:AddJob: a
 -- custom job lives in its own resource and adds itself when it starts.
 --   exports.sarebox:AddJob('fisher', { label = 'Fisher', defaultDuty = true,
 --     grades = { [0] = { name = 'Deckhand', payment = 40 } } })
 -- Returns true, or false and the reason. Adding a job again replaces it.
-local function cleanJob(name, job)
+local function cleanGroup(name, job, kind)
   if type(name) ~= 'string' or #name > 32 or not name:match('^[%w_%-]+$') then
-    return nil, 'job names are 1-32 letters, numbers, _ or -'
+    return nil, kind .. ' names are 1-32 letters, numbers, _ or -'
   end
-  if type(job) ~= 'table' or type(job.label) ~= 'string' or job.label == '' then return nil, 'the job needs a label' end
-  if type(job.grades) ~= 'table' then return nil, 'the job needs grades' end
+  if type(job) ~= 'table' or type(job.label) ~= 'string' or job.label == '' then return nil, ('the %s needs a label'):format(kind) end
+  if type(job.grades) ~= 'table' then return nil, ('the %s needs grades'):format(kind) end
   local grades = {}
   for level, grade in pairs(job.grades) do
     -- Exports and JSON may hand grade numbers over as strings.
@@ -269,12 +319,12 @@ local function cleanJob(name, job)
     end
     grades[math.tointeger(n)] = { name = grade.name, payment = math.tointeger(payment), isboss = grade.isboss == true }
   end
-  if not grades[0] then return nil, 'the job needs grade 0, where new hires start' end
+  if not grades[0] then return nil, ('the %s needs grade 0, where new members start'):format(kind) end
   return { label = job.label, type = type(job.type) == 'string' and job.type or nil,
     defaultDuty = job.defaultDuty == true, offDutyPay = job.offDutyPay == true, grades = grades }
 end
 function Core.Functions.AddJob(name, job)
-  local clean, err = cleanJob(name, job)
+  local clean, err = cleanGroup(name, job, 'job')
   if not clean then
     print(('^3[sarebox] AddJob(%s) refused: %s^7'):format(tostring(name), err))
     return false, err
@@ -291,16 +341,38 @@ function Core.Functions.AddJob(name, job)
   TriggerEvent('sarebox:server:jobAdded', name, clean)
   return true
 end
-function Core.Functions.AddJobs(jobs)
-  if type(jobs) ~= 'table' then return false, 'AddJobs takes a table of jobs' end
+-- Gangs work like jobs, without duty and pay:
+--   exports.sarebox:CreateGang('harbour', { label = 'Harbour Crew',
+--     grades = { [0] = { name = 'Recruit' }, [1] = { name = 'Boss', isboss = true } } })
+function Core.Functions.CreateGang(name, gang)
+  local clean, err = cleanGroup(name, gang, 'gang')
+  if not clean or name == 'none' then
+    err = err or 'none means no gang'
+    print(('^3[sarebox] CreateGang(%s) refused: %s^7'):format(tostring(name), err))
+    return false, err
+  end
+  for _, grade in pairs(clean.grades) do grade.payment = nil end
+  Config.Gangs[name] = { label = clean.label, grades = clean.grades }
+  for _, player in pairs(Players) do
+    local waiting = player.PlayerData.metadata.waitingGang
+    if type(waiting) == 'table' and waiting.name == name and not player.Functions.SetGang(name, waiting.grade) then
+      player.Functions.SetGang(name, 0)
+    end
+  end
+  return true
+end
+local function addAll(groups, add)
+  if type(groups) ~= 'table' then return false, 'expected a table of { name = group }' end
   local failed = {}
-  for name, job in pairs(jobs) do
-    local ok, err = Core.Functions.AddJob(name, job)
+  for name, group in pairs(groups) do
+    local ok, err = add(name, group)
     if not ok then failed[#failed + 1] = ('%s: %s'):format(tostring(name), err) end
   end
   if #failed > 0 then return false, table.concat(failed, '; ') end
   return true
 end
+function Core.Functions.AddJobs(jobs) return addAll(jobs, Core.Functions.AddJob) end
+function Core.Functions.CreateGangs(gangs) return addAll(gangs, Core.Functions.CreateGang) end
 -- Notify(src, text, type, duration in ms, title); the duration can be left out:
 -- Notify(src, text, type, title).
 function Core.Functions.Notify(src, text, kind, duration, title)
@@ -326,6 +398,15 @@ local function loadSaved(src, citizenid)
     end
     data.job = jobData('unemployed', 0)
   end
+  -- The same for gangs.
+  local savedGang = type(data.gang) == 'table' and data.gang or {}
+  local gangGrade = type(savedGang.grade) == 'table' and savedGang.grade.level or 0
+  data.gang = gangData(savedGang.name, gangGrade)
+  if not data.gang then
+    if type(savedGang.name) == 'string' then data.metadata.waitingGang = { name = savedGang.name, grade = tonumber(gangGrade) or 0 } end
+    data.gang = gangData('none', 0)
+  end
+  data.charinfo = charinfo(src, data.charinfo, data.metadata)
   data.money = type(data.money) == 'table' and data.money or {}
   for name, start in pairs(Config.StartMoney) do
     if type(data.money[name]) ~= 'number' then data.money[name] = start end

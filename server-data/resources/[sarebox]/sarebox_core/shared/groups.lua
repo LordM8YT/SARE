@@ -1,4 +1,4 @@
--- Groups: the jobs a player has, as { [name] = grade }.
+-- Groups: the job and gang a player has, as { [name] = grade }.
 
 -- Does a player with `groups` match `filter`? One name ('police'), a list of
 -- names (any of them), or names with the lowest grade ({ police = 2 }).
@@ -16,5 +16,8 @@ function MatchesGroup(groups, filter)
 end
 
 function GroupsOf(data)
-  return data and data.job and { [data.job.name] = data.job.grade.level } or {}
+  local groups = {}
+  if data and data.job then groups[data.job.name] = data.job.grade.level end
+  if data and data.gang and data.gang.name ~= 'none' then groups[data.gang.name] = data.gang.grade.level end
+  return groups
 end

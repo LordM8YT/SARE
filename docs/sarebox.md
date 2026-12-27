@@ -104,9 +104,9 @@ For the current session only: `add_principal player.<id> group.admin`.
 
 Characters live in the [server database](database.md), in the `players`
 table of `db/sare.db` next to `server.cfg`, in the shape of QBCore's table:
-`citizenid`, `license`, `name`, and `money`, `job`, `metadata` and
-`position` as JSON. Everything SARE RP Town keeps per character (identity,
-looks, inventory, jail time) is in `metadata`; RP Town's owned cars have
+`citizenid`, `license`, `name`, and `money`, `job`, `gang`, `charinfo`, `metadata` and
+`position` as JSON. Everything SARE RP Town keeps per character (looks,
+inventory, jail time) is in `metadata`; RP Town's owned cars have
 their own `player_vehicles` table. The table comes
 from `sarebox_core/migrations/001_players.sql`. Other resources can read it
 with `MySQL.query`, but should change characters through the player
@@ -157,6 +157,7 @@ add_principal identifier.license:0123abcd... group.admin
 | `/givemoney <id> <cash\|bank> <amount>` | Adds money |
 | `/setmoney <id> <cash\|bank> <amount>` | Sets money |
 | `/setjob <id> <job> [grade]` | Sets job and grade |
+| `/setgang <id> <gang> [grade]` | Sets gang and grade; `none` for no gang |
 | `/goto <id>`, `/bring <id>` | Teleports |
 | `/kick <id> [reason]` | Disconnects a player |
 | `/announce <text>` | Notification for everyone |
