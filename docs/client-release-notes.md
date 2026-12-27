@@ -1,5 +1,12 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.65.0 — Closer to FiveM for script authors:
+- Script authors: more scripts written for FiveM run without changes, on the server and in the game. A script file can call `Wait` at its top level, exports and callbacks can `Wait` before they answer, and promises have `next` and a `state`.
+- Script authors: common MySQL queries work on SARE's database: `ON DUPLICATE KEY UPDATE`, `NOW()`, `UNIX_TIMESTAMP()`, `JSON_VALUE` and `JSON_UNQUOTE`. See `docs/database.md`.
+- Script authors, in the game: `msgpack`, `joaat`, `GetResourceMetadata` and `debug.getinfo` (file and line only). `source` is 65535 in events from the server, as in FiveM; it was empty before.
+- Script authors: a menu with `canClose = false` stays open until the player picks something, and `onExit` runs when a menu is closed.
+- Fixed: `GetPlayerIdentifiers` was empty in `playerDropped`, so a script could not tell which account had left.
+
 Version 0.64.0 — SARE Box for FiveM developers:
 - Script authors: SARE Box has the exports you know from Qbox, on the server (`exports.sarebox:AddMoney(source, 'bank', 100)`, `HasGroup`, `GetQBPlayers`, `CreateJobs`, `GetDutyCountJob` and more) and in the game (`GetPlayerData`, `HasGroup`, `Notify`). `docs/sarebox-for-fivem-developers.md` shows names, events and fields side by side, and what is different.
 - Script authors: tables keep their number keys through exports, callbacks and local events, as in FiveM: `exports.sarebox:GetJob('police').grades[0]` works. A script that read `grades['0']` needs `grades[0]` now.

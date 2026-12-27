@@ -1,6 +1,9 @@
 # Rammeverk og Qbox: kompatibilitetsoversikt
 
-**Status: SARE er ikke kompatibel med Qbox.** Målet er rammeverkstøtte først
+**Status: Qbox kjører ikke uendret på SARE.** En egen portering finnes i
+[qbx_core_sare](https://github.com/LordM8YT/qbx_core_sare) (GPL-3, eget repo):
+der er innlogging, karakter, jobb og penger prøvd mot `sa-server`. Tabellen
+under gjelder originalen. Målet er rammeverkstøtte først
 (et FiveM-likt lag med ressurser, exports, events og state bags som rammeverk
 kan bygge på), og senere en Qbox-portering. Direkte kompatibilitet blir først
 lovet når en bestemt Qbox-versjon og alle dens nødvendige avhengigheter er

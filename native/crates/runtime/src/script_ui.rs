@@ -301,6 +301,9 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                                 }
                             }
                         });
+                    if !context.can_close {
+                        return;
+                    }
                     ui.add_space(4.0 * scale);
                     let close = ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 7.0 * scale;

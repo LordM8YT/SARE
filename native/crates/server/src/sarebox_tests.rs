@@ -138,6 +138,11 @@ impl Sarebox {
     }
     /// One server and client frame for every player.
     pub fn step(&mut self, players: &mut [&mut Player]) {
+        self.step_with(players, &mut |line| {
+            assert!(!line.contains("ERROR"), "{line}")
+        });
+    }
+    pub fn step_with(&mut self, players: &mut [&mut Player], console: &mut dyn FnMut(&str)) {
         for player in players.iter_mut() {
             if let Some(report) = player.client.update(player.pose) {
                 player.local_id = report.local_id;
@@ -210,7 +215,7 @@ impl Sarebox {
                     Output::ServerEvent { name, payload } => {
                         player.client.trigger(None, &name, &payload).unwrap()
                     }
-                    Output::Console(line) => assert!(!line.contains("ERROR"), "{line}"),
+                    Output::Console(line) => console(&line),
                     Output::Teleport(position) => player.teleports.push(position),
                     Output::Heading(_) => {}
                 }
@@ -761,6 +766,7 @@ fn a_qbox_style_resource_works_with_the_exports() {
       local function show(...) print('DEV ' .. json.encode({ ... })) end
       AddEventHandler('sarebox:server:setDuty', function(src, onDuty) show('duty', src > 0, onDuty) end)
       AddEventHandler('sarebox:server:playerLoggedOut', function(src, citizenid) show('left', src > 0, #citizenid) end)
+      AddEventHandler('playerDropped', function() show('dropped', GetPlayerIdentifierByType(source, 'license') ~= nil) end)
       RegisterNetEvent('dev:start', function()
         local src = source
         local player = core:GetPlayer(src)
@@ -832,4 +838,5 @@ fn a_qbox_style_resource_works_with_the_exports() {
     server.leave(player);
     let output = server.output();
     assert!(output.contains(r#"DEV ["left",true,8]"#), "{output}");
+    assert!(output.contains(r#"DEV ["dropped",true]"#), "{output}");
 }

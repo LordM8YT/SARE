@@ -7,8 +7,17 @@ pub mod cfxlua;
 pub mod client;
 pub mod js;
 pub mod json;
+pub mod msgpack;
 pub mod ui;
 pub mod world;
+
+/// Runs a script file's code as a thread, so that it can `Wait` outside a
+/// function, as in FiveM.
+pub fn run_script(lua: &mlua::Lua, chunk: mlua::Function) -> mlua::Result<()> {
+    lua.globals()
+        .get::<mlua::Function>("__sare_run")?
+        .call(chunk)
+}
 
 /// Scheduler, events, exports, function references, vectors, json and the
 /// CfxLua library. Each side appends its own prelude to this chunk.

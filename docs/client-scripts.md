@@ -22,7 +22,8 @@ Client scripts come from whichever server the player joins, so they run in a
 sandbox:
 
 - Only `table`, `string`, `math`, `utf8`, `coroutine` and `os.clock`/`os.time`.
-  No `io`, `os.execute`, `require`, `package`, `dofile`, `loadfile` or `debug`.
+  No `io`, `os.execute`, `require`, `package`, `dofile` or `loadfile`. `debug`
+  only has `getinfo(level)`, which gives the file and line and no functions.
 - `load` accepts text only; binary chunks are rejected.
 - 64 MiB of memory per resource, at most 64 client resources.
 - Any single call into Lua (a frame, an event, a command) is stopped after
@@ -44,12 +45,17 @@ server can).
 Same as the server where it applies: `AddEventHandler`, `RegisterNetEvent`,
 `TriggerEvent`, `TriggerServerEvent`, `RegisterCommand`, `ExecuteCommand`,
 `RegisterKeyMapping`, `CreateThread`/`Wait`/`SetTimeout`, exports between client
-resources, function references, `json`, `vector3`, `promise`, CfxLua syntax.
+resources, function references, `json`, `msgpack`, `vector3`, `promise`,
+CfxLua syntax. As in FiveM, a script file may call `Wait` at its top level,
+exports and function references may `Wait` before they return, and a promise
+has `next` and a `state`. In an event from the server, `source` is 65535.
 Natives: `PlayerId`, `PlayerPedId`, `GetPlayerServerId`, `GetPlayerFromServerId`,
 `GetPlayerPed`, `GetPlayerName`, `GetActivePlayers`, `NetworkIsPlayerActive`,
 `DoesEntityExist`, `IsPedAPlayer`, `GetEntityCoords`, `GetEntityHeading`,
 `IsPedInAnyVehicle`, `SetEntityCoords`, `SetEntityHeading`, `GetGameTimer`,
-`GetResourceState`, `GetCurrentResourceName`, `LoadResourceFile`.
+`GetResourceState`, `GetCurrentResourceName`, `LoadResourceFile`,
+`GetResourceMetadata`, `GetNumResourceMetadata`, `joaat` (`GetHashKey`). A name
+that a resource `provide`s works too when you ask for a file or metadata.
 Coordinates are San Andreas world coordinates. Only events registered with
 `RegisterNetEvent` can be triggered by the server.
 
@@ -153,7 +159,9 @@ it: several resources can show text at once (one block each), and
 text and menu. When a resource stops or restarts, its menu, dialog, progress
 bar and text disappear with it. Options can use `onSelect`, `event`,
 `serverEvent`, `args` and `menu` (opens another registered menu). Menus and
-dialogs free the mouse while open; Esc closes them.
+dialogs free the mouse while open; Esc closes them. A menu's `onExit` runs when
+the player closes it, and with `canClose = false` they have to pick an option
+(Esc then opens the game's own menu, so nobody is locked in).
 
 Server scripts can show the same UI without client Lua:
 

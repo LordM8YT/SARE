@@ -73,6 +73,8 @@ pub struct Context {
     pub id: String,
     pub title: String,
     pub options: Vec<ContextOption>,
+    /// `canClose = false`: the player has to pick an option.
+    pub can_close: bool,
     pub owner: Owner,
 }
 
@@ -199,6 +201,7 @@ impl Ui {
             id: text(&data["id"]),
             title: text(&data["title"]),
             options,
+            can_close: data["canClose"].as_bool().unwrap_or(true),
             owner,
         })
     }

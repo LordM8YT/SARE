@@ -1739,6 +1739,8 @@ impl State {
         }
     }
     fn capture(&mut self, on: bool) {
+        // A script menu that is still open keeps the mouse.
+        let on = on && !self.scripts.ui().wants_cursor();
         self.captured = on;
         self.window.set_cursor_visible(!on);
         let mode = if on {
@@ -4302,7 +4304,11 @@ impl ApplicationHandler for App {
                     return;
                 }
                 // An open script menu or dialog has the mouse and keyboard.
-                if state.scripts.ui().wants_cursor() && state.menu.page.is_none() {
+                // Esc opens the game's own menu over one that cannot be closed,
+                // so a server never keeps anyone from leaving.
+                let stuck = event.physical_key == PhysicalKey::Code(KeyCode::Escape)
+                    && (state.scripts.ui().context.as_ref()).is_some_and(|c| !c.can_close);
+                if state.scripts.ui().wants_cursor() && state.menu.page.is_none() && !stuck {
                     if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
                         state.scripts.close_context();
                         state.scripts.submit_dialog(None);

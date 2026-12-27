@@ -7,7 +7,10 @@
 use anyhow::{bail, Context, Result};
 use rusqlite::{types::Value as Sql, Connection, Statement};
 use serde_json::{json, Map, Value as Json};
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
 /// What a query call returns, after oxmysql's methods of the same name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,7 +216,7 @@ impl Db {
 }
 
 fn run(conn: &Connection, sql: &str, params: &Json) -> Result<Outcome> {
-    let mut stmt = conn.prepare_cached(sql)?;
+    let mut stmt = conn.prepare_cached(&translate(sql))?;
     bind(&mut stmt, params)?;
     let columns = stmt.column_count();
     if columns == 0 {
@@ -234,6 +237,91 @@ fn run(conn: &Connection, sql: &str, params: &Json) -> Result<Outcome> {
         out.push(values);
     }
     Ok(Outcome::Rows(out))
+}
+
+/// Rewrites the few MySQL forms that FiveM scripts use often and SQLite spells
+/// differently (docs/database.md lists them). Quoted text is left alone.
+fn translate(sql: &str) -> Cow<'_, str> {
+    const UPSERT: &str = "ON DUPLICATE KEY UPDATE";
+    let mut out = String::new();
+    // `sql[..done]` is already in `out`.
+    let (mut done, mut at, mut upsert) = (0, 0, false);
+    while at < sql.len() {
+        let rest = &sql[at..];
+        let first = rest.as_bytes()[0];
+        if matches!(first, b'\'' | b'"' | b'`') {
+            at += rest[1..]
+                .find(first as char)
+                .map_or(rest.len(), |end| end + 2);
+            continue;
+        }
+        let word = rest
+            .find(|c: char| !c.is_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        if word == 0 {
+            at += rest.chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        let args = arguments(&rest[word..]);
+        let call = word + args.map_or(0, |a| a.len() + 2);
+        let is = |name: &str| rest[..word].eq_ignore_ascii_case(name);
+        let (len, new) = match args {
+            _ if is("ON") && starts_with(rest, UPSERT) => {
+                upsert = true;
+                (UPSERT.len(), "ON CONFLICT DO UPDATE SET".to_string())
+            }
+            Some(column) if upsert && is("VALUES") => (call, format!("excluded.{column}")),
+            Some("") if is("NOW") => (call, "datetime('now', 'localtime')".into()),
+            Some("") if is("UNIX_TIMESTAMP") => (call, "unixepoch()".into()),
+            Some(time) if is("UNIX_TIMESTAMP") => {
+                (call, format!("unixepoch({}, 'utc')", translate(time)))
+            }
+            // json_extract gives plain text already.
+            _ if is("JSON_VALUE") => (word, "json_extract".into()),
+            _ if is("JSON_UNQUOTE") => (word, String::new()),
+            _ => {
+                at += word;
+                continue;
+            }
+        };
+        out.push_str(&sql[done..at]);
+        out.push_str(&new);
+        at += len;
+        done = at;
+    }
+    if done == 0 {
+        return Cow::Borrowed(sql);
+    }
+    out.push_str(&sql[done..]);
+    Cow::Owned(out)
+}
+
+/// The text between `(` at the start of `text` and its closing `)`.
+fn arguments(text: &str) -> Option<&str> {
+    let mut depth = 0;
+    let mut quote = None;
+    for (at, c) in text.char_indices() {
+        match (quote, c) {
+            (Some(q), _) if q == c => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"' | '`') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[1..at]);
+                }
+            }
+            _ if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn starts_with(text: &str, start: &str) -> bool {
+    text.get(..start.len())
+        .is_some_and(|t| t.eq_ignore_ascii_case(start))
 }
 
 /// Binds a list to `?`/`?NNN` and a table to `@name`/`:name`/`$name` (the
@@ -417,6 +505,39 @@ mod tests {
         assert_eq!(stored.unwrap(), json!(r#"{"name":"police"}"#));
 
         assert!(Db::execute(&conn, Mode::Query, "SELEC nope", &Json::Null).is_err());
+    }
+
+    #[test]
+    fn common_mysql_forms_work() {
+        let conn = db();
+        let upsert = "INSERT INTO players (license, cash) VALUES (:license, :cash) \
+                      ON DUPLICATE KEY UPDATE cash = cash + VALUES(cash)";
+        for _ in 0..2 {
+            let params = json!({"license": "NOW()", "cash": 10});
+            Db::execute(&conn, Mode::Update, upsert, &params).unwrap();
+        }
+        let scalar = |sql: &str| Db::execute(&conn, Mode::Scalar, sql, &Json::Null).unwrap();
+        assert_eq!(
+            scalar("SELECT cash FROM players WHERE license = 'NOW()'"),
+            json!(20)
+        );
+        assert_eq!(
+            scalar("SELECT JSON_VALUE('{\"a\":{\"b\":\"x\"}}', '$.a.b')"),
+            json!("x")
+        );
+        assert_eq!(
+            scalar("SELECT json_unquote(JSON_EXTRACT('{\"a\":\"x\"}', '$.a'))"),
+            json!("x")
+        );
+        // Times are written and read in the server's own time zone.
+        assert_eq!(
+            scalar("SELECT abs(UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP()) < 2"),
+            json!(1)
+        );
+        // Unknown words, unclosed quotes and other alphabets pass through.
+        for same in ["SELECT `NOW()`, 'å' æ", "SELECT 'NOW()", ""] {
+            assert_eq!(translate(same), same);
+        }
     }
 
     #[test]

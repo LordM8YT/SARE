@@ -108,16 +108,27 @@ a server: add a new one (`003_...sql`) instead.
 
 The database is SQLite, so queries use SQLite's SQL. Most everyday MySQL
 queries work as they are (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, joins,
-backtick-quoted names, `INT(11)`, `VARCHAR(50)`, `LIMIT`). Things to write
-differently:
+backtick-quoted names, `INT(11)`, `VARCHAR(50)`, `LIMIT`). These
+MySQL forms are translated for you:
+
+| MySQL | Runs as |
+| --- | --- |
+| `INSERT ... ON DUPLICATE KEY UPDATE x = VALUES(x)` | `INSERT ... ON CONFLICT DO UPDATE SET x = excluded.x` |
+| `NOW()` | the server's local time, as text |
+| `UNIX_TIMESTAMP()`, `UNIX_TIMESTAMP(col)` | seconds; `col` is read as local time |
+| `JSON_VALUE(col, '$.a')`, `JSON_UNQUOTE(...)` | `json_extract`, which gives plain text already |
+
+`CURRENT_TIMESTAMP` is UTC in SQLite, so don't mix it with `NOW()` on a server
+in another time zone.
+
+Things to write differently, mostly in `.sql` files (which are not translated):
 
 | MySQL | SQLite |
 | --- | --- |
 | `id INT AUTO_INCREMENT PRIMARY KEY` | `id INTEGER PRIMARY KEY AUTOINCREMENT` |
 | `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4` | leave it out |
-| `INSERT ... ON DUPLICATE KEY UPDATE x = VALUES(x)` | `INSERT ... ON CONFLICT(key) DO UPDATE SET x = excluded.x` |
-| `NOW()` | `CURRENT_TIMESTAMP`, or `unixepoch()` for seconds |
-| `JSON_EXTRACT(col, '$.a')` | works the same (`json_extract`) |
+| `LEFT(col, 50)` | `substr(col, 1, 50)` |
+| `information_schema.TABLES` | `sqlite_master` |
 
 A FiveM resource's `.sql` file written for MySQL usually needs these small
 changes before it can go in `migrations/`.

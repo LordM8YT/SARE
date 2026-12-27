@@ -2,6 +2,7 @@
 -- `encode` are in scope).
 function TriggerServerEvent(name, ...) native.trigger_server(name, pack(...)) end
 function TriggerLatentServerEvent(name, _bps, ...) TriggerServerEvent(name, ...) end
+joaat = GetHashKey
 function RegisterKeyMapping(command, _description, _mapper, key)
   native.key_mapping(tostring(command), tostring(key))
 end
@@ -26,7 +27,7 @@ function UI.showContext(id)
   for i, option in ipairs(context.options or {}) do
     options[i] = { title = option.title, description = option.description, disabled = option.disabled }
   end
-  native.ui_context({ id = id, title = context.title, options = options })
+  native.ui_context({ id = id, title = context.title, options = options, canClose = context.canClose })
 end
 function UI.hideContext() native.ui_hide_context() end
 local function await_reply(start)
@@ -55,6 +56,11 @@ function __sare_ui_select(id, index)
     if option.serverEvent then TriggerServerEvent(option.serverEvent, option.args) end
     if option.menu then UI.showContext(option.menu) end
   end))
+end
+-- The player closed the menu without choosing.
+function __sare_ui_close(id)
+  local context = contexts[id]
+  if context and context.onExit then resume(coroutine.create(context.onExit)) end
 end
 function __sare_ui_reply(token, value)
   local p = replies[token]

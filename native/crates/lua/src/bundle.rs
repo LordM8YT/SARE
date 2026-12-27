@@ -16,6 +16,9 @@ pub struct Bundle {
     /// Other names it answers to (`provide 'sarebox'`). Older games ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub provides: Vec<String>,
+    /// What else fxmanifest.lua says, for `GetResourceMetadata`, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metadata: Vec<(String, String)>,
 }
 
 /// Resource names as FiveM accepts them, without path separators.
@@ -78,6 +81,7 @@ mod tests {
                 ("@lib/init.lua".into(), "lib = {}".into()),
             ]),
             provides: vec!["demo-core".into()],
+            metadata: vec![("version".into(), "1.0".into())],
         };
         assert_eq!(Bundle::from_bytes(&bundle.to_bytes()).unwrap(), bundle);
         bundle.files.insert("../x.lua".into(), String::new());
