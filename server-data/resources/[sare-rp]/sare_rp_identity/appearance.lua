@@ -192,7 +192,7 @@ RegisterNetEvent('sare_rp_identity:server:lookDone', function(choice)
   SetPlayerAppearance(src, edit.look)
   RP.Notify(src, edit.mode == 'shop' and 'Looking sharp!' or 'Welcome to town.', 'success', 'Look')
   -- A new character starts with the city guide.
-  if edit.mode ~= 'shop' then TriggerClientEvent('sare_rp:client:guide', src) end
+  if edit.mode ~= 'shop' then RP.ShowGuide(src) end
 end)
 
 -- First join: the creator after the ID form; later joins wear the saved look.

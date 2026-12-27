@@ -241,10 +241,21 @@ AddEventHandler('onResourceStop', function(resource)
     end
   end
 end)
+-- Players whose game runs our client script, and those waiting for the guide:
+-- a new character can be done before the scripts are downloaded.
+local ready, wantsGuide = {}, {}
+function RP.ShowGuide(src)
+  if ready[src] then TriggerClientEvent('sare_rp:client:guide', src) else wantsGuide[src] = true end
+end
 RegisterNetEvent('sare_rp:server:places', function()
-  TriggerClientEvent('sare_rp:client:map', source, RPMapName)
-  shareAdded(source)
+  local src = source
+  TriggerClientEvent('sare_rp:client:map', src, RPMapName)
+  shareAdded(src)
+  ready[src] = true
+  if wantsGuide[src] then RP.ShowGuide(src) end
+  wantsGuide[src] = nil
 end)
+AddEventHandler('playerDropped', function() ready[source], wantsGuide[source] = nil, nil end)
 
 -- The game presses the interaction key: find what the player stands at and
 -- let the resource that owns that kind of place answer.
