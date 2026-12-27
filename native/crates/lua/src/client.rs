@@ -52,6 +52,8 @@ pub struct View {
     /// The server's entities near the player.
     pub entities: Vec<EntityView>,
     pub network: NetworkView,
+    /// Keys held down, by FiveM key name; empty while a menu or the chat is open.
+    pub keys: Vec<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +95,8 @@ struct Resource {
 #[derive(Default)]
 struct Shared {
     view: View,
+    /// `view.keys` of the frame before.
+    last_keys: Vec<&'static str>,
     now_ms: i64,
     outputs: Vec<Output>,
     ui: Ui,
@@ -116,6 +120,10 @@ struct Shared {
     bags: BTreeMap<String, BTreeMap<String, Json>>,
 }
 type SharedRef = Rc<RefCell<Shared>>;
+
+/// `source` in a handler of an event from the server, as in FiveM. It is ''
+/// for events of this game's own scripts.
+const FROM_SERVER: u32 = 65535;
 
 fn serialize() -> SerializeOptions {
     SerializeOptions::new()
@@ -334,7 +342,12 @@ impl Host {
                     for (resource, lua) in &states {
                         let result = (|| -> mlua::Result<()> {
                             let handler: Function = lua.globals().get("__sare_event")?;
-                            handler.call::<Value>((name, "", json_to_pack(lua, &args)?, true))?;
+                            handler.call::<Value>((
+                                name,
+                                FROM_SERVER,
+                                json_to_pack(lua, &args)?,
+                                true,
+                            ))?;
                             Ok(())
                         })();
                         if let Err(error) = result {
@@ -432,7 +445,8 @@ impl Host {
                     .load(&source)
                     .set_name(chunk)
                     .set_mode(mlua::chunk::ChunkMode::Text)
-                    .exec()
+                    .into_function()
+                    .and_then(|chunk| crate::run_script(&lua, chunk))
                 {
                     console(&self.shared, format!("SCRIPT ERROR in {name}: {error}"));
                 }
@@ -536,7 +550,7 @@ impl Host {
         let now = self.started.elapsed().as_millis() as i64;
         {
             let mut state = self.shared.borrow_mut();
-            state.view = view;
+            state.last_keys = std::mem::replace(&mut state.view, view).keys;
             let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
             state.follow_entities(seconds);
@@ -667,22 +681,11 @@ impl Host {
         };
         match &context.owner {
             Owner::Resource(resource) => {
-                let lua = self
-                    .shared
-                    .borrow()
-                    .resources
-                    .get(resource)
-                    .map(|r| r.lua.clone());
-                if let Some(lua) = lua {
-                    let result = self.guarded(|| {
-                        lua.globals()
-                            .get::<Function>("__sare_ui_select")
-                            .and_then(|f| f.call::<()>((context.id.as_str(), index + 1)))
-                    });
-                    if let Err(error) = result {
-                        console(&self.shared, format!("SCRIPT ERROR in {resource}: {error}"));
-                    }
-                }
+                self.call_ui(
+                    resource,
+                    "__sare_ui_select",
+                    (context.id.as_str(), index + 1),
+                );
             }
             Owner::Server => {
                 if let Some(event) = &option.event {
@@ -702,8 +705,31 @@ impl Host {
             }
         }
     }
+    /// The player closed the menu; ignored when the script does not allow it.
     pub fn close_context(&mut self) {
-        self.shared.borrow_mut().ui.context = None;
+        let context = {
+            let ui = &mut self.shared.borrow_mut().ui;
+            ui.context.take_if(|c| c.can_close)
+        };
+        if let Some(Owner::Resource(resource)) = context.as_ref().map(|c| &c.owner) {
+            let id = context.as_ref().map_or("", |c| c.id.as_str());
+            self.call_ui(resource, "__sare_ui_close", id);
+        }
+    }
+    /// Tells a resource what the player did in its menu.
+    fn call_ui(&self, resource: &str, function: &str, args: impl mlua::IntoLuaMulti) {
+        let lua = {
+            let shared = self.shared.borrow();
+            shared.resources.get(resource).map(|r| r.lua.clone())
+        };
+        let Some(lua) = lua else { return };
+        let result = self.guarded(|| {
+            let f: Function = lua.globals().get(function)?;
+            f.call::<()>(args)
+        });
+        if let Err(error) = result {
+            console(&self.shared, format!("SCRIPT ERROR in {resource}: {error}"));
+        }
     }
     /// The open dialog was confirmed (`Some(values)`) or cancelled (`None`).
     pub fn submit_dialog(&mut self, values: Option<Vec<Json>>) {
@@ -843,6 +869,26 @@ fn create_state(
         })?,
     )?;
     g.set("os", os)?;
+    // `debug.getinfo(level, what)` tells where code is, as ox_lib's `require`
+    // needs. It gives no functions, so nothing leaks out of the sandbox.
+    let debug = lua.create_table()?;
+    debug.set(
+        "getinfo",
+        lua.create_function(|lua, (level, _what): (usize, Option<String>)| {
+            lua.inspect_stack(level, |frame| {
+                let info = lua.create_table()?;
+                let source = frame.source();
+                info.set("source", source.source.as_deref())?;
+                info.set("short_src", source.short_src.as_deref())?;
+                info.set("what", source.what)?;
+                info.set("currentline", frame.current_line())?;
+                Ok(info)
+            })
+            .transpose()
+        })?,
+    )?;
+    g.set("debug", debug)?;
+    g.set("msgpack", crate::msgpack::table(&lua, serialize())?)?;
 
     let native = lua.create_table()?;
     let name = resource.to_string();
@@ -1297,6 +1343,26 @@ fn create_state(
             })
         }
     );
+    func!(
+        g,
+        "GetNumResourceMetadata",
+        shared,
+        name,
+        deadline,
+        |_lua, (resource, key): (String, String)| { Ok(metadata(shared, resource, &key).len()) }
+    );
+    func!(
+        g,
+        "GetResourceMetadata",
+        shared,
+        name,
+        deadline,
+        |_lua, (resource, key, index): (String, String, Option<usize>)| {
+            Ok(metadata(shared, resource, &key)
+                .into_iter()
+                .nth(index.unwrap_or(0)))
+        }
+    );
     func!(g, "LoadResourceFile", shared, name, deadline, |_lua,
                                                           (
         resource,
@@ -1305,6 +1371,7 @@ fn create_state(
         String,
         String
     )| {
+        let resource = resolve(shared, resource);
         let state = shared.borrow();
         let file = file.trim_start_matches("./").replace('\\', "/");
         Ok(state
@@ -1392,6 +1459,22 @@ fn create_state(
     )| {
         Ok(player(shared, &ped).is_some_and(|p| p.in_vehicle))
     });
+    // The first argument is GTA V's input group; the keys are the same in all.
+    macro_rules! control {
+        ($($names:expr),+ => $test:expr) => {
+            $(func!(g, $names, shared, name, deadline, |_lua, (_group, control): (Value, i64)| {
+                let state = shared.borrow();
+                let now = crate::controls::held(&state.view.keys, control);
+                let before = crate::controls::held(&state.last_keys, control);
+                let test: fn(bool, bool) -> bool = $test;
+                Ok(test(before, now))
+            });)+
+        };
+    }
+    control!("IsControlPressed" => |_, now| now);
+    control!("IsControlReleased" => |_, now| !now);
+    control!("IsControlJustPressed" => |before, now| now && !before);
+    control!("IsControlJustReleased" => |before, now| before && !now);
     entities::natives(&lua, shared)?;
     func!(
         g,
@@ -1625,6 +1708,15 @@ fn create_state(
     Ok(lua)
 }
 
+/// The values of one key in a resource's fxmanifest.lua.
+fn metadata(shared: &SharedRef, resource: String, key: &str) -> Vec<String> {
+    let resource = resolve(shared, resource);
+    let state = shared.borrow();
+    let entries = state.resources.get(&resource).map(|r| &r.bundle.metadata);
+    let values = entries.into_iter().flatten().filter(|(k, _)| k == key);
+    values.map(|(_, value)| value.clone()).collect()
+}
+
 /// A resource name, or the running resource that `provide`s it.
 fn resolve(shared: &SharedRef, name: String) -> String {
     let state = shared.borrow();
@@ -1683,6 +1775,10 @@ mod tests {
                 .map(|(p, s)| (p.to_string(), s.to_string()))
                 .collect(),
             provides: vec![format!("{resource}-core")],
+            metadata: vec![
+                ("version".into(), "1.0".into()),
+                ("version".into(), "b".into()),
+            ],
         };
         host.load(&sha(n), &bundle.to_bytes()).unwrap();
     }
@@ -1699,6 +1795,60 @@ mod tests {
             ..View::default()
         }
     }
+    #[test]
+    fn nui_calls_warn_once_and_the_script_goes_on() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "phone",
+            &[(
+                "client.lua",
+                "SendNUIMessage({ action = 'open' }) SetNuiFocus(true, true)
+                 RegisterNUICallback('close', function() end) print('went on')",
+            )],
+        );
+        host.tick(view());
+        let lines = consoles(&mut host).join("\n");
+        assert_eq!(lines.matches("does not support web UI").count(), 1);
+        assert!(lines.contains("went on"), "{lines}");
+    }
+    #[test]
+    fn controls_follow_the_keys() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "keys",
+            &[(
+                "client.lua",
+                "CreateThread(function()
+                   while true do
+                     Wait(0)
+                     if IsControlJustPressed(0, 38) then print('pressed') end
+                     if IsControlPressed(0, 51) then print('held') end
+                     if IsControlJustReleased(0, 46) then print('released') end
+                     if IsControlPressed(0, 47) or IsControlPressed(0, 9999) then print('wrong') end
+                   end
+                 end)",
+            )],
+        );
+        host.tick(view());
+        host.tick(view());
+        let quiet = consoles(&mut host).join(",");
+        assert!(!quiet.contains("released"), "{quiet}");
+        let mut frame = |keys: &[&'static str]| {
+            host.tick(View {
+                keys: keys.to_vec(),
+                ..view()
+            });
+            consoles(&mut host).join(",").replace("[keys] ", "")
+        };
+        assert_eq!(frame(&["W", "E"]), "pressed,held");
+        assert_eq!(frame(&["E"]), "held");
+        assert_eq!(frame(&[]), "released");
+        assert_eq!(frame(&[]), "");
+    }
     fn consoles(host: &mut Host) -> Vec<String> {
         host.take_outputs()
             .into_iter()
@@ -1710,7 +1860,7 @@ mod tests {
     }
 
     #[test]
-    fn sandbox_has_no_files_processes_or_debug() {
+    fn sandbox_has_no_files_processes_or_debug_hooks() {
         let mut host = Host::new();
         start(
             &mut host,
@@ -1718,13 +1868,13 @@ mod tests {
             "probe",
             &[(
                 "client.lua",
-                "print(io, debug, require, dofile, os.execute, os.getenv, package)\n\
+                "print(io, debug.sethook, debug.getupvalue, require, dofile, os.execute, os.getenv, package)\n\
                  print(load(string.dump(function() end)))\n\
                  print(type(os.time()), CfxLuaCheck?.x, `prop` ~= 0)",
             )],
         );
         let lines = consoles(&mut host);
-        assert_eq!(lines[0], "[probe] nil\tnil\tnil\tnil\tnil\tnil\tnil");
+        assert_eq!(lines[0], "[probe] nil\tnil\tnil\tnil\tnil\tnil\tnil\tnil");
         assert!(lines[1].starts_with("[probe] nil\t"), "{lines:?}");
         assert!(lines[1].contains("binary"), "{lines:?}");
         assert_eq!(lines[2], "[probe] number\tnil\ttrue");
@@ -1927,12 +2077,109 @@ mod tests {
                 "client.lua",
                 "local t = exports['lib-core']:grades({ [7] = 3 })\n\
                  print(t[0], t[3], t.list[2], t['0'], t.__sare_numbered)\n\
-                 print(GetResourceState('lib-core'), GetResourceState('gone'))",
+                 print(GetResourceState('lib-core'), GetResourceState('gone'))\n\
+                 print(GetNumResourceMetadata('lib-core', 'version'), GetResourceMetadata('lib', 'version', 1), GetResourceMetadata('lib', 'x', 0))\n\
+                 print('same', LoadResourceFile('lib-core', 'client.lua') == LoadResourceFile('lib', 'client.lua'))",
             )],
         );
         let text = format!("{:?}", host.take_outputs());
         assert!(text.contains("new\\tboss\\tb\\tnil\\tnil"), "{text}");
         assert!(text.contains("started\\tmissing"), "{text}");
+        assert!(text.contains("same\\ttrue"), "{text}");
+        assert!(text.contains("2\\tb\\tnil"), "{text}");
+    }
+
+    #[test]
+    fn promises_chain_and_getinfo_gives_the_place_only() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "app",
+            &[(
+                "client.lua",
+                "local p = promise.new()\n\
+                 p:next(function(v) return v + 1 end):next(function(v) error('at ' .. v, 0) end)\n\
+                   :next(nil, function(err) print('caught', err, p.state) end)\n\
+                 print('waiting', p.state)\n\
+                 p:resolve(4)\n\
+                 p:resolve(9)\n\
+                 print(pcall(function()\n\
+                   local info = debug.getinfo(1, 'fS')\n\
+                   print(info.source, info.currentline, info.func, debug.getregistry, debug.getinfo(99))\n\
+                 end))",
+            )],
+        );
+        let text = format!("{:?}", host.take_outputs());
+        assert!(text.contains("waiting\\t0"), "{text}");
+        assert!(text.contains("caught\\tat 5\\t3"), "{text}");
+        assert!(
+            text.contains("@app/client.lua\\t8\\tnil\\tnil\\tnil"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_menu_can_refuse_to_close_and_tells_when_it_does() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "app",
+            &[(
+                "client.lua",
+                "local options = { { title = 'Go' } }\n\
+                 UI.registerContext({ id = 'a', canClose = false, options = options })\n\
+                 UI.registerContext({ id = 'b', options = options, onExit = function() print('left b') end })\n\
+                 RegisterCommand('open', function(_, args) UI.showContext(args[1]) end)",
+            )],
+        );
+        host.command("/open a");
+        host.close_context();
+        assert!(host.ui().context.is_some());
+        host.command("/open b");
+        host.close_context();
+        assert!(host.ui().context.is_none());
+        let text = format!("{:?}", host.take_outputs());
+        assert!(text.contains("left b"), "{text}");
+    }
+
+    #[test]
+    fn scripts_and_exports_can_wait() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "lib",
+            &[(
+                "client.lua",
+                "exports('slow', function(a, cb) Wait(0) return a, cb(a), nil end)\n\
+                 exports('fails', function() Wait(0) error('too late', 0) end)",
+            )],
+        );
+        start(
+            &mut host,
+            2,
+            "app",
+            &[(
+                "client.lua",
+                "local n = select('#', exports.lib:slow(1, function() end))\n\
+                 local a, b = exports.lib:slow(2, function(v) Wait(0) return v * 10 end)\n\
+                 print('got', n, a, b)\n\
+                 print(pcall(function() exports.lib:fails() end))\n\
+                 RegisterNetEvent('from', function() print('source', source) end)\n\
+                 TriggerEvent('from')",
+            )],
+        );
+        for _ in 0..20 {
+            host.tick(view());
+        }
+        host.handle_event("from", "[]");
+        let text = format!("{:?}", host.take_outputs());
+        assert!(text.contains("got\\t3\\t2\\t20"), "{text}");
+        assert!(text.contains("false\\ttoo late"), "{text}");
+        assert!(text.contains("source\\t\""), "{text}");
+        assert!(text.contains("source\\t65535"), "{text}");
     }
 
     #[test]

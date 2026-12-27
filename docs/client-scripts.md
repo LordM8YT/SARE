@@ -22,7 +22,8 @@ Client scripts come from whichever server the player joins, so they run in a
 sandbox:
 
 - Only `table`, `string`, `math`, `utf8`, `coroutine` and `os.clock`/`os.time`.
-  No `io`, `os.execute`, `require`, `package`, `dofile`, `loadfile` or `debug`.
+  No `io`, `os.execute`, `require`, `package`, `dofile` or `loadfile`. `debug`
+  only has `getinfo(level)`, which gives the file and line and no functions.
 - `load` accepts text only; binary chunks are rejected.
 - 64 MiB of memory per resource, at most 64 client resources.
 - Any single call into Lua (a frame, an event, a command) is stopped after
@@ -44,12 +45,17 @@ server can).
 Same as the server where it applies: `AddEventHandler`, `RegisterNetEvent`,
 `TriggerEvent`, `TriggerServerEvent`, `RegisterCommand`, `ExecuteCommand`,
 `RegisterKeyMapping`, `CreateThread`/`Wait`/`SetTimeout`, exports between client
-resources, function references, `json`, `vector3`, `promise`, CfxLua syntax.
+resources, function references, `json`, `msgpack`, `vector3`, `promise`,
+CfxLua syntax. As in FiveM, a script file may call `Wait` at its top level,
+exports and function references may `Wait` before they return, and a promise
+has `next` and a `state`. In an event from the server, `source` is 65535.
 Natives: `PlayerId`, `PlayerPedId`, `GetPlayerServerId`, `GetPlayerFromServerId`,
 `GetPlayerPed`, `GetPlayerName`, `GetActivePlayers`, `NetworkIsPlayerActive`,
 `DoesEntityExist`, `IsPedAPlayer`, `GetEntityCoords`, `GetEntityHeading`,
 `IsPedInAnyVehicle`, `SetEntityCoords`, `SetEntityHeading`, `GetGameTimer`,
-`GetResourceState`, `GetCurrentResourceName`, `LoadResourceFile`.
+`GetResourceState`, `GetCurrentResourceName`, `LoadResourceFile`,
+`GetResourceMetadata`, `GetNumResourceMetadata`, `joaat` (`GetHashKey`). A name
+that a resource `provide`s works too when you ask for a file or metadata.
 Coordinates are San Andreas world coordinates. Only events registered with
 `RegisterNetEvent` can be triggered by the server.
 
@@ -111,9 +117,20 @@ EndTextCommandSetBlipName(blip)
 does not use itself: F1, F2, F11, F12, B, C, H, J, K, L, N, O, U, Y, Z, Tab,
 Home, End, Insert, Delete, Page Up and Page Down.
 
+`IsControlPressed(0, 38)`, `IsControlJustPressed`, `IsControlJustReleased` and
+`IsControlReleased` take FiveM's
+[control numbers](https://docs.fivem.net/docs/game-references/controls/) and
+also work for keys the game uses, such as E (38) and G (47). Ask every frame
+(`Wait(0)`), as in FiveM. They know the default QWERTY keyboard, not the mouse,
+a controller, Esc or the chat key, and nothing counts as pressed while the
+player types in the chat or has a menu open. A script cannot turn off what the
+game itself does with a key.
+
 ## Script UI
 
-There are no web pages (NUI); the only web content is the video on a world's
+There are no web pages (NUI): a FiveM script with its own page needs
+[a SARE version of its screens](sarebox-for-fivem-developers.md#scripts-with-their-own-ui).
+The only web content is the video on a world's
 [video screens](content-packs.md#video-screens). Scripts describe UI with text and choices, and
 the game draws it with its own widgets, so a server cannot run HTML or
 JavaScript on players' machines. The API follows ox_lib:
@@ -153,7 +170,9 @@ it: several resources can show text at once (one block each), and
 text and menu. When a resource stops or restarts, its menu, dialog, progress
 bar and text disappear with it. Options can use `onSelect`, `event`,
 `serverEvent`, `args` and `menu` (opens another registered menu). Menus and
-dialogs free the mouse while open; Esc closes them.
+dialogs free the mouse while open; Esc closes them. A menu's `onExit` runs when
+the player closes it, and with `canClose = false` they have to pick an option
+(Esc then opens the game's own menu, so nobody is locked in).
 
 Server scripts can show the same UI without client Lua:
 

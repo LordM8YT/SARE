@@ -54,7 +54,7 @@ def provided_names() -> set[str]:
     # Natives registered in a loop: `for key in ["A", "B"] { func!(g, key, ...`.
     for group in re.findall(r'for\s+[^{]*?\bin\s*\[(.*?)\]\s*\{\s*func!\(\s*g,\s*key\b', natives, re.S):
         names |= set(re.findall(r'"(\w+)"', group))
-    names |= set(re.findall(r'g\.set\("(\w+)"', natives))
+    names |= set(re.findall(r'g\.set\(\s*"(\w+)"', natives))
     names |= set(re.findall(r'^function\s+([A-Za-z_][\w.]*)\s*\(', prelude, re.M))
     for line in re.findall(r'^([A-Za-z_][\w, .]*?)\s*=', prelude, re.M):
         names |= {n.strip() for n in line.split(',')}

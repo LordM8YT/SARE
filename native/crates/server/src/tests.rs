@@ -403,6 +403,12 @@ fn framework_examples_use_includes_provide_function_refs_and_state_bags() {
         script::resolve(&shared, "sare-core").as_deref(),
         Some("sare_core")
     );
+    let lua = shared.borrow().resources["sare_jobs"].lua.clone().unwrap();
+    let same: bool = lua
+        .load("return LoadResourceFile('sare-core', 'fxmanifest.lua'):find(\"provide 'sare-core'\", 1, true) ~= nil")
+        .eval()
+        .unwrap();
+    assert!(same);
 
     let client = sa_net::Session::join(session.address, "Guest").unwrap();
     let mut known = BTreeMap::new();

@@ -8,6 +8,10 @@ local threads, now = {}, 0
 local handlers, net_safe, next_handler = {}, {}, 0
 local cancelled = false
 local resource_name = GetCurrentResourceName()
+local function sleep(co, ms)
+  if coroutine.status(co) == 'dead' then return end
+  threads[#threads + 1] = { co = co, wake = now + math.max(0, tonumber(ms) or 0) }
+end
 
 -- Function references. A function crossing a resource boundary (export
 -- arguments and results, local event arguments) becomes
@@ -77,17 +81,49 @@ local function decode(value, depth)
   return value
 end
 local function pack(...) return { n = select('#', ...), ... } end
+-- Another resource's function may `Wait`, which cannot reach through the call
+-- between the two Lua states. Then `serve` returns { __sare_later = subscribe }
+-- at once and the function goes on as a thread of its own resource, while
+-- `results` waits for its return values in the calling thread.
+local function serve(fn, args)
+  local finished, listener
+  local co = coroutine.create(function()
+    finished = pack(pcall(fn, table.unpack(args, 1, args.n or #args)))
+    if listener then listener(table.unpack(finished, 1, finished.n)) end
+  end)
+  local ok, ms = coroutine.resume(co)
+  -- The time limit can stop the thread outside the pcall above.
+  if not ok then error(ms, 0) end
+  if finished then
+    if not finished[1] then error(finished[2], 0) end
+    return encode(pack(table.unpack(finished, 2, finished.n)), 0)
+  end
+  sleep(co, ms)
+  return encode(pack({ __sare_later = function(fn)
+    if finished then fn(table.unpack(finished, 1, finished.n)) else listener = fn end
+  end }), 0)
+end
+local function results(answer)
+  answer = decode(answer, 0)
+  local later = answer[1]
+  if type(later) ~= 'table' or not rawget(later, '__sare_later') then
+    return table.unpack(answer, 1, answer.n or #answer)
+  end
+  local wait = promise.new()
+  later.__sare_later(function(...) wait:resolve(pack(...)) end)
+  answer = Citizen.Await(wait)
+  if not answer[1] then error(answer[2], 0) end
+  return table.unpack(answer, 2, answer.n)
+end
 ref_meta.__call = function(self, ...)
-  local result = decode(native.call_ref(rawget(self, '__cfx_functionReference'), encode(pack(...), 0)), 0)
-  return table.unpack(result, 1, result.n or #result)
+  return results(native.call_ref(rawget(self, '__cfx_functionReference'), encode(pack(...), 0)))
 end
 -- Finalizers only queue: the release reaches the server at the next tick.
 ref_meta.__gc = function(self) released[#released + 1] = rawget(self, '__cfx_functionReference') end
 function __sare_ref_call(id, args)
   local fn = refs[tonumber(id)]
   if not fn then error(('function reference %s:%s no longer exists'):format(resource_name, id)) end
-  args = decode(args, 0)
-  return encode(pack(fn(table.unpack(args, 1, args.n or #args))), 0)
+  return serve(fn, decode(args, 0))
 end
 function __sare_ref_free(id) refs[id] = nil end
 
@@ -95,11 +131,14 @@ function __sare_ref_free(id) refs[id] = nil end
 local traceback = debug and debug.traceback or function(_, message) return message end
 local function resume(co, ...)
   local ok, value = coroutine.resume(co, ...)
-  if not ok then
-    native.error(traceback(co, tostring(value)))
-  elseif coroutine.status(co) ~= 'dead' then
-    threads[#threads + 1] = { co = co, wake = now + math.max(0, tonumber(value) or 0) }
-  end
+  if ok then sleep(co, value) else native.error(traceback(co, tostring(value))) end
+end
+-- A script file; its error goes to the caller, which counts failed files.
+function __sare_run(chunk)
+  local co = coroutine.create(chunk)
+  local ok, value = coroutine.resume(co)
+  if not ok then error(traceback(co, tostring(value)), 0) end
+  sleep(co, value)
 end
 
 -- CfxLua syntax in chunks loaded at runtime (ox_lib loads its modules with
@@ -281,8 +320,7 @@ local own_exports = {}
 function __sare_export_call(name, args)
   local fn = own_exports[name]
   if not fn then error(('No such export %s in resource %s'):format(name, resource_name)) end
-  args = decode(args, 0)
-  return encode(pack(fn(table.unpack(args, 1, args.n or #args))), 0)
+  return serve(fn, decode(args, 0))
 end
 exports = setmetatable({}, {
   __call = function(_, name, fn)
@@ -296,8 +334,7 @@ exports = setmetatable({}, {
         -- As in FiveM the first argument is always dropped: call
         -- exports.res:name(...) (ox_lib calls exports.res.name(nil, ...)).
         return function(_, ...)
-          local result = decode(native.call_export(resource, name, encode(pack(...), 0)), 0)
-          return table.unpack(result, 1, result.n or #result)
+          return results(native.call_export(resource, name, encode(pack(...), 0)))
         end
       end,
     })
@@ -344,14 +381,44 @@ json = {
   decode = function(text) return native.json_decode(text) end,
 }
 
--- FiveM promise subset used by many resources.
+-- Promises as in FiveM: `state` is 0 while waiting, 3 when resolved and 4 when
+-- rejected. `p:next(on_resolve, on_reject)` gives a promise of what the called
+-- function returns; an error in it rejects that promise.
 promise = {}
 promise.__index = promise
-function promise.new() return setmetatable({ done = false }, promise) end
-function promise:resolve(value) if not self.done then self.done, self.value = true, value end end
-function promise:reject(err) if not self.done then self.done, self.err = true, err end end
+function promise.new() return setmetatable({ state = 0, waiting = {} }, promise) end
+local function settle(self, state, value)
+  if self.state ~= 0 then return end
+  self.state, self.value = state, value
+  local waiting = self.waiting
+  self.waiting = {}
+  for _, fn in ipairs(waiting) do fn() end
+end
+function promise:resolve(value)
+  if type(value) == 'table' and getmetatable(value) == promise then
+    value:next(function(v) self:resolve(v) end, function(err) self:reject(err) end)
+  else
+    settle(self, 3, value)
+  end
+  return self
+end
+function promise:reject(err) settle(self, 4, err) return self end
+function promise:next(on_resolve, on_reject)
+  local after = promise.new()
+  local function run()
+    local ok = self.state == 3
+    local fn = ok and on_resolve or not ok and on_reject
+    if not fn then return ok and after:resolve(self.value) or after:reject(self.value) end
+    Citizen.CreateThread(function()
+      local worked, value = pcall(fn, self.value)
+      if worked then after:resolve(value) else after:reject(value) end
+    end)
+  end
+  if self.state == 0 then self.waiting[#self.waiting + 1] = run else run() end
+  return after
+end
 function Citizen.Await(p)
-  while not p.done do Citizen.Wait(0) end
-  if p.err then error(p.err, 2) end
+  while p.state == 0 do Citizen.Wait(0) end
+  if p.state == 4 then error(p.value, 2) end
   return p.value
 end

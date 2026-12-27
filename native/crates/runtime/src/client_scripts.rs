@@ -51,11 +51,13 @@ impl State {
                 }
             })
             .collect();
+        let keys = self.script_keys();
         self.scripts.tick(View {
             local_id: self.script_local_id,
             players,
             entities: self.entity_views(),
             network: self.script_network,
+            keys,
         });
         let controlled = self.scripts.controlled();
         if let Some(session) = &self.network_session {
@@ -171,6 +173,14 @@ impl State {
             })
             .collect();
     }
+    /// The keys scripts may see: what is held while the player plays, never
+    /// what is typed in the chat or a menu.
+    fn script_keys(&mut self) -> Vec<&'static str> {
+        if !self.captured || self.menu.page.is_some() || self.chat.active() {
+            self.held.clear();
+        }
+        self.held.iter().filter_map(|c| control_name(*c)).collect()
+    }
     pub(super) fn release_script_cursor(&mut self) {
         if std::mem::take(&mut self.script_cursor)
             && self.menu.page.is_none()
@@ -181,6 +191,44 @@ impl State {
     }
 }
 
+/// FiveM key names for IsControlPressed: also keys the game uses itself.
+pub(super) fn control_name(code: KeyCode) -> Option<&'static str> {
+    Some(match code {
+        KeyCode::KeyA => "A",
+        KeyCode::KeyD => "D",
+        KeyCode::KeyE => "E",
+        KeyCode::KeyF => "F",
+        KeyCode::KeyG => "G",
+        KeyCode::KeyM => "M",
+        KeyCode::KeyP => "P",
+        KeyCode::KeyQ => "Q",
+        KeyCode::KeyR => "R",
+        KeyCode::KeyS => "S",
+        KeyCode::KeyV => "V",
+        KeyCode::KeyW => "W",
+        KeyCode::KeyX => "X",
+        KeyCode::Digit1 => "1",
+        KeyCode::Digit2 => "2",
+        KeyCode::Digit3 => "3",
+        KeyCode::Digit4 => "4",
+        KeyCode::Digit5 => "5",
+        KeyCode::Digit6 => "6",
+        KeyCode::Digit7 => "7",
+        KeyCode::Digit8 => "8",
+        KeyCode::Digit9 => "9",
+        KeyCode::AltLeft => "LMENU",
+        KeyCode::ShiftLeft => "LSHIFT",
+        KeyCode::ControlLeft => "LCONTROL",
+        KeyCode::Space => "SPACE",
+        KeyCode::Enter | KeyCode::NumpadEnter => "RETURN",
+        KeyCode::Backspace => "BACK",
+        KeyCode::ArrowUp => "UP",
+        KeyCode::ArrowDown => "DOWN",
+        KeyCode::ArrowLeft => "LEFT",
+        KeyCode::ArrowRight => "RIGHT",
+        _ => return key_name(code),
+    })
+}
 /// FiveM key names for RegisterKeyMapping.
 pub(super) fn key_name(code: KeyCode) -> Option<&'static str> {
     Some(match code {

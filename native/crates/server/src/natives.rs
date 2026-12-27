@@ -100,8 +100,16 @@ pub fn identifiers(shared: &Shared, id: u32) -> Vec<String> {
     let session = shared.borrow().session.clone();
     let identity = session.and_then(|s| s.player_identity(id));
     let mut list = Vec::new();
-    if let Some(identity) = &identity {
-        list.push(format!("license:{}", identity.license));
+    // The session forgets a player who leaves before playerDropped runs.
+    let license = identity.as_ref().map(|i| i.license.clone()).or_else(|| {
+        let state = shared.borrow();
+        state
+            .joined
+            .get(&id)
+            .and_then(|(license, _)| license.clone())
+    });
+    if let Some(license) = license {
+        list.push(format!("license:{license}"));
     }
     list.push(format!("sare:{id}"));
     if let Some(legacy) = identity.and_then(|i| i.legacy) {
@@ -178,7 +186,9 @@ fn resource_file(shared: &Shared, resource: &str, file: &str) -> Option<std::pat
     if file.starts_with('/') || file.split('/').any(|p| p == ".." || p.contains(':')) {
         return None;
     }
-    let folder = shared.borrow().resources.get(resource)?.path.clone();
+    // As exports do, `@qb-core/...` reaches the resource that provides it.
+    let resource = script::resolve(shared, resource)?;
+    let folder = shared.borrow().resources.get(&resource)?.path.clone();
     Some(folder.join(file))
 }
 
@@ -498,37 +508,10 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     });
     g.set("__sare", native)?;
 
-    // msgpack, as FiveM's Lua runtime provides it. Values pass through JSON,
-    // so binary strings and integer-keyed maps are not preserved exactly.
-    let msgpack = lua.create_table()?;
-    let pack = |lua: &Lua, value: Value| -> mlua::Result<mlua::LuaString> {
-        let json: Json = sa_lua::json::to_json(&value)?;
-        lua.create_string(rmp_serde::to_vec(&json).map_err(mlua::Error::external)?)
-    };
-    msgpack.set(
-        "pack",
-        lua.create_function(move |lua, value: Value| pack(lua, value))?,
+    g.set(
+        "msgpack",
+        sa_lua::msgpack::table(&lua, script::serialize())?,
     )?;
-    msgpack.set(
-        "pack_args",
-        lua.create_function(move |lua, args: mlua::Variadic<Value>| {
-            let list = lua.create_sequence_from(args)?;
-            pack(lua, Value::Table(list))
-        })?,
-    )?;
-    msgpack.set(
-        "unpack",
-        lua.create_function(|lua, data: mlua::LuaString| {
-            let json: Json =
-                rmp_serde::from_slice(&data.as_bytes()).map_err(mlua::Error::external)?;
-            lua.to_value_with(&json, script::serialize())
-        })?,
-    )?;
-    msgpack.set(
-        "setoption",
-        lua.create_function(|_, _: mlua::MultiValue| Ok(()))?,
-    )?;
-    g.set("msgpack", msgpack)?;
 
     func!(g, "GetStateBagValue", shared, name, |lua,
                                                 (bag, key): (
@@ -737,6 +720,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         String,
         String
     )| {
+        let resource = script::resolve(&shared, &resource).unwrap_or(resource);
         Ok(shared
             .borrow()
             .resources
@@ -753,6 +737,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         String,
         Option<usize>
     )| {
+        let resource = script::resolve(&shared, &resource).unwrap_or(resource);
         let state = shared.borrow();
         let Some(r) = state.resources.get(&resource) else {
             return Ok(None);

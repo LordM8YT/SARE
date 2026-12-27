@@ -697,6 +697,12 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
         .map(str::to_string)
         .collect();
     let client_scripts = manifest.values("client_script").count();
+    if manifest.values("ui_page").next().is_some() {
+        out(
+            shared,
+            format!("{name}: WARNING: this resource has its own web UI (ui_page/NUI), which SARE does not support. Its screens will not show unless you make a SARE version of them with the UI menus: docs/sarebox-for-fivem-developers.md#scripts-with-their-own-ui"),
+        );
+    }
     let lua = if scripts.is_empty() {
         None
     } else {
@@ -728,7 +734,10 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
                 let source = sa_lua::cfxlua::translate(&source).unwrap_or(source);
                 let cause = Cause::Start(&chunk_name[2..]);
                 let loaded = monitor::enter(shared, name, cause, || {
-                    lua.load(&source).set_name(chunk_name.as_str()).exec()
+                    lua.load(&source)
+                        .set_name(chunk_name.as_str())
+                        .into_function()
+                        .and_then(|chunk| sa_lua::run_script(lua, chunk))
                 });
                 if let Err(error) = loaded {
                     report_error(shared, name, error);
@@ -944,6 +953,11 @@ fn publish_client(shared: &Shared, name: &str, path: &Path) -> Result<()> {
     let mut bundle = sa_lua::bundle::Bundle {
         resource: name.to_string(),
         provides: shared.borrow().resources[name].provides.clone(),
+        // Which files the server runs is not the players' business.
+        metadata: (manifest.entries.iter())
+            .filter(|(key, _)| !key.ends_with("script") && key != "file" && key != "dependency")
+            .cloned()
+            .collect(),
         ..Default::default()
     };
     let scripts: Vec<String> = manifest

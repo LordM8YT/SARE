@@ -441,7 +441,7 @@ fn departed(shared: &Shared, id: u32, name: &str) -> String {
     let mut state = shared.borrow_mut();
     let reason = state.leaving.remove(&id);
     let reason = reason.unwrap_or_else(|| "Exiting".into());
-    let license = state.joined.remove(&id).and_then(|(license, _)| license);
+    let license = state.joined.get(&id).and_then(|(l, _)| l.clone());
     state.departures.push_back(script::Departure {
         name: name.into(),
         license,
@@ -472,7 +472,8 @@ fn pump(
             .iter()
             .map(|p| (p.id, p.name.clone()))
             .collect();
-        // Departed peers stay resolvable (GetPlayerName) during playerDropped.
+        // Departed peers stay resolvable (GetPlayerName, GetPlayerIdentifiers)
+        // during playerDropped.
         for (id, name) in known.iter() {
             if !current.contains_key(id) {
                 let reason = departed(shared, *id, name);
@@ -495,6 +496,7 @@ fn pump(
                 }
                 let mut state = shared.borrow_mut();
                 state.peers.retain(|p| p.id != *id);
+                state.joined.remove(id);
                 state.forget_bag(&bag);
             }
         }
