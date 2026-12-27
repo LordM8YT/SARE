@@ -75,8 +75,17 @@ to the [community server list](../community/README.md).
 | Back up now | `sudo sare-backup` |
 | Repair, or fetch a newer world | run `install-vps.sh` again (restarts the server) |
 
-Automatic updates replace the server program, not the scripts in
-`server-data/resources`; see [server package](server-package.md#automatic-updates).
+**New scripts:** automatic updates replace the server program, not the scripts
+in `server-data/resources` (see [server package](server-package.md#automatic-updates)).
+When a release changes the shipped scripts, download the script again and run:
+
+```bash
+sudo bash install-vps.sh --update-scripts
+```
+
+It restarts the server with the newest program and shipped scripts. Characters,
+settings and `resources/[local]` are kept. Changes you made to other resources
+are replaced; the old folder is saved in `/var/backups/sare/resources-*.tar.gz`.
 
 **Restore a backup:**
 

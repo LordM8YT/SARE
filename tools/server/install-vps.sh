@@ -7,6 +7,12 @@
 #
 # Safe to run again: it repairs the installation and fetches a newer world, and
 # never overwrites server.cfg, public.cfg, the database or server.key.
+#
+#   sudo bash install-vps.sh --update-scripts
+#
+# also replaces the shipped scripts (server-data/resources) with the newest
+# release's. resources/[local] is kept, and the old folder is saved in
+# /var/backups/sare. Automatic updates only replace the server program.
 # SARE_SERVER_ZIP and SARE_WORLD_ZIP use local files instead of downloads.
 set -euo pipefail
 umask 022
@@ -20,6 +26,12 @@ BACKUPS=/var/backups/sare
 die() { echo "ERROR: $*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
 
+update=
+case ${1:-} in
+    "") ;;
+    --update-scripts) update=1 ;;
+    *) die "unknown option $1" ;;
+esac
 [[ $EUID -eq 0 ]] || die "run this with sudo"
 [[ $(uname -m) == x86_64 ]] || die "SARE's Linux server needs an x86-64 machine, this is $(uname -m)"
 command -v apt-get >/dev/null || die "this script is made for Ubuntu 24.04"
@@ -30,7 +42,13 @@ apt-get update -q
 apt-get install -yq curl unzip python3 sqlite3 ufw openssl ca-certificates iproute2
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# If something fails, an existing server goes back online.
+finish() {
+    local code=$?
+    rm -rf "$work"
+    if [[ $code -ne 0 ]] && systemctl -q is-enabled sare 2>/dev/null; then systemctl start sare || true; fi
+}
+trap finish EXIT
 
 # fetch <url> <file> <sha256>
 fetch() {
@@ -41,9 +59,8 @@ fetch() {
 id sare >/dev/null 2>&1 || useradd --system --home-dir "$ROOT" --shell /usr/sbin/nologin sare
 systemctl stop sare 2>/dev/null || true
 
-# Also replaces a server that cannot start here (an older, unsuitable release).
-if ! "$ROOT/server/sa-server" --help >/dev/null 2>&1; then
-    step "SARE server"
+# Unpacks the newest server release in $work/release.
+download_server() {
     if [[ -n ${SARE_SERVER_ZIP:-} ]]; then
         cp "$SARE_SERVER_ZIP" "$work/server.zip"
     else
@@ -57,8 +74,39 @@ PY
         ) || die "the newest release has no Linux server"
         fetch "$url" "$work/server.zip" "$sum"
     fi
+    unzip -q "$work/server.zip" -d "$work/release"
+}
+
+# Also replaces a server that cannot start here (an older, unsuitable release).
+if ! "$ROOT/server/sa-server" --help >/dev/null 2>&1; then
+    step "SARE server"
+    download_server
     mkdir -p "$ROOT"
-    unzip -qo "$work/server.zip" -d "$ROOT"
+    cp -a "$work/release/." "$ROOT/"
+elif [[ -n $update ]]; then
+    step "SARE server and scripts"
+    download_server
+    "$work/release/server/sa-server" --help >/dev/null || die "the newest release does not run here"
+    # New scripts may change the database: keep a copy from before.
+    [[ ! -x /usr/local/sbin/sare-backup ]] || /usr/local/sbin/sare-backup
+    # Program and scripts from the same release, so they fit together.
+    rm -rf "$ROOT/server.new"
+    cp -a "$work/release/server" "$ROOT/server.new"
+    new=$DATA/resources.new
+    rm -rf "$new"
+    cp -a "$work/release/server-data/resources" "$new"
+    if [[ -d $DATA/resources/[local] ]]; then
+        rm -rf "$new/[local]"
+        cp -a "$DATA/resources/[local]" "$new/[local]"
+    fi
+    mkdir -p "$BACKUPS"
+    chmod 700 "$BACKUPS"
+    saved=$BACKUPS/resources-$(date +%F-%H%M%S).tar.gz
+    tar -czf "$saved" -C "$DATA" resources
+    rm -rf "$DATA/resources" "$ROOT/server"
+    mv "$new" "$DATA/resources"
+    mv "$ROOT/server.new" "$ROOT/server"
+    echo "The old scripts are in $saved"
 fi
 "$ROOT/server/sa-server" --help >/dev/null ||
     die "this SARE release does not run on $(. /etc/os-release && echo "$PRETTY_NAME"); see docs/vps.md"
