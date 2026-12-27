@@ -64,8 +64,8 @@ end
 -- The character's roleplay name (set at first join), or the player name.
 function RP.Name(src)
   local player = Core.Functions.GetPlayer(src)
-  local id = player and player.PlayerData.metadata.identity
-  if type(id) == 'table' and id.firstname then return id.firstname .. ' ' .. id.lastname end
+  local info = player and player.PlayerData.charinfo
+  if info and info.birthdate then return info.firstname .. ' ' .. info.lastname end
   return GetPlayerName(src) or ('Player ' .. tostring(src))
 end
 

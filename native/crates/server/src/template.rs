@@ -46,7 +46,7 @@ pub const TEMPLATES: [(&str, &str, &str, &str); 5] = [
 ];
 
 /// Resources every template gets; server.cfg decides which ones start.
-pub const FILES: [(&str, &str); 98] = [
+pub const FILES: [(&str, &str); 99] = [
     data!("resources/[system]/chat/fxmanifest.lua"),
     data!("resources/[system]/chat/sv_chat.lua"),
     data!("resources/[system]/moderation/fxmanifest.lua"),
@@ -88,6 +88,7 @@ pub const FILES: [(&str, &str); 98] = [
     data!("resources/[sarebox]/sarebox_core/server/functions.lua"),
     data!("resources/[sarebox]/sarebox_core/server/main.lua"),
     data!("resources/[sarebox]/sarebox_core/migrations/001_players.sql"),
+    data!("resources/[sarebox]/sarebox_core/migrations/002_charinfo_gang.sql"),
     data!("resources/[sarebox]/sarebox_core/client/main.lua"),
     data!("resources/[sarebox]/sarebox_admin/fxmanifest.lua"),
     data!("resources/[sarebox]/sarebox_admin/server.lua"),

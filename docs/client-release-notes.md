@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.66.0 — Characters and gangs in SARE Box:
+- Script authors: `PlayerData` has `charinfo` (first name, last name, birthdate, gender) and `gang`, with `SetCharInfo`, `SetGang` and `CreateGangs`. Names from before move over by themselves; a script that read `metadata.identity` must read `charinfo`.
+- Admins: `/setgang <id> <gang> [grade]`.
+- Server owners: copy `[sarebox]` and `[sare-rp]` from the new server ZIP over yours, both together, or run the installer with `--update-scripts` on a rented server.
+
 Version 0.65.2:
 - Fixed: SARE Studio stopped with "Out of Memory" when you opened a big world such as Port Meridian. Pictures that many models share are now loaded once, so the city takes a fraction of the graphics memory and opens much faster.
 
