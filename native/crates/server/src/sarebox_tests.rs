@@ -239,6 +239,14 @@ impl Sarebox {
             );
         }
     }
+    /// Wait until the console says something. Uses up the output it reads.
+    pub fn until_output(&mut self, players: &mut [&mut Player], text: &str) {
+        let mut output = String::new();
+        self.until(players, &format!("the console to say {text:?}"), |s, _| {
+            output += &s.output();
+            output.contains(text)
+        });
+    }
     /// Wait until the server sees the player's current pose.
     pub fn settle(&mut self, player: &mut Player) {
         let id = self.id(player);

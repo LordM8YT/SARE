@@ -154,18 +154,19 @@ fn players_share_one_authoritative_world() {
                 .all(|p| snapshot(p).is_some_and(|s| s.hidden.contains(&gate)))
         },
     );
-    server.idle(&mut [&mut anna, &mut ben], 3);
-    assert!(server
-        .output()
-        .contains(&format!("WORLDTEST used Garden gate by {anna_id}")));
+    server.until_output(
+        &mut [&mut anna, &mut ben],
+        &format!("WORLDTEST used Garden gate by {anna_id}"),
+    );
 
     // A use from far away is refused: Ben is not at the front door.
     use_object(&ben, door);
+    server.until_output(
+        &mut [&mut anna, &mut ben],
+        &format!("refused player {ben_id} using object {door} (not standing in it)"),
+    );
     server.idle(&mut [&mut anna, &mut ben], 10);
     assert!(personal(&ben).is_empty(), "no teleport for a refused use");
-    assert!(server.output().contains(&format!(
-        "refused player {ben_id} using object {door} (not standing in it)"
-    )));
     // Clients cannot pose as the server.
     ben.client
         .trigger(None, wire::STATE_EVENT, r#"[{"r":99,"s":[],"x":[]}]"#)
@@ -177,8 +178,7 @@ fn players_share_one_authoritative_world() {
     thread::sleep(world::USE_INTERVAL);
     use_object(&anna, gate);
     use_object(&anna, gate);
-    server.idle(&mut [&mut anna, &mut ben], 10);
-    assert!(server.output().contains("(too fast)"));
+    server.until_output(&mut [&mut anna, &mut ben], "(too fast)");
     // The one accepted use closed the gate again.
     server.until(&mut [&mut anna, &mut ben], "the gate to close", |_, p| {
         p.iter()
@@ -191,10 +191,11 @@ fn players_share_one_authoritative_world() {
     anna.place([at[0] - 10.0, at[1], 0.0], true);
     server.settle(&mut anna);
     use_object(&anna, gate);
+    server.until_output(
+        &mut [&mut anna, &mut ben],
+        "(on foot only, and the player is driving)",
+    );
     server.idle(&mut [&mut anna, &mut ben], 10);
-    assert!(server
-        .output()
-        .contains("(on foot only, and the player is driving)"));
     assert!(!snapshot(&anna).unwrap().hidden.contains(&gate));
     stand(&mut anna, [-10.0, 0.0, 0.0]);
     server.settle(&mut anna);
@@ -212,9 +213,10 @@ fn players_share_one_authoritative_world() {
         messages(&anna).is_empty(),
         "messages are only for the player"
     );
-    assert!(server
-        .output()
-        .contains(&format!("WORLDTEST enter Night zone by {ben_id}")));
+    server.until_output(
+        &mut [&mut anna, &mut ben],
+        &format!("WORLDTEST enter Night zone by {ben_id}"),
+    );
     stand(&mut ben, [0.0, -6.0, 0.0]);
     server.until(&mut [&mut anna, &mut ben], "noon again", |_, p| {
         p.iter()
