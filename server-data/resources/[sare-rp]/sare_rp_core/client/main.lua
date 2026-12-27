@@ -62,6 +62,7 @@ RegisterNetEvent('sare_rp:client:map', function(name)
   for key, value in pairs(RPLocations) do builtin.locations[key] = value end
   for key, spots in pairs(added) do RPLocations[key] = spots end
   refreshBlips()
+  TriggerEvent('sare_rp:client:mapChanged')
 end)
 
 -- The city guide: a menu of what there is to do, and the way to the place
@@ -84,7 +85,7 @@ local function showWay(key)
   endWay()
   local place, point = RPConfig.Places[key], nearest(key)
   if not place or not point then return end
-  way = { label = place.label, point = point, blip = AddBlipForCoord(point.x, point.y, point.z) }
+  way = { key = key, label = place.label, point = point, blip = AddBlipForCoord(point.x, point.y, point.z) }
   SetBlipColour(way.blip, 5)
   SetBlipRoute(way.blip, true)
   BeginTextCommandSetBlipName('STRING')
@@ -92,6 +93,8 @@ local function showWay(key)
   EndTextCommandSetBlipName(way.blip)
 end
 AddEventHandler('sare_rp:client:showWay', showWay)
+-- Picked before the map was known: the place is somewhere else on this map.
+AddEventHandler('sare_rp:client:mapChanged', function() if way then showWay(way.key) end end)
 
 local function guide()
   local options = {}
