@@ -16,6 +16,7 @@ mod discover;
 mod gameplay_ui;
 pub mod gpu;
 pub mod local_test;
+mod memory;
 pub mod net_graphs;
 mod pacing;
 mod panels;
@@ -232,6 +233,9 @@ pub struct BuildMode {
     base_collision: Vec<sa_scene::Batch>,
     base_pick: Vec<[Vec3; 3]>,
     base_bounds: Option<(Vec3, Vec3)>,
+    /// What the pack's own scene takes on the graphics card.
+    base_cost: memory::Cost,
+    memory: memory::Watch,
     last_autosave: Instant,
     autosaved_revision: u64,
     /// `--smoke-build`: its test edits must not replace a real autosave.
@@ -343,6 +347,8 @@ impl BuildMode {
             base_collision,
             base_pick,
             base_bounds,
+            base_cost: memory::Cost::of(&base),
+            memory: Default::default(),
             last_autosave: Instant::now(),
             autosaved_revision: 0,
             autosave_off: false,
@@ -560,6 +566,16 @@ impl BuildMode {
             Err(error) => self.error(format!("Publish failed: {error:#}")),
         }
     }
+    fn memory_usage(&self) -> memory::Usage {
+        let objects = self.gpu.objects.iter().map(|(id, o)| (*id, &o.cost));
+        memory::Usage::count(objects, &self.base_cost)
+    }
+    /// Show the Workspace page in the Properties.
+    fn show_workspace(&mut self) {
+        self.selection.clear();
+        self.ui.world_page = panels::WorldPage::Workspace;
+        self.ui.hide_properties = false;
+    }
     /// Things to fix or know before sharing the world, in plain words.
     pub fn world_warnings(&self) -> Vec<String> {
         let info = &self.doc.info;
@@ -580,6 +596,7 @@ impl BuildMode {
                 "No cover picture: SARE Client shows a plain card. Use Workspace › Use this view as cover.".into(),
             );
         }
+        warnings.extend(self.memory_usage().warning());
         let gameplay = sa_scene::world_logic::check(&self.doc.layout).len();
         if gameplay > 0 {
             warnings.push(format!(
@@ -1108,6 +1125,7 @@ impl State {
             }
             build.error(format!("Model failed to load: {problem}"));
         }
+        memory::poll(&mut build);
         let requests = std::mem::take(&mut build.requests);
         if let Some(folder) = build.switch_to.take() {
             // Each world has its own base scene and collision, loaded at
@@ -1367,6 +1385,8 @@ impl State {
                 build.selection = vec![door.0];
                 build.focus_selection();
             }
+            1 => panels::smoke_dialog(self.build.as_mut().unwrap(), 4),
+            3 => capture(self, "build-dialog-discover.png"),
             // Dialogs take a frame to find their size before they show.
             6 | 9 | 12 => panels::smoke_dialog(self.build.as_mut().unwrap(), frame / 3 - 1),
             8 => capture(self, "build-dialog-new.png"),

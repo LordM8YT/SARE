@@ -5,6 +5,11 @@ Version 0.70.0 — Web screens from FiveM scripts:
 - Your files stay yours: the pages run in a closed browser that reaches only the server's own scripts and a few sites for fonts and libraries. Hold Esc to leave any screen.
 - Script authors: `SendNUIMessage`, `SetNuiFocus`, `SetNuiFocusKeepInput`, `RegisterNUICallback` and `RegisterNuiCallbackType` work, and pages run unchanged. The rest of the script still needs functions that SARE has. `docs/sarebox-for-fivem-developers.md` lists what is different.
 
+Version 0.69.0 — Easier to build worlds in SARE Studio:
+- Studio shows how much graphics memory your world needs, at the bottom of the window. If the world gets too heavy for players' PCs, Studio warns you while you build and before you share it, and says what to do. Workspace › Memory lists the models that take the most; click one to go to it.
+- VS Code suggests what a `player` can do in `world.on('join', ...)` and the other events, in JavaScript and Lua. It showed nothing there before.
+- Fixed: "Version", "Author" and "Licence" were broken in two in the Publish to Discover window.
+
 Version 0.68.0 — Easier to run a server:
 - Server owners: the server tells you which address players use, and checks from the internet whether they get in. If not, it says which port to open. See it in the server window, or under Invite players in the admin panel, with a Copy button.
 - Server owners: the admin panel is ready from the first start. Your browser opens a page where you make your account, so there is no password to put in server.cfg first. It still answers only on the server's own computer. `set adminpanel_endpoint "off"` turns it off.
