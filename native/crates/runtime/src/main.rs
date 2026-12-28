@@ -2096,6 +2096,18 @@ impl State {
                 self.position =
                     world.clip_camera(car.position + Vec3::Y, car.position + Vec3::Y + offset);
             }
+        } else if let (true, Some((place, heading)), Some(player)) = (
+            self.walking,
+            self.script_view.wishes.carried,
+            &mut self.player,
+        ) {
+            // Somebody leads or carries them.
+            let [x, y, z] = place;
+            let to = Vec3::new(x - ORIGIN[0], z, ORIGIN[1] - y);
+            player.feet += (to - player.feet) * (1.0 - (-12.0 * dt).exp());
+            player.vertical_speed = 0.0;
+            self.ped_yaw = heading.to_radians();
+            self.position = player.eye();
         } else if self.walking && self.script_view.wishes.frozen {
             self.locomotion.stop();
         } else if self.walking {

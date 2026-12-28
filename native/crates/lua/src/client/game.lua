@@ -94,11 +94,18 @@ function SetVehicleFixed(vehicle)
   SetVehicleBodyHealth(vehicle, 1000.0)
   SetVehicleEngineHealth(vehicle, 1000.0)
 end
-function TaskLeaveVehicle(ped) if me(ped) then native.leave_vehicle() end end
+function TaskLeaveVehicle(ped)
+  if not me(ped) then return end
+  native.board_vehicle(nil)
+  native.leave_vehicle()
+end
 TaskLeaveAnyVehicle = TaskLeaveVehicle
 -- The server decides, as when the player presses F.
 function TaskWarpPedIntoVehicle(ped, vehicle, seat)
-  if me(ped) and (seat == nil or seat == -1) then native.enter_vehicle(vehicle) end
+  if not me(ped) then return end
+  if seat == nil or seat == -1 then return native.enter_vehicle(vehicle) end
+  -- On the first free seat, as soon as somebody sits at the wheel.
+  native.board_vehicle(vehicle)
 end
 SetPedIntoVehicle = TaskWarpPedIntoVehicle
 function TaskEnterVehicle(ped, vehicle, _ms, seat) TaskWarpPedIntoVehicle(ped, vehicle, seat) end
@@ -538,7 +545,7 @@ function IsCamInterpolating(id) return cams[id] ~= nil and cams[id].from ~= nil 
 local function nothing() end
 for _, name in ipairs({
   'SetEntityAsMissionEntity', 'SetEntityAsNoLongerNeeded', 'SetVehicleAsNoLongerNeeded', 'SetPedAsNoLongerNeeded',
-  'SetObjectAsNoLongerNeeded', 'SetModelAsNoLongerNeeded', 'SetBlockingOfNonTemporaryEvents', 'SetPedConfigFlag',
+  'SetObjectAsNoLongerNeeded', 'SetModelAsNoLongerNeeded', 'SetBlockingOfNonTemporaryEvents',
   'SetPedCanRagdoll', 'SetPedFleeAttributes', 'SetPedCombatAttributes', 'SetNetworkIdCanMigrate',
   'SetNetworkIdExistsOnAllMachines', 'NetworkRegisterEntityAsNetworked', 'SetVehicleHasBeenOwnedByPlayer',
   'SetVehicleNeedsToBeHotwired', 'SetVehicleKeepEngineOnWhenAbandoned', 'SetVehicleOnGroundProperly',
@@ -553,6 +560,14 @@ for _, name in ipairs({
   'SetBigmapActive', 'SetMinimapClipType', 'SetMinimapComponentPosition', 'AddReplaceTexture', 'RemoveReplaceTexture',
   'SetPlayerHealthRechargeMultiplier', 'SetPlayerHealthRechargeLimit', 'ClearPedBloodDamage', 'SetFlash',
   'SetPedMovementClipset', 'ResetPedMovementClipset', 'SetPedMoveRateOverride', 'PulseBlip',
+  'PushScaleformMovieFunction', 'BeginScaleformMovieMethod', 'PopScaleformMovieFunctionVoid', 'EndScaleformMovieMethod',
+  'PushScaleformMovieFunctionParameterInt', 'PushScaleformMovieFunctionParameterFloat',
+  'PushScaleformMovieFunctionParameterBool', 'PushScaleformMovieFunctionParameterString',
+  'ScaleformMovieMethodAddParamInt', 'ScaleformMovieMethodAddParamFloat', 'ScaleformMovieMethodAddParamBool',
+  'ScaleformMovieMethodAddParamPlayerNameString', 'ScaleformMovieMethodAddParamTextureNameString',
+  'BeginTextCommandScaleformString', 'EndTextCommandScaleformString', 'AddTextComponentScaleform',
+  'SetScaleformMovieAsNoLongerNeeded', 'SetFocusArea', 'SetBlipRotation', 'ShowHeadingIndicatorOnBlip',
+  'SetVehicleSearchlight',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
@@ -568,6 +583,8 @@ for _, name in ipairs({
   'SetEntityVisible', 'SetEntityAlpha', 'TaskStartScenarioInPlace',
   'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
+  'DrawScaleformMovie', 'DrawScaleformMovieFullscreen', 'DrawScaleformMovie_3d', 'SetNightvision', 'SetSeethrough',
+  'PlayEntityAnim', 'TaskRappelFromHeli', 'SetVehicleTyreBurst', 'SmashVehicleWindow',
   'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
   'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
   'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
@@ -607,9 +624,41 @@ for _, name in ipairs({
   'IsPedInAnyHeli', 'IsPedInAnyPlane', 'IsPedInAnyBoat', 'IsPedInAnyTrain', 'IsPedInFlyingVehicle', 'IsPedOnAnyBike',
   'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
   'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
-  'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn',
+  'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn', 'IsVehicleTyreBurst',
 }) do _G[name] = function() return false end end
 function IsEntityVisible(entity) return DoesEntityExist(entity) end
+-- Scaleform is GTA V's: scripts that wait for one go on, and nothing is drawn.
+function RequestScaleformMovie() return 1 end
+RequestScaleformMovieInstance = RequestScaleformMovie
+function HasScaleformMovieLoaded() return true end
+function GetDisabledControlNormal(group, control)
+  return IsDisabledControlPressed(group, control) and 1.0 or 0.0
+end
+GetControlNormal = GetDisabledControlNormal
+function GetEntityHeightAboveGround(entity) return 0.0 end
+local blip_at, blip_to = AddBlipForCoord, SetBlipCoords
+function AddBlipForCoord(...) return blip_at(xyz(...)) end
+function SetBlipCoords(blip, ...) return blip_to(blip, xyz(...)) end
+-- A blip that follows somebody or something until it is removed.
+local blip_of = {}
+function AddBlipForEntity(entity)
+  if not DoesEntityExist(entity) then return 0 end
+  local blip = AddBlipForCoord(GetEntityCoords(entity))
+  blip_of[entity] = blip
+  CreateThread(function()
+    while blip_of[entity] == blip and DoesBlipExist(blip) and DoesEntityExist(entity) do
+      SetBlipCoords(blip, GetEntityCoords(entity))
+      Wait(250)
+    end
+    if blip_of[entity] == blip then blip_of[entity] = nil end
+    RemoveBlip(blip)
+  end)
+  return blip
+end
+function GetBlipFromEntity(entity)
+  local blip = blip_of[entity]
+  return blip and DoesBlipExist(blip) and blip or 0
+end
 function IsModelValid() return true end
 function IsModelInCdimage() return true end
 function NetworkGetPlayerIndexFromPed(ped)
@@ -731,6 +780,41 @@ do
   end
   SetPedToRagdollWithFall = SetPedToRagdoll
   function IsPedRagdoll(ped) return me(ped) and GetGameTimer() < up_at end
+end
+-- Without a seat belt a crash throws the player out of the car, once a script
+-- has said how fast (m/s) that takes and the server has the convar on.
+do
+  local least, hurts
+  local allowed = true
+  local function watch()
+    local car, health, fast, fast_at = 0, 0, 0.0, 0
+    while true do
+      local ped = PlayerPedId()
+      local now, vehicle = GetGameTimer(), GetVehiclePedIsIn(ped, false)
+      local left = vehicle ~= 0 and GetVehicleEngineHealth(vehicle) or 0
+      local speed = vehicle ~= 0 and GetEntitySpeed(vehicle) or 0.0
+      if vehicle ~= car then car, health, fast = vehicle, left, 0.0 end
+      local crashed = left < health and speed < fast / 2
+      health = left
+      if crashed and fast >= least and allowed and GetConvar('game_enableFlyThroughWindscreen', 'false') == 'true' then
+        TaskLeaveVehicle(ped)
+        while GetVehiclePedIsIn(ped, false) == vehicle and GetGameTimer() < now + 3000 do Wait(0) end
+        SetPedToRagdoll(ped, 4000)
+        ApplyDamageToPed(ped, math.max(hurts, fast * 1.5))
+        fast = 0.0
+      elseif speed >= fast or now > fast_at + 1000 then
+        fast, fast_at = speed, now
+      end
+      Wait(vehicle == 0 and 500 or 50)
+    end
+  end
+  function SetFlyThroughWindscreenParams(speed, _, _, damage)
+    if not least then CreateThread(watch) end
+    least, hurts = real(speed), real(damage or 0.0)
+  end
+  function SetPedConfigFlag(ped, flag, yes)
+    if me(ped) and flag == 32 then allowed = on(yes) end
+  end
 end
 -- People run unless they sprint or stand still.
 local function moves(ped)

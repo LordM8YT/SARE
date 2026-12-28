@@ -214,7 +214,7 @@ example for a landmark). An entity
 belongs to the resource that created it and is deleted when that resource
 stops. At most 2048 entities exist at a time; creation then returns 0.
 Players see server vehicles and peds whose models their game has (others are
-skipped); objects are drawn in content-pack worlds when the world has an object with that name (`CreateObject('Crate', ...)` copies the world's "Crate", size and look included; a name hash works too) and are solid. The example `[examples]/sare_vehicles`
+skipped); objects are drawn in content-pack worlds when the world has an object or a prop (`props.json`) with that name (`CreateObject('Crate', ...)` copies the world's "Crate", size and look included; a name hash works too) and are solid. The example `[examples]/sare_vehicles`
 adds `/car [model]` and `/dv`.
 
 Players drive server vehicles with **F** (driver's seat only). The server

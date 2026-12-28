@@ -38,6 +38,30 @@ pub fn add_clocks(lua: &mlua::Lua, os: &mlua::Table) -> mlua::Result<()> {
     )
 }
 
+/// Which resource and export answer a call to `asked`'s `export`. `resource` is
+/// the one that has or `provide`s that name. If it has no such export, a script
+/// may still answer FiveM's event for it, which common.lua keeps as an export.
+pub fn find_export(
+    exports: &std::collections::BTreeSet<(String, String)>,
+    asked: &str,
+    resource: String,
+    export: String,
+) -> mlua::Result<(String, String)> {
+    let wanted = (resource, export);
+    if exports.contains(&wanted) {
+        return Ok(wanted);
+    }
+    let (resource, export) = wanted;
+    let event = format!("__cfx_export_{asked}_{export}");
+    exports
+        .iter()
+        .find(|(_, name)| *name == event)
+        .cloned()
+        .ok_or_else(|| {
+            mlua::Error::runtime(format!("No such export {export} in resource {resource}"))
+        })
+}
+
 /// Scheduler, events, exports, function references, vectors, json and the
 /// CfxLua library. Each side appends its own prelude to this chunk.
 pub const COMMON_PRELUDE: &str = include_str!("common.lua");

@@ -338,6 +338,44 @@ fn category_ensure_starts_scripts_and_enabled_native_resources_only() {
 }
 
 #[test]
+fn resources_started_later_hear_about_the_earlier_ones() {
+    let root = temp_root();
+    for (name, script) in [
+        ("first", ""),
+        (
+            "second",
+            "AddEventHandler('onServerResourceStart', function(name) print('heard ' .. name) end)",
+        ),
+    ] {
+        let folder = root.join("resources").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("fxmanifest.lua"), "server_script 's.lua'").unwrap();
+        std::fs::write(folder.join("s.lua"), script).unwrap();
+    }
+    let commands = [
+        "endpoint_add_tcp 127.0.0.1:0",
+        "ensure first",
+        "ensure second",
+    ]
+    .iter()
+    .map(|l| words(l))
+    .collect();
+    let Server { shared, .. } = boot(commands, root.join("resources")).unwrap();
+    shared.borrow_mut().capture = Some(String::new());
+    script::tick(&shared);
+    script::tick(&shared);
+    let output = shared.borrow_mut().capture.take().unwrap();
+    for name in ["first", "second"] {
+        assert_eq!(
+            output.matches(&format!("heard {name}")).count(),
+            1,
+            "{output}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_player_joining_during_a_start_gets_client_scripts_in_order() {
     let root = temp_root();
     template::create(&root, "freeroam").unwrap();

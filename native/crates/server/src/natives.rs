@@ -329,16 +329,9 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         Table
     )| {
         // `exports['qb-core']` reaches the resource that provides it.
-        let target = script::resolve(&shared, &target).unwrap_or(target);
-        if !shared
-            .borrow()
-            .exports
-            .contains(&(target.clone(), export.clone()))
-        {
-            return Err(mlua::Error::runtime(format!(
-                "No such export {export} in resource {target}"
-            )));
-        }
+        let resource = script::resolve(&shared, &target).unwrap_or_else(|| target.clone());
+        let (target, export) =
+            sa_lua::find_export(&shared.borrow().exports, &target, resource, export)?;
         let args = pack_to_json(lua, &args)?;
         let result = call_into(
             &shared,
@@ -421,6 +414,13 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             Some(value) => lua.to_value_with(&value, script::serialize()),
             None => Ok(Value::Nil),
         }
+    });
+    func!(native, "passenger", shared, name, |_lua,
+                                              (vehicle, seat): (
+        u32,
+        u8
+    )| {
+        Ok(crate::vehicles::passenger(&shared.borrow(), vehicle, seat))
     });
     // Plate, lock, engine and the like, see sa_lua's vehicle.lua.
     func!(native, "vehicle_get", shared, name, |lua,
@@ -1353,9 +1353,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         Value,
         Option<bool>
     )| {
-        Ok(player_id(&ped)
-            .and_then(|id| shared.borrow().drivers.get(&id).map(|d| d.0))
-            .unwrap_or(0))
+        Ok(player_id(&ped).map_or(0, |id| crate::vehicles::vehicle_of(&shared.borrow(), id)))
     });
     func!(g, "TaskWarpPedIntoVehicle", shared, name, |_lua,
                                                       (

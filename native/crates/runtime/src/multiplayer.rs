@@ -237,7 +237,7 @@ fn interpolate(current: &mut Pose, target: Pose, dt: f32) {
     }
 }
 impl State {
-    fn request_ride(&mut self, owner: Option<u32>) {
+    pub(super) fn request_ride(&mut self, owner: Option<u32>) {
         self.ride_sequence = self.ride_sequence.wrapping_add(1).max(1);
         self.ride_request = Some(sa_net::RideRequest {
             sequence: self.ride_sequence,

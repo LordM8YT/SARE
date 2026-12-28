@@ -90,10 +90,38 @@ impl Shared {
     }
     /// The vehicle this player drives, or drove last.
     fn own_vehicle(&self) -> u32 {
+        let me = self.view.players.iter();
+        let me = me.clone().find(|p| p.id == self.view.local_id);
         match self.view.game.vehicle {
+            _ if me.is_some_and(|me| me.ride.is_some()) => 0,
             0 => self.last_vehicle,
             driven => driven,
         }
+    }
+    /// Who drives a server vehicle.
+    pub(super) fn driver_of(&self, vehicle: u32) -> Option<u32> {
+        let driver = self.vehicle(vehicle)?["driver"].as_u64()?;
+        u32::try_from(driver).ok().filter(|id| *id != 0)
+    }
+    /// The server vehicle a player sits in, at the wheel or not; 0 for none.
+    pub(super) fn vehicle_of(&self, player: u32) -> u32 {
+        let ride = self.view.players.iter().find(|p| p.id == player);
+        let driver = ride.and_then(|p| p.ride).map_or(player, |(owner, _)| owner);
+        let driven = self.bags.iter().find(|(_, bag)| {
+            let at_wheel = bag.get(KEY).and_then(|v| v["driver"].as_u64());
+            driver != 0 && at_wheel == Some(driver.into())
+        });
+        let handle = driven.and_then(|(name, _)| name.strip_prefix("entity:")?.parse().ok());
+        handle.unwrap_or(0)
+    }
+    /// Who sits on a passenger seat (1-3) of a server vehicle; 0 for nobody.
+    fn passenger(&self, vehicle: u32, seat: u8) -> u32 {
+        let Some(driver) = self.driver_of(vehicle) else {
+            return 0;
+        };
+        let mut players = self.view.players.iter();
+        let there = players.find(|p| p.ride == Some((driver, seat)));
+        there.map_or(0, |p| p.id)
     }
     fn set_vehicle(&mut self, handle: u32, field: &str, value: &Json) {
         let state = self.bags.get_mut(&bag(handle));
@@ -190,13 +218,10 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
         Ok(())
     });
     native!("vehicle_of", |_lua, shared, player: u32| {
-        let state = shared.borrow();
-        let driven = state.bags.iter().find(|(_, bag)| {
-            let driver = bag.get(KEY).and_then(|v| v["driver"].as_u64());
-            player != 0 && driver == Some(player.into())
-        });
-        let handle = driven.and_then(|(name, _)| name.strip_prefix("entity:")?.parse().ok());
-        Ok(handle.unwrap_or(0u32))
+        Ok(shared.borrow().vehicle_of(player))
+    });
+    native!("passenger", |_lua, shared, (vehicle, seat): (u32, u8)| {
+        Ok(shared.borrow().passenger(vehicle, seat))
     });
     native!("leave_vehicle", |_lua, shared, (): ()| {
         push(&shared, Output::LeaveVehicle);
@@ -239,8 +264,11 @@ mod tests {
     use crate::client::{tests::*, GameView, PlayerView, View};
 
     fn frame(host: &mut Host, driving: bool, health: f32) {
+        drive(host, driving, health, 5.0);
+    }
+    fn drive(host: &mut Host, driving: bool, health: f32, speed: f32) {
         let mut view: View = view();
-        view.players[0].car = driving.then_some(([10.0, 20.0, 3.0], 90.0, 5.0));
+        view.players[0].car = driving.then_some(([10.0, 20.0, 3.0], 90.0, speed));
         view.players.push(PlayerView {
             id: 9,
             car: Some(([50.0, 20.0, 3.0], 0.0, 0.0)),
@@ -269,6 +297,34 @@ mod tests {
         .collect()
     }
 
+    #[test]
+    fn a_crash_throws_out_who_has_no_seat_belt() {
+        for (belt, thrown) in [(5.5, true), (44.0, false)] {
+            let mut host = Host::new();
+            let convar = json!([
+                crate::convars::BAG,
+                "game_enableFlyThroughWindscreen",
+                "true"
+            ]);
+            let bags = json!([["entity:70", KEY, state(3)], convar]);
+            assert!(host.handle_event("__sare:bags", &bags.to_string()));
+            drive(&mut host, true, 1000.0, 20.0);
+            let script = format!("SetFlyThroughWindscreenParams({belt}, 1.0, 17.0, 10.0)");
+            start(&mut host, 1, "belt", &[("client.lua", &script)]);
+            let mut left = false;
+            for step in 0..7 {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                let (health, speed) = if step < 3 {
+                    (1000.0, 20.0)
+                } else {
+                    (840.0, 0.0)
+                };
+                drive(&mut host, true, health, speed);
+                left |= host.take_outputs().contains(&Output::LeaveVehicle);
+            }
+            assert_eq!(left, thrown, "{belt}");
+        }
+    }
     #[test]
     fn driven_cars_are_entities_with_a_state() {
         let mut host = Host::new();

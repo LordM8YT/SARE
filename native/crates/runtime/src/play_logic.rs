@@ -58,6 +58,8 @@ pub struct PlayLogic {
     /// with that name, by drawn id.
     server_objects: std::collections::BTreeMap<NodeId, ServerObject>,
     server_objects_revision: Option<u64>,
+    /// What server objects can look like: the world's objects, then its props.
+    known: Vec<sa_scene::world_layout::Node>,
 }
 struct ServerObject {
     /// The world object it copies.
@@ -71,17 +73,19 @@ struct ServerObject {
 type NearLight = (NodeId, Vec3, f32, Vec3, Option<sa_scene::lights::MusicBand>);
 /// Drawn ids of server objects: far above any world or script copy id.
 const SERVER_OBJECTS: NodeId = 1 << 48;
-/// Where each server object is drawn: drawn id -> (the world object with
-/// its name or name hash, its transform at the server's position).
+/// Ids of a pack's props as objects to copy (see [`State::sync_server_objects`]).
+const PROPS: NodeId = 1 << 47;
+/// Where each server object is drawn: drawn id -> (the object of `known`
+/// with its name or name hash, its transform at the server's position).
 fn server_object_nodes<'a>(
-    layout: &Layout,
+    known: &[sa_scene::world_layout::Node],
     entities: impl Iterator<Item = &'a sa_net::entities::EntityState>,
 ) -> std::collections::BTreeMap<NodeId, (NodeId, Transform)> {
     use sa_net::entities::{EntityKind, ModelRef};
     entities
         .filter(|e| e.kind == EntityKind::Object)
         .filter_map(|e| {
-            let source = layout.nodes.iter().find(|n| {
+            let source = known.iter().find(|n| {
                 n.asset.is_some()
                     && match &e.model {
                         ModelRef::Name(name) => n.name.eq_ignore_ascii_case(name),
@@ -172,6 +176,17 @@ impl PlayLogic {
             }),
         );
         play.logic.set_physics(physics);
+        let props = sa_scene::content_pack::Manifest::read(folder)
+            .ok()
+            .and_then(|m| sa_scene::pack_props::names(folder, &m.world.props?).ok());
+        play.known.extend(
+            (PROPS..)
+                .zip(props.unwrap_or_default())
+                .map(|(id, (name, model))| {
+                    let asset = sa_scene::world_layout::AssetRef::Own(model);
+                    sa_scene::world_layout::Node::object(id, name, asset, Transform::default())
+                }),
+        );
         play
     }
     fn with(layout: &Layout, objects: Option<PackObjects>) -> Self {
@@ -186,6 +201,7 @@ impl PlayLogic {
             server_objects_revision: None,
             colors_drawn: None,
             copies: Default::default(),
+            known: layout.nodes.clone(),
             layout: layout.clone(),
             objects,
             message: None,
@@ -604,8 +620,8 @@ impl State {
         }
     }
 
-    /// Server objects (`CreateObject` with a world object's name or its
-    /// hash) in a played pack: drawn and solid where the server put them.
+    /// Server objects (`CreateObject` with the name of a world object or of
+    /// a prop, or its hash) in a played pack: drawn and solid where the server put them.
     pub(crate) fn sync_server_objects(&mut self) {
         let Some(play) = &mut self.play_logic else {
             return;
@@ -616,7 +632,7 @@ impl State {
         let revision = self.server_entities.revision;
         if play.server_objects_revision != Some(revision) {
             play.server_objects_revision = Some(revision);
-            let wanted = server_object_nodes(&play.layout, self.server_entities.entities.values());
+            let wanted = server_object_nodes(&play.known, self.server_entities.entities.values());
             play.server_objects.retain(|id, _| {
                 let keep = wanted.contains_key(id);
                 if !keep {
@@ -631,7 +647,7 @@ impl State {
                 let object = match play.server_objects.entry(id) {
                     Entry::Occupied(entry) => entry.into_mut(),
                     Entry::Vacant(entry) => {
-                        let Some(node) = play.layout.node(source) else {
+                        let Some(node) = play.known.iter().find(|n| n.id == source) else {
                             continue;
                         };
                         let mut node = node.clone();
@@ -696,7 +712,7 @@ impl State {
             if collision.has_switchable(*id) {
                 continue;
             }
-            let Some(node) = play.layout.node(object.source) else {
+            let Some(node) = play.known.iter().find(|n| n.id == object.source) else {
                 continue;
             };
             object.made = object.now;
@@ -1443,7 +1459,7 @@ mod heading_tests {
             entity(4, EntityKind::Object, ModelRef::Name("missing".into())),
             entity(5, EntityKind::Vehicle, ModelRef::Name("Crate".into())),
         ];
-        let nodes = super::server_object_nodes(&layout, entities.iter());
+        let nodes = super::server_object_nodes(&layout.nodes, entities.iter());
         assert_eq!(nodes.len(), 2, "{nodes:?}");
         let (source, at) = nodes[&(super::SERVER_OBJECTS + 1)];
         assert_eq!(source, 7);

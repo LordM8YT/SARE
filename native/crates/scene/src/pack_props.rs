@@ -69,6 +69,24 @@ struct Instance {
     matrix: Mat4,
 }
 
+fn read(folder: &Path, file: &str) -> Result<File> {
+    let path = crate::content_pack::inside(folder, file)?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .with_context(|| format!("{} is not a valid props file", path.display()))
+}
+
+/// Each prop's name and its most detailed model.
+pub fn names(folder: &Path, file: &str) -> Result<Vec<(String, String)>> {
+    let first = |m: ModelSpec| Some((m.name, m.lods.into_iter().next()?));
+    Ok(read(folder, file)?
+        .models
+        .into_iter()
+        .filter_map(first)
+        .collect())
+}
+
 /// Every prop of a pack and where its copies are.
 pub struct Props {
     props: Vec<Prop>,
@@ -85,11 +103,7 @@ impl Props {
         pack_id: &str,
         textures: &mut HashMap<String, sa_assets::Texture>,
     ) -> Result<Self> {
-        let path = crate::content_pack::inside(folder, file)?;
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        let spec: File = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-            .with_context(|| format!("{} is not a valid props file", path.display()))?;
+        let spec = read(folder, file)?;
         ensure!(
             spec.models.len() <= MAX_MODELS,
             "a pack may list at most {MAX_MODELS} props"
