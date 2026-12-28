@@ -6,6 +6,8 @@ Version 0.77.0 — Injuries, death and the hospital:
 - Script authors: armour is there (`SetPedArmour`, `GetPedArmour`) and takes the hits before health does.
 - Script authors: with `set sv_clientHealth true` on the server, client scripts may change their own player's health, armour and invincibility, as in FiveM. It is off by default, because a cheater could use it too.
 - Script authors: `gameEventTriggered` tells client scripts who hurt the player and with what.
+- When a script's form opens, you can type in its first field at once.
+- Script authors: client scripts can read `sv_maxclients`, for scoreboards.
 - Script authors: a script reads back at once where it moved or turned the player, and the player stays visible in front of a script's camera.
 
 Version 0.76.0 — Qbox's HUD:

@@ -243,10 +243,6 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
             .convars
             .insert("sv_hostname".into(), "SARE Server".into());
         state.convars.insert(
-            "sv_maxclients".into(),
-            sa_net::DEFAULT_MAX_CLIENTS.to_string(),
-        );
-        state.convars.insert(
             "version".into(),
             format!(
                 "sare-server {} protocol {}",
@@ -255,6 +251,8 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
             ),
         );
     }
+    let slots = sa_net::DEFAULT_MAX_CLIENTS.to_string();
+    script::set_convar(&shared, "sv_maxclients", slots, true);
     let mut console = Console::new(shared.clone());
     for words in commands {
         let raw = words.join(" ");

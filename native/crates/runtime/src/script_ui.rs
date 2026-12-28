@@ -366,8 +366,13 @@ pub fn draw(ctx: &egui::Context, host: &Host, scale: f32) -> Vec<Action> {
                                     .char_limit(256)
                                     .margin(egui::Margin::symmetric(10, 8))
                                     .desired_width(380.0 * scale);
-                                if ui.add(edit).changed() {
+                                let edit = ui.add(edit);
+                                if edit.changed() {
                                     row.value = Json::String(text);
+                                }
+                                // Ready to type in the first field at once.
+                                if index == 0 && ui.memory(|m| m.focused().is_none()) {
+                                    edit.request_focus();
                                 }
                             }
                             RowKind::Checkbox => {}
