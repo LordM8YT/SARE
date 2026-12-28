@@ -115,7 +115,7 @@ impl State {
                     }
                 }
                 Output::Teleport(position) => self.pending_coords = Some(position),
-                Output::Heading(heading) => self.yaw = heading.to_radians(),
+                Output::Heading(heading) => self.face(heading),
                 Output::Console(line) => {
                     // Each script error once, for who runs the server.
                     if line.starts_with("SCRIPT ERROR")

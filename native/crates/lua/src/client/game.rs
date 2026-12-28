@@ -19,6 +19,10 @@ pub struct GameView {
     pub health: f32,
     pub max_health: f32,
     pub dead: bool,
+    pub armour: f32,
+    /// Who took health last, as a player id, and with which weapon
+    /// ([`weapon_hash`]). 0 = nobody.
+    pub hit: (u32, i32),
     /// The pause menu or another page of it is open.
     pub paused: bool,
     /// Pixels.
@@ -32,6 +36,27 @@ pub struct GameView {
     /// Its health, 0-1000.
     pub vehicle_health: f32,
     pub swimming: bool,
+}
+/// FiveM's hash of a weapon of San Andreas, or the nearest thing GTA V has.
+pub fn weapon_hash(name: &str) -> i32 {
+    let name = match name.to_ascii_uppercase().as_str() {
+        "" => return 0,
+        "FIST" | "UNARMED" => "UNARMED".into(),
+        "COLT45" | "SILENCED" => "PISTOL".into(),
+        "DESERT_EAGLE" => "PISTOL50".into(),
+        "SHOTGUN" => "PUMPSHOTGUN".into(),
+        "SAWNOFF" => "SAWNOFFSHOTGUN".into(),
+        "SPAS12" => "ASSAULTSHOTGUN".into(),
+        "UZI" => "MICROSMG".into(),
+        "MP5" => "SMG".into(),
+        "TEC9" => "MACHINEPISTOL".into(),
+        "AK47" => "ASSAULTRIFLE".into(),
+        "M4" => "CARBINERIFLE".into(),
+        "RIFLE" => "MUSKET".into(),
+        "SNIPER" => "SNIPERRIFLE".into(),
+        other => other.to_string(),
+    };
+    crate::cfxlua::joaat(&format!("weapon_{name}"))
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Camera {
@@ -111,6 +136,11 @@ pub(super) struct Game {
     no_radar: Held<()>,
     no_hud: Held<()>,
     no_speedometer: Held<()>,
+    no_sprint: Held<()>,
+    /// Until this moment, in the game's milliseconds.
+    lying: Held<i64>,
+    /// Until scripts clear it.
+    pub(super) hit: (u32, i32),
     fade: Held<Fade>,
     camera: Held<(Camera, i64, i64)>,
     streets: Held<Vec<Street>>,
@@ -138,6 +168,8 @@ impl Game {
         drop_of(&mut self.no_radar, resource);
         drop_of(&mut self.no_hud, resource);
         drop_of(&mut self.no_speedometer, resource);
+        drop_of(&mut self.no_sprint, resource);
+        drop_of(&mut self.lying, resource);
         drop_of(&mut self.fade, resource);
         drop_of(&mut self.camera, resource);
         drop_of(&mut self.streets, resource);
@@ -148,6 +180,9 @@ impl Game {
         hold(&mut self.frozen, owner, frozen.then_some(()));
     }
     pub(super) fn disabled(&self, control: i64) -> bool {
+        if control == 21 && self.no_sprint.is_some() {
+            return true;
+        }
         (self.all_disabled || self.disabled.contains(&control)) && !self.enabled.contains(&control)
     }
     fn darkness(&self, now: i64) -> f32 {
@@ -168,6 +203,8 @@ pub(super) fn share(now: i64, since: i64, lasts: i64) -> f32 {
 pub struct Wishes {
     /// The player stands still, in the air too.
     pub frozen: bool,
+    /// The player lies on the ground and cannot walk.
+    pub lying: bool,
     /// This vehicle stands still.
     pub frozen_vehicle: Option<u32>,
     pub hide_hud: bool,
@@ -194,6 +231,7 @@ impl Host {
         };
         Wishes {
             frozen: game.frozen.is_some(),
+            lying: game.lying.as_ref().is_some_and(|(_, till)| now < *till),
             frozen_vehicle: game.frozen_vehicle.as_ref().map(|(_, handle)| *handle),
             hide_hud: game.hud_hidden || game.no_hud.is_some(),
             hide_radar: game.hud_hidden || game.no_radar.is_some(),
@@ -281,7 +319,23 @@ pub(super) fn natives(
     native!("clock", |state, _name, (): ()| state.view.game.clock);
     native!("life", |state, _name, (): ()| {
         let game = &state.view.game;
-        (game.health, game.max_health, game.dead)
+        (game.health, game.max_health, game.dead, game.armour)
+    });
+    native!("hit", |state, _name, (): ()| state.game.hit);
+    native!("forget_hit", |state, _name, (): ()| state.game.hit = (0, 0));
+    // The server has the last word (`sv_clientHealth`).
+    native!("set_life", |state, _name, (what, value): (String, f32)| {
+        state.outputs.push(super::Output::ServerEvent {
+            name: "__sare:life".into(),
+            payload: serde_json::json!([what, value]).to_string(),
+        });
+    });
+    native!("lie", |state, name, ms: Option<i64>| {
+        let till = ms.map(|ms| state.now_ms.saturating_add(ms));
+        hold(&mut state.game.lying, name, till)
+    });
+    native!("sprint", |state, name, may: bool| {
+        hold(&mut state.game.no_sprint, name, (!may).then_some(()))
     });
     native!("paused", |state, _name, (): ()| state.view.game.paused);
     native!("screen", |state, _name, (): ()| state.view.game.screen);
@@ -574,6 +628,37 @@ mod tests {
         // The player at 2495, -1687 faces 90 degrees, which is east.
         assert!(said.contains("1.00 -0.00"), "{said}");
         assert!(said.contains("2497.0 -1688.0 16.5"), "{said}");
+    }
+    #[test]
+    fn a_script_hears_who_hit_the_player_and_may_answer() {
+        let mut host = Host::new();
+        frame(&mut host);
+        run(
+            &mut host,
+            "AddEventHandler('gameEventTriggered', function(name, data)
+               print(name, data[2], data[6], HasPedBeenDamagedByWeapon(PlayerPedId(), `WEAPON_PISTOL`), IsEntityDead(PlayerPedId()))
+               ClearEntityLastDamageEntity(PlayerPedId())
+               print('forgotten', HasEntityBeenDamagedByAnyPed(PlayerPedId()))
+               NetworkResurrectLocalPlayer(2495.0, -1687.0, 13.5, 0.0)
+               SetEntityHeading(PlayerPedId(), 200.0)
+               assert(GetEntityHeading(PlayerPedId()) == 200.0)
+               for _ = 1, 3 do SetEntityHealth(PlayerPedId(), 50) end
+               TaskPlayAnim(PlayerPedId(), 'dead', 'dead_a', 8.0, 1.0, -1, 1, 0, false, false, false)
+             end)",
+        );
+        let mut dead: View = view();
+        dead.game.dead = true;
+        dead.game.hit = (7, weapon_hash("COLT45"));
+        host.tick(dead);
+        let outputs = host.take_outputs();
+        let said = format!("{outputs:?}");
+        assert!(
+            said.contains("CEventNetworkEntityDamage\\t7\\t1\\ttrue\\ttrue"),
+            "{said}"
+        );
+        assert!(said.contains("forgotten\\tfalse"), "{said}");
+        assert_eq!(said.matches("__sare:life").count(), 2, "{said}");
+        assert!(host.wishes().lying);
     }
     #[test]
     fn what_a_resource_holds_ends_with_it() {

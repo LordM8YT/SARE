@@ -148,6 +148,14 @@ pub(super) fn natives(lua: &Lua, shared: &SharedRef) -> mlua::Result<()> {
         let make: Function = lua.globals().get("vector3")?;
         make.call((x, y, z))
     }
+    // Scripts read back at once what they set, as in FiveM.
+    let turn_me = |shared: &SharedRef, set: &dyn Fn(&mut super::PlayerView)| {
+        let mut state = shared.borrow_mut();
+        let id = state.view.local_id;
+        if let Some(me) = state.view.players.iter_mut().find(|p| p.id == id) {
+            set(me);
+        }
+    };
     let is_me = |shared: &SharedRef, id: &Value| {
         player(shared, id).is_some_and(|p| p.id == shared.borrow().view.local_id)
     };
@@ -197,6 +205,7 @@ pub(super) fn natives(lua: &Lua, shared: &SharedRef) -> mlua::Result<()> {
             if to.iter().all(|v| v.is_finite() && v.abs() < 100_000.0) {
                 if is_me(&shared, &id) {
                     push(&shared, Output::Teleport(to));
+                    turn_me(&shared, &|me| me.position = to);
                 } else {
                     change(&shared, &id, |e| e.position = to);
                 }
@@ -207,6 +216,7 @@ pub(super) fn natives(lua: &Lua, shared: &SharedRef) -> mlua::Result<()> {
         if to.is_finite() {
             if is_me(&shared, &id) {
                 push(&shared, Output::Heading(to));
+                turn_me(&shared, &|me| me.heading = to.rem_euclid(360.0));
             } else {
                 change(&shared, &id, |e| e.heading = to.rem_euclid(360.0));
             }

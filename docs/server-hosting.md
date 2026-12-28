@@ -67,6 +67,7 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `set sv_reconnectGrace 30` | Seconds a player whose connection broke keeps their ID, place and missed events, 0–300 (default 30, 0 = dropped at once). |
 | `sets sv_projectDesc "..."`, `sets tags "rp, english"`, `sets locale en`, `set sv_rules "No RDM\|Be nice"`, `set sv_discord https://discord.gg/...` | The server's card in the server list: description (200 characters), up to 8 tags, language, up to 10 rules split by `\|`, and a Discord invite (only discord.gg/discord.com invites are shown). Players can search by tag. |
 | `set sv_respawnTime 5` | Seconds a dead player waits before the server revives them at their spawn (default 5). `0`: scripts decide with `RespawnPlayer(src)` (hospitals, last stand). |
+| `set sv_clientHealth true` | Lets a player's own client scripts change their health and armour, as in FiveM. Qbox's `qbx_medical` needs it. A cheater can use it too, so the default is `false`: only server scripts decide. |
 | `set sv_entityLockdown strict` | Clients stop sharing their traffic cars; only server entities are networked. Default `inactive`. |
 | `set sv_videoScreens everyone` | Who may choose the video on a world's [video screens](content-packs.md#video-screens): `everyone` (default), `staff` (players with the ace `sare.screens`, for example `add_ace group.admin sare.screens allow`) or `off`. The console shows who played what. |
 | `set sv_queueSize 16` | Players who may wait in line while the server is full, 0–64 (default 16, 0 = no queue). They join in order when a slot frees. |
@@ -123,7 +124,7 @@ Server scripts run in one Lua 5.4 state per resource, like FiveM. Supported:
 `GetEntityCoords`, `GetEntityHeading`, `SetEntityCoords`, `SetEntityHeading`,
 `DropPlayer`, `IsPlayerAceAllowed`, convars, resource metadata,
 player health (`GetEntityHealth`, `SetEntityHealth`, `GetEntityMaxHealth`,
-`SetEntityMaxHealth`, `ApplyDamageToPed`, `IsPedDeadOrDying`, and SARE's
+`SetEntityMaxHealth`, `GetPedArmour`, `SetPedArmour`, `ApplyDamageToPed`, `IsPedDeadOrDying`, and SARE's
 `RespawnPlayer(src)`),
 `LoadResourceFile`/`SaveResourceFile`, `json`, `msgpack`, `vector3` and `promise`.
 Events: `playerConnecting` (with deferrals), `playerJoining`, `playerDropped`,

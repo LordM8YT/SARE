@@ -319,6 +319,11 @@ struct State {
     health: Option<(f32, f32)>,
     /// Dead on a server: no moving or shooting until it respawns us.
     dead: bool,
+    armour: f32,
+    /// Who hit the player last, and with what, for scripts.
+    hit: (u32, i32),
+    /// How far the player has fallen over: 0 = up, -90 degrees = on their back.
+    tilt: f32,
     /// Discord "Playing on ..." status.
     presence: discord::Presence,
     /// MTA map spawn points from the loaded resources, for `/spawns`.
@@ -1304,6 +1309,9 @@ impl State {
             pending_coords: None,
             health: None,
             dead: false,
+            armour: 0.0,
+            hit: (0, 0),
+            tilt: 0.0,
             presence: discord::Presence::new(),
             map_spawns: Vec::new(),
             pickups: pickups::Pickups::default(),
@@ -1989,7 +1997,14 @@ impl State {
         let (keys, pad) = self.allowed_input();
         let car_frozen = self.car_frozen();
         let mut motion = Vec3::ZERO;
-        let alive = if self.dead { 0.0 } else { 1.0 };
+        let down = self.lying();
+        let alive = if down { 0.0 } else { 1.0 };
+        let goal = if down {
+            -std::f32::consts::FRAC_PI_2
+        } else {
+            0.0
+        };
+        self.tilt += (goal - self.tilt).clamp(-4.0 * dt, 4.0 * dt);
         let forward_input = (pad.move_y + f32::from(keys.contains(&KeyCode::KeyW))
             - f32::from(keys.contains(&KeyCode::KeyS)))
         .clamp(-1.0, 1.0)
@@ -2112,29 +2127,13 @@ impl State {
                     locomotion::Gait::Run
                 };
                 let velocity = self.locomotion.update(direction, gait, dt);
+                let jump = !down && (keys.contains(&KeyCode::Space) || pad.jump);
                 if let Some(water) = &self.water {
-                    player.step_in_water(
-                        world,
-                        water,
-                        ORIGIN,
-                        velocity,
-                        keys.contains(&KeyCode::Space) || pad.jump,
-                        dt,
-                    );
+                    player.step_in_water(world, water, ORIGIN, velocity, jump, dt);
                 } else if self.interior != 0 {
-                    player.step_in_room(
-                        world,
-                        velocity,
-                        keys.contains(&KeyCode::Space) || pad.jump,
-                        dt,
-                    );
+                    player.step_in_room(world, velocity, jump, dt);
                 } else {
-                    player.step(
-                        world,
-                        velocity,
-                        keys.contains(&KeyCode::Space) || pad.jump,
-                        dt,
-                    );
+                    player.step(world, velocity, jump, dt);
                 }
                 self.position = player.eye();
             }
@@ -2427,8 +2426,9 @@ impl State {
             .unwrap_or(self.menu.settings.fov);
         let (view_position, target, fov) = self.concert_camera(dt, view_position, target, fov);
         let (view_position, target, up, fov) = self.scripted_camera(view_position, target, fov);
-        self.ped_visible =
-            view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
+        // Not in the way of the player's own view, but a script's camera wants them.
+        self.ped_visible = self.script_view.wishes.camera.is_some()
+            || view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
         let view = Mat4::look_at_rh(view_position, target, up);
         let projection = Mat4::perspective_rh(
             fov.to_radians(),

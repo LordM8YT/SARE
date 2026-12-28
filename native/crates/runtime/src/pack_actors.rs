@@ -131,6 +131,15 @@ pub struct PackActors {
     pub asked: Option<Instant>,
 }
 
+/// How somebody at `feet` stands, or lies when `tilt` is -90 degrees: on their
+/// back, with their middle where they stood.
+pub fn standing(yaw: f32, tilt: f32, feet: Vec3) -> (Quat, Vec3) {
+    let turn = Quat::from_rotation_y(yaw);
+    let fallen = -tilt.sin();
+    let moved = turn * Vec3::Z * 0.9 * fallen + Vec3::Y * 0.12 * fallen;
+    (turn * Quat::from_rotation_x(tilt), feet + moved)
+}
+
 /// Write a posed character into `out` (only the pieces its look wears, see
 /// `CharacterModel::pose_shown_into`), turned by `rotation` and moved to
 /// `offset`.
@@ -212,14 +221,8 @@ impl State {
             dt,
         );
         let mut raw = std::mem::take(&mut self.pack.scratch);
-        pose_character(
-            &model,
-            &self.pack.animator,
-            &look,
-            Quat::from_rotation_y(self.ped_yaw),
-            feet,
-            &mut raw,
-        );
+        let (rotation, feet) = standing(self.ped_yaw, self.tilt, feet);
+        pose_character(&model, &self.pack.animator, &look, rotation, feet, &mut raw);
         self.upload_local_character(raw);
     }
     /// Upload a posed local character and draw just its worn vertices.
