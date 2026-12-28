@@ -472,7 +472,7 @@ pub(super) fn natives(
         Vec<String>,
         Vec<Vec<f32>>
     )| {
-        let line = |points: Vec<f32>| points.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+        let line = |points: Vec<f32>| points.as_chunks().0.to_vec();
         let streets = names.into_iter().zip(points).take(1024);
         let streets = streets.map(|(name, points)| (name, line(points))).collect();
         hold(&mut state.game.streets, name, Some(streets))

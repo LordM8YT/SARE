@@ -154,6 +154,28 @@ a mapped command by its hash, as `t_E`.
 sent to every player, and client scripts read it with `GetConvar`, `GetConvarInt`
 and `GetConvarBool`. `set` and `sets` stay on the server: keep passwords there.
 
+### Small values on the player's computer
+
+`SetResourceKvp`, `SetResourceKvpInt`, `SetResourceKvpFloat`, `GetResourceKvpString`,
+`GetResourceKvpInt`, `GetResourceKvpFloat`, `DeleteResourceKvp` and `StartFindKvp`
+keep settings from one visit to the next, apart for each server and resource. The
+player can change the file, so keep money and rights on the server.
+
+### Street names
+
+A SARE world has no street names of its own. Give them once in a client script,
+each street with the middle of the road from corner to corner:
+
+```lua
+SetStreetNames({
+  { 'Harbor Avenue', { 3020, -2310, 3020, -1340 } },
+  { 'Commerce Avenue', { 2440, -1850, 3400, -1850 } },
+})
+```
+
+After that `GetStreetNameAtCoord` gives the nearest street, and the one it crosses
+within 30 metres, to every script. `GetStreetNameFromHashKey` gives the name.
+
 ### The player's own game
 
 These have FiveM's names and arguments:
@@ -166,7 +188,8 @@ These have FiveM's names and arguments:
 - **Black screen**: `DoScreenFadeOut`, `DoScreenFadeIn`, `IsScreenFadedOut`,
   `IsScreenFadedIn`, `IsScreenFadingOut`, `IsScreenFadingIn`. It covers the world
   and the HUD, not the chat, menus and web pages.
-- **HUD**: `DisplayRadar`, `DisplayHud`, `HideHudAndRadarThisFrame`.
+- **HUD**: `DisplayRadar`, `DisplayHud`, `HideHudAndRadarThisFrame`, and SARE's
+  `DisplaySpeedometer(false)` for a HUD that has a speedometer of its own.
 - **Drawing**, each frame: `DrawMarker`, `DrawLine`, `DrawRect`, and text with
   `SetTextScale`, `SetTextColour`, `SetTextCentre`, `SetTextOutline`,
   `BeginTextCommandDisplayText('STRING')`,
@@ -210,7 +233,9 @@ Good to know:
 - An entity heading of 0 looks south in SARE, not north. Use
   `GetEntityForwardVector` or `GetOffsetFromEntityInWorldCoords` instead of your
   own `math.sin` and `math.cos`. Camera rotations are FiveM's: 0 looks north.
-- Health is the server's: it goes from 0 to 100, and the client can only read it.
+- Health is the server's, and the client can only read it. It goes from 0 to 100.
+  Resources with `game 'gta5'` see FiveM's numbers instead, on the server too: 200
+  is full, 100 is empty and 0 is dead.
 - Peds a client script makes (`CreatePed`) are only in that player's game. They
   stand, walk (`TaskGoStraightToCoord`) and take a seat (`TaskEnterVehicle`); a
   seated one is not drawn. A model SARE does not have becomes a person in

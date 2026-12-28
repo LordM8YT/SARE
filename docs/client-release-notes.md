@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.76.0 — Qbox's HUD:
+- Script authors: Qbox's `qbx_hud` runs on SARE without changes to its code: hunger, thirst, voice, speed and fuel beside the map, a compass with street names at the top, and its settings on I.
+- Script authors: `SetResourceKvp`, `GetResourceKvpString` and their relatives work in client scripts. The values stay on the player's computer, apart for each server and resource.
+- Script authors: `GetStreetNameAtCoord` answers with the streets that a script gives with SARE's own `SetStreetNames`, and `DisplaySpeedometer(false)` hides SARE's speedometer for a HUD that has one.
+- Script authors: in resources with `game 'gta5'`, health is as in FiveM: 200 is full, 100 is empty and 0 is dead. Other resources still see 0 to 100.
+- More keys can be chosen for a server's scripts, such as I, F3 to F10, Caps Lock and the number pad.
+- Fixed: on a slow computer a web page could fall many seconds behind the game. The game now always shows its newest picture.
+
 Version 0.75.0 — Work as a mechanic:
 - Script authors: Qbox's `qbx_mechanicjob` runs on SARE without changes to its code: drive a car onto the lift, see what is worn, and repair it with parts from the stash.
 - Script authors: the server can move and hold a car that somebody drives: `SetEntityCoords` and `SetEntityHeading` take the driver along, and `FreezeEntityPosition` works in server scripts for vehicles and players.
