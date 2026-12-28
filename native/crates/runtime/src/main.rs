@@ -4347,6 +4347,21 @@ impl ApplicationHandler for App {
         if to_page == web_ui::Heard::ByPage {
             return;
         }
+        let script_key = match &event {
+            WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
+                PhysicalKey::Code(code) => client_scripts::control_name(code),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let (WindowEvent::KeyboardInput { event, .. }, Some(name)) = (&event, script_key) {
+            // Whatever is open by now, a script's `+` command ends.
+            if event.state == ElementState::Released {
+                state.scripts.key_released(name);
+            }
+        }
+        // A key that a script uses is not also a shortcut to SARE's menus.
+        let scripted = script_key.is_some_and(|name| state.scripts.key_mapped(name));
         if let WindowEvent::KeyboardInput { event, .. } = &event {
             let shortcuts = to_page == web_ui::Heard::No;
             if event.state == ElementState::Pressed && !event.repeat && shortcuts {
@@ -4417,6 +4432,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if event.physical_key == PhysicalKey::Code(KeyCode::KeyI)
+                    && !scripted
                     && state.menu.page.is_none()
                     && state.streamer.is_some()
                 {
@@ -4426,6 +4442,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if event.physical_key == PhysicalKey::Code(KeyCode::KeyM)
+                    && !scripted
                     && state.menu.page.is_none()
                     && state.streamer.is_some()
                 {
@@ -5655,13 +5672,6 @@ impl ApplicationHandler for App {
                                 state.scripts.cancel_progress();
                             }
                             _ => {
-                                // Keys the game does not use can run a
-                                // script's RegisterKeyMapping command.
-                                if !event.repeat {
-                                    if let Some(name) = client_scripts::key_name(code) {
-                                        state.scripts.key_pressed(name);
-                                    }
-                                }
                                 state.keys.insert(code);
                             }
                         }

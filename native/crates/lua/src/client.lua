@@ -3,8 +3,10 @@
 function TriggerServerEvent(name, ...) native.trigger_server(name, pack(...)) end
 function TriggerLatentServerEvent(name, _bps, ...) TriggerServerEvent(name, ...) end
 joaat = GetHashKey
-function RegisterKeyMapping(command, _description, _mapper, key)
-  native.key_mapping(tostring(command), tostring(key))
+function RegisterKeyMapping(command, description, mapper, key)
+  -- Mouse and controller buttons are left for the player to choose.
+  if tostring(mapper):lower() ~= 'keyboard' then key = '' end
+  native.key_mapping(tostring(command), tostring(description or command), tostring(key or ''))
 end
 
 -- UI drawn by the game with its own widgets: scripts pass text and choices,
