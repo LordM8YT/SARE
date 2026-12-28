@@ -291,7 +291,7 @@ pub fn pack_to_json(_lua: &Lua, args: &Table) -> mlua::Result<Vec<Json>> {
     let n: Option<usize> = args.get("n")?;
     let n = n.unwrap_or(args.raw_len()).min(256);
     (1..=n)
-        .map(|i| sa_lua::json::to_json(&args.raw_get::<Value>(i)?))
+        .map(|i| sa_lua::json::to_message(&args.raw_get::<Value>(i)?))
         .collect()
 }
 pub fn json_to_pack(lua: &Lua, args: &[Json]) -> mlua::Result<Table> {
@@ -402,6 +402,37 @@ pub fn set_bag(shared: &Shared, bag: &str, key: &str, value: Json, replicated: b
             "__sare:bag",
             &[Json::from(bag), Json::from(key), value],
         );
+    }
+}
+
+const CLIENT_BAG_BYTES: usize = 16 * 1024;
+const CLIENT_BAG_KEYS: usize = 128;
+/// A game sets a replicated value (`LocalPlayer.state:set(key, value, true)`).
+/// Off unless `sv_stateBagStrictMode` is false, and only for the player and
+/// the vehicle they drive: scripts may trust what is in a state bag.
+pub fn client_bag(shared: &Shared, player: u32, args: &[Json]) {
+    let [Json::String(bag), Json::String(key), value] = args else {
+        return;
+    };
+    if crate::on_unless_off(shared, "sv_stateBagStrictMode") {
+        return;
+    }
+    let driven = shared.borrow().drivers.get(&player).map(|d| d.0);
+    let own = *bag == format!("player:{player}")
+        || *bag == format!("entity:{player}")
+        || driven.is_some_and(|car| *bag == format!("entity:{car}"));
+    let room = shared
+        .borrow()
+        .bags
+        .get(bag)
+        .is_none_or(|entries| entries.contains_key(key) || entries.len() < CLIENT_BAG_KEYS);
+    if own
+        && room
+        && !key.starts_with("sare:")
+        && key.len() <= 128
+        && value.to_string().len() <= CLIENT_BAG_BYTES
+    {
+        set_bag(shared, bag, key, value.clone(), true);
     }
 }
 

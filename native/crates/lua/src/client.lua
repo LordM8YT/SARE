@@ -103,9 +103,10 @@ function __sare_ui_reply(token, value)
   if p then p:resolve(value) end
 end
 
--- State bags the server replicates (read-only here, like FiveM for state
--- the client does not own): GlobalState, LocalPlayer.state,
--- Player(id).state and Entity(handle).state, with change handlers.
+-- State bags: GlobalState, LocalPlayer.state, Player(id).state and
+-- Entity(handle).state, with change handlers. What a script sets here stays in
+-- this game; with replication on, the server gets it too if it wants to
+-- (`sv_stateBagStrictMode`) and the player owns it.
 local bag_handlers, next_bag_handler = {}, 0
 function AddStateBagChangeHandler(key, bag, handler)
   next_bag_handler = next_bag_handler + 1
@@ -114,6 +115,7 @@ function AddStateBagChangeHandler(key, bag, handler)
 end
 function RemoveStateBagChangeHandler(cookie) bag_handlers[cookie] = nil end
 function __sare_bag_change(bag, key, value, replicated)
+  value = decode(value, 0, true)
   for _, h in pairs(bag_handlers) do
     if (h.key == nil or h.key == '' or h.key == key) and (h.bag == nil or h.bag == '' or h.bag == bag) then
       resume(coroutine.create(function() h.fn(bag, key, value, 0, replicated) end))
@@ -122,9 +124,16 @@ function __sare_bag_change(bag, key, value, replicated)
 end
 local function state_bag(name)
   local function resolve() return type(name) == 'function' and name() or name end
+  local function set(_, key, value, replicated)
+    if name == 'global' then error('GlobalState is set by the server', 3) end
+    native.bag_set(resolve(), tostring(key), value, replicated == true)
+  end
   return setmetatable({}, {
-    __index = function(_, key) return native.bag_get(resolve(), key) end,
-    __newindex = function() error('state bags are set by the server', 2) end,
+    __index = function(_, key)
+      if key == 'set' then return set end
+      return decode(native.bag_get(resolve(), key), 0, true)
+    end,
+    __newindex = function(_, key, value) set(nil, key, value, true) end,
   })
 end
 GlobalState = state_bag('global')

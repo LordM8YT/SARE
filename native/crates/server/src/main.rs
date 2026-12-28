@@ -550,6 +550,10 @@ fn pump(
         if combat::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
+        if event.name == sa_lua::client::SET_BAG {
+            script::client_bag(shared, event.source, &args);
+            continue;
+        }
         if vehicles::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
@@ -726,12 +730,12 @@ pub fn apply_whitelist(shared: &Shared) {
 }
 /// `sv_requireIdentity`: on unless set to false, off, no or 0.
 pub fn require_identity(shared: &Shared) -> bool {
-    !shared
-        .borrow()
-        .convar("sv_requireIdentity")
-        .is_some_and(|v| {
-            ["false", "off", "no", "0"].contains(&v.trim().to_ascii_lowercase().as_str())
-        })
+    on_unless_off(shared, "sv_requireIdentity")
+}
+pub fn on_unless_off(shared: &Shared, name: &str) -> bool {
+    !shared.borrow().convar(name).is_some_and(|v| {
+        ["false", "off", "no", "0"].contains(&v.trim().to_ascii_lowercase().as_str())
+    })
 }
 /// The server's identity key in `server.key` next to server.cfg, created on
 /// first start. Players' `license:` identifiers are their keys for this

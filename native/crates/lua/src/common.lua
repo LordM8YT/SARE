@@ -3,6 +3,8 @@
 -- the server or client prelude is appended to this chunk.
 local native = __sare
 __sare = nil
+local type = type -- scripts get one that knows vectors, below
+local vector_meta = { __vector = true }
 
 local threads, now = {}, 0
 local handlers, net_safe, next_handler = {}, {}, 0
@@ -57,9 +59,18 @@ local function encode(value, depth)
   return copy or value
 end
 -- Decodes in place: values from the server are always fresh copies.
-local function decode(value, depth)
+-- Clients cannot send function references (`from_net`).
+local function decode(value, depth, from_net)
   if type(value) ~= 'table' or depth > 32 then return value end
-  local ref = rawget(value, '__cfx_functionReference')
+  if rawget(value, '__sare_vector') then
+    local vector = {}
+    for _, axis in ipairs({ 'x', 'y', 'z', 'w' }) do
+      local n = tonumber(value[axis])
+      vector[axis] = n and n + 0.0
+    end
+    return vector.x and vector.y and setmetatable(vector, vector_meta) or nil
+  end
+  local ref = not from_net and rawget(value, '__cfx_functionReference')
   if type(ref) == 'string' then
     local owner, id = ref:match('^(.*):(%d+)$')
     if owner == resource_name then
@@ -77,7 +88,7 @@ local function decode(value, depth)
     end
     value = plain
   end
-  for key, item in pairs(value) do value[key] = decode(item, depth + 1) end
+  for key, item in pairs(value) do value[key] = decode(item, depth + 1, from_net) end
   return value
 end
 local function pack(...) return { n = select('#', ...), ... } end
@@ -175,11 +186,13 @@ function table.type(t)
   if other == 0 then return 'array' end
   return array == 0 and 'hash' or 'mixed'
 end
--- string.strsplit(delimiter, text[, pieces]) returns the parts.
+-- string.strsplit(delimiter, text[, pieces]) returns the parts. Every character
+-- of `delimiter` splits, as in FiveM.
 function string.strsplit(delimiter, text, pieces)
   local parts, at = {}, 1
+  local set = '[' .. delimiter:gsub('%W', '%%%0') .. ']'
   while not pieces or #parts < pieces - 1 do
-    local from, to = text:find(delimiter, at, true)
+    local from, to = text:find(set, at)
     if not from then break end
     parts[#parts + 1] = text:sub(at, from - 1)
     at = to + 1
@@ -205,15 +218,36 @@ if io then
 end
 
 Citizen = {}
-function Citizen.CreateThread(fn) resume(coroutine.create(fn)) end
-function Citizen.CreateThreadNow(fn) resume(coroutine.create(fn)) end
+local thread_ids = 0
+local thread_of = setmetatable({}, { __mode = 'v' })
+-- The thread's number is returned and given to `fn`, for TerminateThread.
+function Citizen.CreateThread(fn)
+  thread_ids = thread_ids + 1
+  local id = thread_ids
+  local co = coroutine.create(fn)
+  thread_of[id] = co
+  resume(co, id)
+  return id
+end
+Citizen.CreateThreadNow = Citizen.CreateThread
+function TerminateThread(id)
+  local co = thread_of[id]
+  thread_of[id] = nil
+  for i = #threads, 1, -1 do
+    if threads[i].co == co then table.remove(threads, i) end
+  end
+end
+function IsThreadActive(id)
+  local co = thread_of[id]
+  return co ~= nil and coroutine.status(co) ~= 'dead'
+end
 function Citizen.Wait(ms)
   local _, main = coroutine.running()
   if main then error('Wait can only be called inside a thread or event handler', 2) end
   coroutine.yield(ms or 0)
 end
 function Citizen.SetTimeout(ms, fn)
-  Citizen.CreateThread(function() Citizen.Wait(ms) fn() end)
+  return Citizen.CreateThread(function() Citizen.Wait(ms) fn() end)
 end
 function print(...)
   local parts = {}
@@ -222,6 +256,7 @@ function print(...)
 end
 Citizen.Trace = print
 CreateThread, Wait, SetTimeout = Citizen.CreateThread, Citizen.Wait, Citizen.SetTimeout
+CreateThreadNow = Citizen.CreateThreadNow
 
 function __sare_tick(time)
   now = time
@@ -272,8 +307,7 @@ function __sare_event(name, src, args, from_net)
   end
   local list = handlers[name]
   if not list then return false end
-  -- Clients cannot send function references.
-  if not from_net then args = decode(args, 0) end
+  args = decode(args, 0, from_net)
   local kick_reason
   if name == 'playerConnecting' and not from_net and DropPlayer then
     -- The player is already in the session: a rejection drops them.
@@ -342,13 +376,12 @@ exports = setmetatable({}, {
 })
 
 -- vector2/3/4 with arithmetic and #(a - b) distance, like the FiveM runtime.
-local vector_meta = {}
 local function make(x, y, z, w)
   return setmetatable({ x = x, y = y, z = z, w = w }, vector_meta)
 end
 local function parts(v) return v.x or 0, v.y or 0, v.z, v.w end
 local function combine(a, b, op)
-  if type(a) == 'number' then a, b = b, a end
+  if type(a) == 'number' then a = make(a, a, b.z and a, b.w and a) end
   if type(b) == 'number' then
     return make(op(a.x, b), op(a.y, b), a.z and op(a.z, b), a.w and op(a.w, b))
   end
@@ -367,18 +400,60 @@ vector_meta.__tostring = function(a)
   local values = { a.x, a.y, a.z, a.w }
   return ('vector%d(%s)'):format(#values, table.concat(values, ', '))
 end
+local axes = { 'x', 'y', 'z', 'w' }
 vector_meta.__index = function(v, key)
   if key == 'xy' then return make(v.x, v.y) end
   if key == 'xyz' then return make(v.x, v.y, v.z) end
+  return rawget(v, axes[key])
 end
-function vector2(x, y) return make(x + 0.0, y + 0.0) end
-function vector3(x, y, z) return make(x + 0.0, y + 0.0, z + 0.0) end
-function vector4(x, y, z, w) return make(x + 0.0, y + 0.0, z + 0.0, w + 0.0) end
+-- vec3(1, 2, 3), vec3(2.0), vec3(vec2(1, 2), 3) and vec3(vec4(...))
+local function vector(size)
+  return function(...)
+    local x, y, z, w = ...
+    if select('#', ...) == size and type(x) == 'number' and type(y) == 'number' then
+      return make(x + 0.0, y + 0.0, z and z + 0.0, w and w + 0.0)
+    end
+    local values = {}
+    for i = 1, select('#', ...) do
+      local value = select(i, ...)
+      if getmetatable(value) == vector_meta then
+        for axis = 1, 4 do values[#values + 1] = value[axis] end
+      else
+        values[#values + 1] = value + 0.0
+      end
+    end
+    if #values == 1 then values = { values[1], values[1], values[1], values[1] } end
+    if #values < size then error(('vector%d needs %d numbers'):format(size, size), 2) end
+    return make(table.unpack(values, 1, size))
+  end
+end
+vector2, vector3, vector4 = vector(2), vector(3), vector(4)
 vec2, vec3, vec4 = vector2, vector3, vector4
+-- FiveM's `type` says 'vector3'. SARE's always said 'table', so only resources
+-- written for GTA V (`game 'gta5'` in fxmanifest.lua) get FiveM's answer.
+local for_gta
+local function written_for_gta()
+  for _, key in ipairs({ 'game', 'games' }) do
+    for i = 0, (GetNumResourceMetadata(resource_name, key) or 0) - 1 do
+      if GetResourceMetadata(resource_name, key, i) == 'gta5' then return true end
+    end
+  end
+  return false
+end
+_G.type = function(...)
+  local kind = type(...)
+  if kind == 'table' and getmetatable((...)) == vector_meta then
+    if for_gta == nil then for_gta = written_for_gta() end
+    if not for_gta then return kind end
+    local v = ...
+    return v.w and 'vector4' or v.z and 'vector3' or 'vector2'
+  end
+  return kind
+end
 
 json = {
   encode = function(value) return native.json_encode(value) end,
-  decode = function(text) return native.json_decode(text) end,
+  decode = function(text) if text ~= nil then return native.json_decode(text) end end,
 }
 
 -- Promises as in FiveM: `state` is 0 while waiting, 3 when resolved and 4 when

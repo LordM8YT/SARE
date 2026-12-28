@@ -16,7 +16,7 @@ CreateThread(function()
   SetConvar('tester_thread', 'done')
 end)
 local v = vector3(1, 2, 3) + vector3(1, 1, 1)
-SetConvar('tester_vector', ('%d %d %d %.1f'):format(v.x, v.y, v.z, #(vector3(3, 4, 0) - vector3(0, 0, 0))))
+SetConvar('tester_vector', ('%s %d %d %d %.1f'):format(type(v), v.x, v.y, v.z, #(vector3(3, 4, 0) - vector3(0, 0, 0))))
 SetConvar('tester_json', json.encode({ a = 1 }))
 -- ox_lib sets state bags with msgpack-packed values.
 local packed = msgpack.pack({ a = 1, b = { 'x' } })
@@ -28,7 +28,7 @@ local n, none = 1, nil
 n += 2
 local loaded = load('local t = { a = 1 } t.a *= 5 return t?.a')()
 SetConvar('tester_cfx', ('%d %d %s %d %s %s %s'):format(n, `adder`, tostring(none?.x), loaded,
-  table.type({ 1, 2 }), table.type({ a = 1 }), (select(2, string.strsplit(':', 'a:b:c', 2)))))
+  table.type({ 1, 2 }), table.type({ a = 1 }), (select(2, string.strsplit('%:', 'a:b:c', 2)))))
 "#;
 
 pub fn temp_root() -> PathBuf {
@@ -44,7 +44,7 @@ pub fn temp_root() -> PathBuf {
     std::fs::create_dir_all(&tester).unwrap();
     std::fs::write(
         tester.join("fxmanifest.lua"),
-        "fx_version 'cerulean'\ngame 'common'\nserver_script 'server.lua'\nclient_script 'client.lua'",
+        "fx_version 'cerulean'\ngame 'gta5'\nserver_script 'server.lua'\nclient_script 'client.lua'",
     )
     .unwrap();
     std::fs::write(tester.join("server.lua"), TESTER).unwrap();
@@ -152,7 +152,7 @@ fn default_resources_spawn_chat_commands_acl_and_exports() {
     }
     assert_eq!(shared.borrow().convar("gametype"), Some("Freeroam"));
     assert_eq!(shared.borrow().convar("mapname"), Some("sare-map-grove"));
-    assert_eq!(shared.borrow().convar("tester_vector"), Some("2 3 4 5.0"));
+    assert_eq!(shared.borrow().convar("tester_vector"), Some("vector3 2 3 4 5.0"));
     assert_eq!(shared.borrow().convar("tester_json"), Some(r#"{"a":1}"#));
     assert_eq!(
         shared.borrow().convar("tester_bag"),
@@ -1035,6 +1035,33 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         (&json!(alice), &json!(true))
     );
     assert_eq!(say(alice + 1, json!({ "fuel": 99.0 }))["fuel"], 12.5);
+    // A game's own state values: only when the server allows them, and only
+    // for the player and the car they drive.
+    let set = |bag: String, key: &str| {
+        let args = [
+            bag.clone().into(),
+            key.into(),
+            json!({ "x": 1, "y": 2, "__sare_vector": true }),
+        ];
+        crate::script::client_bag(&shared, alice, &args);
+        shared
+            .borrow()
+            .bags
+            .get(&bag)
+            .is_some_and(|b| b.contains_key(key))
+    };
+    assert!(!set(format!("player:{alice}"), "spot"));
+    let off = ("sv_stateBagStrictMode".to_string(), "false".to_string());
+    shared.borrow_mut().convars.extend([off]);
+    assert!(set(format!("player:{alice}"), "spot"));
+    assert!(set(format!("entity:{car}"), "spot"));
+    assert!(!set("global".into(), "spot"));
+    assert!(!set(format!("player:{}", alice + 1), "spot"));
+    let kind: String = lua
+        .load(format!("return tostring(Player({alice}).state.spot)"))
+        .eval()
+        .unwrap();
+    assert_eq!(kind, "vector2(1.0, 2.0)");
     crate::vehicles::release(&shared, alice);
     let state = say(alice, json!({ "fuel": 99.0 }));
     assert_eq!(

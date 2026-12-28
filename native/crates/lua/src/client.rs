@@ -148,11 +148,13 @@ fn serialize() -> SerializeOptions {
         .serialize_unit_to_null(false)
         .set_array_metatable(false)
 }
+/// A game asks the server to replicate a state bag value: bag, key, value.
+pub const SET_BAG: &str = "__sare:setBag";
 fn pack_to_json(_lua: &Lua, args: &Table) -> mlua::Result<Vec<Json>> {
     let n: Option<usize> = args.get("n")?;
     let n = n.unwrap_or(args.raw_len()).min(256);
     (1..=n)
-        .map(|i| crate::json::to_json(&args.raw_get::<Value>(i)?))
+        .map(|i| crate::json::to_message(&args.raw_get::<Value>(i)?))
         .collect()
 }
 fn json_to_pack(lua: &Lua, args: &[Json]) -> mlua::Result<Table> {
@@ -179,6 +181,42 @@ fn states(shared: &SharedRef) -> Vec<(String, Lua)> {
         .iter()
         .map(|(n, r)| (n.clone(), r.lua.clone()))
         .collect()
+}
+/// Store a state bag value (`null` removes it) and call every resource's
+/// change handlers. `false` when it already was like that.
+fn store_bag(shared: &SharedRef, bag: &str, key: &str, value: &Json, replicated: bool) -> bool {
+    {
+        let mut state = shared.borrow_mut();
+        let entries = state.bags.entry(bag.to_string()).or_default();
+        let same = match entries.get(key) {
+            Some(old) => old == value,
+            None => value.is_null(),
+        };
+        if !same && value.is_null() {
+            entries.remove(key);
+        } else if !same {
+            entries.insert(key.to_string(), value.clone());
+        }
+        if entries.is_empty() {
+            state.bags.remove(bag);
+        }
+        if same {
+            return false;
+        }
+    }
+    for (resource, lua) in states(shared) {
+        let result = (|| -> mlua::Result<()> {
+            let Ok(handler) = lua.globals().get::<Function>("__sare_bag_change") else {
+                return Ok(());
+            };
+            let value = lua.to_value_with(value, serialize())?;
+            handler.call::<()>((bag, key, value, replicated))
+        })();
+        if let Err(error) = result {
+            console(shared, format!("SCRIPT ERROR in {resource}: {error}"));
+        }
+    }
+    true
 }
 fn player(shared: &SharedRef, id: &Value) -> Option<PlayerView> {
     let state = shared.borrow();
@@ -558,36 +596,7 @@ impl Host {
     /// Store a replicated state bag value and tell every resource's
     /// change handlers, as FiveM does on the client.
     fn bag_changed(&self, bag: &str, key: &str, value: Json) {
-        {
-            let mut state = self.shared.borrow_mut();
-            let entries = state.bags.entry(bag.to_string()).or_default();
-            if entries.get(key) == Some(&value) || (value.is_null() && !entries.contains_key(key)) {
-                return;
-            }
-            if value.is_null() {
-                entries.remove(key);
-            } else {
-                entries.insert(key.to_string(), value.clone());
-            }
-            if entries.is_empty() {
-                state.bags.remove(bag);
-            }
-        }
-        let states = states(&self.shared);
-        self.guarded(|| {
-            for (resource, lua) in &states {
-                let result = (|| -> mlua::Result<()> {
-                    let Ok(handler) = lua.globals().get::<Function>("__sare_bag_change") else {
-                        return Ok(());
-                    };
-                    let value = lua.to_value_with(&value, serialize())?;
-                    handler.call::<()>((bag, key, value, true))
-                })();
-                if let Err(error) = result {
-                    console(&self.shared, format!("SCRIPT ERROR in {resource}: {error}"));
-                }
-            }
-        });
+        self.guarded(|| store_bag(&self.shared, bag, key, &value, true));
     }
 
     fn dispatch_local(&self, names: &[&str], args: &[Json]) {
@@ -1291,6 +1300,30 @@ fn create_state(
             None => Ok(Value::Nil),
         }
     });
+    func!(native, "bag_set", shared, name, deadline, |_lua,
+                                                      (
+        bag,
+        key,
+        value,
+        replicated,
+    ): (
+        String,
+        String,
+        Value,
+        bool
+    )| {
+        // The engine's own keys come from the server only.
+        if key.starts_with("sare:") {
+            return Ok(());
+        }
+        let value = crate::json::to_message(&value)?;
+        if store_bag(shared, &bag, &key, &value, replicated) && replicated {
+            let payload = Json::Array(vec![bag.into(), key.into(), value]).to_string();
+            let name = SET_BAG.into();
+            push(shared, Output::ServerEvent { name, payload });
+        }
+        Ok(())
+    });
     func!(native, "ui_hide_context", shared, name, deadline, |_lua,
                                                               (): (
     )| {
@@ -1967,6 +2000,73 @@ mod tests {
         host.handle_event("__sare:resourceStop", "[\"phone\"]");
         assert!(!host.web_focus().cursor());
         assert_eq!(web(&mut host), [web::Order::Close("phone".into())]);
+    }
+    #[test]
+    fn scripts_set_state_and_vectors_stay_vectors() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "state",
+            &[(
+                "client.lua",
+                "AddStateBagChangeHandler('spot', '', function(bag, _, v) print(bag, v.z and 3, v) end)
+                 LocalPlayer.state:set('spot', vec3(vec2(1, 2), 3), true)
+                 LocalPlayer.state:set('here', { at = vec4(1, 2, 3, 4) }, false)
+                 print(#(LocalPlayer.state.spot - vec3(1, 2, 0)), LocalPlayer.state.here.at.w, 5 - vec2(1, 2))
+                 LocalPlayer.state['sare:vehicle'] = 1
+                 AddEventHandler('go', function(v) print(type(v), v.xy, v[3]) end)
+                 TriggerEvent('go', vec3(7, 8, 9))
+                 print(json.encode(vec2(1, 2)))",
+            )],
+        );
+        let outputs = host.take_outputs();
+        let sent = outputs.iter().filter_map(|o| match o {
+            Output::ServerEvent { name, payload } if name == SET_BAG => Some(payload.as_str()),
+            _ => None,
+        });
+        let sent: Vec<Json> = sent.map(|s| serde_json::from_str(s).unwrap()).collect();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0][1], "spot");
+        assert_eq!(sent[0][2]["z"], 3.0);
+        let lines: Vec<&str> = outputs
+            .iter()
+            .filter_map(|o| match o {
+                Output::Console(line) => line.strip_prefix("[state] "),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            lines[0].ends_with("\t3\tvector3(1.0, 2.0, 3.0)"),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1], "3.0\t4.0\tvector2(4.0, 3.0)");
+        assert_eq!(lines[2], "table\tvector2(7.0, 8.0)\t9.0");
+        assert_eq!(lines[3], "{\"x\":1.0,\"y\":2.0}");
+    }
+    #[test]
+    fn threads_have_numbers() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "threads",
+            &[(
+                "client.lua",
+                "local id = CreateThread(function(ref)
+                   print(type(ref)) Wait(0) print('never')
+                 end)
+                 print(IsThreadActive(id)) TerminateThread(id) print(IsThreadActive(id))",
+            )],
+        );
+        host.tick(view());
+        host.tick(view());
+        let lines = consoles(&mut host).join(",");
+        assert!(
+            lines.contains("[threads] number,[threads] true,[threads] false"),
+            "{lines}"
+        );
+        assert!(!lines.contains("never"), "{lines}");
     }
     #[test]
     fn controls_follow_the_keys() {
