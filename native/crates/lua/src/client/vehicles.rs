@@ -264,8 +264,11 @@ mod tests {
     use crate::client::{tests::*, GameView, PlayerView, View};
 
     fn frame(host: &mut Host, driving: bool, health: f32) {
+        drive(host, driving, health, 5.0);
+    }
+    fn drive(host: &mut Host, driving: bool, health: f32, speed: f32) {
         let mut view: View = view();
-        view.players[0].car = driving.then_some(([10.0, 20.0, 3.0], 90.0, 5.0));
+        view.players[0].car = driving.then_some(([10.0, 20.0, 3.0], 90.0, speed));
         view.players.push(PlayerView {
             id: 9,
             car: Some(([50.0, 20.0, 3.0], 0.0, 0.0)),
@@ -294,6 +297,34 @@ mod tests {
         .collect()
     }
 
+    #[test]
+    fn a_crash_throws_out_who_has_no_seat_belt() {
+        for (belt, thrown) in [(5.5, true), (44.0, false)] {
+            let mut host = Host::new();
+            let convar = json!([
+                crate::convars::BAG,
+                "game_enableFlyThroughWindscreen",
+                "true"
+            ]);
+            let bags = json!([["entity:70", KEY, state(3)], convar]);
+            assert!(host.handle_event("__sare:bags", &bags.to_string()));
+            drive(&mut host, true, 1000.0, 20.0);
+            let script = format!("SetFlyThroughWindscreenParams({belt}, 1.0, 17.0, 10.0)");
+            start(&mut host, 1, "belt", &[("client.lua", &script)]);
+            let mut left = false;
+            for step in 0..7 {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                let (health, speed) = if step < 3 {
+                    (1000.0, 20.0)
+                } else {
+                    (840.0, 0.0)
+                };
+                drive(&mut host, true, health, speed);
+                left |= host.take_outputs().contains(&Output::LeaveVehicle);
+            }
+            assert_eq!(left, thrown, "{belt}");
+        }
+    }
     #[test]
     fn driven_cars_are_entities_with_a_state() {
         let mut host = Host::new();

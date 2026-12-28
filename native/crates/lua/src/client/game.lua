@@ -545,7 +545,7 @@ function IsCamInterpolating(id) return cams[id] ~= nil and cams[id].from ~= nil 
 local function nothing() end
 for _, name in ipairs({
   'SetEntityAsMissionEntity', 'SetEntityAsNoLongerNeeded', 'SetVehicleAsNoLongerNeeded', 'SetPedAsNoLongerNeeded',
-  'SetObjectAsNoLongerNeeded', 'SetModelAsNoLongerNeeded', 'SetBlockingOfNonTemporaryEvents', 'SetPedConfigFlag',
+  'SetObjectAsNoLongerNeeded', 'SetModelAsNoLongerNeeded', 'SetBlockingOfNonTemporaryEvents',
   'SetPedCanRagdoll', 'SetPedFleeAttributes', 'SetPedCombatAttributes', 'SetNetworkIdCanMigrate',
   'SetNetworkIdExistsOnAllMachines', 'NetworkRegisterEntityAsNetworked', 'SetVehicleHasBeenOwnedByPlayer',
   'SetVehicleNeedsToBeHotwired', 'SetVehicleKeepEngineOnWhenAbandoned', 'SetVehicleOnGroundProperly',
@@ -567,7 +567,7 @@ for _, name in ipairs({
   'ScaleformMovieMethodAddParamPlayerNameString', 'ScaleformMovieMethodAddParamTextureNameString',
   'BeginTextCommandScaleformString', 'EndTextCommandScaleformString', 'AddTextComponentScaleform',
   'SetScaleformMovieAsNoLongerNeeded', 'SetFocusArea', 'SetBlipRotation', 'ShowHeadingIndicatorOnBlip',
-  'SetFlyThroughWindscreenParams', 'SetVehicleSearchlight',
+  'SetVehicleSearchlight',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
@@ -780,6 +780,41 @@ do
   end
   SetPedToRagdollWithFall = SetPedToRagdoll
   function IsPedRagdoll(ped) return me(ped) and GetGameTimer() < up_at end
+end
+-- Without a seat belt a crash throws the player out of the car, once a script
+-- has said how fast (m/s) that takes and the server has the convar on.
+do
+  local least, hurts
+  local allowed = true
+  local function watch()
+    local car, health, fast, fast_at = 0, 0, 0.0, 0
+    while true do
+      local ped = PlayerPedId()
+      local now, vehicle = GetGameTimer(), GetVehiclePedIsIn(ped, false)
+      local left = vehicle ~= 0 and GetVehicleEngineHealth(vehicle) or 0
+      local speed = vehicle ~= 0 and GetEntitySpeed(vehicle) or 0.0
+      if vehicle ~= car then car, health, fast = vehicle, left, 0.0 end
+      local crashed = left < health and speed < fast / 2
+      health = left
+      if crashed and fast >= least and allowed and GetConvar('game_enableFlyThroughWindscreen', 'false') == 'true' then
+        TaskLeaveVehicle(ped)
+        while GetVehiclePedIsIn(ped, false) == vehicle and GetGameTimer() < now + 3000 do Wait(0) end
+        SetPedToRagdoll(ped, 4000)
+        ApplyDamageToPed(ped, math.max(hurts, fast * 1.5))
+        fast = 0.0
+      elseif speed >= fast or now > fast_at + 1000 then
+        fast, fast_at = speed, now
+      end
+      Wait(vehicle == 0 and 500 or 50)
+    end
+  end
+  function SetFlyThroughWindscreenParams(speed, _, _, damage)
+    if not least then CreateThread(watch) end
+    least, hurts = real(speed), real(damage or 0.0)
+  end
+  function SetPedConfigFlag(ped, flag, yes)
+    if me(ped) and flag == 32 then allowed = on(yes) end
+  end
 end
 -- People run unless they sprint or stand still.
 local function moves(ped)

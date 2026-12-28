@@ -261,6 +261,10 @@ Good to know:
 - `TaskWarpPedIntoVehicle` and `SetPedIntoVehicle` with seat 0 or higher put the
   player in the car as a passenger. While nobody is at the wheel they stand
   still beside it, for up to a minute, and `TaskLeaveVehicle` lets them go.
+- `SetFlyThroughWindscreenParams(speed, _, _, damage)`: a crash faster than
+  `speed` (m/s) throws the player out of the car, if the server has the convar
+  `game_enableFlyThroughWindscreen` on. `SetPedConfigFlag(ped, 32, false)` keeps
+  them in. The damage needs `sv_clientHealth`.
 - Rays (`StartShapeTestRay`, `StartShapeTestCapsule`, `CastRayPointToPoint`,
   then `GetShapeTestResult`) meet vehicles (flag 2) and people (4, 8), and pass
   through the world. The answer is ready at once.
