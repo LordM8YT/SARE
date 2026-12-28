@@ -117,6 +117,11 @@ impl Host {
     pub fn vehicle_locked(&self, handle: u32) -> bool {
         self.shared.borrow().vehicle(handle).is_some_and(locked)
     }
+    /// Whether the server holds a vehicle still.
+    pub fn vehicle_frozen(&self, handle: u32) -> bool {
+        let state = self.shared.borrow();
+        state.vehicle(handle).is_some_and(|v| v["frozen"] == true)
+    }
     /// Entities that hang on others: which, on what, where seen from there
     /// (right, ahead, up) and how many degrees turned.
     pub fn attached(&self) -> Vec<(u32, u32, [f32; 3], f32)> {

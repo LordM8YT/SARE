@@ -181,6 +181,10 @@ impl Chat {
                 } else {
                     (Color32::WHITE, vec![text(first)])
                 };
+                if let Some(template) = first["template"].as_str() {
+                    self.add_message("", &from_template(template, &parts), colour);
+                    return true;
+                }
                 match parts.as_slice() {
                     [] => {}
                     [only] => self.add_message("", only, colour),
@@ -424,6 +428,41 @@ impl Chat {
     }
 }
 
+/// The words of a chat `template`: its HTML left out, `<br>` a new line and
+/// `{0}`, `{1}`, ... the message's args.
+fn from_template(template: &str, args: &[String]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find(['<', '{']) {
+        out.push_str(&rest[..at]);
+        let close = if rest[at..].starts_with('<') {
+            '>'
+        } else {
+            '}'
+        };
+        let Some(len) = rest[at..].find(close) else {
+            rest = &rest[at..];
+            break;
+        };
+        let inner = &rest[at + 1..at + len];
+        if close == '}' {
+            match inner.parse::<usize>() {
+                Ok(i) => out.push_str(args.get(i).map_or("", String::as_str)),
+                Err(_) => out.push_str(&rest[at..=at + len]),
+            }
+        } else if inner
+            .trim_end_matches(['/', ' '])
+            .eq_ignore_ascii_case("br")
+        {
+            out.push('\n');
+        }
+        rest = &rest[at + len + 1..];
+    }
+    out.push_str(rest);
+    let lines = out.lines().map(str::trim).filter(|l| !l.is_empty());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,6 +494,12 @@ mod tests {
         chat.handle_event("chat:clear", &[]);
         assert!(chat.messages.is_empty());
         assert!(!chat.handle_event("other:event", &[]));
+        let template = "<div class=\"m\"><b>{0}:</b><br><br> Engine: {1} <br/>{name} {9}</div>";
+        chat.handle_event(
+            "chat:addMessage",
+            &[serde_json::json!({"template":template,"args":["Status","<5> {0}"]})],
+        );
+        assert_eq!(chat.messages[0].text, "Status:\nEngine: <5> {0}\n{name}");
         // A blocked player's messages are dropped; others still show.
         chat.blocked.insert(7);
         let before = chat.messages.len();

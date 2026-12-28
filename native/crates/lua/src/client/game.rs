@@ -135,6 +135,10 @@ impl Game {
         drop_of(&mut self.camera, resource);
         self.noted.retain(|(owner, _)| owner != resource);
     }
+    /// The player stands still for a resource; an empty name is the server.
+    pub(super) fn freeze(&mut self, owner: &str, frozen: bool) {
+        hold(&mut self.frozen, owner, frozen.then_some(()));
+    }
     pub(super) fn disabled(&self, control: i64) -> bool {
         (self.all_disabled || self.disabled.contains(&control)) && !self.enabled.contains(&control)
     }
@@ -267,7 +271,7 @@ pub(super) fn natives(
         )
     });
     native!("freeze", |state, name, frozen: bool| {
-        hold(&mut state.game.frozen, name, frozen.then_some(()))
+        state.game.freeze(name, frozen);
     });
     native!(
         "freeze_vehicle",

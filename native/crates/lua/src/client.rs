@@ -89,6 +89,11 @@ pub enum Output {
     Heading(f32),
     /// A line for the F8 console.
     Console(String),
+    /// A script's own `chat:addMessage` and the like (`payload` is a JSON array).
+    Chat {
+        name: String,
+        payload: String,
+    },
     /// For the web view that draws the pages of resources.
     Web(web::Order),
 }
@@ -386,6 +391,10 @@ impl Host {
             }
             // The server refused `NetworkRequestControlOfEntity` or a use.
             "__sare:entityRefused" => self.dispatch_local(&["sare:entityRefused"], &args),
+            "__sare:freeze" => {
+                let mut state = self.shared.borrow_mut();
+                state.game.freeze("", arg(0) == true);
+            }
             "sare:ui:notify" => self.ui_mut().notify(&arg(0), now),
             "sare:ui:context" => {
                 self.ui_mut().context = Ui::parse_context(&arg(0), Owner::Server);
@@ -1062,6 +1071,16 @@ fn create_state(
         Table
     )| {
         let args = pack_to_json(lua, &args)?;
+        if event.starts_with("chat:") || event == "chatMessage" {
+            let payload = Json::from(args.clone()).to_string();
+            push(
+                shared,
+                Output::Chat {
+                    name: event.clone(),
+                    payload,
+                },
+            );
+        }
         let mut cancelled = false;
         for (resource, other) in states(shared) {
             let result = (|| -> mlua::Result<bool> {
@@ -2600,7 +2619,7 @@ mod tests {
                  print('got', n, a, b)\n\
                  print(pcall(function() exports.lib:fails() end))\n\
                  RegisterNetEvent('from', function() print('source', source) end)\n\
-                 TriggerEvent('from')",
+                 TriggerEvent('from') TriggerEvent('chat:addMessage', { args = { 'hi' } })",
             )],
         );
         for _ in 0..20 {
@@ -2609,6 +2628,7 @@ mod tests {
         host.handle_event("from", "[]");
         let text = format!("{:?}", host.take_outputs());
         assert!(text.contains("got\\t3\\t2\\t20"), "{text}");
+        assert!(text.contains("Chat { name: \"chat:addMessage\""), "{text}");
         assert!(text.contains("false\\ttoo late"), "{text}");
         assert!(text.contains("source\\t\""), "{text}");
         assert!(text.contains("source\\t65535"), "{text}");
