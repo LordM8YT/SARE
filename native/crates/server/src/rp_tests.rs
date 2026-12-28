@@ -480,6 +480,12 @@ fn exit(player: &mut Player, handle: u32) {
         .trigger(None, "__sare:exitVehicle", &json!([handle]).to_string())
         .unwrap();
 }
+fn delete(player: &mut Player, handle: u32) {
+    player
+        .client
+        .trigger(None, "__sare:deleteEntity", &json!([handle]).to_string())
+        .unwrap();
+}
 fn granted(player: &Player, handle: u32, model: &str) -> bool {
     got(player, "__sare:vehicleGranted", |payload| {
         serde_json::from_str::<Json>(payload)
@@ -707,6 +713,15 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
         server.shared.borrow().entities.get(car).unwrap().driver,
         None
     );
+
+    // Scripts in a game may delete what its player drove last, nothing else.
+    delete(&mut bob, car);
+    server.settle(&mut bob);
+    assert!(server.shared.borrow().entities.get(car).is_some());
+    delete(&mut anna, car);
+    server.until(&mut [&mut anna, &mut bob], "the car deleted", |s, _| {
+        s.shared.borrow().entities.get(car).is_none()
+    });
 
     // Job vehicles: the police cruiser puts the officer at the wheel, and
     // only on-duty police may drive it.

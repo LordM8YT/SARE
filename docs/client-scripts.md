@@ -199,9 +199,16 @@ Good to know:
   `GetEntityForwardVector` or `GetOffsetFromEntityInWorldCoords` instead of your
   own `math.sin` and `math.cos`. Camera rotations are FiveM's: 0 looks north.
 - Health is the server's: it goes from 0 to 100, and the client can only read it.
-- Sounds, animations, particles, props and vehicles made by the client, opening
-  doors, tuning, invincibility and screen effects are not there yet. Calling them does no harm: the F8 console
-  says once which one does nothing.
+- Peds a client script makes (`CreatePed`) are only in that player's game. They
+  stand, walk (`TaskGoStraightToCoord`) and take a seat (`TaskEnterVehicle`); a
+  seated one is not drawn. A model SARE does not have becomes a person in
+  ordinary clothes, always the same for the same model. Props (`CreateObject`)
+  exist for the script but are not drawn yet. All go when the resource stops.
+- `DeleteVehicle` in a client script asks the server, which deletes the vehicle
+  if this player drives it, drove it last or controls it.
+- Sounds, animations, particles, vehicles made by the client, opening doors,
+  tuning, invincibility and screen effects are not there yet. Calling them does
+  no harm: the F8 console says once which one does nothing.
 
 ## Script UI
 

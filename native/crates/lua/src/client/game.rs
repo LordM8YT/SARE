@@ -145,7 +145,7 @@ impl Game {
     }
 }
 /// How far along something that lasts `lasts` milliseconds is, 0-1.
-fn share(now: i64, since: i64, lasts: i64) -> f32 {
+pub(super) fn share(now: i64, since: i64, lasts: i64) -> f32 {
     if lasts <= 0 {
         return 1.0;
     }
@@ -165,6 +165,8 @@ pub struct Wishes {
     /// The script's camera, and how far the view has moved to it, 0-1.
     pub camera: Option<(Camera, f32)>,
     pub draws: Vec<Draw>,
+    /// Peds scripts made in this game only.
+    pub peds: Vec<super::LocalPed>,
 }
 impl Host {
     pub fn wishes(&self) -> Wishes {
@@ -185,6 +187,7 @@ impl Host {
             darkness: game.darkness(now),
             camera,
             draws: game.draws.clone(),
+            peds: state.locals.peds(now),
         }
     }
     /// Whether a script took one of these controls away this frame.

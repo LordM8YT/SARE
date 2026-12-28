@@ -27,10 +27,12 @@ use std::{
 mod entities;
 mod game;
 mod keys;
+mod locals;
 mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
 pub use game::{Camera, Draw, GameView, Wishes};
 pub use keys::KeyMapping;
+pub use locals::LocalPed;
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
@@ -136,6 +138,7 @@ struct Shared {
     bags: BTreeMap<String, BTreeMap<String, Json>>,
     web_focus: web::Focus,
     game: game::Game,
+    locals: locals::Locals,
     vehicles: vehicles::Vehicles,
 }
 type SharedRef = Rc<RefCell<Shared>>;
@@ -543,6 +546,7 @@ impl Host {
         state.blips.retain(|_, (owner, _)| owner != name);
         state.web_focus.set(name, false, false);
         state.game.forget(name);
+        state.locals.forget(name);
     }
     /// Disconnecting: stop every client resource and clear the UI.
     pub fn stop_all(&mut self) {
@@ -1413,6 +1417,7 @@ fn create_state(
         Ok(())
     });
     game::natives(&lua, &native, shared, resource)?;
+    locals::natives(&lua, &native, shared, resource)?;
     vehicles::natives(&lua, &native, shared)?;
     g.set("__sare", native)?;
 

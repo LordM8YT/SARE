@@ -361,6 +361,8 @@ struct State {
     /// the list revision the remote actors were last built from.
     server_entities: server_entities::ServerEntities,
     server_entities_seen: u64,
+    /// The peds of client scripts that the remote actors show.
+    local_peds_seen: Vec<sa_lua::client::LocalPed>,
     traffic: traffic::Traffic,
     police: police::Police,
     arsenal: weapons::Arsenal,
@@ -1331,6 +1333,7 @@ impl State {
             remote_actors: Vec::new(),
             server_entities: Default::default(),
             server_entities_seen: 0,
+            local_peds_seen: Vec::new(),
             traffic: traffic::Traffic::default(),
             police: police::Police::default(),
             arsenal: weapons::Arsenal::default(),

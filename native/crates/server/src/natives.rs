@@ -1276,11 +1276,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     }
     func!(g, "DeleteEntity", shared, name, |_lua, entity: Value| {
         if let Some(handle) = player_id(&entity) {
-            crate::vehicles::revoke(&shared, handle);
-            let mut state = shared.borrow_mut();
-            if state.entities.delete(handle) {
-                state.forget_bag(&format!("entity:{handle}"));
-            }
+            crate::vehicles::delete(&shared, handle);
         }
         Ok(())
     });

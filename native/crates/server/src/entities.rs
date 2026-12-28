@@ -53,6 +53,8 @@ pub struct Entity {
     /// The player driving it. A driven vehicle is the driver's own synced
     /// car meanwhile, so players do not get it as an entity.
     pub driver: Option<u32>,
+    /// Who drove it last; 0 = nobody yet.
+    pub last_driver: u32,
     /// Metres a second along the world axes; the server moves it.
     pub velocity: [f32; 3],
     /// The player who controls it; 0 = the server.
@@ -165,6 +167,7 @@ impl Registry {
                 resource: resource.to_string(),
                 revision: self.revision,
                 driver: None,
+                last_driver: 0,
                 velocity: [0.0; 3],
                 owner: 0,
                 epoch: 0,
@@ -403,6 +406,7 @@ impl Registry {
         }
         self.change(handle, |e| {
             e.driver = driver;
+            e.last_driver = driver.unwrap_or(e.last_driver);
             e.velocity = [0.0; 3];
         })
     }

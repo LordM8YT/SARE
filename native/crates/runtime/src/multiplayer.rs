@@ -1,4 +1,5 @@
 use super::{GpuBatch, State, ORIGIN};
+use crate::server_entities::{entity_peer, resolve_model, stranger, LOCAL_PEDS};
 use glam::{Quat, Vec3};
 use sa_net::{Peer, Pose, VehiclePose};
 use std::time::{Duration, Instant};
@@ -482,7 +483,10 @@ impl State {
         }?;
         Some(RemoteActor {
             id: peer.id,
-            entity: self.server_entities.entities.get(&peer.id).map(|e| e.kind),
+            entity: match self.server_entities.entities.get(&peer.id) {
+                Some(entity) => Some(entity.kind),
+                None => (peer.id >= LOCAL_PEDS).then_some(sa_net::entities::EntityKind::Ped),
+            },
             current: peer.pose,
             target: peer.pose,
             track: Default::default(),
@@ -508,7 +512,6 @@ impl State {
     /// Remote-actor poses of the server's vehicles and peds, rebuilt when the
     /// entity list changes. Entities with models this game lacks are left out.
     fn refresh_entity_peers(&mut self) {
-        use crate::server_entities::{entity_peer, resolve_model};
         use sa_net::entities::EntityKind;
         if self.server_entities.peers_revision == Some(self.server_entities.revision) {
             return;
@@ -543,6 +546,36 @@ impl State {
         }
         self.server_entities.peers = peers;
         self.server_entities.peers_revision = Some(self.server_entities.revision);
+    }
+    /// Remote-actor poses of the peds client scripts made. A model this game
+    /// lacks (FiveM scripts name GTA V's) becomes one it has, always the same.
+    fn local_peers(&self) -> Vec<Peer> {
+        use sa_net::entities::{EntityKind, EntityState, ModelRef};
+        let known = self.menu.peds.len();
+        let peds = self.script_view.wishes.peds.iter();
+        let peer = |ped: &sa_lua::client::LocalPed| {
+            let entity = EntityState {
+                handle: LOCAL_PEDS + ped.id,
+                kind: EntityKind::Ped,
+                model: ModelRef::Hash(ped.model),
+                position: ped.position,
+                heading: ped.heading,
+                color: None,
+            };
+            let no_ids = std::collections::HashMap::new();
+            let models = &self.original_ped_models;
+            let index = resolve_model(&entity.model, &self.menu.peds, models, &no_ids)
+                .or_else(|| (ped.model as u32 as usize).checked_rem(known));
+            let mut peer = entity_peer(&entity, index.unwrap_or(self.active_ped), self.active_car)?;
+            peer.pose.moving = ped.moving;
+            if let Some(collision) = self.collision.as_ref().filter(|_| ped.grounded) {
+                let [x, y, z] = peer.pose.position;
+                let ground = collision.ground_below(Vec3::new(x, y, z), y + 1.0);
+                peer.pose.position[1] = ground.filter(|g| y - g < 3.0).unwrap_or(y);
+            }
+            Some(peer)
+        };
+        peds.filter_map(peer).collect()
     }
     fn appearance_indices(&self, pose: Pose) -> Option<(usize, usize)> {
         let ped = usize::from(pose.ped_model);
@@ -750,17 +783,22 @@ impl State {
                 .collect();
             self.server_entities.take(&report);
             self.refresh_entity_peers();
+            let local_peers = self.local_peers();
+            let local_moved = self.script_view.wishes.peds != self.local_peds_seen;
             let mut actor_peers: std::collections::HashMap<u32, Peer> = report
                 .peers
                 .iter()
                 .filter(|p| p.id != report.local_id)
                 .chain(&self.server_entities.peers)
+                .chain(&local_peers)
                 .map(|p| (p.id, p.clone()))
                 .collect();
             if report.revision != self.network_revision
                 || self.server_entities.revision != self.server_entities_seen
+                || local_moved
             {
                 self.server_entities_seen = self.server_entities.revision;
+                self.local_peds_seen = self.script_view.wishes.peds.clone();
                 self.network_revision = report.revision;
                 self.remote_actors
                     .retain(|actor| actor_peers.contains_key(&actor.id));
@@ -904,7 +942,12 @@ impl State {
             if let (Some(animator), Some(model)) =
                 (actor.character.as_mut(), self.pack.characters.as_ref())
             {
-                let look = self.pack.looks.get(&actor.id).copied().unwrap_or_default();
+                let look = self.pack.looks.get(&actor.id).copied().or_else(|| {
+                    let mut peds = self.script_view.wishes.peds.iter();
+                    let ped = peds.find(|p| LOCAL_PEDS + p.id == actor.id)?;
+                    Some(stranger(ped.model))
+                });
+                let look = look.unwrap_or_default();
                 let (dt, velocity) = match actor.animated {
                     Some((at, last)) => {
                         let dt = now.duration_since(at).as_secs_f32().max(1e-3);

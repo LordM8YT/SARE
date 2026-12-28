@@ -11,6 +11,8 @@ use serde_json::{json, Map, Value as Json};
 
 /// Shortest time between two messages about the car, milliseconds.
 const TELL_EVERY_MS: i64 = 500;
+/// Ask the server to delete an entity this player drives or controls.
+const DELETE: &str = "__sare:deleteEntity";
 /// Damage smaller than this is not worth a message.
 const DAMAGE_STEP: f32 = 5.0;
 
@@ -160,6 +162,12 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
     });
     native!("leave_vehicle", |_lua, shared, (): ()| {
         push(&shared, Output::LeaveVehicle);
+        Ok(())
+    });
+    native!("delete_entity", |_lua, shared, handle: u32| {
+        let name = DELETE.into();
+        let payload = json!([handle]).to_string();
+        push(&shared, Output::ServerEvent { name, payload });
         Ok(())
     });
     native!("enter_vehicle", |_lua, shared, handle: u32| {

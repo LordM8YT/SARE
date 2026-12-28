@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 pub const ENTER: &str = "__sare:enterVehicle";
 /// Client -> server: `[handle]`, the player got out.
 pub const EXIT: &str = "__sare:exitVehicle";
+/// Client -> server: `[handle]`, a script in the player's game deletes the
+/// vehicle they drive or drove last, or an entity they control.
+pub const DELETE: &str = "__sare:deleteEntity";
 /// Server -> client: `[handle, model, x, y, z, heading, colour or null]`.
 pub const GRANTED: &str = "__sare:vehicleGranted";
 /// Server -> client: `[handle, reason]`.
@@ -36,6 +39,15 @@ fn handle_arg(args: &[Json]) -> Option<u32> {
         .and_then(Json::as_f64)
         .filter(|v| v.is_finite() && *v >= 0.0 && *v <= u32::MAX as f64)
         .map(|v| v as u32)
+}
+
+/// Remove an entity; whoever drives it gets out first.
+pub fn delete(shared: &Shared, handle: u32) {
+    revoke(shared, handle);
+    let mut state = shared.borrow_mut();
+    if state.entities.delete(handle) {
+        state.forget_bag(&format!("entity:{handle}"));
+    }
 }
 
 /// Handle a vehicle request from a client; false for other events.
@@ -59,6 +71,20 @@ pub fn handle_event(shared: &Shared, source: u32, name: &str, args: &[Json]) -> 
             let current = shared.borrow().drivers.get(&source).map(|d| d.0);
             if current.is_some() && current == handle {
                 release(shared, source);
+            }
+            true
+        }
+        DELETE => {
+            let handle = handle_arg(args).filter(|handle| {
+                let state = shared.borrow();
+                let entity = state.entities.get(*handle);
+                entity.is_some_and(|e| match e.driver {
+                    Some(driver) => driver == source,
+                    None => e.owner == source || e.owner == 0 && e.last_driver == source,
+                })
+            });
+            if let Some(handle) = handle {
+                delete(shared, handle);
             }
             true
         }
