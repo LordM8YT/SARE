@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.79.0 — Qbox's admin menu:
+- Script authors: Qbox's `qbx_adminmenu` runs on SARE: fly through walls, see names and places of all players, help or kick them, bring out a car, and change the weather and the clock.
+- Script authors: a script's camera can follow the mouse (`GetDisabledControlNormal` with controls 1 and 2) and tell which way it looks (`GetCamMatrix`).
+- Script authors: names above players' heads with `CreateFakeMpGamerTag` and its relatives. `GetBlipSprite` is new.
+
 Version 0.78.0 — The police, and scripts for qb-core:
 - Script authors: Qbox's `qbx_police` runs on SARE: go on duty, handcuff, lead somebody away, put them in the car, jail them, write fines, take fingerprints, impound cars and watch the cameras.
 - Script authors: scripts that begin with `exports['qb-core']:GetCoreObject()` start with Qbox. An export that a resource answers for another name (`__cfx_export_...`) is found, on the server and in the game.

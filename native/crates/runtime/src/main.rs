@@ -5797,19 +5797,18 @@ impl ApplicationHandler for App {
         event: DeviceEvent,
     ) {
         if let (Some(state), DeviceEvent::MouseMotion { delta }) = (self.state.as_mut(), event) {
+            let settings = &state.menu.settings;
+            let turn = 0.0025 * settings.sensitivity;
+            let right = delta.0 as f32 * turn;
+            let down = delta.1 as f32 * if settings.invert_y { -turn } else { turn };
+            if state.captured {
+                state.script_view.look[0] += right.to_degrees();
+                state.script_view.look[1] += down.to_degrees();
+            }
             if state.captured && !state.look_disabled() {
                 state.car_look_idle = 0.0;
-                state.yaw -= delta.0 as f32 * 0.0025 * state.menu.settings.sensitivity;
-                state.pitch = (state.pitch
-                    - delta.1 as f32
-                        * 0.0025
-                        * state.menu.settings.sensitivity
-                        * if state.menu.settings.invert_y {
-                            -1.0
-                        } else {
-                            1.0
-                        })
-                .clamp(-1.5, 1.5);
+                state.yaw -= right;
+                state.pitch = (state.pitch - down).clamp(-1.5, 1.5);
             }
         }
     }

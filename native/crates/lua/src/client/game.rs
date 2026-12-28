@@ -25,6 +25,9 @@ pub struct GameView {
     pub hit: (u32, i32),
     /// The pause menu or another page of it is open.
     pub paused: bool,
+    /// How far the mouse turned the view since the last frame, in degrees to
+    /// the right and down.
+    pub look: [f32; 2],
     /// Pixels.
     pub screen: [f32; 2],
     /// San Andreas world coordinates.
@@ -578,6 +581,7 @@ pub(super) fn natives(
             }
         }
     );
+    native!("look", |state, _name, (): ()| state.view.game.look);
     native!("swimming", |state, _name, (): ()| state.view.game.swimming);
     native!("set_streets", |state,
                             name,
@@ -718,6 +722,27 @@ mod tests {
         assert!(said.contains("forgotten\\tfalse"), "{said}");
         assert_eq!(said.matches("__sare:life").count(), 2, "{said}");
         assert!(host.wishes().lying);
+    }
+    #[test]
+    fn a_script_flies_a_camera_with_the_mouse() {
+        let mut host = Host::new();
+        let mut now = view();
+        now.game.look = [30.0, -10.0];
+        host.tick(now.clone());
+        run(
+            &mut host,
+            "RegisterCommand('show', function()
+             local cam = CreateCamWithParams('', 1.0, 2.0, 3.0, 30.0, 0.0, -90.0, 50.0)
+             local right, ahead, up, at = GetCamMatrix(cam)
+             print(('%.2f %.2f %.2f'):format(ahead.x, ahead.y, ahead.z), ('%.2f %.2f'):format(right.y, up.z), at.x)
+             print(GetDisabledControlNormal(0, 1), GetControlNormal(0, 2))
+             end)",
+        );
+        host.tick(now);
+        assert!(host.command("show"));
+        let said = consoles(&mut host).join("");
+        assert!(said.contains("0.87 0.00 0.50\t-1.00 0.87\t1.0"), "{said}");
+        assert!(said.contains("3.0\t-1.0"), "{said}");
     }
     #[test]
     fn a_player_is_led_by_another_until_let_go() {

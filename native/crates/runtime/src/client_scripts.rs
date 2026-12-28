@@ -72,13 +72,15 @@ impl State {
         if self.menu.page == Some(Page::Controls) {
             self.menu.script_keys = self.scripts.key_mappings();
         }
+        let game = self.script_game();
+        self.script_view.look = [0.0; 2];
         self.scripts.tick(View {
             local_id: self.script_local_id,
             players,
             entities: self.entity_views(),
             network: self.script_network,
             keys,
-            game: self.script_game(),
+            game,
         });
         self.script_view.wishes = self.scripts.wishes();
         if let Some(driver) = self.script_view.wishes.ride {
