@@ -217,7 +217,7 @@ impl Sarebox {
                     }
                     Output::Console(line) => console(&line),
                     Output::Teleport(position) => player.teleports.push(position),
-                    Output::Heading(_) => {}
+                    Output::Heading(_) | Output::Web(_) => {}
                 }
             }
         }

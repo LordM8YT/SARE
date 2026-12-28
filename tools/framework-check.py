@@ -152,7 +152,7 @@ def check(name: str, folder: Path, resources: dict[str, Path], provided: set[str
         notes.append(f"{len(manifest['client'])} client script entries: sent to players and run sandboxed; "
                      'only a small set of client natives exists (not checked here)')
     if manifest.get('ui_page'):
-        notes.append('ui_page (NUI): not supported')
+        notes.append('ui_page (NUI): needs SARE 0.69.0')
     for pattern in manifest.get('server', []):
         if pattern.endswith('.js'):
             notes.append(f'JavaScript server script {pattern}: not supported (no Node runtime)')

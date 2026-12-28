@@ -6,6 +6,7 @@ use sa_scene::{
 };
 use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Instant};
 mod animation;
+mod browser;
 mod build_mode;
 mod capture;
 mod car_contacts;
@@ -52,6 +53,7 @@ mod ui_theme;
 mod upload;
 mod wanted;
 mod weapons;
+mod web_ui;
 mod zones;
 use streaming::{Streamer, DESTINATIONS, ORIGIN, RADIUS};
 use wgpu::util::DeviceExt;
@@ -197,6 +199,7 @@ struct State {
     corona: wgpu::RenderPipeline,
     screen: wgpu::RenderPipeline,
     screens: screens::Screens,
+    web: web_ui::WebUi,
     light_pool: wgpu::RenderPipeline,
     headlights: wgpu::Buffer,
     skids: skids::Skids,
@@ -262,6 +265,9 @@ struct State {
     gui_context: egui::Context,
     gui_input: egui_winit::State,
     gui_renderer: egui_wgpu::Renderer,
+    /// Draws the server's web pages with colours blended as a browser does,
+    /// where the graphics card can.
+    web_renderer: Option<egui_wgpu::Renderer>,
     radar_tiles: Vec<menu::RadarTile>,
     _radar_textures: Vec<egui::TextureHandle>,
     /// Car paths for the GPS line; None without the game's path files.
@@ -1141,6 +1147,14 @@ impl State {
         );
         let gui_renderer =
             egui_wgpu::Renderer::new(&device, format, egui_wgpu::RendererOptions::default());
+        let web_renderer = adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS)
+            .then(|| {
+                let format = format.remove_srgb_suffix();
+                egui_wgpu::Renderer::new(&device, format, Default::default())
+            });
         let mut state = Self {
             audio: None,
             gameplay_audio: gameplay_audio::GameplayAudio::default(),
@@ -1163,6 +1177,7 @@ impl State {
             corona,
             screen,
             screens: Default::default(),
+            web: Default::default(),
             light_pool,
             headlights,
             skids: skids::Skids::default(),
@@ -1240,6 +1255,7 @@ impl State {
             gui_context,
             gui_input,
             gui_renderer,
+            web_renderer,
             radar_tiles,
             _radar_textures: radar_texture_handles,
             roads: None,
@@ -1746,7 +1762,9 @@ impl State {
                     wgpu::PresentMode::AutoNoVsync
                 },
                 alpha_mode: wgpu::CompositeAlphaMode::Auto,
-                view_formats: vec![],
+                view_formats: (self.web_renderer.iter())
+                    .map(|_| self.format.remove_srgb_suffix())
+                    .collect(),
                 desired_maximum_frame_latency: 2,
             },
         );
@@ -1764,7 +1782,7 @@ impl State {
     }
     fn capture(&mut self, on: bool) {
         // A script menu that is still open keeps the mouse.
-        let on = on && !self.scripts.ui().wants_cursor();
+        let on = on && !self.scripts_want_cursor();
         self.captured = on;
         self.window.set_cursor_visible(!on);
         let mode = if on {
@@ -3102,13 +3120,11 @@ impl State {
                 dimension: wgpu::TextureDimension::D2,
                 format: self.format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
+                view_formats: &[self.format.remove_srgb_suffix()],
             })
         });
-        let view = capture_texture
-            .as_ref()
-            .unwrap_or(&frame.texture)
-            .create_view(&Default::default());
+        let target = capture_texture.as_ref().unwrap_or(&frame.texture);
+        let view = target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let raw_input = self.gui_input.take_egui_input(&self.window);
         let coordinates = [
@@ -3140,6 +3156,7 @@ impl State {
             }
             let scale = (ui.ctx().content_rect().height() / 900.0).clamp(0.65, 1.5);
             self.play_logic_ui(ui.ctx(), scale);
+            self.web_ui(ui.ctx(), scale);
             self.screens_ui(ui.ctx(), scale);
             if let Some(text) = &debug {
                 egui::Area::new("performance".into())
@@ -3199,7 +3216,7 @@ impl State {
                     .update_texture(&self.device, &self.queue, id, &delta);
             }
         }
-        let paint_jobs = context.tessellate(output.shapes, output.pixels_per_point);
+        let mut paint_jobs = context.tessellate(output.shapes, output.pixels_per_point);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.size.width, self.size.height],
             pixels_per_point: output.pixels_per_point,
@@ -3416,11 +3433,45 @@ impl State {
             [self.size.width, self.size.height],
             &self.reflections,
         );
-        {
+        let web = self.web_layer(&paint_jobs);
+        // Under the pages, the pages, and over them. A renderer takes the
+        // list from its start, so what it is not to draw gets no room.
+        let whole: Vec<egui::Rect> = paint_jobs.iter().map(|job| job.clip_rect).collect();
+        for part in 0..if web.is_some() { 3 } else { 1 } {
+            if let Some(web) = web {
+                for (i, job) in paint_jobs.iter_mut().enumerate() {
+                    let drawn = match part {
+                        0 => i < web,
+                        1 => i == web,
+                        _ => i > web,
+                    };
+                    job.clip_rect = if drawn { whole[i] } else { egui::Rect::ZERO };
+                }
+            }
+            let pages = self.web_renderer.as_mut().filter(|_| part == 1);
+            let plain = pages.is_some().then(|| {
+                target.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(self.format.remove_srgb_suffix()),
+                    ..Default::default()
+                })
+            });
+            let renderer = match pages {
+                Some(renderer) => {
+                    commands.extend(renderer.update_buffers(
+                        &self.device,
+                        &self.queue,
+                        &mut encoder,
+                        &paint_jobs,
+                        &screen,
+                    ));
+                    renderer
+                }
+                None => &mut self.gui_renderer,
+            };
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("freeroam menus"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: plain.as_ref().unwrap_or(&view),
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -3433,8 +3484,7 @@ impl State {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.gui_renderer
-                .render(&mut pass.forget_lifetime(), &paint_jobs, &screen);
+            renderer.render(&mut pass.forget_lifetime(), &paint_jobs, &screen);
         }
         commands.push(encoder.finish());
         self.queue.submit(commands);
@@ -4292,8 +4342,14 @@ impl ApplicationHandler for App {
                 return;
             }
         }
+        // A server's web page that has the mouse and keyboard.
+        let to_page = state.web_input(&event);
+        if to_page == web_ui::Heard::ByPage {
+            return;
+        }
         if let WindowEvent::KeyboardInput { event, .. } = &event {
-            if event.state == ElementState::Pressed && !event.repeat {
+            let shortcuts = to_page == web_ui::Heard::No;
+            if event.state == ElementState::Pressed && !event.repeat && shortcuts {
                 // F8 console and T chat, as in FiveM. While either is open,
                 // keys belong to the text box, not to the game.
                 if event.physical_key == PhysicalKey::Code(KeyCode::F8) && state.streamer.is_some()

@@ -372,7 +372,7 @@ an older server, with a message that says so. FiveM's own constraints
 
 ### Not supported yet
 
-NUI pages (by design: use the script UI), passenger seats in server vehicles, OneSync population,
+Passenger seats in server vehicles, OneSync population,
 MySQL/MariaDB (the built-in database is SQLite, see [Server database](database.md)), and identifiers
 other than `license`, `sare` and `legacy`. `playerConnecting` runs after the player has
 joined, so a rejection drops them. FiveM resources that use GTA V natives must

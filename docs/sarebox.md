@@ -7,7 +7,7 @@ used by other resources through exports and events.
 **SARE Box is not Qbox.** It is SARE's own framework with a similar shape
 (`GetCoreObject`, `PlayerData`, `Functions.AddMoney`, shared jobs). Qbox
 resources do not run on it, and SARE does not run Qbox itself yet: Qbox needs
-oxmysql, OneSync entities, NUI and GTA V natives, which SARE does not have.
+OneSync entities and GTA V natives that SARE does not have.
 See [framework compatibility](framework-compatibility.md) for the exact state.
 
 **Coming from FiveM?** Start with

@@ -360,6 +360,7 @@ impl State {
         self.health = None;
         self.dead = false;
         self.scripts.stop_all();
+        self.stop_web_ui();
         self.script_peers.clear();
         self.server_entities = Default::default();
         self.network_clock = Default::default();

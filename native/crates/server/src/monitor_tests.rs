@@ -363,18 +363,3 @@ fn scripts_make_web_requests() {
     );
     service.unblock();
 }
-
-#[test]
-fn a_resource_with_a_web_page_starts_with_a_clear_warning() {
-    let bench = Bench::new(
-        "nui",
-        &[
-            ("phone", "ui_page 'html/index.html'", "print('running')"),
-            ("plain", "", ""),
-        ],
-    );
-    let output = bench.output();
-    assert_eq!(output.matches("SARE does not support").count(), 1);
-    assert!(output.contains("phone: WARNING"), "{output}");
-    assert!(output.contains("running"), "{output}");
-}

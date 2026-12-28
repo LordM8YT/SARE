@@ -69,6 +69,8 @@ pub struct State {
     /// Published client script bundles (resource, SHA-256) in start order,
     /// announced to each joining player.
     pub client_bundles: Vec<(String, String)>,
+    /// Web pages (`ui_page`) of running resources, sent before their scripts.
+    pub web_pages: BTreeMap<String, sa_lua::web::Page>,
     /// Resource KVP, saved in `kvp/` next to server.cfg.
     pub kvp: crate::kvp::Store,
     /// The SQLite database in `db/` next to server.cfg, opened on first use.
@@ -189,6 +191,7 @@ impl State {
             bags: BTreeMap::new(),
             replicated: Default::default(),
             client_bundles: Vec::new(),
+            web_pages: BTreeMap::new(),
             kvp,
             db: crate::db::Db::new(root),
             entities: crate::entities::Registry::default(),
@@ -700,12 +703,6 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
         .map(str::to_string)
         .collect();
     let client_scripts = manifest.values("client_script").count();
-    if manifest.values("ui_page").next().is_some() {
-        out(
-            shared,
-            format!("{name}: WARNING: this resource has its own web UI (ui_page/NUI), which SARE does not support. Its screens will not show unless you make a SARE version of them with the UI menus: docs/sarebox-for-fivem-developers.md#scripts-with-their-own-ui"),
-        );
-    }
     let lua = if scripts.is_empty() {
         None
     } else {
@@ -748,6 +745,9 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
                 }
             }
         }
+    }
+    if let Err(error) = publish_web(shared, name, &path) {
+        out(shared, format!("{name}: web page not sent: {error:#}"));
     }
     if client_scripts > 0 {
         if let Err(error) = publish_client(shared, name, &path) {
@@ -1019,20 +1019,95 @@ fn publish_client(shared: &Shared, name: &str, path: &Path) -> Result<()> {
     }
     Ok(())
 }
+/// The resource's own web page with the files its manifest lists, for the
+/// browser that the game draws over itself.
+fn publish_web(shared: &Shared, name: &str, path: &Path) -> Result<()> {
+    let manifest = shared.borrow().resources[name].manifest.clone();
+    let Some(page) = manifest.values("ui_page").next() else {
+        return Ok(());
+    };
+    if page.contains("://") {
+        bail!("ui_page {page} is on the internet; put the page's files in the resource");
+    }
+    let page = page.trim_start_matches("./");
+    let mut files = BTreeMap::new();
+    for pattern in std::iter::once(page).chain(manifest.values("file")) {
+        let found = match manifest::expand(path, pattern) {
+            Ok(found) => found,
+            Err(error) if pattern == page => return Err(error),
+            Err(_) => continue,
+        };
+        for file in found {
+            let key = relative(path, &file);
+            if let std::collections::btree_map::Entry::Vacant(entry) = files.entry(key) {
+                let bytes = std::fs::read(&file)
+                    .with_context(|| format!("Cannot read {}", file.display()))?;
+                entry.insert(bytes);
+            }
+        }
+    }
+    // First, so that a resource with too many files still has its page.
+    let first = files.remove(page).map(|bytes| (page.to_string(), bytes));
+    let (parts, left_out) = sa_lua::web::pack(first.into_iter().chain(files).collect());
+    if !left_out.is_empty() {
+        out(
+            shared,
+            format!(
+                "{name}: WARNING: {} file(s) of its web page are not sent to players, the first is {}. A file can be 8 MB and a page 64 MB.",
+                left_out.len(),
+                left_out[0]
+            ),
+        );
+    }
+    let Some(session) = shared.borrow().session.clone() else {
+        return Ok(());
+    };
+    let parts = (parts.into_iter().enumerate())
+        .map(|(i, part)| session.publish_script(&format!("{name}#web{i}"), part))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let page = sa_lua::web::Page {
+        resource: name.into(),
+        page: page.into(),
+        parts,
+    };
+    let players: Vec<u32> = shared.borrow().joined.keys().copied().collect();
+    for player in players {
+        announce_web(shared, player, &page);
+    }
+    (shared.borrow_mut().web_pages).insert(name.into(), page);
+    Ok(())
+}
+fn announce_web(shared: &Shared, player: u32, page: &sa_lua::web::Page) {
+    let args = [
+        Json::from(page.resource.as_str()),
+        Json::from(page.page.as_str()),
+        Json::from(page.parts.clone()),
+    ];
+    crate::natives::send_client(shared, Some(player), "__sare:web", &args);
+}
 fn unpublish_client(shared: &Shared, name: &str) {
-    let (session, published) = {
+    let (session, published, page) = {
         let mut state = shared.borrow_mut();
         let before = state.client_bundles.len();
         state.client_bundles.retain(|(r, _)| r != name);
-        (state.session.clone(), state.client_bundles.len() != before)
+        let published = state.client_bundles.len() != before;
+        let page = state.web_pages.remove(name);
+        (state.session.clone(), published, page)
     };
-    if let (Some(session), true) = (session, published) {
+    if let (Some(session), true) = (session, published || page.is_some()) {
         session.unpublish_script(name);
+        for i in 0..page.map_or(0, |page| page.parts.len()) {
+            session.unpublish_script(&format!("{name}#web{i}"));
+        }
         crate::natives::send_client(shared, None, "__sare:resourceStop", &[Json::from(name)]);
     }
 }
 /// A joining player gets every running resource's client scripts.
 pub fn announce_client_bundles(shared: &Shared, player: u32) {
+    let pages = shared.borrow().web_pages.clone();
+    for page in pages.values() {
+        announce_web(shared, player, page);
+    }
     let bundles = shared.borrow().client_bundles.clone();
     for (name, sha) in bundles {
         crate::natives::send_client(

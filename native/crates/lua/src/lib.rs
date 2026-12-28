@@ -10,6 +10,7 @@ pub mod js;
 pub mod json;
 pub mod msgpack;
 pub mod ui;
+pub mod web;
 pub mod world;
 
 /// Runs a script file's code as a thread, so that it can `Wait` outside a

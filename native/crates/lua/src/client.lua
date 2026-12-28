@@ -12,16 +12,37 @@ end
 -- so call them from a thread or event handler.
 local contexts, replies, next_token = {}, {}, 0
 UI = {}
--- Web pages (NUI) are not supported. Say so once per resource, by name, and let
--- the rest of the script go on.
-local nui_told = false
-for _, name in ipairs({ 'SendNUIMessage', 'SendNuiMessage', 'SetNuiFocus', 'SetNuiFocusKeepInput',
-  'RegisterNUICallback', 'RegisterNuiCallback', 'RegisterNuiCallbackType' }) do
-  _G[name] = function()
-    if nui_told then return end
-    nui_told = true
-    print(('WARNING: %s does nothing: SARE does not support web UI (NUI). This resource needs a SARE version of its screens, made with UI.registerContext, UI.inputDialog and the like.'):format(name))
+
+-- Web pages (`ui_page`, FiveM's NUI). The page runs in a browser of its own
+-- with no way to the computer's files; it talks to this resource's scripts only.
+local web_callbacks, web_events = {}, {}
+local function yes(value) return value ~= nil and value ~= false and value ~= 0 end
+function SendNuiMessage(text) native.web_message(tostring(text)) end
+function SendNUIMessage(data) native.web_message(json.encode(data)) end
+function SetNuiFocus(focus, cursor) native.web_focus(yes(focus), yes(cursor)) end
+function SetNuiFocusKeepInput(keep) native.web_keep_input(yes(keep)) end
+function IsNuiFocused() return (native.web_focused()) end
+function IsNuiFocusKeepingInput() return (select(2, native.web_focused())) end
+function RegisterNUICallback(name, fn) web_callbacks[tostring(name)] = fn end
+RegisterNuiCallback = RegisterNUICallback
+function RegisterNuiCallbackType(name) web_events[tostring(name)] = true end
+-- The page asked for https://<resource>/<name>.
+function __sare_web_call(name, data, id)
+  local answered = false
+  local function answer(result)
+    if answered then return end
+    answered = true
+    native.web_reply(id, result == nil and 'null' or json.encode(result))
   end
+  local fn = web_callbacks[name]
+  if fn then
+    resume(coroutine.create(function() fn(data, answer) end))
+  elseif web_events[name] then
+    TriggerEvent('__cfx_nui:' .. name, data, answer)
+  else
+    return false
+  end
+  return true
 end
 
 function UI.notify(data) native.ui_notify(data) end
