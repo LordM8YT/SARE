@@ -35,7 +35,7 @@ the launcher.
 | Toolbox (left) | Picture tiles with search and category filters. Built-in shapes, models from every installed content pack and this world's own models. Missing or broken models are marked ⚠ |
 | Explorer (right, top) | The scene tree under **Workspace**, with **Lighting** below it: show/hide 👁, lock 🔒, double-click to rename, right-click for focus, duplicate, group, ungroup, move to group and delete. The filter box searches by name. Click Workspace for the world's name, description and spawn point, or Lighting for the time of day, weather, fog, sky colour and brightness |
 | Properties (right, below the Explorer) | Selected object, in category bars: name, position/rotation/scale (drag or type), Visible, Locked, Collision, Gameplay (behaviour and actions), Light, asset and its load status, Advanced (size, triangles, materials, id, extra data). Several selected: batch edits |
-| Output (bottom) | Output, Errors and warnings (including live gameplay checks; click one to select its object), Asset status, Playtest tabs; the status bar shows selection, grid and save state |
+| Output (bottom) | Output, Errors and warnings (including live gameplay checks; click one to select its object), Asset status, Playtest tabs; the status bar shows the world's graphics memory, selection, grid and save state |
 
 Placing: drag an asset from the Toolbox into the world and let go.
 Or click it, move the mouse over the world (a preview follows) and click to
@@ -189,6 +189,25 @@ a failed copy leaves it as it was) and `server.cfg` gets
 `sets content_pack <id>`, so players who join play this world. Players who
 do not have it download it when they join. Restart the server for players to
 get the new version.
+
+## Graphics memory
+
+The status bar shows how much graphics memory the world needs, about the
+same in Studio and when it is played. Click it for *Workspace › Memory*:
+pictures and shapes apart, and the models that take the most (click one to
+select it).
+
+| World | Runs on a graphics card with |
+|---|---|
+| Under 2 GB | 4 GB, nearly every PC |
+| 2 to 4 GB (orange) | 6 GB |
+| Over 4 GB (red) | 8 GB or more |
+
+Studio warns once when a world gets heavier than one of these limits, and
+again before Export and Publish to Discover. Pictures are usually what takes
+the most: 1024 × 1024 needs 5 MB, 4096 × 4096 (the largest SARE
+takes) needs 85 MB. A picture used by
+many models counts once.
 
 ## Sharing your world
 

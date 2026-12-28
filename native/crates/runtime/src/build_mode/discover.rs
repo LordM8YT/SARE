@@ -50,6 +50,11 @@ impl BuildMode {
         });
     }
 
+    /// `--smoke-build`: close the window again.
+    pub fn close_discover(&mut self) {
+        self.discover = None;
+    }
+
     fn discover_busy(&self) -> bool {
         self.discover.as_ref().is_some_and(|d| d.job.is_some())
     }
@@ -223,6 +228,9 @@ impl BuildMode {
     }
 }
 
+/// Width of the label column: egui breaks longer labels in the middle.
+const LABELS: f32 = 64.0;
+
 /// The Publish to Discover window.
 pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
     build.poll_discover();
@@ -246,6 +254,7 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
         ui.add_space(4.0);
         egui::Grid::new("discover-info")
             .num_columns(2)
+            .min_col_width(LABELS)
             .show(ui, |ui| {
                 ui.label("Name");
                 ui.label(RichText::new(&info.name).strong());
@@ -300,7 +309,7 @@ pub(super) fn dialog(build: &mut BuildMode, ctx: &egui::Context) {
                         .small()
                         .color(MUTED),
                     );
-                    egui::Grid::new("discover-paid").num_columns(2).show(ui, |ui| {
+                    egui::Grid::new("discover-paid").num_columns(2).min_col_width(LABELS).show(ui, |ui| {
                         ui.label("E-mail");
                         ui.add_enabled(
                             !busy,
