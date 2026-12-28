@@ -1,5 +1,11 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.72.0 — Qbox's vehicle scripts work:
+- Script authors: Qbox's own `qbx_vehicleshop`, `qbx_garages`, `qbx_vehiclekeys`, `qbx_vehicles` and `qbx_management` run on SARE without changes to their code; only the places in their config are new. Buy, test drive or finance a car, lock it, park it, and get it back from the impound lot.
+- Script authors: vectors stay vectors in events, exports and state bags, and `type(v)` is `'vector3'` in resources with `game 'gta5'`. Threads have a number and can be stopped with `TerminateThread`.
+- Script authors: a game can set state bags on its own player and the vehicle it drives, when the server has `set sv_stateBagStrictMode false`.
+- Script authors: more MySQL works as it is: `CREATE TABLE` with `AUTO_INCREMENT` and `ENGINE`, `SHOW COLUMNS`, `information_schema`, `INSERT IGNORE` and `DATE_SUB`.
+
 Version 0.71.0 — Choose your keys, and more FiveM scripts work:
 - Choose the keys of a server's scripts yourself: open Controls in the menu, click a key and press the new one. SARE remembers it, so your inventory can be on Tab on every server that uses the same script.
 - Script authors: over 100 more FiveM functions work in the game: cameras (`CreateCam`, `RenderScriptCams`), markers and text (`DrawMarker`, `DrawRect`, `DrawText`), black screen (`DoScreenFadeOut`), `FreezeEntityPosition`, `DisableControlAction`, `DisplayRadar`, the clock, health and small sums such as `GetOffsetFromEntityInWorldCoords`.

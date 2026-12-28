@@ -44,7 +44,7 @@ ikke prøvd med sin egen NUI.
 | `provide 'qb-core'` for `dependency`, `exports[...]` og `GetResourceState` | qbx_core | **Støttet** (nytt) |
 | Funksjoner gjennom exports og lokale events (`__cfx_functionReference`) | oxmysql-callbacks, Qbox-spillerobjekter | **Støttet mellom serverressurser** (nytt); frigjøres når ingen proxy holder dem |
 | `exports.res.fn(nil, ...)`: første argument droppes alltid, som i FiveM | ox_lib | **Støttet** (nytt) |
-| State bags: `GlobalState`, `Player(src).state`, `Entity(h).state`, `:set`, `AddStateBagChangeHandler`, `Get/SetStateBagValue` | ox_lib, qbx_core | **Delvis** (nytt): bare på serveren, ikke replikert til klienter |
+| State bags: `GlobalState`, `Player(src).state`, `Entity(h).state`, `:set`, `AddStateBagChangeHandler`, `Get/SetStateBagValue` | ox_lib, qbx_core | **Støttet**: replikert til spillerne; et spill kan sette verdier på egen spiller og bil når `sv_stateBagStrictMode` er `false` (0.72.0) |
 | `msgpack.pack/unpack/pack_args` | ox_lib | **Støttet** (nytt); verdier går via JSON |
 | CfxLua-syntaks: `` `hash` ``, `+=` m.fl., `a?.b`, `a?[k]` | ox_lib, qbx_core | **Støttet** (nytt): oversettes til Lua 5.4, også i `load()` |
 | CfxLua-bibliotek: `table.clone/type/wipe/create`, `string.strsplit/strjoin/strtrim`, `io.readdir` | ox_lib | **Støttet** (nytt) |
