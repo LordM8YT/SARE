@@ -146,7 +146,7 @@ function load(chunk, ...)
   return raw_load(chunk, ...)
 end
 function __cfx_safe(value, key)
-  if value == nil then return nil end
+  if not value then return nil end
   return value[key]
 end
 
@@ -277,6 +277,15 @@ function __sare_tick(time)
 end
 
 function AddEventHandler(name, fn)
+  -- FiveM asks for an export with this event, and scripts answer it to have
+  -- exports in another resource's name: exports['qb-core']:GetCoreObject().
+  if type(name) == 'string' and name:find('^__cfx_export_') then
+    exports(name, function(...)
+      local export
+      fn(function(answer) export = answer end)
+      return export(...)
+    end)
+  end
   next_handler = next_handler + 1
   -- The server only calls resources that listen for an event.
   if native.listen and not handlers[name] then native.listen(name) end

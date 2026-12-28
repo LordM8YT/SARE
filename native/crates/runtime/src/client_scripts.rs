@@ -48,12 +48,18 @@ impl State {
                 } else {
                     peer.pose
                 };
+                let ride = if peer.id == self.script_local_id {
+                    self.passenger
+                } else {
+                    pose.ride
+                };
                 PlayerView {
                     id: peer.id,
                     name: peer.name.clone(),
                     position: world_position(pose.position),
                     heading: pose.yaw.to_degrees().rem_euclid(360.0),
-                    in_vehicle: pose.driving,
+                    in_vehicle: pose.driving || ride.is_some(),
+                    ride: ride.map(|ride| (ride.owner, ride.seat)),
                     car: pose.vehicle.filter(|_| pose.driving).map(|car| {
                         let heading = car.yaw.to_degrees().rem_euclid(360.0);
                         (world_position(car.position), heading, pose.speed)
@@ -75,6 +81,11 @@ impl State {
             game: self.script_game(),
         });
         self.script_view.wishes = self.scripts.wishes();
+        if let Some(driver) = self.script_view.wishes.ride {
+            if self.passenger.is_none() && self.ride_request.is_none() && !self.driving {
+                self.request_ride(Some(driver));
+            }
+        }
         let controlled = self.scripts.controlled();
         if let Some(session) = &self.network_session {
             let moves: Vec<sa_net::EntityMove> = controlled
@@ -104,7 +115,9 @@ impl State {
                         }
                     }
                 }
-                Output::LeaveVehicle if self.driving => self.toggle_car(),
+                Output::LeaveVehicle if self.driving || self.passenger.is_some() => {
+                    self.toggle_car()
+                }
                 Output::LeaveVehicle => {}
                 Output::VehicleHealth(health) => {
                     if let Some((car, _)) = self.car.as_mut().filter(|_| self.driving) {

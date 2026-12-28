@@ -102,7 +102,11 @@ impl State {
         (keys, pad)
     }
     pub(super) fn enter_exit_disabled(&self) -> bool {
-        let control = if self.driving { 75 } else { 23 };
+        let control = if self.driving || self.passenger.is_some() {
+            75
+        } else {
+            23
+        };
         self.scripts.control_disabled(&[control])
     }
     pub(super) fn look_disabled(&self) -> bool {

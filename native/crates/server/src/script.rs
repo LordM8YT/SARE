@@ -47,6 +47,8 @@ pub struct State {
     pub resources_dir: PathBuf,
     /// Queued `ExecuteCommand` lines with their source (0 = console).
     pub pending: Vec<(u32, String)>,
+    /// Resources whose `onServerResourceStart` is sent on the next tick.
+    just_started: Vec<String>,
     pub cancelled: bool,
     pub started: Instant,
     /// Where players find this server.
@@ -182,6 +184,7 @@ impl State {
             resources: BTreeMap::new(),
             resources_dir,
             pending: Vec::new(),
+            just_started: Vec::new(),
             cancelled: false,
             started: Instant::now(),
             capture: None,
@@ -515,6 +518,10 @@ fn free_unclaimed_refs(shared: &Shared) {
 pub fn tick(shared: &Shared) {
     free_unclaimed_refs(shared);
     flush_kvp(shared, false);
+    let just_started = std::mem::take(&mut shared.borrow_mut().just_started);
+    for name in just_started {
+        dispatch(shared, "onServerResourceStart", 0, &[name.into()], false);
+    }
     let now = shared.borrow().started.elapsed().as_millis() as i64;
     for (resource, lua) in started_states(shared) {
         let result = monitor::enter(shared, &resource, Cause::Timers, || {
@@ -834,7 +841,9 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
     }
     let args = [Json::String(name.into())];
     dispatch(shared, "onResourceStart", 0, &args, false);
-    dispatch(shared, "onServerResourceStart", 0, &args, false);
+    // As in FiveM, this one waits a tick: resources that server.cfg starts
+    // later hear about this one too.
+    shared.borrow_mut().just_started.push(name.into());
     Ok(())
 }
 

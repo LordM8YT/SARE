@@ -77,13 +77,19 @@ do
       local x, y, z, _, _, turn = xyz(...)
       return native.attach_entity(entity, to, { x, y, z }, real(turn))
     end
+    if me(entity) and IsPedAPlayer(to) and to ~= entity then
+      local x, y, z = xyz(...)
+      return native.carried(to, real(x), real(y), real(z))
+    end
     return cannot_attach(entity, to, bone, ...)
   end
   function DetachEntity(entity)
     if shared(entity) then return native.attach_entity(entity) end
+    if me(entity) then return native.carried(nil, 0.0, 0.0, 0.0) end
     return cannot_detach(entity)
   end
   function GetEntityAttachedTo(entity)
+    if me(entity) then return native.carrier() end
     local hangs = shared(entity) and Entity(entity).state['sare:attached']
     return hangs and hangs.to or 0
   end

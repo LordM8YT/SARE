@@ -256,6 +256,11 @@ Good to know:
   drove last the one that carries. The bone and the first two rotations are not
   used. A hanging vehicle follows, and nobody gets into it until `DetachEntity`.
   Server scripts have both functions too, for any two entities.
+  A script may also hang its own player on another player: they are led along
+  at that offset until `DetachEntity`.
+- `TaskWarpPedIntoVehicle` and `SetPedIntoVehicle` with seat 0 or higher put the
+  player in the car as a passenger. While nobody is at the wheel they stand
+  still beside it, for up to a minute, and `TaskLeaveVehicle` lets them go.
 - Rays (`StartShapeTestRay`, `StartShapeTestCapsule`, `CastRayPointToPoint`,
   then `GetShapeTestResult`) meet vehicles (flag 2) and people (4, 8), and pass
   through the world. The answer is ready at once.

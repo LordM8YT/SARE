@@ -94,11 +94,18 @@ function SetVehicleFixed(vehicle)
   SetVehicleBodyHealth(vehicle, 1000.0)
   SetVehicleEngineHealth(vehicle, 1000.0)
 end
-function TaskLeaveVehicle(ped) if me(ped) then native.leave_vehicle() end end
+function TaskLeaveVehicle(ped)
+  if not me(ped) then return end
+  native.board_vehicle(nil)
+  native.leave_vehicle()
+end
 TaskLeaveAnyVehicle = TaskLeaveVehicle
 -- The server decides, as when the player presses F.
 function TaskWarpPedIntoVehicle(ped, vehicle, seat)
-  if me(ped) and (seat == nil or seat == -1) then native.enter_vehicle(vehicle) end
+  if not me(ped) then return end
+  if seat == nil or seat == -1 then return native.enter_vehicle(vehicle) end
+  -- On the first free seat, as soon as somebody sits at the wheel.
+  native.board_vehicle(vehicle)
 end
 SetPedIntoVehicle = TaskWarpPedIntoVehicle
 function TaskEnterVehicle(ped, vehicle, _ms, seat) TaskWarpPedIntoVehicle(ped, vehicle, seat) end
@@ -553,6 +560,14 @@ for _, name in ipairs({
   'SetBigmapActive', 'SetMinimapClipType', 'SetMinimapComponentPosition', 'AddReplaceTexture', 'RemoveReplaceTexture',
   'SetPlayerHealthRechargeMultiplier', 'SetPlayerHealthRechargeLimit', 'ClearPedBloodDamage', 'SetFlash',
   'SetPedMovementClipset', 'ResetPedMovementClipset', 'SetPedMoveRateOverride', 'PulseBlip',
+  'PushScaleformMovieFunction', 'BeginScaleformMovieMethod', 'PopScaleformMovieFunctionVoid', 'EndScaleformMovieMethod',
+  'PushScaleformMovieFunctionParameterInt', 'PushScaleformMovieFunctionParameterFloat',
+  'PushScaleformMovieFunctionParameterBool', 'PushScaleformMovieFunctionParameterString',
+  'ScaleformMovieMethodAddParamInt', 'ScaleformMovieMethodAddParamFloat', 'ScaleformMovieMethodAddParamBool',
+  'ScaleformMovieMethodAddParamPlayerNameString', 'ScaleformMovieMethodAddParamTextureNameString',
+  'BeginTextCommandScaleformString', 'EndTextCommandScaleformString', 'AddTextComponentScaleform',
+  'SetScaleformMovieAsNoLongerNeeded', 'SetFocusArea', 'SetBlipRotation', 'ShowHeadingIndicatorOnBlip',
+  'SetFlyThroughWindscreenParams', 'SetVehicleSearchlight',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
@@ -568,6 +583,8 @@ for _, name in ipairs({
   'SetEntityVisible', 'SetEntityAlpha', 'TaskStartScenarioInPlace',
   'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
+  'DrawScaleformMovie', 'DrawScaleformMovieFullscreen', 'DrawScaleformMovie_3d', 'SetNightvision', 'SetSeethrough',
+  'PlayEntityAnim', 'TaskRappelFromHeli', 'SetVehicleTyreBurst', 'SmashVehicleWindow',
   'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
   'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
   'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
@@ -607,9 +624,41 @@ for _, name in ipairs({
   'IsPedInAnyHeli', 'IsPedInAnyPlane', 'IsPedInAnyBoat', 'IsPedInAnyTrain', 'IsPedInFlyingVehicle', 'IsPedOnAnyBike',
   'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
   'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
-  'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn',
+  'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn', 'IsVehicleTyreBurst',
 }) do _G[name] = function() return false end end
 function IsEntityVisible(entity) return DoesEntityExist(entity) end
+-- Scaleform is GTA V's: scripts that wait for one go on, and nothing is drawn.
+function RequestScaleformMovie() return 1 end
+RequestScaleformMovieInstance = RequestScaleformMovie
+function HasScaleformMovieLoaded() return true end
+function GetDisabledControlNormal(group, control)
+  return IsDisabledControlPressed(group, control) and 1.0 or 0.0
+end
+GetControlNormal = GetDisabledControlNormal
+function GetEntityHeightAboveGround(entity) return 0.0 end
+local blip_at, blip_to = AddBlipForCoord, SetBlipCoords
+function AddBlipForCoord(...) return blip_at(xyz(...)) end
+function SetBlipCoords(blip, ...) return blip_to(blip, xyz(...)) end
+-- A blip that follows somebody or something until it is removed.
+local blip_of = {}
+function AddBlipForEntity(entity)
+  if not DoesEntityExist(entity) then return 0 end
+  local blip = AddBlipForCoord(GetEntityCoords(entity))
+  blip_of[entity] = blip
+  CreateThread(function()
+    while blip_of[entity] == blip and DoesBlipExist(blip) and DoesEntityExist(entity) do
+      SetBlipCoords(blip, GetEntityCoords(entity))
+      Wait(250)
+    end
+    if blip_of[entity] == blip then blip_of[entity] = nil end
+    RemoveBlip(blip)
+  end)
+  return blip
+end
+function GetBlipFromEntity(entity)
+  local blip = blip_of[entity]
+  return blip and DoesBlipExist(blip) and blip or 0
+end
 function IsModelValid() return true end
 function IsModelInCdimage() return true end
 function NetworkGetPlayerIndexFromPed(ped)

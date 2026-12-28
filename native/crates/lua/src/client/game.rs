@@ -118,9 +118,11 @@ struct Fade {
     since: i64,
     lasts: i64,
 }
-/// A setting that stays until it is changed or its resource stops.
 /// A name and the middle of the road, corner by corner.
 type Street = (String, Vec<[f32; 2]>);
+/// How long a player waits beside a car for somebody to drive it.
+const BOARDING_MS: i64 = 60_000;
+/// A setting that stays until it is changed or its resource stops.
 type Held<T> = Option<(String, T)>;
 #[derive(Default)]
 pub(super) struct Game {
@@ -139,6 +141,10 @@ pub(super) struct Game {
     no_sprint: Held<()>,
     /// Until this moment, in the game's milliseconds.
     lying: Held<i64>,
+    /// The player hangs on this one: metres to the right, ahead and up.
+    carried: Held<(u32, [f32; 3])>,
+    /// A script puts the player in this vehicle, unless it takes too long.
+    boarding: Held<(u32, i64)>,
     /// Until scripts clear it.
     pub(super) hit: (u32, i32),
     fade: Held<Fade>,
@@ -170,6 +176,8 @@ impl Game {
         drop_of(&mut self.no_speedometer, resource);
         drop_of(&mut self.no_sprint, resource);
         drop_of(&mut self.lying, resource);
+        drop_of(&mut self.carried, resource);
+        drop_of(&mut self.boarding, resource);
         drop_of(&mut self.fade, resource);
         drop_of(&mut self.camera, resource);
         drop_of(&mut self.streets, resource);
@@ -178,6 +186,11 @@ impl Game {
     /// The player stands still for a resource; an empty name is the server.
     pub(super) fn freeze(&mut self, owner: &str, frozen: bool) {
         hold(&mut self.frozen, owner, frozen.then_some(()));
+    }
+    /// The player sits in `vehicle` (0 for none): nothing left to wait for.
+    pub(super) fn boarded(&mut self, vehicle: u32, now: i64) {
+        self.boarding
+            .take_if(|(_, (wanted, till))| *wanted == vehicle || now > *till);
     }
     pub(super) fn disabled(&self, control: i64) -> bool {
         if control == 21 && self.no_sprint.is_some() {
@@ -205,6 +218,10 @@ pub struct Wishes {
     pub frozen: bool,
     /// The player lies on the ground and cannot walk.
     pub lying: bool,
+    /// Another player takes them along: the place in the world, and the heading.
+    pub carried: Option<([f32; 3], f32)>,
+    /// Become a passenger of this player.
+    pub ride: Option<u32>,
     /// This vehicle stands still.
     pub frozen_vehicle: Option<u32>,
     pub hide_hud: bool,
@@ -229,9 +246,26 @@ impl Host {
             }
             _ => None,
         };
+        let ride = (game.boarding.as_ref()).and_then(|(_, (vehicle, _))| state.driver_of(*vehicle));
         Wishes {
-            frozen: game.frozen.is_some(),
+            frozen: game.frozen.is_some() || (game.boarding.is_some() && ride.is_none()),
+            ride,
             lying: game.lying.as_ref().is_some_and(|(_, till)| now < *till),
+            carried: game
+                .carried
+                .as_ref()
+                .and_then(|(_, (to, [right, ahead, up]))| {
+                    let them = state.view.players.iter().find(|p| p.id == *to)?;
+                    let (sin, cos) = them.heading.to_radians().sin_cos();
+                    let [x, y, z] = them.position;
+                    // A heading of 0 looks south, 90 east.
+                    let place = [
+                        x + sin * ahead - cos * right,
+                        y - cos * ahead - sin * right,
+                        z + up,
+                    ];
+                    Some((place, them.heading))
+                }),
             frozen_vehicle: game.frozen_vehicle.as_ref().map(|(_, handle)| *handle),
             hide_hud: game.hud_hidden || game.no_hud.is_some(),
             hide_radar: game.hud_hidden || game.no_radar.is_some(),
@@ -333,6 +367,31 @@ pub(super) fn natives(
     native!("lie", |state, name, ms: Option<i64>| {
         let till = ms.map(|ms| state.now_ms.saturating_add(ms));
         hold(&mut state.game.lying, name, till)
+    });
+    native!("carried", |state,
+                        name,
+                        (to, right, ahead, up): (
+        Option<u32>,
+        f32,
+        f32,
+        f32
+    )| {
+        hold(
+            &mut state.game.carried,
+            name,
+            to.map(|id| (id, [right, ahead, up])),
+        )
+    });
+    native!("board_vehicle", |state, name, vehicle: Option<u32>| {
+        let till = state.now_ms + BOARDING_MS;
+        hold(
+            &mut state.game.boarding,
+            name,
+            vehicle.map(|vehicle| (vehicle, till)),
+        )
+    });
+    native!("carrier", |state, _name, (): ()| {
+        state.game.carried.as_ref().map_or(0, |(_, (to, _))| *to)
     });
     native!("sprint", |state, name, may: bool| {
         hold(&mut state.game.no_sprint, name, (!may).then_some(()))
@@ -659,6 +718,77 @@ mod tests {
         assert!(said.contains("forgotten\\tfalse"), "{said}");
         assert_eq!(said.matches("__sare:life").count(), 2, "{said}");
         assert!(host.wishes().lying);
+    }
+    #[test]
+    fn a_player_is_led_by_another_until_let_go() {
+        let mut host = Host::new();
+        let mut near = view();
+        near.players.push(crate::client::PlayerView {
+            id: 7,
+            position: [2500.0, -1700.0, 13.0],
+            heading: 90.0,
+            ..Default::default()
+        });
+        host.tick(near.clone());
+        run(
+            &mut host,
+            "local them = GetPlayerPed(GetPlayerFromServerId(7))
+             AttachEntityToEntity(PlayerPedId(), them, 11816, 0.5, 2.0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 2, true)
+             assert(IsEntityAttachedToEntity(PlayerPedId(), them))
+             RegisterCommand('off', function() DetachEntity(PlayerPedId(), true, false) assert(not IsEntityAttached(PlayerPedId())) end)
+             local blip = AddBlipForEntity(them)
+             assert(GetBlipFromEntity(them) == blip and GetBlipFromEntity(PlayerPedId()) == 0)",
+        );
+        host.tick(near.clone());
+        let (place, heading) = host.wishes().carried.unwrap();
+        // They look east: ahead is east, and their right hand is to the south.
+        assert!((place[0] - 2502.0).abs() < 0.001, "{place:?}");
+        assert!((place[1] + 1700.5).abs() < 0.001, "{place:?}");
+        assert_eq!(heading, 90.0);
+        // Gone with the one who leads.
+        host.tick(view());
+        assert_eq!(host.wishes().carried, None);
+        host.tick(near.clone());
+        assert!(host.command("off"));
+        host.tick(near);
+        assert_eq!(host.wishes().carried, None);
+        assert!(!consoles(&mut host).join("").contains("ERROR"));
+    }
+    #[test]
+    fn a_script_seats_the_player_beside_whoever_drives() {
+        let mut host = Host::new();
+        let car = |driver: u32| {
+            let state = serde_json::json!({ "model": "police", "driver": driver });
+            serde_json::json!([["entity:70", crate::vehicle::KEY, state]])
+        };
+        let mut near = view();
+        near.players.push(crate::client::PlayerView {
+            id: 7,
+            in_vehicle: true,
+            ..Default::default()
+        });
+        host.tick(near.clone());
+        assert!(host.handle_event("__sare:bags", &car(0).to_string()));
+        run(
+            &mut host,
+            "SetPedIntoVehicle(PlayerPedId(), 70, 1)
+             RegisterCommand('who', function()
+               print('seats', GetVehiclePedIsIn(PlayerPedId(), false), GetPedInVehicleSeat(70, 0) == PlayerPedId(), IsVehicleSeatFree(70, 1))
+             end)",
+        );
+        host.tick(near.clone());
+        let wishes = host.wishes();
+        assert!(wishes.frozen && wishes.ride.is_none());
+        assert!(host.handle_event("__sare:bags", &car(7).to_string()));
+        host.tick(near.clone());
+        let wishes = host.wishes();
+        assert!(!wishes.frozen && wishes.ride == Some(7));
+        near.players[0].ride = Some((7, 1));
+        host.tick(near);
+        assert_eq!(host.wishes().ride, None);
+        assert!(host.command("who"));
+        let said = consoles(&mut host).join("");
+        assert!(said.contains("seats\t70\ttrue\ttrue"), "{said}");
     }
     #[test]
     fn what_a_resource_holds_ends_with_it() {

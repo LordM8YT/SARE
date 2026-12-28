@@ -157,6 +157,7 @@ impl Sarebox {
                 heading: 0.0,
                 in_vehicle: p.pose.driving,
                 car: None,
+                ride: None,
             })
             .collect();
         pump(

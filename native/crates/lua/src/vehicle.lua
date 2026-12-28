@@ -28,7 +28,8 @@ do
   SetVehicleDirtLevel = number('dirt')
   function GetVehiclePetrolTankHealth(vehicle) return get(vehicle, 'model') and 1000.0 or 0.0 end
   function GetPedInVehicleSeat(vehicle, seat)
-    return (seat == nil or seat == -1) and get(vehicle, 'driver') or 0
+    if seat == nil or seat == -1 then return get(vehicle, 'driver') or 0 end
+    return seat >= 0 and seat <= 2 and native.passenger(tonumber(vehicle) or 0, seat + 1) or 0
   end
   GetLastPedInVehicleSeat = GetPedInVehicleSeat
   function IsVehicleSeatFree(vehicle, seat) return GetPedInVehicleSeat(vehicle, seat) == 0 end

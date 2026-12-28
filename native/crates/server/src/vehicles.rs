@@ -324,6 +324,21 @@ pub fn revoke(shared: &Shared, handle: u32) {
     }
 }
 
+/// The vehicle a player sits in, at the wheel or not; 0 for none.
+pub fn vehicle_of(state: &script::State, player: u32) -> u32 {
+    let mut peers = state.peers.iter().filter(|p| p.id == player);
+    let ride = peers.next().and_then(|p| p.pose.ride);
+    let driver = ride.map_or(player, |ride| ride.owner);
+    state.drivers.get(&driver).map_or(0, |d| d.0)
+}
+/// Who sits on a passenger seat (1-3) of a vehicle; 0 for nobody.
+pub fn passenger(state: &script::State, vehicle: u32, seat: u8) -> u32 {
+    let there = state.peers.iter().find(|p| {
+        let ride = p.pose.ride.filter(|ride| ride.seat == seat);
+        ride.is_some_and(|ride| state.drivers.get(&ride.owner).map(|d| d.0) == Some(vehicle))
+    });
+    there.map_or(0, |p| p.id)
+}
 /// Every frame: driven vehicles follow their driver's car; drivers who left
 /// or stopped driving give their vehicle back.
 pub fn track(shared: &Shared) {

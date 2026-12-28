@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.78.0 — The police, and scripts for qb-core:
+- Script authors: Qbox's `qbx_police` runs on SARE: go on duty, handcuff, lead somebody away, put them in the car, jail them, write fines, take fingerprints, impound cars and watch the cameras.
+- Script authors: scripts that begin with `exports['qb-core']:GetCoreObject()` start with Qbox. An export that a resource answers for another name (`__cfx_export_...`) is found, on the server and in the game.
+- Script authors: client scripts can hang their own player on another player (`AttachEntityToEntity`), and seat them in somebody's car (`TaskWarpPedIntoVehicle`, `SetPedIntoVehicle` with a passenger seat). If nobody is at the wheel yet, the player waits beside the car.
+- Script authors: a server object can look like one of the world's props too, not only like its objects: `CreateObject('road_cone', ...)` in Port Meridian.
+- Script authors: `onServerResourceStart` comes a moment after the start, as in FiveM, so a resource that server.cfg starts later hears about the ones before it.
+- Script authors: `AddBlipForEntity`, `GetEntityHeightAboveGround` and `GetControlNormal` are new.
+
 Version 0.77.0 — Injuries, death and the hospital:
 - A dead player falls to the ground and stays there until somebody helps or the server brings them back, instead of standing. Everybody on the server sees it.
 - Script authors: Qbox's `qbx_medical` and `qbx_ambulancejob` run on SARE: bleed, go down, call for help, wake up in a hospital bed, check in at the reception, and work with the ambulance.

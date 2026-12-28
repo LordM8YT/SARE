@@ -58,6 +58,8 @@ pub struct PlayerView {
     pub in_vehicle: bool,
     /// The car they drive: where, heading and metres a second.
     pub car: Option<([f32; 3], f32, f32)>,
+    /// Whose car they are a passenger in, and on which seat, 1-3.
+    pub ride: Option<(u32, u8)>,
 }
 /// What scripts can read about the game this frame.
 #[derive(Clone, Debug, Default)]
@@ -728,6 +730,11 @@ impl Host {
         {
             let mut state = self.shared.borrow_mut();
             state.last_keys = std::mem::replace(&mut state.view, view).keys;
+            if state.view.game.vehicle == 0 {
+                state.view.game.vehicle = state.vehicle_of(state.view.local_id);
+            }
+            let vehicle = state.view.game.vehicle;
+            state.game.boarded(vehicle, now);
             if state.view.game.vehicle != 0 {
                 state.last_vehicle = state.view.game.vehicle;
             }
@@ -1214,16 +1221,9 @@ fn create_state(
         String,
         Table
     )| {
-        let target = resolve(shared, target);
-        if !shared
-            .borrow()
-            .exports
-            .contains(&(target.clone(), export.clone()))
-        {
-            return Err(mlua::Error::runtime(format!(
-                "No such export {export} in resource {target}"
-            )));
-        }
+        let resource = resolve(shared, target.clone());
+        let (target, export) =
+            crate::find_export(&shared.borrow().exports, &target, resource, export)?;
         let args = pack_to_json(lua, &args)?;
         let result = call_into(shared, name, &target, "__sare_export_call", &export, &args)?;
         json_to_pack(lua, &result)
@@ -2105,6 +2105,7 @@ mod tests {
                 heading: 90.0,
                 in_vehicle: false,
                 car: None,
+                ride: None,
             }],
             ..View::default()
         }
@@ -2553,7 +2554,12 @@ mod tests {
             "lib",
             &[(
                 "client.lua",
-                "exports('grades', function(t) return { [0] = 'new', [t[7]] = 'boss', list = { 'a', 'b' } } end)",
+                "exports('grades', function(t) return { [0] = 'new', [t[7]] = 'boss', list = { 'a', 'b' } } end)\n\
+                 for _, name in ipairs({ 'lib-core_Core', 'gone_Core' }) do\n\
+                   AddEventHandler('__cfx_export_' .. name, function(set)\n\
+                     set(function(x) return { Twice = function() return x * 2 end } end)\n\
+                   end)\n\
+                 end",
             )],
         );
         start(
@@ -2562,7 +2568,8 @@ mod tests {
             "app",
             &[(
                 "client.lua",
-                "local t = exports['lib-core']:grades({ [7] = 3 })\n\
+                "print('core', exports['lib-core']:Core(4).Twice(), exports.gone:Core(5).Twice(), pcall(exports.gone.Other))\n\
+                 local t = exports['lib-core']:grades({ [7] = 3 })\n\
                  print(t[0], t[3], t.list[2], t['0'], t.__sare_numbered)\n\
                  print(GetResourceState('lib-core'), GetResourceState('gone'))\n\
                  print(GetNumResourceMetadata('lib-core', 'version'), GetResourceMetadata('lib', 'version', 1), GetResourceMetadata('lib', 'x', 0))\n\
@@ -2570,6 +2577,7 @@ mod tests {
             )],
         );
         let text = format!("{:?}", host.take_outputs());
+        assert!(text.contains("core\\t8\\t10\\tfalse"), "{text}");
         assert!(text.contains("new\\tboss\\tb\\tnil\\tnil"), "{text}");
         assert!(text.contains("started\\tmissing"), "{text}");
         assert!(text.contains("same\\ttrue"), "{text}");
