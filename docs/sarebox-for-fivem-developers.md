@@ -7,6 +7,9 @@ and arguments below follow [Qbox](https://github.com/Qbox-project/qbx_core).
 SARE Box is its own code, not a port, so Qbox resources do not run unchanged:
 this page shows what is the same and what to change.
 
+Qbox itself runs on SARE too, as a framework of its own in place of SARE Box: see
+[qbx_core_sare](https://github.com/LordM8YT/qbx_core_sare/blob/main/sare/README.md).
+
 ## A first resource
 
 ```lua

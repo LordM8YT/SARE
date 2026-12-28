@@ -14,6 +14,7 @@ end
 function RemoveStateBagChangeHandler(cookie) bag_handlers[cookie] = nil end
 -- Called before the new value is stored, as in FiveM.
 function __sare_bag_change(bag, key, value, replicated)
+  value = decode(value, 0, true)
   for _, h in pairs(bag_handlers) do
     if (h.key == nil or h.key == '' or h.key == key) and (h.bag == nil or h.bag == '' or h.bag == bag) then
       resume(coroutine.create(function() h.fn(bag, key, value, 0, replicated) end))
@@ -25,7 +26,7 @@ local function state_bag(name)
   return setmetatable({}, {
     __index = function(_, key)
       if key == 'set' then return set end
-      return native.bag_get(name, key)
+      return decode(native.bag_get(name, key), 0, true)
     end,
     __newindex = function(_, key, value) native.bag_set(name, key, value, true) end,
   })
@@ -58,3 +59,14 @@ function __sare_http(id, status, body, headers, err)
     resume(coroutine.create(callback), status, body, setmetatable(headers, any_case), err)
   end
 end
+
+-- FiveM names for what SARE already does, or never needs: the server owns
+-- every entity, and no player can make or keep one.
+joaat = GetHashKey
+SetPedIntoVehicle = TaskWarpPedIntoVehicle
+NetworkGetFirstEntityOwner = NetworkGetEntityOwner
+function GetConvarFloat(name, default) return tonumber(GetConvar(name, '')) or default end
+function IsPedAPlayer(ped) return DoesPlayerExist(ped) end
+for _, name in ipairs({
+  'SetEntityOrphanMode', 'SetEntityIgnoreRequestControlFilter', 'SetRoutingBucketEntityLockdownMode',
+}) do _G[name] = function() end end

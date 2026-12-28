@@ -462,7 +462,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         Value,
         bool
     )| {
-        let value: Json = sa_lua::json::to_json(&value)?;
+        let value: Json = sa_lua::json::to_message(&value)?;
         script::set_bag(&shared, &bag, &key, value, replicated);
         Ok(())
     });

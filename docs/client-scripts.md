@@ -39,8 +39,15 @@ sandbox:
 
 State bags the server replicates are readable here: `GlobalState.key`,
 `LocalPlayer.state.key`, `Player(id).state.key`, `Entity(handle).state.key`,
-and `AddStateBagChangeHandler` sees changes. Games can't set them (only the
-server can).
+and `AddStateBagChangeHandler` sees changes. A script can also set them, except
+`GlobalState`: `LocalPlayer.state:set(key, value, false)` keeps the value in this
+game. `state:set(key, value, true)` and `state.key = value` also send it to the
+server, which ignores it unless the server owner has turned
+[`sv_stateBagStrictMode`](server-hosting.md) off.
+
+Vectors stay vectors in events, exports and state bags. `v.xy`, `v.r`, `v[1]` and
+`5 - v` work, and `vec3(v2, z)` too. In a resource with `game 'gta5'` in its
+manifest, `type(v)` is `'vector3'` as in FiveM; in others it is `'table'`.
 
 Same as the server where it applies: `AddEventHandler`, `RegisterNetEvent`,
 `TriggerEvent`, `TriggerServerEvent`, `RegisterCommand`, `ExecuteCommand`,

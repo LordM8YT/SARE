@@ -117,6 +117,10 @@ MySQL forms are translated for you:
 | `NOW()` | the server's local time, as text |
 | `UNIX_TIMESTAMP()`, `UNIX_TIMESTAMP(col)` | seconds; `col` is read as local time |
 | `JSON_VALUE(col, '$.a')`, `JSON_UNQUOTE(...)` | `json_extract`, which gives plain text already |
+| `INSERT IGNORE`, `UPDATE IGNORE` | `INSERT OR IGNORE`, `UPDATE OR IGNORE` |
+| `DATE_SUB(time, INTERVAL 7 DAY)`, `DATE_ADD(...)` | `datetime(time, '-7 DAY')` |
+| `CREATE TABLE` with `AUTO_INCREMENT`, `ENGINE=`, `KEY` or `ENUM` | SQLite's `CREATE TABLE`; plain indexes are left out |
+| `SHOW TABLES`, `SHOW COLUMNS FROM t`, `information_schema.TABLES`, `.COLUMNS` and `.KEY_COLUMN_USAGE`, `DATABASE()` | the same, read from SQLite |
 
 `CURRENT_TIMESTAMP` is UTC in SQLite, so don't mix it with `NOW()` on a server
 in another time zone.
@@ -128,7 +132,6 @@ Things to write differently, mostly in `.sql` files (which are not translated):
 | `id INT AUTO_INCREMENT PRIMARY KEY` | `id INTEGER PRIMARY KEY AUTOINCREMENT` |
 | `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4` | leave it out |
 | `LEFT(col, 50)` | `substr(col, 1, 50)` |
-| `information_schema.TABLES` | `sqlite_master` |
 
 A FiveM resource's `.sql` file written for MySQL usually needs these small
 changes before it can go in `migrations/`.

@@ -70,6 +70,30 @@ GetVehicleClassFromName = GetVehicleClass
 function GetVehicleMaxNumberOfPassengers() return 3 end
 function GetVehicleModelNumberOfSeats() return 4 end
 GetVehiclePedIsUsing = GetVehiclePedIsIn
+function GetVehicleType(vehicle) return IsEntityAVehicle(vehicle) and 'automobile' or nil end
+function GetVehicleNumberOfPassengers() return 0 end
+-- Bones have no names: every one is where the entity is.
+function GetEntityBoneIndexByName() return -1 end
+function GetPedBoneIndex() return 0 end
+function GetWorldPositionOfEntityBone(entity) return GetEntityCoords(entity) end
+function GetEntityPlayerIsFreeAimingAt() return false, 0 end
+function GetWeapontypeGroup() return 0 end
+function GetEntityScript() end
+function GetWaterHeight() return false, 0.0 end
+GetWaterHeightNoWaves = GetWaterHeight
+function GetCurrentPedWeapon() return false, 0 end
+function IsThisModelACar() return true end
+function IsThisModelABike() return false end
+GetLabelText, GetDisplayNameFromVehicleModel = tostring, tostring
+function GetEntityFromStateBagName(bag)
+  local id = tonumber(bag:match('^entity:(%d+)$'))
+  return id and DoesEntityExist(id) and id or 0
+end
+function GetPlayerFromStateBagName(bag)
+  local id = tonumber(bag:match('^player:(%d+)$'))
+  return id and GetPlayerFromServerId(id) or 0
+end
+function IsEntityWaitingForWorldCollision() return false end
 function IsPedInVehicle(ped, vehicle) return vehicle ~= 0 and GetVehiclePedIsIn(ped) == vehicle end
 function IsPedSittingInAnyVehicle(ped) return IsPedInAnyVehicle(ped, false) end
 function IsPedSittingInVehicle(ped, vehicle) return IsPedInVehicle(ped, vehicle) end
@@ -378,7 +402,7 @@ for _, name in ipairs({
   'SetTextFont', 'SetTextProportional', 'SetTextEdge', 'SetTextWrap', 'HideHudComponentThisFrame',
   'HideHelpTextThisFrame', 'SetFocusEntity', 'ClearFocus', 'SetFocusPosAndVel', 'ReleaseSoundId',
   'ReleaseNamedScriptAudioBank', 'SetEveryoneIgnorePlayer', 'SetCamUseShallowDofMode', 'SetCamNearDof',
-  'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
+  'ResetPedLastVehicle', 'TaskVehicleTempAction', 'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -393,6 +417,7 @@ for _, name in ipairs({
   'SetEntityVisible', 'SetEntityAlpha', 'TaskStartScenarioInPlace', 'SetPedMovementClipset',
   'ResetPedMovementClipset', 'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
+  'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
   'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
 }) do missing(name) end
 for _, name in ipairs({
