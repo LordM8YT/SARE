@@ -1,4 +1,10 @@
 {
   "version": 1,
-  "servers": []
+  "servers": [
+    {
+      "name": "SARE Test Server",
+      "address": "201.58.251.105:7777",
+      "description": "Official open alpha test: roleplay in Port Meridian. Things will break, tell us with /report."
+    }
+  ]
 }
