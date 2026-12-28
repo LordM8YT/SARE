@@ -141,7 +141,7 @@ impl Menu {
         action
     }
 
-    fn controls_page(&self, ui: &mut egui::Ui, scale: f32) {
+    fn controls_page(&mut self, ui: &mut egui::Ui, scale: f32) {
         let gap = 14.0 * scale;
         ui.spacing_mut().item_spacing = Vec2::splat(gap);
         // Two columns of key caps need room; stack everything without it.
@@ -150,6 +150,7 @@ impl Menu {
         } else {
             3
         };
+        self.script_keys_panel(ui, scale);
         ui.columns(columns, |columns| {
             let count = columns.len();
             let [foot, driving, menus] = KEYBOARD;
@@ -162,6 +163,72 @@ impl Menu {
             control_group(&mut columns[1 % count], menus.0, &keys, scale);
             control_group(&mut columns[2 % count], "Controller", CONTROLLER, scale);
         });
+    }
+
+    /// The keys of the server's scripts, which the player can change.
+    fn script_keys_panel(&mut self, ui: &mut egui::Ui, scale: f32) {
+        if self.script_keys.is_empty() {
+            return;
+        }
+        let (mut choose, mut default) = (None, None);
+        panel(ui, scale, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.label(RichText::new("This server's keys").font(ui_theme::semibold(17.0 * scale)));
+            ui.add_space(4.0 * scale);
+            note(ui, "Click a key to change it. SARE remembers it.", scale);
+            ui.add_space(8.0 * scale);
+            for (index, mapping) in self.script_keys.iter().enumerate() {
+                let choosing = self.choosing_key == Some(index);
+                let key = match mapping.key.as_str() {
+                    _ if choosing => "Press a key, Esc to cancel",
+                    "" => "Not set",
+                    key => key,
+                };
+                ui.horizontal(|ui| {
+                    let width = ui.available_width();
+                    let (rect, _) = ui
+                        .allocate_exact_size(Vec2::new(width * 0.5, 34.0 * scale), Sense::hover());
+                    ui.painter().with_clip_rect(rect).text(
+                        rect.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        &mapping.description,
+                        FontId::proportional(14.0 * scale),
+                        MUTED,
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.push_id(index, |ui| {
+                            if button(ui, key, choosing, false, scale).clicked() {
+                                choose = Some(index);
+                            }
+                            if mapping.key != mapping.default
+                                && button(ui, "Default", false, false, scale).clicked()
+                            {
+                                default = Some(mapping.id());
+                            }
+                        });
+                    });
+                });
+            }
+        });
+        if choose.is_some() {
+            self.choosing_key = choose;
+        }
+        if let Some(id) = default {
+            self.settings.script_keys.remove(&id);
+        }
+    }
+    /// The key pressed for the command being changed; `None` cancels.
+    pub fn choose_key(&mut self, key: Option<&str>) {
+        let index = self.choosing_key.take();
+        let mapping = index.and_then(|index| self.script_keys.get(index));
+        if let (Some(mapping), Some(key)) = (mapping, key) {
+            let keys = &mut self.settings.script_keys;
+            if key == mapping.default {
+                keys.remove(&mapping.id());
+            } else {
+                keys.insert(mapping.id(), key.into());
+            }
+        }
     }
 
     fn interiors_page(&mut self, ui: &mut egui::Ui, scale: f32) -> Option<Action> {

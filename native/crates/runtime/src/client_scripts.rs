@@ -1,7 +1,7 @@
 //! The server's client scripts: downloads bundles, feeds the sandbox what
 //! scripts may read each frame and applies what they asked for.
 use super::{
-    menu::{blip_color, MapBlip, WAYPOINT},
+    menu::{blip_color, MapBlip, Page, WAYPOINT},
     State, ORIGIN,
 };
 use sa_lua::client::{EntityView, Output, PlayerView, View, INTERACT};
@@ -58,6 +58,10 @@ impl State {
             })
             .collect();
         let keys = self.script_keys();
+        self.scripts.choose_keys(&self.menu.settings.script_keys);
+        if self.menu.page == Some(Page::Controls) {
+            self.menu.script_keys = self.scripts.key_mappings();
+        }
         self.scripts.tick(View {
             local_id: self.script_local_id,
             players,
@@ -206,6 +210,24 @@ impl State {
     }
 }
 
+/// Keys that move the player or their car.
+pub(super) fn moves(code: KeyCode) -> bool {
+    use KeyCode::*;
+    matches!(
+        code,
+        KeyW | KeyA
+            | KeyS
+            | KeyD
+            | Space
+            | ShiftLeft
+            | ControlLeft
+            | AltLeft
+            | ArrowUp
+            | ArrowDown
+            | ArrowLeft
+            | ArrowRight
+    )
+}
 /// FiveM key names for IsControlPressed: also keys the game uses itself.
 pub(super) fn control_name(code: KeyCode) -> Option<&'static str> {
     Some(match code {
@@ -244,8 +266,8 @@ pub(super) fn control_name(code: KeyCode) -> Option<&'static str> {
         _ => return key_name(code),
     })
 }
-/// FiveM key names for RegisterKeyMapping.
-pub(super) fn key_name(code: KeyCode) -> Option<&'static str> {
+/// The rest: keys the game does not use itself.
+fn key_name(code: KeyCode) -> Option<&'static str> {
     Some(match code {
         KeyCode::F1 => "F1",
         KeyCode::F2 => "F2",

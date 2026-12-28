@@ -1021,19 +1021,21 @@ fn create_state(
             Ok(())
         }
     );
-    func!(
-        native,
-        "key_mapping",
-        shared,
-        name,
-        deadline,
-        |_lua, (command, description, key): (String, String, String)| {
-            shared
-                .borrow_mut()
-                .map_key(name, command.to_ascii_lowercase(), description, &key);
-            Ok(())
-        }
-    );
+    func!(native, "key_mapping", shared, name, deadline, |_lua,
+                                                          (
+        command,
+        description,
+        key,
+    ): (
+        String,
+        String,
+        String
+    )| {
+        shared
+            .borrow_mut()
+            .map_key(name, command.to_ascii_lowercase(), description, &key);
+        Ok(())
+    });
     func!(
         native,
         "export",

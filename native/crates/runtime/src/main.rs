@@ -4360,6 +4360,17 @@ impl ApplicationHandler for App {
                 state.scripts.key_released(name);
             }
         }
+        if state.menu.page == Some(menu::Page::Controls) && state.menu.choosing_key.is_some() {
+            if let WindowEvent::KeyboardInput { event, .. } = &event {
+                if event.state == ElementState::Pressed && !event.repeat {
+                    let cancel = event.physical_key == PhysicalKey::Code(KeyCode::Escape);
+                    if cancel || script_key.is_some() {
+                        state.menu.choose_key(script_key);
+                    }
+                }
+                return;
+            }
+        }
         // A key that a script uses is not also a shortcut to SARE's menus.
         let scripted = script_key.is_some_and(|name| state.scripts.key_mapped(name));
         if let WindowEvent::KeyboardInput { event, .. } = &event {
@@ -5504,6 +5515,14 @@ impl ApplicationHandler for App {
                         state.held.remove(&code);
                     } else if !event.repeat {
                         state.held.insert(code);
+                        // The game keeps the keys that move the player, and
+                        // those to use things and get in cars.
+                        let shared = client_scripts::moves(code)
+                            || matches!(code, KeyCode::KeyE | KeyCode::KeyF);
+                        if script_key.is_some_and(|name| state.scripts.key_pressed(name)) && !shared
+                        {
+                            return;
+                        }
                     }
                     if event.state == ElementState::Pressed {
                         match code {

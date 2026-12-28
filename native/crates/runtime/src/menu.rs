@@ -387,6 +387,9 @@ pub struct Menu {
     selected: usize,
     list_filter: String,
     pub message: String,
+    /// The keys the server's scripts use, and the one being changed.
+    pub script_keys: Vec<sa_lua::client::KeyMapping>,
+    pub choosing_key: Option<usize>,
     /// The world could not be loaded or drawn: shown on screen until it is.
     pub world_error: Option<String>,
     settings_tab: SettingsTab,
@@ -664,6 +667,8 @@ impl Menu {
             selected: 0,
             list_filter: String::new(),
             message: String::new(),
+            script_keys: Vec::new(),
+            choosing_key: None,
             world_error: None,
             settings_tab: SettingsTab::Display,
             settings_scroll_to_selection: true,
@@ -700,6 +705,7 @@ impl Menu {
             self.map_view = None;
         }
         self.page = Some(page);
+        self.choosing_key = None;
         self.selected = 0;
         self.list_filter.clear();
         self.settings_scroll_to_selection = true;
@@ -1373,6 +1379,27 @@ mod tests {
             menu.controller_input(false, false, false, false, true, false),
             Some(Action::Main)
         );
+    }
+    #[test]
+    fn a_script_key_can_be_changed_and_put_back() {
+        let ctx = egui::Context::default();
+        let mut menu = Menu::new(&ctx, Vec::new());
+        menu.script_keys = vec![sa_lua::client::KeyMapping {
+            resource: "inventory".into(),
+            command: "inv".into(),
+            description: "Open inventory".into(),
+            default: "F2".into(),
+            key: "F2".into(),
+        }];
+        menu.choosing_key = Some(0);
+        menu.choose_key(None);
+        assert!(menu.settings.script_keys.is_empty() && menu.choosing_key.is_none());
+        menu.choosing_key = Some(0);
+        menu.choose_key(Some("TAB"));
+        assert_eq!(menu.settings.script_keys["inventory:inv"], "TAB");
+        menu.choosing_key = Some(0);
+        menu.choose_key(Some("F2"));
+        assert!(menu.settings.script_keys.is_empty());
     }
     #[test]
     fn only_the_original_state_has_interiors() {

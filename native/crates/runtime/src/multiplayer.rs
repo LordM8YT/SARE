@@ -361,6 +361,7 @@ impl State {
         self.dead = false;
         self.scripts.stop_all();
         self.stop_web_ui();
+        self.menu.script_keys.clear();
         self.script_peers.clear();
         self.server_entities = Default::default();
         self.network_clock = Default::default();
