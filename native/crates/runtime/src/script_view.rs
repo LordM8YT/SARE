@@ -71,6 +71,7 @@ impl State {
             if gas && brake {
                 pad.throttle = 0.0;
             }
+
             if take(&[KeyA], &[59, 63]) & take(&[KeyD], &[59, 64]) {
                 pad.move_x = 0.0;
             }
@@ -90,6 +91,13 @@ impl State {
             if take(&[ShiftLeft, ShiftRight], &[21]) {
                 pad.sprint = false;
             }
+        }
+        let car = self.pack.server_vehicle.filter(|_| self.driving);
+        if car.is_some_and(|car| !self.scripts.vehicle_runs(car)) {
+            // A script turned the engine off: it rolls and steers.
+            keys.retain(|key| !matches!(key, KeyW | KeyS));
+            pad.throttle = 0.0;
+            pad.burnout = false;
         }
         (keys, pad)
     }
@@ -125,6 +133,7 @@ impl State {
                 .server_vehicle
                 .filter(|_| self.driving)
                 .unwrap_or(0),
+            vehicle_health: self.car.as_ref().map_or(0.0, |(car, _)| car.damage.health),
         }
     }
     /// Move the view to a script's camera. Returns the eye, what it looks

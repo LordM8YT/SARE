@@ -164,6 +164,26 @@ These have FiveM's names and arguments:
   `GetVehiclePedIsIn`, `GetEntityForwardVector`,
   `GetOffsetFromEntityInWorldCoords`, `GetDistanceBetweenCoords`.
 
+### Vehicles
+
+Every server vehicle (`CreateVehicle` on the server) has a plate, a lock, an
+engine, fuel and damage that all scripts see, on the server and in the game:
+
+- `GetVehicleNumberPlateText`, `GetVehicleDoorLockStatus`,
+  `GetIsVehicleEngineRunning`, `GetVehicleFuelLevel`, `GetVehicleEngineHealth`,
+  `GetVehicleBodyHealth`, `GetVehicleDirtLevel`, `GetPedInVehicleSeat`,
+  `IsVehicleSeatFree`, and the `Set` versions of the first seven
+  (`SetVehicleDoorsLocked`, `SetVehicleEngineOn`, ...).
+- In the game also `GetVehiclePedIsIn`, `GetClosestVehicle`, `SetVehicleFixed`,
+  `TaskLeaveVehicle` and `TaskWarpPedIntoVehicle`.
+
+What the game sets counts for everyone when the player drives that vehicle, and
+only on their own machine otherwise. The server alone sets plates. Nobody gets
+into a vehicle with a lock status of 2 or more, unless a server script puts them
+there. The engine starts when a driver gets in and stops when they leave; a car
+with its engine off only rolls. Fuel is a number for scripts: driving does not
+use it, so a fuel script has to.
+
 Good to know:
 
 - When a resource stops, what it held ends with it: the player can move, the
@@ -172,8 +192,8 @@ Good to know:
   `GetEntityForwardVector` or `GetOffsetFromEntityInWorldCoords` instead of your
   own `math.sin` and `math.cos`. Camera rotations are FiveM's: 0 looks north.
 - Health is the server's: it goes from 0 to 100, and the client can only read it.
-- Sounds, animations, particles, props made by the client, invincibility and
-  screen effects are not there yet. Calling them does no harm: the F8 console
+- Sounds, animations, particles, props and vehicles made by the client, opening
+  doors, tuning, invincibility and screen effects are not there yet. Calling them does no harm: the F8 console
   says once which one does nothing.
 
 ## Script UI

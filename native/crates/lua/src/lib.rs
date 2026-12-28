@@ -10,6 +10,7 @@ pub mod js;
 pub mod json;
 pub mod msgpack;
 pub mod ui;
+pub mod vehicle;
 pub mod web;
 pub mod world;
 

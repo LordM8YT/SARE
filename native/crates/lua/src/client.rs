@@ -27,6 +27,7 @@ use std::{
 mod entities;
 mod game;
 mod keys;
+mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
 pub use game::{Camera, Draw, GameView, Wishes};
 pub use keys::KeyMapping;
@@ -47,6 +48,8 @@ pub struct PlayerView {
     pub position: [f32; 3],
     pub heading: f32,
     pub in_vehicle: bool,
+    /// The car they drive: where, heading and metres a second.
+    pub car: Option<([f32; 3], f32, f32)>,
 }
 /// What scripts can read about the game this frame.
 #[derive(Clone, Debug, Default)]
@@ -69,6 +72,10 @@ pub enum Output {
         name: String,
         payload: String,
     },
+    /// Get out of the car they drive.
+    LeaveVehicle,
+    /// The health of the car they drive, 0-1000. A full one has no dents.
+    VehicleHealth(f32),
     /// Move the local player (SA world coordinates).
     Teleport([f32; 3]),
     Heading(f32),
@@ -127,6 +134,7 @@ struct Shared {
     bags: BTreeMap<String, BTreeMap<String, Json>>,
     web_focus: web::Focus,
     game: game::Game,
+    vehicles: vehicles::Vehicles,
 }
 type SharedRef = Rc<RefCell<Shared>>;
 
@@ -512,6 +520,7 @@ impl Host {
         state.view = View::default();
         state.web_focus = Default::default();
         state.game = Default::default();
+        state.vehicles = Default::default();
     }
     /// Which page has the mouse and keyboard.
     pub fn web_focus(&self) -> web::Focus {
@@ -609,6 +618,7 @@ impl Host {
             state.now_ms = now;
             state.game.next_frame();
             state.follow_entities(seconds);
+            state.follow_vehicles();
             state.ui.expire(now);
         }
         let finished = self
@@ -1364,6 +1374,7 @@ fn create_state(
         Ok(())
     });
     game::natives(&lua, &native, shared, resource)?;
+    vehicles::natives(&lua, &native, shared)?;
     g.set("__sare", native)?;
 
     func!(
@@ -1792,6 +1803,7 @@ fn create_state(
     let prelude = [
         crate::COMMON_PRELUDE,
         include_str!("client.lua"),
+        crate::vehicle::PRELUDE,
         include_str!("client/game.lua"),
     ]
     .join("\n");
@@ -1884,6 +1896,7 @@ mod tests {
                 position: [2495.0, -1687.0, 13.5],
                 heading: 90.0,
                 in_vehicle: false,
+                car: None,
             }],
             ..View::default()
         }

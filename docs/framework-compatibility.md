@@ -12,8 +12,9 @@ testet sammen på `sa-server`, og den testen er en del av CI.
 Oversikten gjelder mest serversiden. Klient-Lua kjører i en sandkasse med et
 lite sett klientnatives og et UI-API i ox_lib-stil som spillet tegner selv (se
 [klientskript](client-scripts.md)). NUI (nettsider)
-virker fra 0.70.0. Fra 0.71.0 er kamera, tegning, kontroller og HUD på plass
-på klienten, men kjøretøy, animasjoner, lyd og props mangler ennå.
+virker fra 0.70.0. Fra 0.71.0 er kamera, tegning, kontroller, HUD og
+kjøretøyenes skilt, lås, motor og drivstoff på plass på klienten, men
+animasjoner, lyd og props mangler ennå.
 
 ## Testet versjonssett (10. oktober 2026)
 

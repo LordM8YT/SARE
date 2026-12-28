@@ -37,8 +37,38 @@ function GetEntityMaxHealth() return (select(2, native.life())) end
 function IsEntityDead(entity) return me(entity) and (select(3, native.life())) or false end
 IsPedDeadOrDying, IsPedFatallyInjured, IsPlayerDead = IsEntityDead, IsEntityDead, IsEntityDead
 
--- Vehicles. The server knows who sits in the others.
-function GetVehiclePedIsIn(ped) return me(ped) and native.vehicle() or 0 end
+-- Vehicles. The rest is in vehicle.lua.
+function GetVehiclePedIsIn(ped)
+  return me(ped) and native.vehicle() or native.vehicle_of(tonumber(ped) or 0)
+end
+function SetVehicleFixed(vehicle)
+  SetVehicleBodyHealth(vehicle, 1000.0)
+  SetVehicleEngineHealth(vehicle, 1000.0)
+end
+function TaskLeaveVehicle(ped) if me(ped) then native.leave_vehicle() end end
+TaskLeaveAnyVehicle = TaskLeaveVehicle
+-- The server decides, as when the player presses F.
+function TaskWarpPedIntoVehicle(ped, vehicle, seat)
+  if me(ped) and (seat == nil or seat == -1) then native.enter_vehicle(vehicle) end
+end
+SetPedIntoVehicle = TaskWarpPedIntoVehicle
+function TaskEnterVehicle(ped, vehicle, _ms, seat) TaskWarpPedIntoVehicle(ped, vehicle, seat) end
+function GetVehiclePedIsTryingToEnter() return 0 end
+GetVehiclePedIsEntering = GetVehiclePedIsTryingToEnter
+function GetClosestVehicle(...)
+  local x, y, z, reach = xyz(...)
+  local at, near, best = vector3(x, y, z), 0, tonumber(reach) or 5.0
+  for _, vehicle in ipairs(GetGamePool('CVehicle')) do
+    local away = #(GetEntityCoords(vehicle) - at)
+    if away <= best then near, best = vehicle, away end
+  end
+  return near
+end
+-- SARE has no classes or seats per model: a sedan with four seats.
+function GetVehicleClass() return 1 end
+GetVehicleClassFromName = GetVehicleClass
+function GetVehicleMaxNumberOfPassengers() return 3 end
+function GetVehicleModelNumberOfSeats() return 4 end
 GetVehiclePedIsUsing = GetVehiclePedIsIn
 function IsPedInVehicle(ped, vehicle) return vehicle ~= 0 and GetVehiclePedIsIn(ped) == vehicle end
 function IsPedSittingInAnyVehicle(ped) return IsPedInAnyVehicle(ped, false) end
@@ -343,7 +373,8 @@ for _, name in ipairs({
   'SetObjectAsNoLongerNeeded', 'SetModelAsNoLongerNeeded', 'SetBlockingOfNonTemporaryEvents', 'SetPedConfigFlag',
   'SetPedCanRagdoll', 'SetPedFleeAttributes', 'SetPedCombatAttributes', 'SetNetworkIdCanMigrate',
   'SetNetworkIdExistsOnAllMachines', 'NetworkRegisterEntityAsNetworked', 'SetVehicleHasBeenOwnedByPlayer',
-  'SetVehicleNeedsToBeHotwired', 'SetVehRadioStation', 'SetVehicleRadioEnabled', 'RemoveAnimDict', 'RemoveAnimSet',
+  'SetVehicleNeedsToBeHotwired', 'SetVehicleKeepEngineOnWhenAbandoned', 'SetVehicleOnGroundProperly',
+  'SetVehicleDeformationFixed', 'SetVehicleDoorsLockedForAllPlayers', 'SetVehicleIsStolen', 'SetVehRadioStation', 'SetVehicleRadioEnabled', 'RemoveAnimDict', 'RemoveAnimSet',
   'SetTextFont', 'SetTextProportional', 'SetTextEdge', 'SetTextWrap', 'HideHudComponentThisFrame',
   'HideHelpTextThisFrame', 'SetFocusEntity', 'ClearFocus', 'SetFocusPosAndVel', 'ReleaseSoundId',
   'ReleaseNamedScriptAudioBank', 'SetEveryoneIgnorePlayer', 'SetCamUseShallowDofMode', 'SetCamNearDof',
@@ -364,8 +395,14 @@ for _, name in ipairs({
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
   'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
 }) do missing(name) end
+for _, name in ipairs({
+  'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
+  'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
+}) do missing(name) end
+missing('CreateVehicle', 0)
 missing('CreateObject', 0)
 missing('CreateObjectNoOffset', 0)
+DeleteObject = DeleteEntity
 missing('GetClosestObjectOfType', 0)
 function GetSoundId() return 0 end
 

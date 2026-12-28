@@ -28,6 +28,8 @@ pub struct GameView {
     pub projection: [f32; 16],
     /// The server vehicle this player drives; 0 = none.
     pub vehicle: u32,
+    /// Its health, 0-1000.
+    pub vehicle_health: f32,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Camera {

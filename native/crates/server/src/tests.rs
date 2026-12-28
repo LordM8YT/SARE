@@ -1,5 +1,6 @@
 //! End-to-end: the shipped server-data resources with a real client socket.
 use super::*;
+use serde_json::json;
 
 const TESTER: &str = r#"
 exports('double', function(x) return x * 2 end)
@@ -1006,6 +1007,39 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
     assert_eq!(
         (kind, model, all, exists),
         (2, i64::from(sa_lua::cfxlua::joaat("infernus")), 1, true)
+    );
+    // Its plate, lock and engine: scripts set all of it, and the driver's
+    // game what a driver may.
+    let (plate, kind): (String, String) = lua
+        .load(format!(
+            "SetVehicleNumberPlateText({car}, 'sare 1') SetVehicleDoorsLocked({car}, 2)
+             return GetVehicleNumberPlateText({car}), GetVehicleType({car})"
+        ))
+        .eval()
+        .unwrap();
+    assert_eq!((&*plate, &*kind), ("SARE 1", "automobile"));
+    let alice = shared.borrow().peers[0].id;
+    let enter = |checked| crate::vehicles::enter(&shared, alice, car, checked);
+    assert_eq!(enter(true), Err("It is locked."));
+    assert_eq!(enter(false), Ok(()));
+    let say = |player: u32, change: Json| {
+        let args = [car.into(), change];
+        crate::vehicles::handle_event(&shared, player, sa_lua::vehicle::CHANGE, &args);
+        crate::vehicles::state(&shared, car).unwrap()
+    };
+    let state = say(alice, json!({ "fuel": 12.5, "plate": "MINE", "driver": 0 }));
+    assert_eq!(state["fuel"], 12.5);
+    assert_eq!(state["plate"], "SARE 1");
+    assert_eq!(
+        (&state["driver"], &state["engine"]),
+        (&json!(alice), &json!(true))
+    );
+    assert_eq!(say(alice + 1, json!({ "fuel": 99.0 }))["fuel"], 12.5);
+    crate::vehicles::release(&shared, alice);
+    let state = say(alice, json!({ "fuel": 99.0 }));
+    assert_eq!(
+        (&state["driver"], &state["fuel"]),
+        (&json!(0), &json!(12.5))
     );
     // Moving it is replicated; Bob changing instance removes it for him only.
     lua.load(format!("SetEntityCoords({car}, 1.0, 2.0, 3.0)"))

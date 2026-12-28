@@ -54,6 +54,10 @@ impl State {
                     position: world_position(pose.position),
                     heading: pose.yaw.to_degrees().rem_euclid(360.0),
                     in_vehicle: pose.driving,
+                    car: pose.vehicle.filter(|_| pose.driving).map(|car| {
+                        let heading = car.yaw.to_degrees().rem_euclid(360.0);
+                        (world_position(car.position), heading, pose.speed)
+                    }),
                 }
             })
             .collect();
@@ -98,6 +102,16 @@ impl State {
                         if session.trigger(None, &name, &payload).is_err() {
                             self.chat.log(format!("Script event {name} dropped"));
                         }
+                    }
+                }
+                Output::LeaveVehicle if self.driving => self.toggle_car(),
+                Output::LeaveVehicle => {}
+                Output::VehicleHealth(health) => {
+                    if let Some((car, _)) = self.car.as_mut().filter(|_| self.driving) {
+                        if health >= 1000.0 {
+                            car.damage = Default::default();
+                        }
+                        car.damage.health = health;
                     }
                 }
                 Output::Teleport(position) => self.pending_coords = Some(position),

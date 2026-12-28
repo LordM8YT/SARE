@@ -3,6 +3,7 @@ SARE free-roam test client, built and tested from the linked commit.
 Version 0.71.0 — Choose your keys, and more FiveM scripts work:
 - Choose the keys of a server's scripts yourself: open Controls in the menu, click a key and press the new one. SARE remembers it, so your inventory can be on Tab on every server that uses the same script.
 - Script authors: over 100 more FiveM functions work in the game: cameras (`CreateCam`, `RenderScriptCams`), markers and text (`DrawMarker`, `DrawRect`, `DrawText`), black screen (`DoScreenFadeOut`), `FreezeEntityPosition`, `DisableControlAction`, `DisplayRadar`, the clock, health and small sums such as `GetOffsetFromEntityInWorldCoords`.
+- Script authors: server vehicles have a number plate, a lock, an engine, fuel and damage that every script can read and change, with FiveM's names. Players cannot get into a locked car.
 - Script authors: sounds, animations and props made by the client are not there yet. Calls to them do no harm, and the F8 console says once which one does nothing. See `docs/client-scripts.md`.
 
 Version 0.70.0 — Web screens from FiveM scripts:

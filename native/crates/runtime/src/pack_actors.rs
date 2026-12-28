@@ -304,6 +304,13 @@ impl State {
         let Some((handle, _)) = nearest else {
             return false;
         };
+        // A script locked it, perhaps on this machine only.
+        if self.scripts.vehicle_locked(handle) {
+            self.pack.asked = Some(Instant::now());
+            let grey = egui::Color32::GRAY;
+            self.chat.add_message("Vehicle", "It is locked.", grey);
+            return true;
+        }
         if let Some(session) = &self.network_session {
             let _ = session.trigger(
                 None,
@@ -363,6 +370,10 @@ impl State {
         car.pitch = 0.0;
         car.roll = 0.0;
         car.damage = Default::default();
+        // A wreck would be no use: scripts repair or delete it.
+        if let Some(health) = self.scripts.vehicle_health(handle) {
+            car.damage.health = health.max(1.0);
+        }
         self.car_render_pose = None;
         self.leave_passenger();
         self.pack.server_vehicle = Some(handle);
