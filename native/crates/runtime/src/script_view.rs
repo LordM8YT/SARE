@@ -108,6 +108,15 @@ impl State {
     pub(super) fn look_disabled(&self) -> bool {
         self.scripts.control_disabled(&[1])
     }
+    /// Turn the player and their view, in degrees.
+    pub(super) fn face(&mut self, heading: f32) {
+        self.yaw = heading.to_radians();
+        self.ped_yaw = self.yaw;
+    }
+    /// On the ground: dead, or a script says so.
+    pub(super) fn lying(&self) -> bool {
+        !self.driving && (self.dead || self.script_view.wishes.lying)
+    }
     /// The car this player drives stands still for a script.
     pub(super) fn car_frozen(&self) -> bool {
         self.script_view.wishes.frozen
@@ -125,6 +134,8 @@ impl State {
             health,
             max_health,
             dead: self.dead,
+            armour: self.armour,
+            hit: self.hit,
             paused: self.menu.page.is_some(),
             screen: [self.size.width as f32, self.size.height as f32],
             camera: self.script_view.camera,

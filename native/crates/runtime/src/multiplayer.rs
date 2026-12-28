@@ -449,6 +449,7 @@ impl State {
         Pose {
             position: feet.to_array(),
             yaw: if self.walking { self.ped_yaw } else { self.yaw },
+            pitch: self.tilt,
             moving: self.walking && self.ped_animator.clip() != "idle_stance",
             interior: self.interior,
             car_model: self.active_car as u16,
@@ -1001,7 +1002,7 @@ impl State {
                         },
                         dt,
                     );
-                    Some((Quat::from_rotation_y(pose.yaw), feet))
+                    Some(crate::pack_actors::standing(pose.yaw, pose.pitch, feet))
                 } else if let (true, Some(car), Some(seat)) =
                     (actor.seated_visible, pose.vehicle, actor.seat)
                 {

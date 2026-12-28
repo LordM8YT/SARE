@@ -293,6 +293,53 @@ fn interactions_are_checked_by_the_server_and_the_first_one_wins() {
 }
 
 #[test]
+fn a_player_decides_over_their_life_only_when_the_server_lets_them() {
+    let life = |stage: &Stage, id: u32| -> (i64, i64, bool) {
+        stage.lua(&format!(
+            "return GetEntityHealth({id}), GetPedArmour({id}), IsEntityDead({id})"
+        ))
+    };
+    let tell = |g: &Game, what: &str, value: f32| {
+        let payload = serde_json::json!([what, value]).to_string();
+        g.session
+            .trigger(None, crate::combat::LIFE, &payload)
+            .unwrap();
+    };
+    for allowed in [false, true] {
+        let rule = format!("set sv_clientHealth {allowed}");
+        let mut stage = Stage::new(&["set sv_respawnTime 0", &rule]);
+        let mut a = Game::join(stage.address(), "A", [0.0; 3]);
+        stage.until(&mut [&mut a], "joined", |g, s| {
+            s.placed(g[0].report.local_id, 0.0)
+        });
+        let id = a.report.local_id;
+        stage.lua::<()>(
+            "RegisterNetEvent('heard') AddEventHandler('heard', function() Heard = true end)",
+        );
+        tell(&a, "armour", 40.0);
+        tell(&a, "health", 60.0);
+        a.session.trigger(None, "heard", "[]").unwrap();
+        stage.until(&mut [&mut a], "heard", |_, s| s.lua("return Heard == true"));
+        let expected = if allowed {
+            (60, 40, false)
+        } else {
+            (100, 0, false)
+        };
+        assert_eq!(life(&stage, id), expected);
+        if !allowed {
+            continue;
+        }
+        tell(&a, "health", 0.0);
+        stage.until(&mut [&mut a], "dead", |_, s| life(s, id).2);
+        tell(&a, "revive", 0.0);
+        stage.until(&mut [&mut a], "alive", |_, s| life(s, id).0 == 100);
+        // Armour goes first when somebody shoots.
+        combat::damage(&stage.server.shared, id, 50.0, Some((id, "PISTOL")));
+        assert_eq!(life(&stage, id), (90, 0, false));
+    }
+}
+
+#[test]
 fn an_interrupted_player_keeps_their_place_and_scripts_hear_about_it() {
     let mut stage = Stage::new(&[]);
     let line = sa_net::conditioner::Conditioner::start(

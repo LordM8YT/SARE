@@ -31,14 +31,14 @@ impl State {
                 "__sare:health" => {
                     if let (Some(health), Some(max)) = (number(0), number(1)) {
                         self.health = Some((health.max(0.0), max.max(1.0)));
-                        if health <= 0.0 && !self.dead {
-                            self.dead = true;
-                            self.chat.add_message(
-                                "",
-                                "You died.",
-                                egui::Color32::from_rgb(220, 60, 60),
-                            );
-                        }
+                        self.armour = number(2).unwrap_or(0.0);
+                        self.hit = (
+                            args.get(3).and_then(Json::as_u64).unwrap_or(0) as u32,
+                            sa_lua::client::weapon_hash(
+                                args.get(4).and_then(Json::as_str).unwrap_or(""),
+                            ),
+                        );
+                        self.dead = health <= 0.0;
                     }
                 }
                 "__sare:respawn" => {
@@ -48,7 +48,7 @@ impl State {
                 }
                 "__sare:setHeading" => {
                     if let Some(heading) = number(0) {
-                        self.yaw = heading.to_radians();
+                        self.face(heading);
                     }
                 }
                 name if self.server_entities.handle_event(name, &event.payload) => {}

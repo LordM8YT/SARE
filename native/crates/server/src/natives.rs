@@ -1673,6 +1673,24 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         }
         Ok(())
     });
+    func!(g, "GetPedArmour", shared, name, |_lua, ped: Value| {
+        let id = player_id(&ped).unwrap_or(0);
+        Ok(shared
+            .borrow()
+            .lives
+            .get(&id)
+            .map_or(0, |l| l.armour as i64))
+    });
+    func!(g, "SetPedArmour", shared, name, |_lua,
+                                            (ped, armour): (
+        Value,
+        f32
+    )| {
+        if let Some(id) = player_id(&ped) {
+            crate::combat::set_armour(&shared, id, armour);
+        }
+        Ok(())
+    });
     for key in ["IsPedDeadOrDying", "IsEntityDead", "IsPlayerDead"] {
         func!(g, key, shared, name, |_lua,
                                      (entity, _rest): (

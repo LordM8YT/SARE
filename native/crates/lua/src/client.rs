@@ -30,7 +30,7 @@ mod keys;
 mod locals;
 mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
-pub use game::{Camera, Draw, GameView, Wishes};
+pub use game::{weapon_hash, Camera, Draw, GameView, Wishes};
 pub use keys::KeyMapping;
 pub use locals::LocalPed;
 
@@ -715,6 +715,16 @@ impl Host {
     /// One frame: script threads, timers, expiring UI and freed references.
     pub fn tick(&mut self, view: View) {
         let now = self.started.elapsed().as_millis() as i64;
+        let hurt = {
+            let game = &view.game;
+            let mut state = self.shared.borrow_mut();
+            let before = state.view.game;
+            let hurt = game.health < before.health || game.armour < before.armour;
+            if hurt {
+                state.game.hit = game.hit;
+            }
+            hurt.then_some((view.local_id, *game))
+        };
         {
             let mut state = self.shared.borrow_mut();
             state.last_keys = std::mem::replace(&mut state.view, view).keys;
@@ -739,6 +749,16 @@ impl Host {
         if let Some((owner, token)) = finished {
             self.shared.borrow_mut().ui.progress = None;
             self.reply(owner, token, "sare:ui:progressResult", json!(true));
+        }
+        if let Some((id, game)) = hurt {
+            let (by, weapon) = game.hit;
+            let by = if by == 0 { -1 } else { i64::from(by) };
+            // As FiveM has it: the victim, who did it, and at 6 whether it killed.
+            let data = json!([id, by, 0, 0, 0, i32::from(game.dead), weapon]);
+            self.dispatch_local(
+                &["gameEventTriggered"],
+                &[json!("CEventNetworkEntityDamage"), data],
+            );
         }
         self.free_unclaimed_refs();
         self.save_data(false);

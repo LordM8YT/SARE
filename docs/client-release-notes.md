@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.77.0 — Injuries, death and the hospital:
+- A dead player falls to the ground and stays there until somebody helps or the server brings them back, instead of standing. Everybody on the server sees it.
+- Script authors: Qbox's `qbx_medical` and `qbx_ambulancejob` run on SARE: bleed, go down, call for help, wake up in a hospital bed, check in at the reception, and work with the ambulance.
+- Script authors: armour is there (`SetPedArmour`, `GetPedArmour`) and takes the hits before health does.
+- Script authors: with `set sv_clientHealth true` on the server, client scripts may change their own player's health, armour and invincibility, as in FiveM. It is off by default, because a cheater could use it too.
+- Script authors: `gameEventTriggered` tells client scripts who hurt the player and with what.
+- Script authors: a script reads back at once where it moved or turned the player, and the player stays visible in front of a script's camera.
+
 Version 0.76.0 — Qbox's HUD:
 - Script authors: Qbox's `qbx_hud` runs on SARE without changes to its code: hunger, thirst, voice, speed and fuel beside the map, a compass with street names at the top, and its settings on I.
 - Script authors: `SetResourceKvp`, `GetResourceKvpString` and their relatives work in client scripts. The values stay on the player's computer, apart for each server and resource.

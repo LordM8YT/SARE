@@ -233,9 +233,17 @@ Good to know:
 - An entity heading of 0 looks south in SARE, not north. Use
   `GetEntityForwardVector` or `GetOffsetFromEntityInWorldCoords` instead of your
   own `math.sin` and `math.cos`. Camera rotations are FiveM's: 0 looks north.
-- Health is the server's, and the client can only read it. It goes from 0 to 100.
+- Health and armour are the server's. Client scripts read them, and may change
+  their own player's (`SetEntityHealth`, `SetPedArmour`, `SetEntityInvincible`,
+  `ApplyDamageToPed`, `NetworkResurrectLocalPlayer`) when the server has
+  `set sv_clientHealth true`. Health goes from 0 to 100.
   Resources with `game 'gta5'` see FiveM's numbers instead, on the server too: 200
   is full, 100 is empty and 0 is dead.
+- `gameEventTriggered` runs with `CEventNetworkEntityDamage` when the player is
+  hurt: who did it, whether it killed, and the weapon. SARE does not know where a
+  shot landed, so `GetPedLastDamageBone` always says the chest.
+- A dead player lies on the ground, also for others. So does one whose script
+  plays an animation of somebody lying down (`dead`, a hospital bed).
 - Peds a client script makes (`CreatePed`) are only in that player's game. They
   stand, walk (`TaskGoStraightToCoord`) and take a seat (`TaskEnterVehicle`); a
   seated one is not drawn. A model SARE does not have becomes a person in
@@ -253,11 +261,11 @@ Good to know:
   through the world. The answer is ready at once.
 - A wide ray (`StartShapeTestCapsule`) that starts against a vehicle or a person
   hits the nearest one.
-- Scripts can not give a player a weapon, armour, health or clothes yet:
-  `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`,
-  `SetPedArmour`, `SetEntityHealth` and `SetPedComponentVariation` do nothing.
+- Scripts can not give a player a weapon or clothes yet:
+  `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`
+  and `SetPedComponentVariation` do nothing.
 - Sounds, animations, particles, vehicles made by the client, opening doors,
-  tuning, invincibility and screen effects are not there yet. Calling them does
+  tuning and screen effects are not there yet. Calling them does
   no harm: the F8 console says once which one does nothing.
 
 ## Script UI

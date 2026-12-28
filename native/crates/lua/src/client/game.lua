@@ -36,6 +36,52 @@ end
 function GetEntityMaxHealth() return life_shown((select(2, native.life()))) end
 function IsEntityDead(entity) return me(entity) and (select(3, native.life())) or false end
 IsPedDeadOrDying, IsPedFatallyInjured, IsPlayerDead = IsEntityDead, IsEntityDead, IsEntityDead
+function GetPedArmour(ped) return me(ped) and whole((select(4, native.life()))) or 0 end
+-- The server decides, and says no unless it has `set sv_clientHealth true`.
+do
+  -- Scripts ask every frame. The server hears it when something changes.
+  local asked = {}
+  local function ask(what, value, now)
+    local last = asked[what]
+    if now == value or last and last.value == value and GetGameTimer() < last.at + 1000 then return end
+    asked[what] = { value = value, at = GetGameTimer() }
+    native.set_life(what, value + 0.0)
+  end
+  function SetEntityHealth(ped, health)
+    if me(ped) then ask('health', life_meant(health), (native.life())) end
+  end
+  function SetEntityMaxHealth(ped, health)
+    if me(ped) then ask('max', life_meant(health), (select(2, native.life()))) end
+  end
+  SetPedMaxHealth = SetEntityMaxHealth
+  function SetPedArmour(ped, armour) if me(ped) then ask('armour', armour, (select(4, native.life()))) end end
+  function SetEntityInvincible(ped, yes) if me(ped) then ask('invincible', on(yes) and 1 or 0, asked.invincible and asked.invincible.value) end end
+  function SetPlayerInvincible(_player, yes) SetEntityInvincible(-1, yes) end
+  function ApplyDamageToPed(ped, amount)
+    if me(ped) and amount > 0 then native.set_life('health', math.max(0.0, (native.life()) - amount)) end
+  end
+  function NetworkResurrectLocalPlayer(x, y, z, heading)
+    if #(GetEntityCoords(PlayerPedId()) - vector3(x, y, z)) > 2.0 then
+      SetEntityCoords(PlayerPedId(), x, y, z)
+      SetEntityHeading(PlayerPedId(), heading or 0.0)
+    end
+    native.lie(nil)
+    asked.health = nil
+    native.set_life('revive', 0.0)
+  end
+end
+-- Who hit the player last. SARE does not know where: call it the chest.
+function HasPedBeenDamagedByWeapon(ped, weapon)
+  local by, with = native.hit()
+  return me(ped) and by ~= 0 and with == weapon
+end
+function HasEntityBeenDamagedByAnyPed(entity) return me(entity) and (native.hit()) ~= 0 end
+function GetPedLastDamageBone(ped) return me(ped) and (native.hit()) ~= 0, 10706 end
+function GetPedSourceOfDeath(ped) return me(ped) and (native.hit()) or 0 end
+function GetPedCauseOfDeath(ped) return me(ped) and (select(2, native.hit())) or 0 end
+function ClearEntityLastDamageEntity(entity) if me(entity) then native.forget_hit() end end
+ClearPedLastWeaponDamage, ClearEntityLastWeaponDamage = ClearEntityLastDamageEntity, ClearEntityLastDamageEntity
+function SetPlayerSprint(_player, may) native.sprint(on(may)) end
 
 -- Vehicles. The rest is in vehicle.lua.
 function GetVehiclePedIsIn(ped, last)
@@ -505,6 +551,8 @@ for _, name in ipairs({
   'SetWeaponsNoAutoreload', 'SetWeaponsNoAutoswap', 'SetPedUsingActionMode', 'SetPedPreloadPropData',
   'SetCinematicModeActive', 'SetPlayerMaxArmour', 'TriggerScreenblurFadeIn', 'TriggerScreenblurFadeOut',
   'SetBigmapActive', 'SetMinimapClipType', 'SetMinimapComponentPosition', 'AddReplaceTexture', 'RemoveReplaceTexture',
+  'SetPlayerHealthRechargeMultiplier', 'SetPlayerHealthRechargeLimit', 'ClearPedBloodDamage', 'SetFlash',
+  'SetPedMovementClipset', 'ResetPedMovementClipset', 'SetPedMoveRateOverride', 'PulseBlip',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
@@ -516,9 +564,9 @@ local function missing(name, answer)
 end
 for _, name in ipairs({
   'PlaySound', 'PlaySoundFrontend', 'PlaySoundFromCoord', 'PlaySoundFromEntity', 'StopSound',
-  'SetEntityInvincible', 'SetPlayerInvincible', 'AttachEntityToEntity', 'DetachEntity', 'SetEntityCollision',
-  'SetEntityVisible', 'SetEntityAlpha', 'TaskStartScenarioInPlace', 'SetPedMovementClipset',
-  'ResetPedMovementClipset', 'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
+  'AttachEntityToEntity', 'DetachEntity', 'SetEntityCollision',
+  'SetEntityVisible', 'SetEntityAlpha', 'TaskStartScenarioInPlace',
+  'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
   'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
   'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
@@ -542,7 +590,7 @@ function GetMaxAmmo() return false, 0 end
 function IsPedWeaponReadyToShoot() return false end
 for _, name in ipairs({
   'GetWeapontypeGroup', 'GetAmmoInPedWeapon', 'GetMaxAmmoInClip', 'GetWeaponDamageType', 'GetWeaponTimeBetweenShots',
-  'GetPedArmour', 'GetPedDrawableVariation', 'GetPedTextureVariation', 'GetPedPropTextureIndex',
+  'GetPedDrawableVariation', 'GetPedTextureVariation', 'GetPedPropTextureIndex',
 }) do _G[name] = function() return 0 end end
 function GetPedPropIndex() return -1 end
 function GetPedParachuteState() return -1 end
@@ -550,7 +598,7 @@ for _, name in ipairs({
   'GiveWeaponToPed', 'RemoveWeaponFromPed', 'SetCurrentPedWeapon', 'GiveWeaponComponentToPed',
   'RemoveWeaponComponentFromPed', 'SetPedWeaponTintIndex', 'SetPedAmmo', 'AddAmmoToPed', 'SetAmmoInClip',
   'RefillAmmoInstantly', 'TaskSwapWeapon', 'TaskReloadWeapon', 'MakePedReload', 'SetPedGadget',
-  'SetPlayerParachuteTintIndex', 'SetEntityHealth', 'SetPedArmour', 'SetPedComponentVariation', 'SetPedPropIndex',
+  'SetPlayerParachuteTintIndex', 'SetPedComponentVariation', 'SetPedPropIndex',
   'ClearPedProp',
 }) do missing(name) end
 -- What the player's character never does here.
@@ -558,8 +606,8 @@ for _, name in ipairs({
   'DoesWeaponTakeWeaponComponent', 'HasPedGotWeaponComponent', 'IsCinematicCamRendering', 'NetworkIsPlayerTalking',
   'IsPedInAnyHeli', 'IsPedInAnyPlane', 'IsPedInAnyBoat', 'IsPedInAnyTrain', 'IsPedInFlyingVehicle', 'IsPedOnAnyBike',
   'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
-  'IsPedRagdoll', 'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
-  'IsScreenblurFadeRunning',
+  'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
+  'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn',
 }) do _G[name] = function() return false end end
 function IsEntityVisible(entity) return DoesEntityExist(entity) end
 function IsModelValid() return true end
@@ -631,7 +679,13 @@ function GetSoundId() return 0 end
 
 -- Animations of GTA V are not in SARE. Scripts that wait for one see it play
 -- for as long as they asked, or until they stop it.
+-- One where the person lies down shows them lying on the ground.
 local playing
+local lying = {
+  ['dead'] = true, ['combat@damage@writhe'] = 'writhe_loop', ['anim@gangops@morgue@table@'] = true,
+  ['misslamar1dead_body'] = true, ['missarmenian2'] = true, ['mini@cpr@char_b@cpr_def'] = true,
+  ['timetable@tracy@sleep@'] = true, ['amb@world_human_sunbathe@male@back@base'] = true,
+}
 missing('TaskPlayAnim')
 local no_animation = TaskPlayAnim
 function RequestAnimDict() end
@@ -643,11 +697,13 @@ function HasAnimDictLoaded() return true end
 function DoesAnimDictExist() return true end
 function GetAnimDuration() return 1.0 end
 function TaskPlayAnim(ped, dict, name, _in, _out, ms, flags)
-  no_animation()
+  local lies = lying[dict] == true or lying[dict] == name
+  if not lies then no_animation() end
   if not me(ped) then return end
   local lasts = whole(ms)
   local loops = whole(flags) % 2 == 1
   playing = { dict = dict, name = name, till = lasts > 0 and GetGameTimer() + lasts or not loops and GetGameTimer() + 1000 }
+  native.lie(lies and (lasts > 0 and lasts or math.maxinteger) or nil)
 end
 function TaskPlayAnimAdvanced(ped, dict, name, _x, _y, _z, _rx, _ry, _rz, blend_in, blend_out, ms, flags)
   TaskPlayAnim(ped, dict, name, blend_in, blend_out, ms, flags)
@@ -656,7 +712,33 @@ function IsEntityPlayingAnim(ped, dict, name)
   if playing and playing.till and GetGameTimer() > playing.till then playing = nil end
   return playing ~= nil and me(ped) and playing.dict == dict and playing.name == name
 end
-function StopAnimTask(ped, dict, name) if IsEntityPlayingAnim(ped, dict, name) then playing = nil end end
+local function stop_playing()
+  playing = nil
+  native.lie(nil)
+end
+function StopAnimTask(ped, dict, name) if IsEntityPlayingAnim(ped, dict, name) then stop_playing() end end
 StopEntityAnim = function(ped, name, dict) StopAnimTask(ped, dict, name) end
-function ClearPedTasks(ped) if me(ped) then playing = nil end end
+function ClearPedTasks(ped) if me(ped) then stop_playing() end end
 ClearPedTasksImmediately, ClearPedSecondaryTask = ClearPedTasks, ClearPedTasks
+-- Falling over: on the ground for so long.
+do
+  local up_at = 0
+  function SetPedToRagdoll(ped, ms)
+    if not me(ped) or IsPedInAnyVehicle(ped, false) then return false end
+    up_at = GetGameTimer() + whole(ms)
+    native.lie(whole(ms))
+    return true
+  end
+  SetPedToRagdollWithFall = SetPedToRagdoll
+  function IsPedRagdoll(ped) return me(ped) and GetGameTimer() < up_at end
+end
+-- People run unless they sprint or stand still.
+local function moves(ped)
+  if not me(ped) or IsPedInAnyVehicle(ped, false) then return false end
+  for control = 32, 35 do
+    if IsControlPressed(0, control) then return true end
+  end
+  return false
+end
+function IsPedSprinting(ped) return moves(ped) and IsControlPressed(0, 21) end
+function IsPedRunning(ped) return moves(ped) and not IsControlPressed(0, 21) end
