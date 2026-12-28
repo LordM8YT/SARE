@@ -160,6 +160,9 @@ These have FiveM's names and arguments:
 
 - **Standing still**: `FreezeEntityPosition` for the player and the server
   vehicle they drive, `SetPlayerControl`.
+- **Chat**: `TriggerEvent('chat:addMessage', ...)`, `chat:addSuggestion`,
+  `chat:removeSuggestion` and `chat:clear`. A `template` shows as its words: the
+  HTML around them is left out.
 - **Black screen**: `DoScreenFadeOut`, `DoScreenFadeIn`, `IsScreenFadedOut`,
   `IsScreenFadedIn`, `IsScreenFadingOut`, `IsScreenFadingIn`. It covers the world
   and the HUD, not the chat, menus and web pages.

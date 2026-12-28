@@ -204,7 +204,8 @@ Models are names (`'infernus'`), hashes (`` `infernus` ``, `GetHashKey`) or
 original model IDs (`411`). `CreateVehicleServerSetter`, `CreatePed`,
 `CreateObject`, `CreateObjectNoOffset`, `DeleteEntity`, `DoesEntityExist`,
 `GetEntityCoords`, `GetEntityHeading`, `SetEntityCoords`, `SetEntityHeading`,
-`GetEntityModel`, `GetEntityType`, `GetAllVehicles`, `GetAllPeds`,
+`FreezeEntityPosition` (vehicles and players), `GetEntityModel`,
+`GetEntityType`, `GetAllVehicles`, `GetAllPeds`,
 `GetAllObjects` and the network ID natives are supported. Entities start in
 bucket 0; players only receive the entities of their own bucket that are
 within 500 m (`SetEntityDistanceCullingRadius` changes the distance, for

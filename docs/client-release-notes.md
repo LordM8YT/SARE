@@ -1,5 +1,12 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.75.0 — Work as a mechanic:
+- Script authors: Qbox's `qbx_mechanicjob` runs on SARE without changes to its code: drive a car onto the lift, see what is worn, and repair it with parts from the stash.
+- Script authors: the server can move and hold a car that somebody drives: `SetEntityCoords` and `SetEntityHeading` take the driver along, and `FreezeEntityPosition` works in server scripts for vehicles and players.
+- Script authors: client scripts can write in the chat themselves (`TriggerEvent('chat:addMessage', ...)`), and a message's `template` is used, without its HTML.
+- Script authors: `IsThisModelABike`, `IsThisModelABoat` and their relatives are there. They say no, because SARE only has cars so far.
+- Fixed: after a long teleport by a server the game loaded the area three times, with "Loading the area…" on the screen and the world going away and coming back. It loads once now.
+
 Version 0.74.0 — ox_inventory works:
 - `ox_inventory`, the inventory most FiveM servers know, runs on SARE without changes to its code: open it with Tab, drag things around, drop them and pick them up, use them, buy in shops, and put them in the boot (K) or the glove box of a car. Weapons as items do not work yet, so leave weapon shops out.
 - Script authors: `setr` in server.cfg reaches the game's scripts (`GetConvar`, `GetConvarInt`, `GetConvarBool`), and lists such as `setr name ["a", "b"]` can stand without quotes around them, over several lines too.

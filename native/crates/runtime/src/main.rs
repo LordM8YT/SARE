@@ -1688,6 +1688,11 @@ impl State {
                             self.pending_interior_id = None;
                             match self.travel_target.take() {
                                 Some(target) => self.land_at(target),
+                                // Straight to where the server wants them: at
+                                // the spawn point its area would load as well.
+                                None if self.pending_coords.is_some() => {
+                                    self.apply_pending_coords()
+                                }
                                 None => self.respawn(),
                             }
                         }

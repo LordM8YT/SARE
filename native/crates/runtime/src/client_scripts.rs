@@ -126,6 +126,10 @@ impl State {
                     }
                     self.chat.log(line);
                 }
+                Output::Chat { name, payload } => {
+                    let args = serde_json::from_str::<Vec<_>>(&payload).unwrap_or_default();
+                    self.chat.handle_event(&name, &args);
+                }
                 Output::Web(order) => self.web.order(order),
             }
         }
