@@ -96,9 +96,8 @@ fn hanging_scripts_are_stopped_and_the_rest_goes_on() {
                  exports('forever', function() while true do end end)
                  AddEventHandler('both', function() while true do end end)
                  RegisterCommand('threads', function()
-                   CreateThread(function() Wait(0) while true do end end)
+                   CreateThread(function() while true do end end)
                    CreateThread(function()
-                     Wait(0)
                      local n = 0
                      for i = 1, 300000 do n = n + i end
                      SetConvar('innocent', 'done')

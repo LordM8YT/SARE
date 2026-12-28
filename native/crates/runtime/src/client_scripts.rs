@@ -116,7 +116,16 @@ impl State {
                 }
                 Output::Teleport(position) => self.pending_coords = Some(position),
                 Output::Heading(heading) => self.yaw = heading.to_radians(),
-                Output::Console(line) => self.chat.log(line),
+                Output::Console(line) => {
+                    // Each script error once, for who runs the server.
+                    if line.starts_with("SCRIPT ERROR")
+                        && self.script_errors.len() < 200
+                        && self.script_errors.insert(line.clone())
+                    {
+                        crate::runtime_log::line(&line);
+                    }
+                    self.chat.log(line);
+                }
                 Output::Web(order) => self.web.order(order),
             }
         }

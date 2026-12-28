@@ -303,6 +303,11 @@ pub(super) fn natives(
         .game
         .all_disabled =
         true);
+    // A control, or a command with a key: FiveM names it by its hash.
+    native!("control_key", |state, _name, control: i64| {
+        let mapped = state.keys.of_command(control);
+        mapped.or_else(|| crate::controls::key(control).map(str::to_string))
+    });
     native!("control_disabled", |state, _name, control: i64| state
         .game
         .disabled(control));
@@ -499,7 +504,7 @@ mod tests {
              PointCamAtCoord(cam, 1.0, 12.0, 3.0)
              SetCamFov(cam, 40.0)
              RenderScriptCams(true, false, 0, true, true)
-             CreateThread(function() Wait(0) print(IsScreenFadedOut(), IsScreenFadedIn()) end)",
+             CreateThread(function() print(IsScreenFadedOut(), IsScreenFadedIn()) end)",
         );
         let wishes = frame(&mut host);
         assert!(wishes.frozen && wishes.hide_radar && !wishes.hide_hud);
@@ -523,7 +528,6 @@ mod tests {
         run(
             &mut host,
             "CreateThread(function()
-               Wait(0)
                DisableControlAction(0, 38, true)
                print(IsControlPressed(0, 38), IsDisabledControlPressed(0, 38))
                DisableAllControlActions(0)
@@ -544,7 +548,6 @@ mod tests {
         run(
             &mut host,
             "CreateThread(function()
-               Wait(0)
                DrawRect(0.5, 0.5, 0.2, 0.1, 10, 20, 30, 40)
                DrawMarker(1, 1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 1.5, 0.5, 255, 0, 0, 100, false, true, 2, nil, nil, false)
                SetTextScale(0.35, 0.35) SetTextCentre(true) SetTextColour(255, 255, 255, 215)

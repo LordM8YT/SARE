@@ -132,7 +132,7 @@ makes one for you ([guide](MODDING.md#6b-your-own-rp-job)).
 | `qbx_core` | `[sarebox]/sarebox_core` (`dependency 'sarebox'`) |
 | `ox_lib` menus, input, progress and notifications | the built-in [`UI`](client-scripts.md) with the same fields: `UI.registerContext`, `UI.notify`, ... |
 | `oxmysql` | the same API (`MySQL.query.await`, ...) on [SQLite](database.md) |
-| `ox_inventory` | `[sare-rp]/sare_rp_inventory`, a smaller one of its own |
+| `ox_inventory` | the same, from version 0.74.0, but for weapons; SARE RP has a smaller one of its own, `[sare-rp]/sare_rp_inventory` |
 | `qbx_vehicleshop`, `qbx_garages` | `[sare-rp]/sare_rp_vehicles` |
 | `qbx_police`, `qbx_ambulancejob` | `[sare-rp]/sare_job_police`, `sare_job_ems` |
 | Scripts with a web page (`ui_page`, NUI) | the same; see [the differences](#scripts-with-their-own-ui) |
@@ -168,6 +168,8 @@ What is different from FiveM:
   and libraries: Google Fonts and Hosted Libraries, cdnjs, jsDelivr, unpkg,
   jQuery, Font Awesome and the Bootstrap CDN. Other sites and WebSockets are
   blocked, and the F8 console says which one a page asked for.
+- The page may be ready before the resource's scripts. A request waits for its
+  `RegisterNUICallback` for up to 10 seconds after the resource has started.
 - `ui_page` must be a file in the resource, not an address on the internet.
 - Pages have no microphone or camera, and forget what they store when the player
   leaves the server.

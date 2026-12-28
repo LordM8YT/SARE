@@ -329,6 +329,8 @@ mod tests {
                  print(hit, at.x, side.x, found)
                  ray = StartShapeTestRay(from.x, from.y, from.z, 10.0, 90.0, 3.5, 10, PlayerPedId(), 0)
                  print(select(2, GetShapeTestResult(ray)), 'none')
+                 ray = StartShapeTestCapsule(48.0, 20.0, 3.5, 48.5, 20.0, 3.5, 2.2, 2, PlayerPedId(), 4)
+                 print('close', select(5, GetShapeTestResult(ray)))
                  AttachEntityToEntity(found, car, 0, 0.0, -2.35, 1.15, 0, 0, 0, true, true, false, true, 0, true)
                  DetachEntity(found, true, true)",
             )],
@@ -346,5 +348,6 @@ mod tests {
         let said = said.join("\n").replace("\\t", " ");
         assert!(said.contains("true 49.0 -1.0 71"), "{said}");
         assert!(said.contains("false"), "{said}");
+        assert!(said.contains("close 71"), "{said}");
     }
 }

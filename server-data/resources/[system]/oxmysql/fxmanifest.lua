@@ -6,7 +6,8 @@ fx_version 'cerulean'
 game 'common'
 author 'SARE'
 description 'Server database (SQLite) with the oxmysql API'
-version '1.0.0'
+-- Scripts ask for a version of the original: this one follows its API.
+version '2.7.3'
 
 provide 'mysql-async'
 
