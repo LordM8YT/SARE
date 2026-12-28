@@ -38,9 +38,12 @@ function IsEntityDead(entity) return me(entity) and (select(3, native.life())) o
 IsPedDeadOrDying, IsPedFatallyInjured, IsPlayerDead = IsEntityDead, IsEntityDead, IsEntityDead
 
 -- Vehicles. The rest is in vehicle.lua.
-function GetVehiclePedIsIn(ped)
-  return me(ped) and native.vehicle() or native.vehicle_of(tonumber(ped) or 0)
+function GetVehiclePedIsIn(ped, last)
+  if not me(ped) then return native.vehicle_of(tonumber(ped) or 0) end
+  local vehicle = native.vehicle()
+  return vehicle == 0 and on(last) and DoesEntityExist(native.last_vehicle()) and native.last_vehicle() or vehicle
 end
+function GetPlayersLastVehicle() return GetVehiclePedIsIn(-1, true) end
 function SetVehicleFixed(vehicle)
   SetVehicleBodyHealth(vehicle, 1000.0)
   SetVehicleEngineHealth(vehicle, 1000.0)
@@ -72,7 +75,7 @@ function GetVehicleClass() return 1 end
 GetVehicleClassFromName = GetVehicleClass
 function GetVehicleMaxNumberOfPassengers() return 3 end
 function GetVehicleModelNumberOfSeats() return 4 end
-GetVehiclePedIsUsing = GetVehiclePedIsIn
+function GetVehiclePedIsUsing(ped) return GetVehiclePedIsIn(ped) end
 function GetVehicleType(vehicle) return IsEntityAVehicle(vehicle) and 'automobile' or nil end
 function GetVehicleNumberOfPassengers() return 0 end
 -- Bones have no names: every one is where the entity is.
@@ -430,10 +433,9 @@ for _, name in ipairs({
   'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
 }) do missing(name) end
 missing('CreateVehicle', 0)
-missing('CreateObject', 0)
-missing('CreateObjectNoOffset', 0)
 missing('GetEntityAttachedTo', 0)
-DeleteObject = DeleteEntity
+-- The doors of SARE's vehicles do not move, so none is ever in the way.
+function GetVehicleDoorAngleRatio() return 1.0 end
 missing('GetClosestObjectOfType', 0)
 function GetSoundId() return 0 end
 

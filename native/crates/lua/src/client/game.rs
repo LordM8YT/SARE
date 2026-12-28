@@ -246,6 +246,7 @@ pub(super) fn natives(
     native!("paused", |state, _name, (): ()| state.view.game.paused);
     native!("screen", |state, _name, (): ()| state.view.game.screen);
     native!("vehicle", |state, _name, (): ()| state.view.game.vehicle);
+    native!("last_vehicle", |state, _name, (): ()| state.last_vehicle);
     native!("camera", |state, _name, (): ()| {
         let Camera {
             position: [x, y, z],
@@ -577,11 +578,21 @@ mod tests {
     #[test]
     fn what_sare_lacks_is_said_once() {
         let mut host = Host::new();
+        frame(&mut host);
         let said = run(
             &mut host,
             "PlaySoundFrontend(-1, 'SELECT', 'SET', true) PlaySoundFrontend(-1, 'SELECT', 'SET', true)
              SetEntityAsMissionEntity(1, true, true)
-             print(CreateObject(1, 0.0, 0.0, 0.0, true, true, false))",
+             local box, me = CreateObject(5, 1.0, 2.0, 3.0, true, true, false), PlayerPedId()
+             print(DoesEntityExist(box), GetEntityModel(box), GetEntityType(box), GetEntityCoords(box))
+             AttachEntityToEntity(box, me, 0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, true)
+             print(IsEntityAttachedToEntity(box, me), (GetEntityCoords(box) - GetEntityCoords(me)).z)
+             DeleteObject(box)
+             print(DoesEntityExist(box), DoesEntityExist(me), GetEntityCoords(me).x)",
+        );
+        assert!(
+            said.contains("true\t5\t3\tvector3(1.0, 2.0, 3.0)\ntrue\t1.0\nfalse\ttrue\t2495.0"),
+            "{said}"
         );
         assert_eq!(said.matches("PlaySoundFrontend").count(), 1, "{said}");
         assert!(!said.contains("MissionEntity"), "{said}");
