@@ -352,6 +352,7 @@ pub struct Menu {
     pub clear_view: bool,
     /// Whether a script hides the HUD, and the minimap.
     pub script_hides: (bool, bool),
+    pub script_hides_speedometer: bool,
     pub player_name: String,
     pub host_address: String,
     pub join_address: String,
@@ -641,6 +642,7 @@ impl Menu {
             command: String::new(),
             clear_view: false,
             script_hides: (false, false),
+            script_hides_speedometer: false,
             player_name: "Player".into(),
             host_address: "0.0.0.0:7777".into(),
             join_address: "127.0.0.1:7777".into(),
@@ -940,6 +942,7 @@ impl Menu {
         if self.page.is_none() {
             let hud = self.settings.show_hud && !self.clear_view && !self.script_hides.0;
             let minimap = self.settings.show_minimap && !self.script_hides.1;
+            let speedometer = self.settings.show_speedometer && !self.script_hides_speedometer;
             if hud {
                 self.status_hud(ctx, scale, fps);
                 let map = if minimap {
@@ -1012,7 +1015,7 @@ impl Menu {
                 } else if let (Some(zone), true) = (&self.zone, age < 5.0) {
                     // Without the minimap a new area is announced, then fades.
                     let fade = ((5.0 - age) / 0.8).min(1.0) as f32;
-                    let driving = self.settings.show_speedometer && car_speed.is_some();
+                    let driving = speedometer && car_speed.is_some();
                     let up = if driving { 112.0 } else { 28.0 } * scale;
                     egui::Area::new("freeroam-zone".into())
                         .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-28.0, -up))
@@ -1051,7 +1054,7 @@ impl Menu {
                     }
                 }
             }
-            if hud && self.settings.show_speedometer {
+            if hud && speedometer {
                 if let Some(speed) = car_speed {
                     self.speedometer(ctx, scale, speed);
                 }

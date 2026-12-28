@@ -30,10 +30,10 @@ GetScreenAspectRatio = GetAspectRatio
 local function me(ped) return ped == PlayerPedId() or ped == -1 end
 function GetEntityHealth(entity)
   local health, most = native.life()
-  if me(entity) then return health end
-  return DoesEntityExist(entity) and most or 0
+  if me(entity) then return life_shown(health) end
+  return DoesEntityExist(entity) and life_shown(most) or 0
 end
-function GetEntityMaxHealth() return (select(2, native.life())) end
+function GetEntityMaxHealth() return life_shown((select(2, native.life()))) end
 function IsEntityDead(entity) return me(entity) and (select(3, native.life())) or false end
 IsPedDeadOrDying, IsPedFatallyInjured, IsPlayerDead = IsEntityDead, IsEntityDead, IsEntityDead
 
@@ -265,6 +265,8 @@ IsInputDisabled = IsUsingKeyboard
 -- The HUD and a black screen.
 function DisplayRadar(show) native.radar(on(show)) end
 function DisplayHud(show) native.hud(on(show)) end
+-- SARE's own, for a HUD script that has a speedometer.
+function DisplaySpeedometer(show) native.speedometer(on(show)) end
 function HideHudAndRadarThisFrame() native.hide_hud() end
 function DoScreenFadeOut(ms) native.fade(1.0, whole(ms)) end
 function DoScreenFadeIn(ms) native.fade(0.0, whole(ms)) end
@@ -502,7 +504,8 @@ for _, name in ipairs({
   'SetBlipDisplay', 'SetBlipScale', 'SetBlipCategory', 'DisablePlayerVehicleRewards', 'HudWeaponWheelIgnoreSelection',
   'SetWeaponsNoAutoreload', 'SetWeaponsNoAutoswap', 'SetPedUsingActionMode', 'SetPedPreloadPropData',
   'SetCinematicModeActive', 'SetPlayerMaxArmour', 'TriggerScreenblurFadeIn', 'TriggerScreenblurFadeOut',
-  'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
+  'SetBigmapActive', 'SetMinimapClipType', 'SetMinimapComponentPosition', 'AddReplaceTexture', 'RemoveReplaceTexture',
+  'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -552,7 +555,8 @@ for _, name in ipairs({
 }) do missing(name) end
 -- What the player's character never does here.
 for _, name in ipairs({
-  'DoesWeaponTakeWeaponComponent', 'HasPedGotWeaponComponent', 'IsCinematicCamRendering', 'IsEntityInWater',
+  'DoesWeaponTakeWeaponComponent', 'HasPedGotWeaponComponent', 'IsCinematicCamRendering', 'NetworkIsPlayerTalking',
+  'IsPedInAnyHeli', 'IsPedInAnyPlane', 'IsPedInAnyBoat', 'IsPedInAnyTrain', 'IsPedInFlyingVehicle', 'IsPedOnAnyBike',
   'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
   'IsPedRagdoll', 'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
   'IsScreenblurFadeRunning',
@@ -565,6 +569,54 @@ function NetworkGetPlayerIndexFromPed(ped)
     if GetPlayerPed(player) == ped then return player end
   end
   return -1
+end
+-- Water. Nobody runs out of breath or strength.
+function IsPedSwimming(ped) return me(ped) and native.swimming() end
+IsEntityInWater = IsPedSwimming
+function IsPedSwimmingUnderWater() return false end
+function GetPlayerUnderwaterTimeRemaining() return 10.0 end
+function GetPlayerSprintStaminaRemaining() return 0.0 end
+function GetPlayerStamina() return 100.0 end
+function RestorePlayerStamina() end
+
+-- Street names. A world has none of its own: a script gives them with SARE's
+-- SetStreetNames({ { 'Main Street', { x1, y1, x2, y2, ... } }, ... }), the middle of
+-- each street corner by corner.
+do
+  local names = {}
+  local function known(name)
+    if not name then return 0 end
+    local hash = GetHashKey(name)
+    names[hash] = name
+    return hash
+  end
+  function SetStreetNames(streets)
+    local called, corners = {}, {}
+    for i, street in ipairs(streets) do called[i], corners[i] = street[1], street[2] end
+    native.set_streets(called, corners)
+  end
+  function GetStreetNameAtCoord(...)
+    local x, y = xyz(...)
+    local street, crossing = native.streets_at(x, y)
+    return known(street), known(crossing)
+  end
+  function GetStreetNameFromHashKey(hash) return names[hash] or '' end
+end
+
+-- Small values that this resource keeps on the player's computer, for this server.
+do
+  local function real_or_error(value) return assert(tonumber(value), 'expected a number') + 0.0 end
+  function SetResourceKvp(key, value) native.kvp_set(key, tostring(value)) end
+  function SetResourceKvpInt(key, value) native.kvp_set(key, nil, real_or_error(whole(value))) end
+  function SetResourceKvpFloat(key, value) native.kvp_set(key, nil, real_or_error(value)) end
+  function GetResourceKvpString(key) return (native.kvp_get(key)) end
+  function GetResourceKvpInt(key) return whole((select(2, native.kvp_get(key)))) end
+  function GetResourceKvpFloat(key) return real((select(2, native.kvp_get(key)))) end
+  function DeleteResourceKvp(key) native.kvp_delete(key) end
+  SetResourceKvpNoSync, SetResourceKvpIntNoSync, SetResourceKvpFloatNoSync, DeleteResourceKvpNoSync =
+    SetResourceKvp, SetResourceKvpInt, SetResourceKvpFloat, DeleteResourceKvp
+  function FlushResourceKvp() end
+  StartFindKvp, FindKvp, EndFindKvp = native.kvp_start, native.kvp_find, native.kvp_end
 end
 -- As FiveM writes it: `t_E`.
 function GetControlInstructionalButton(_group, control) return 't_' .. (native.control_key(whole(control)) or '') end
@@ -583,6 +635,10 @@ local playing
 missing('TaskPlayAnim')
 local no_animation = TaskPlayAnim
 function RequestAnimDict() end
+function RequestStreamedTextureDict() end
+function GetNorthRadarBlip() return 0 end
+function HasStreamedTextureDictLoaded() return true end
+function SetStreamedTextureDictAsNoLongerNeeded() end
 function HasAnimDictLoaded() return true end
 function DoesAnimDictExist() return true end
 function GetAnimDuration() return 1.0 end

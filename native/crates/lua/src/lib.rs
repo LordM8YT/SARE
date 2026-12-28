@@ -9,6 +9,7 @@ mod controls;
 pub mod convars;
 pub mod js;
 pub mod json;
+pub mod kvp;
 pub mod msgpack;
 pub mod ui;
 pub mod vehicle;

@@ -11,7 +11,6 @@ mod console;
 mod db;
 mod entities;
 mod http;
-mod kvp;
 mod manifest;
 mod monitor;
 mod natives;
