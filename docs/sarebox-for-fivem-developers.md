@@ -143,7 +143,7 @@ in [framework compatibility](framework-compatibility.md).
 ## Scripts with their own UI
 
 Scripts that draw their own web page (`ui_page`, FiveM's NUI) work in SARE from
-version 0.69.0, without changes to the page:
+version 0.70.0, without changes to the page:
 
 - `SendNUIMessage`, `SetNuiFocus`, `SetNuiFocusKeepInput`, `IsNuiFocused`,
   `RegisterNUICallback` and `RegisterNuiCallbackType`.

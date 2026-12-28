@@ -1,6 +1,6 @@
 SARE free-roam test client, built and tested from the linked commit.
 
-Version 0.69.0 — Web screens from FiveM scripts:
+Version 0.70.0 — Web screens from FiveM scripts:
 - Servers can use scripts with their own web UI (`ui_page`, NUI), such as inventories, phones and HUDs made for FiveM. The first time you join such a server, SARE asks to download a small browser (Electron, about 120 MB, once). Say no and you still play, without those screens.
 - Your files stay yours: the pages run in a closed browser that reaches only the server's own scripts and a few sites for fonts and libraries. Hold Esc to leave any screen.
 - Script authors: `SendNUIMessage`, `SetNuiFocus`, `SetNuiFocusKeepInput`, `RegisterNUICallback` and `RegisterNuiCallbackType` work, and pages run unchanged. The rest of the script still needs functions that SARE has. `docs/sarebox-for-fivem-developers.md` lists what is different.
