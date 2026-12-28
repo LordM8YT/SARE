@@ -10,6 +10,7 @@
 //! - [`thumbnail`]: Asset Browser pictures, drawn on the CPU.
 //! - [`interior`]: interiors made in Blender, imported from their ZIP.
 //! - [`world_position`]: positions as server scripts write them.
+//! - [`team`]: Team Create, building one world together live.
 //!
 //! The runtime (`sa-runtime`, `build_mode` module) draws the editor with
 //! egui and the existing wgpu renderer. See docs/build-mode.md.
@@ -23,6 +24,7 @@ pub mod project;
 pub mod publish;
 pub mod recent;
 pub mod share;
+pub mod team;
 pub mod thumbnail;
 pub mod viewport;
 pub mod world_position;

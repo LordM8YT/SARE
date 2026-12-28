@@ -8,10 +8,11 @@
 //! before the drag, so a whole drag is one undo step.
 use anyhow::{bail, ensure, Context, Result};
 use sa_scene::world_layout::{Layout, Node, NodeId, WorldSettings};
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 /// World facts kept in `content.json`, edited like everything else.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldInfo {
     pub name: String,
     pub description: String,
@@ -49,7 +50,8 @@ pub struct Document {
     pub info: WorldInfo,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Commands are also what Team Create sends between editors.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
     /// Insert nodes; each index is the node's position after insertion.
     Insert(Vec<(usize, Node)>),
@@ -93,6 +95,33 @@ impl Command {
             Self::Modify { changes, .. } => changes.iter().map(|(b, _)| b.id).collect(),
             Self::Batch { commands, .. } => commands.iter().flat_map(Self::touched).collect(),
             Self::Info { .. } | Self::Settings { .. } => Vec::new(),
+        }
+    }
+    /// The command that takes this one back: what an undo does, as a
+    /// command of its own (Team Create sends undos like any other edit).
+    pub fn inverse(&self) -> Command {
+        match self {
+            Self::Insert(nodes) => Self::Remove(nodes.clone()),
+            Self::Remove(nodes) => Self::Insert(nodes.clone()),
+            Self::Modify { label, changes } => Self::Modify {
+                label: label.clone(),
+                changes: changes
+                    .iter()
+                    .map(|(b, a)| (a.clone(), b.clone()))
+                    .collect(),
+            },
+            Self::Info { before, after } => Self::Info {
+                before: after.clone(),
+                after: before.clone(),
+            },
+            Self::Settings { before, after } => Self::Settings {
+                before: after.clone(),
+                after: before.clone(),
+            },
+            Self::Batch { label, commands } => Self::Batch {
+                label: label.clone(),
+                commands: commands.iter().rev().map(Self::inverse).collect(),
+            },
         }
     }
     pub fn apply(&self, doc: &mut Document) -> Result<()> {
@@ -259,6 +288,23 @@ impl History {
         self.undo.push_back((serial, command));
         self.revision += 1;
         Ok(Some(label))
+    }
+    /// The command the last undo took back (Team Create sends its inverse).
+    pub fn last_undone(&self) -> Option<&Command> {
+        self.redo.last().map(|(_, c)| c)
+    }
+    /// The newest command in the document (after an edit or a redo).
+    pub fn last_done(&self) -> Option<&Command> {
+        self.undo.back().map(|(_, c)| c)
+    }
+    /// Forget the newest undo or redo step equal to `command`: Team Create
+    /// dropped it because someone else's edit came first.
+    pub fn forget(&mut self, command: &Command) {
+        if let Some(at) = self.undo.iter().rposition(|(_, c)| c == command) {
+            self.undo.remove(at);
+        } else if let Some(at) = self.redo.iter().rposition(|(_, c)| c == command) {
+            self.redo.remove(at);
+        }
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
