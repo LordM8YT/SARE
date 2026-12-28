@@ -64,6 +64,9 @@ function GetClosestVehicle(...)
   end
   return near
 end
+function IsAnyVehicleNearPoint(...) return GetClosestVehicle(...) ~= 0 end
+-- As the crow flies: SARE has no road network to measure.
+function CalculateTravelDistanceBetweenPoints(x1, y1, z1, x2, y2, z2) return #(vector3(x1, y1, z1) - vector3(x2, y2, z2)) end
 -- SARE has no classes or seats per model: a sedan with four seats.
 function GetVehicleClass() return 1 end
 GetVehicleClassFromName = GetVehicleClass
@@ -402,7 +405,7 @@ for _, name in ipairs({
   'SetTextFont', 'SetTextProportional', 'SetTextEdge', 'SetTextWrap', 'HideHudComponentThisFrame',
   'HideHelpTextThisFrame', 'SetFocusEntity', 'ClearFocus', 'SetFocusPosAndVel', 'ReleaseSoundId',
   'ReleaseNamedScriptAudioBank', 'SetEveryoneIgnorePlayer', 'SetCamUseShallowDofMode', 'SetCamNearDof',
-  'ResetPedLastVehicle', 'TaskVehicleTempAction', 'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
+  'ResetPedLastVehicle', 'SetBlipRouteColour', 'PlaceObjectOnGroundProperly', 'TaskVehicleTempAction', 'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -418,15 +421,18 @@ for _, name in ipairs({
   'ResetPedMovementClipset', 'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
   'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
+  'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
   'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
 }) do missing(name) end
 for _, name in ipairs({
   'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
+  'SetVehicleHandbrake', 'SetVehicleSteeringScale', 'WashDecalsFromVehicle',
   'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
 }) do missing(name) end
 missing('CreateVehicle', 0)
 missing('CreateObject', 0)
 missing('CreateObjectNoOffset', 0)
+missing('GetEntityAttachedTo', 0)
 DeleteObject = DeleteEntity
 missing('GetClosestObjectOfType', 0)
 function GetSoundId() return 0 end
