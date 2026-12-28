@@ -123,6 +123,11 @@ function world.weather() end
 function world.setWeather(name) end
 ---@return number
 function world.time() end
+---@overload fun(event: "join"|"quit", fn: fun(player: Player)): Connection
+---@overload fun(event: "enter"|"leave"|"use", fn: fun(player: Player, object: Object)): Connection
+---@overload fun(event: "checkpoint", fn: fun(player: Player, race: string, number: integer, total: integer)): Connection
+---@overload fun(event: "finish", fn: fun(player: Player, race: string, seconds: number)): Connection
+---@overload fun(event: "enter"|"leave"|"use", target: Object|string, fn: fun(player: Player, object: Object)): Connection
 ---@param event EventName
 ---@param target_or_fn Object|string|fun(...)
 ---@param fn? fun(...)

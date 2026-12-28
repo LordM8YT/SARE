@@ -67,6 +67,11 @@ declare const world: {
   weather(): "clear" | "cloudy" | "rain" | "fog";
   setWeather(name: "clear" | "cloudy" | "rain" | "fog"): void;
   time(): number;
+  on(event: "join" | "quit", fn: (player: Player) => void): Connection;
+  on(event: "enter" | "leave" | "use", fn: (player: Player, object: SareObject) => void): Connection;
+  on(event: "checkpoint", fn: (player: Player, race: string, number: number, total: number) => void): Connection;
+  on(event: "finish", fn: (player: Player, race: string, seconds: number) => void): Connection;
+  on(event: "enter" | "leave" | "use", target: SareObject | string, fn: (player: Player, object: SareObject) => void): Connection;
   on(event: EventName, fn: (...args: any[]) => void): Connection;
   on(event: EventName, target: SareObject | string, fn: (...args: any[]) => void): Connection;
   emit(name: string, ...values: any[]): void;

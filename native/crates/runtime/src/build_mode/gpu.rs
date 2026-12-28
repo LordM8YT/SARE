@@ -2,6 +2,7 @@
 //! model-space vertices); each placed object gets its own vertex buffers,
 //! rewritten in place when the object moves, the way cars and peds are
 //! posed. The renderer itself is unchanged: objects are ordinary batches.
+use super::memory::Cost;
 use crate::{GpuBatch, State};
 use glam::{Mat4, Vec3};
 use sa_scene::content_pack::AssetResolver;
@@ -19,6 +20,7 @@ pub struct AssetMesh {
     /// Model-space triangles of the drawn meshes, for picking.
     triangles: Arc<Vec<[Vec3; 3]>>,
     pub bounds: (Vec3, Vec3),
+    cost: Arc<Cost>,
     /// Shown instead of a model that is missing or failed to load.
     pub placeholder: bool,
 }
@@ -37,6 +39,8 @@ pub struct ObjectMesh {
     pub placeholder: bool,
     /// Colour multiplier a script set (white: as modelled).
     pub tint: [f32; 3],
+    /// What its model takes, shared by every copy of it.
+    pub cost: Arc<Cost>,
 }
 
 /// Uploaded pictures by texture key.
@@ -169,6 +173,7 @@ impl Gpu {
                             parts: Vec::new(),
                             triangles: Arc::new(Vec::new()),
                             bounds: (Vec3::ZERO, Vec3::ZERO),
+                            cost: Default::default(),
                             placeholder: true,
                         });
                 }
@@ -455,6 +460,7 @@ fn upload(
         parts,
         triangles: Arc::new(triangles),
         bounds,
+        cost: Arc::new(Cost::of(model)),
         placeholder,
     })
 }
@@ -515,6 +521,7 @@ fn instance(state: &State, mesh: &AssetMesh, asset: AssetRef, transform: Transfo
         matrix,
         placeholder: mesh.placeholder,
         tint: [1.0; 3],
+        cost: mesh.cost.clone(),
     };
     pick_data(mesh, &mut object);
     object
