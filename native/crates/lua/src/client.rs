@@ -2016,6 +2016,7 @@ mod tests {
                  print(#(LocalPlayer.state.spot - vec3(1, 2, 0)), LocalPlayer.state.here.at.w, 5 - vec2(1, 2))
                  LocalPlayer.state['sare:vehicle'] = 1
                  AddEventHandler('go', function(v) print(type(v), v.xy, v[3]) end)
+                 AddEventHandler('keys', function(t) print(t[70], t['70'], t.__sare_numbered) end) TriggerEvent('keys', { [70] = 'x' })
                  TriggerEvent('go', vec3(7, 8, 9))
                  print(json.encode(vec2(1, 2)))",
             )],
@@ -2041,8 +2042,9 @@ mod tests {
             "{lines:?}"
         );
         assert_eq!(lines[1], "3.0\t4.0\tvector2(4.0, 3.0)");
-        assert_eq!(lines[2], "table\tvector2(7.0, 8.0)\t9.0");
-        assert_eq!(lines[3], "{\"x\":1.0,\"y\":2.0}");
+        assert_eq!(lines[3], "table\tvector2(7.0, 8.0)\t9.0");
+        assert_eq!(lines[4], "{\"x\":1.0,\"y\":2.0}");
+        assert_eq!(lines[2], "x\tnil\tnil");
     }
     #[test]
     fn threads_have_numbers() {

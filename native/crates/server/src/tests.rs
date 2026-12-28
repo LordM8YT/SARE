@@ -152,7 +152,10 @@ fn default_resources_spawn_chat_commands_acl_and_exports() {
     }
     assert_eq!(shared.borrow().convar("gametype"), Some("Freeroam"));
     assert_eq!(shared.borrow().convar("mapname"), Some("sare-map-grove"));
-    assert_eq!(shared.borrow().convar("tester_vector"), Some("vector3 2 3 4 5.0"));
+    assert_eq!(
+        shared.borrow().convar("tester_vector"),
+        Some("vector3 2 3 4 5.0")
+    );
     assert_eq!(shared.borrow().convar("tester_json"), Some(r#"{"a":1}"#));
     assert_eq!(
         shared.borrow().convar("tester_bag"),

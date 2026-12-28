@@ -9,13 +9,16 @@ const MAX_DEPTH: usize = 64;
 /// Set on what a vector becomes in a message; common.lua's `decode` makes it
 /// a vector again.
 const VECTOR: &str = "__sare_vector";
+/// JSON only has text keys. Set on tables such as `{ [0] = 'a' }` that are not
+/// a list, so that `decode` gives the same numbers back and not '0'.
+const NUMBERED: &str = "__sare_numbered";
 
 pub fn to_json(value: &Value) -> mlua::Result<Json> {
     convert(value, 0, false).map(|v| v.unwrap_or(Json::Null))
 }
 
 /// For another script to read: event and export arguments and state bags,
-/// where vectors stay vectors as in FiveM.
+/// where vectors stay vectors and number keys numbers, as in FiveM.
 pub fn to_message(value: &Value) -> mlua::Result<Json> {
     convert(value, 0, true).map(|v| v.unwrap_or(Json::Null))
 }
@@ -55,11 +58,15 @@ fn table_to_json(table: &Table, depth: usize, message: bool) -> mlua::Result<Jso
         return Ok(Json::Array(list));
     }
     let mut object = Map::new();
+    let mut numbered = false;
     for pair in table.clone().pairs::<Value, Value>() {
         let (key, value) = pair?;
         let key = match key {
             Value::String(s) => s.to_string_lossy(),
-            Value::Integer(i) => i.to_string(),
+            Value::Integer(i) => {
+                numbered = true;
+                i.to_string()
+            }
             Value::Number(n) => n.to_string(),
             Value::Boolean(b) => b.to_string(),
             _ => continue,
@@ -67,6 +74,9 @@ fn table_to_json(table: &Table, depth: usize, message: bool) -> mlua::Result<Jso
         if let Some(value) = convert(&value, depth, message)? {
             object.insert(key, value);
         }
+    }
+    if message && numbered {
+        object.insert(NUMBERED.into(), true.into());
     }
     let vector = |meta: Table| meta.raw_get::<bool>("__vector").unwrap_or(false);
     if message && table.metatable().is_some_and(vector) {
