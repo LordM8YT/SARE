@@ -15,7 +15,16 @@
     <label>Password <input id="loginPassword" type="password" autocomplete="current-password" required></label>
     <p id="loginError" class="bad" role="alert"></p>
     <button class="main" type="submit">Sign in</button>
-    <p class="dim small">The first time, sign in with <code>adminpanel_password</code> from server.cfg.</p>
+    <p class="dim small">First time here? Open the link in the server window: it lets you make your account. If <code>adminpanel_password</code> is set in server.cfg, sign in with that and leave the name empty.</p>
+  </form>
+  <form id="setupForm" class="card" hidden>
+    <div class="brand"><span class="mark" aria-hidden="true"></span> SARE <span>Server Panel</span></div>
+    <p>Your server is running. Make your account, and you run it from here.</p>
+    <label>Name <input id="setupName" autocomplete="username" required minlength="2" maxlength="24" pattern="[A-Za-z0-9_.\-]+" title="a-z, 0-9, _ - and ."></label>
+    <label>Password, at least 10 characters <input id="setupPassword" type="password" autocomplete="new-password" required minlength="10"></label>
+    <label>Password again <input id="setupAgain" type="password" autocomplete="new-password" required></label>
+    <p id="setupError" class="bad" role="alert"></p>
+    <button class="main" type="submit">Make my account</button>
   </form>
 </div>
 <div id="app" hidden>

@@ -1,8 +1,9 @@
 //! The built-in web admin panel, part of `sa-server`.
 //!
-//! On when `adminpanel_password` is set (at least 8 characters) or an owner
-//! account exists. Listens on `adminpanel_endpoint`, 127.0.0.1:40120 by
-//! default. The panel is plain HTTP: open it to other machines only on a
+//! Listens on `adminpanel_endpoint`, 127.0.0.1:40120 by default; "off" turns
+//! it off. Until there is an owner account or `adminpanel_password` (at least
+//! 8 characters), a one-time link in the console makes the first owner, and
+//! only on this computer. The panel is plain HTTP: open it to other machines only on a
 //! trusted network, or put it behind an HTTPS reverse proxy or an SSH tunnel.
 //!
 //! The HTTP threads serve the page and look after who is signed in: accounts,
@@ -118,6 +119,8 @@ struct Session {
 struct Gate {
     /// SHA-256 of `adminpanel_password`, when it is set.
     password: Option<[u8; 32]>,
+    /// SHA-256 of the code in the link that makes the first owner.
+    setup: Option<[u8; 32]>,
     accounts: Accounts,
     sessions: HashMap<String, Session>,
     failures: HashMap<(IpAddr, String), (u32, Instant)>,
@@ -147,12 +150,10 @@ impl Panel {
                 root.join("panel"),
             )
         };
-        let accounts = Accounts::load(folder.join("accounts.json"));
-        if password.is_empty() && !accounts.as_ref().is_ok_and(Accounts::has_owner) {
-            // Not asked for; but say so when it only lacks its accounts.
-            return accounts.map(|_| None);
+        if endpoint.eq_ignore_ascii_case("off") {
+            return Ok(None);
         }
-        let accounts = accounts?;
+        let accounts = Accounts::load(folder.join("accounts.json"))?;
         if !password.is_empty() && password.chars().count() < 8 {
             return Err("adminpanel_password must be at least 8 characters.".into());
         }
@@ -164,11 +165,19 @@ impl Panel {
         let address: SocketAddr = endpoint
             .parse()
             .map_err(|_| format!("adminpanel_endpoint \"{endpoint}\" is not ip:port."))?;
+        let new = password.is_empty() && !accounts.has_owner();
+        if new && !address.ip().is_loopback() {
+            return Err(format!(
+                "set adminpanel_password before it opens to other machines on {address}."
+            ));
+        }
+        let setup = new.then(sa_net::identity::nonce);
         let server = tiny_http::Server::http(address)
             .map_err(|e| format!("cannot listen on {address}: {e}"))?;
         let address = server.server_addr().to_ip().unwrap_or(address);
         let gate = Arc::new(Mutex::new(Gate {
             password: (!password.is_empty()).then(|| hash(&password)),
+            setup: setup.as_deref().map(hash),
             accounts,
             sessions: HashMap::new(),
             failures: HashMap::new(),
@@ -188,7 +197,16 @@ impl Panel {
                 })
                 .map_err(|e| e.to_string())?;
         }
-        out(shared, format!("Admin panel on http://{address}/"));
+        if let Some(code) = &setup {
+            let link = format!("http://{address}/#setup={code}");
+            out(
+                shared,
+                format!("Admin panel: open {link} on this computer to make your account."),
+            );
+            open_browser(&link);
+        } else {
+            out(shared, format!("Admin panel on http://{address}/"));
+        }
         if !address.ip().is_loopback() {
             out(
                 shared,
@@ -223,6 +241,36 @@ impl Panel {
     pub fn stopping(&mut self, reason: &str) {
         self.history.event("stop", reason);
     }
+}
+
+/// Shows the page to somebody who started the server by double-clicking
+/// start-server; services and scripts have nobody to show it to.
+fn open_browser(link: &str) {
+    use std::{io::IsTerminal, process::Command};
+    let someone = std::env::var_os(crate::update::SUPERVISED).is_some()
+        && std::io::stdin().is_terminal()
+        && (cfg!(any(windows, target_os = "macos"))
+            || ["DISPLAY", "WAYLAND_DISPLAY"]
+                .iter()
+                .any(|v| std::env::var_os(v).is_some()));
+    if !someone {
+        return;
+    }
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else {
+        Command::new("xdg-open")
+    };
+    // The link is in the console too, so a failure needs no words.
+    let _ = command
+        .arg(link)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 fn hash(text: &str) -> [u8; 32] {
@@ -321,7 +369,7 @@ fn handle(mut request: tiny_http::Request, gate: &Mutex<Gate>, calls: &mpsc::Syn
             return respond(request, 200, &kind, body, None);
         }
     }
-    let known = path.starts_with("/api/") || ["/login", "/logout"].contains(&path);
+    let known = path.starts_with("/api/") || ["/login", "/logout", "/setup"].contains(&path);
     let mut extra = None;
     let (status, value) = if !known || !from_page {
         refuse(404, "Not found.")
@@ -344,6 +392,13 @@ fn handle(mut request: tiny_http::Request, gate: &Mutex<Gate>, calls: &mpsc::Syn
             let body = serde_json::from_str(&body).unwrap_or(Json::Null);
             match (method.as_str(), path, who) {
                 ("POST", "/login", _) => match login(gate, &visit, &body) {
+                    Ok(token) => {
+                        extra = Some(visit.cookie(&token, SESSION_LIFETIME.as_secs()));
+                        done()
+                    }
+                    Err(answer) => answer,
+                },
+                ("POST", "/setup", _) => match set_up(gate, &visit, &body) {
                     Ok(token) => {
                         extra = Some(visit.cookie(&token, SESSION_LIFETIME.as_secs()));
                         done()
@@ -438,6 +493,34 @@ fn signed_in(
 
 fn text<'a>(body: &'a Json, key: &str) -> &'a str {
     body[key].as_str().unwrap_or("")
+}
+
+/// Makes the first owner for whoever has the link from the console, and signs
+/// them in. The link works once.
+fn set_up(gate: &Mutex<Gate>, visit: &Visit, body: &Json) -> Result<String, Answer> {
+    let name = text(body, "name").trim().to_ascii_lowercase();
+    let password = text(body, "password");
+    {
+        let mut gate = lock(gate);
+        let code = hash(text(body, "code"));
+        if !gate.setup.is_some_and(|setup| same(&setup, &code)) {
+            return Err(refuse(
+                403,
+                "This link is used or old. Sign in, or restart the server for a new link.",
+            ));
+        }
+        gate.accounts
+            .create(&name, password, OWNER)
+            .map_err(|e| refuse(400, e))?;
+        // They chose it themselves, so there is nothing to change.
+        gate.accounts
+            .set_password(&name, password, false)
+            .map_err(|e| refuse(400, e))?;
+        gate.setup = None;
+        let from = visit.from.to_string();
+        gate.audit.add(&name, &from, "Made the first account", true);
+    }
+    login(gate, visit, body)
 }
 
 /// Checks a sign-in and gives the new session's token.

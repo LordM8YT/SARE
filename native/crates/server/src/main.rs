@@ -96,7 +96,7 @@ fn main() -> Result<()> {
     let mut rcon_failures: BTreeMap<std::net::IpAddr, Instant> = BTreeMap::new();
     // Relayed servers are reached through the relay, not their own port.
     if publication.is_none() {
-        announce::start(&shared, session.address.port());
+        announce::start(&shared, session.address);
     }
 
     let (lines, input) = mpsc::sync_channel::<String>(16);

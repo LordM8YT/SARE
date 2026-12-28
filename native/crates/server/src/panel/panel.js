@@ -187,6 +187,22 @@ function bars(rows) {
 const pages = {};
 let page = null;
 
+/** Where players find the server, with what to do when they cannot. */
+function invite({ home, internet, hidden, port }) {
+  const row = (who, address, help, kind) => el('.invite', {}, el('span', {}, who), address ? el('b.mono', {}, address) : tag('not yet', kind),
+    address && button('Copy', () => copy(address), 'small'), help && el('p.dim.small', {}, help));
+  const router = `Nobody gets in from the internet yet. Open port ${port}, both TCP and UDP, in your router and let it lead to this computer${home ? ` (${home.split(':')[0]})` : ''}. Rented server: open it in the firewall there. This is checked again every minute.`;
+  return el('.card', {}, title('Invite players'),
+    el('p.dim', {}, 'They open SARE Client, choose Servers, paste the address under Join a friend and press Join.'),
+    hidden ? row('Everywhere', null, 'The server is hidden, so SARE does not check its internet address. Give players the address of your router or rented server.', '')
+      : !internet ? row('Everywhere', null, 'Checking from the internet. This takes up to a minute.', '')
+        : internet.open ? row('Everywhere', internet.address) : row('Everywhere', null, router, 'warn'),
+    home && row('In your network', home));
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast(`Copy it by hand: ${text}`, true); }
+}
+
 let hours = 24;
 pages.dashboard = {
   name: 'Dashboard', group: 'Server',
@@ -195,12 +211,12 @@ pages.dashboard = {
     const drawRange = () => range.replaceChildren(...[[1, '1 hour'], [6, '6 hours'], [24, '24 hours'], [168, '7 days']].map(([n, text]) =>
       el('button', { type: 'button', 'aria-pressed': n === hours, onclick: () => { hours = n; drawRange(); this.history(); } }, text)));
     drawRange();
-    this.notes = el('div'); this.tiles = el('.tiles'); this.charts = el('.grid'); this.more = el('.grid');
+    this.notes = el('div'); this.invite = el('div'); this.tiles = el('.tiles'); this.charts = el('.grid'); this.more = el('.grid');
     view.append(el('.head', {}, el('h1', {}, 'Dashboard'),
       can('announce') && button('Announce', announce),
       can('power') && button('Restart', restart),
       can('power') && button('Stop', stop, 'danger')),
-    this.notes, this.tiles, el('.head', {}, el('h2', {}, 'History'), range), this.charts, this.more);
+    this.notes, this.invite, this.tiles, el('.head', {}, el('h2', {}, 'History'), range), this.charts, this.more);
     this.loaded = 0;
     this.live();
   },
@@ -213,6 +229,7 @@ pages.dashboard = {
     if (reports) notes.push(['warn', `${reports} open ${reports === 1 ? 'report' : 'reports'} from players.`, button('Look', () => go('reports'), 'small')]);
     if (me.server_password && !me.accounts) notes.push(['', 'You use the server password. Make an account for yourself and one for each helper: then you see who did what.', button('Accounts', () => go('accounts'), 'small')]);
     keep(this.notes, [notes.map((n) => [n[0], n[1], !!n[2]])], () => notes.map(([kind, text, more]) => el('div', { className: `note ${kind}` }, el('span', {}, text), more)));
+    keep(this.invite, s.invite, invite);
     const players = s.players.length;
     keep(this.tiles, [now, players, s.max_players, Math.floor(s.uptime / 60), s.resources], () => [
       ['Players', `${players} / ${s.max_players}`, players ? `${Math.round(now.ping)} ms ping on average` : 'Nobody is playing'],
@@ -692,6 +709,8 @@ function showLogin() {
   me = null; status = null; page = null; log.lines = []; log.next = 0; moderation = null;
   document.querySelectorAll('dialog').forEach((d) => d.close());
   $('app').hidden = true; $('login').hidden = false;
+  const code = /^#setup=(\w+)$/.exec(location.hash)?.[1];
+  $('setupForm').hidden = !code; $('loginForm').hidden = !!code;
 }
 $('loginForm').onsubmit = async (event) => {
   event.preventDefault();
@@ -701,6 +720,17 @@ $('loginForm').onsubmit = async (event) => {
     $('loginPassword').value = '';
     await begin();
   } catch (error) { $('loginError').textContent = error.message; }
+};
+$('setupForm').onsubmit = async (event) => {
+  event.preventDefault();
+  const password = $('setupPassword').value;
+  if (password !== $('setupAgain').value) { $('setupError').textContent = 'The passwords are not the same.'; return; }
+  try {
+    await call('/setup', { code: location.hash.slice('#setup='.length), name: $('setupName').value, password });
+    $('setupPassword').value = $('setupAgain').value = '';
+    history.replaceState(null, '', '/');
+    await begin();
+  } catch (error) { $('setupError').textContent = error.message; }
 };
 function newPassword(first) {
   ask('Change password', first ? 'Somebody else chose your password. Choose your own before you go on.' : 'You are signed out everywhere else.', [

@@ -298,6 +298,13 @@ impl Api<'_> {
             "hostname": state.convar("sv_hostname").unwrap_or("SARE server"),
             "version": env!("CARGO_PKG_VERSION"),
             "address": session.map(|s| s.address.to_string()),
+            "invite": {
+                "home": state.reach.home,
+                "hidden": state.reach.hidden,
+                "port": state.reach.port,
+                "internet": state.reach.internet.lock().unwrap().as_ref()
+                    .map(|(address, open)| json!({ "address": address, "open": open })),
+            },
             "udp": session.is_some_and(|s| s.has_udp()),
             "max_players": session.map_or(0, |s| s.max_clients()),
             "uptime": state.started.elapsed().as_secs(),

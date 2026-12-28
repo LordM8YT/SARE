@@ -49,6 +49,8 @@ pub struct State {
     pub pending: Vec<(u32, String)>,
     pub cancelled: bool,
     pub started: Instant,
+    /// Where players find this server.
+    pub reach: crate::announce::Reach,
     /// Captures console output for an rcon reply.
     pub capture: Option<String>,
     pub invoking: Vec<String>,
@@ -154,6 +156,7 @@ impl State {
             whitelist,
             console_log: VecDeque::new(),
             console_seq: 0,
+            reach: Default::default(),
             start_errors: BTreeMap::new(),
             joined: BTreeMap::new(),
             leaving: BTreeMap::new(),

@@ -62,7 +62,7 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `endpoint_add_tcp "0.0.0.0:7777"` | Game endpoint, TCP and UDP. UDP carries movement; without it the game uses TCP for everything. rcon answers over UDP on the same port. |
 | `sv_hostname "Name"` | Server name (1–24 characters) in the browser. |
 | `sv_maxclients 20` | Player slots, 1–128 (default 20; games older than 0.62 do not list servers above 64). Can be changed live. Relayed games stay at 20. |
-| `set sv_movementChecks warn` | Catch speed and teleport hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 speed strikes in 2 minutes, `enforce` puts the player back where the movement was last possible, `off`. Server `SetEntityCoords` teleports are allowed. |
+| `set sv_movementChecks warn` | Catch speed and teleport hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 speed strikes in 2 minutes, `enforce` puts the player back where the movement was last possible, `off`. Server `SetEntityCoords` teleports and doors in the world are allowed, also when a slow computer needs up to 3 minutes to load the place. |
 | `set sv_reconnectGrace 30` | Seconds a player whose connection broke keeps their ID, place and missed events, 0–300 (default 30, 0 = dropped at once). |
 | `sets sv_projectDesc "..."`, `sets tags "rp, english"`, `sets locale en`, `set sv_rules "No RDM\|Be nice"`, `set sv_discord https://discord.gg/...` | The server's card in the server list: description (200 characters), up to 8 tags, language, up to 10 rules split by `\|`, and a Discord invite (only discord.gg/discord.com invites are shown). Players can search by tag. |
 | `set sv_respawnTime 5` | Seconds a dead player waits before the server revives them at their spawn (default 5). `0`: scripts decide with `RespawnPlayer(src)` (hospitals, last stand). |
@@ -417,9 +417,10 @@ has no Lua and relays plain chat itself.
 
 ## Verification
 
-**Can players reach my server?** In SARE Client, open **Servers → Direct
-connect → IP address**, type the server's public address and press **Test
-connection**. It checks the TCP port, the server's answer, an encrypted join
+**Can players reach my server?** The server says so itself, in its
+window and under **Invite players** in the [admin panel](#admin-panel). For
+more detail, open **Servers → Join a friend → More options** in SARE Client,
+type the server's public address and press **Test connection**. It checks the TCP port, the server's answer, an encrypted join
 (with a throwaway identity, never your own license) and the ping, and says
 what to fix (port forwarding, firewall, versions). Run it from another
 network (a friend's PC, or a phone hotspot) to see what players see.
@@ -454,20 +455,27 @@ PC or phone.
 
 ### Turn it on
 
-1. Set a first password in server.cfg and start the server:
+1. Start the server with `start-server.cmd` or `start-server.sh`. The first
+   time, your browser opens a page where you make your account. If it does not,
+   open the link in the server window (`http://127.0.0.1:40120/#setup=...`) on
+   the server PC. The link works once, and only until there is an owner.
+2. After that the panel is at `http://127.0.0.1:40120/`.
+3. Make an account for each helper under **Accounts**. They choose their own
+   password the first time.
 
-   ```
-   set adminpanel_password "choose-a-long-password"
-   set adminpanel_endpoint "127.0.0.1:40120"
-   ```
+**Invite players** on the dashboard shows the address to share, and says so
+when nobody gets in from the internet yet. The SARE directory checks it from
+outside once a minute; hidden servers (`sv_master1 ""`) are not checked.
 
-2. Open `http://127.0.0.1:40120/` on the server PC and sign in with an empty
-   name and that password.
-3. Make an account for yourself under **Accounts** with the role *owner*, and
-   one for each helper. A helper chooses their own password the first time.
-4. Remove `adminpanel_password` from server.cfg. The panel stays on as long as
-   there is an owner account, and every action now has a name behind it. Lost
-   the password? Put the line back and restart.
+Lost the password, or no browser on the server? Set a password, restart, and
+sign in with an empty name and that password. Remove the line again when you
+have an account:
+
+```
+set adminpanel_password "choose-a-long-password"
+```
+
+`set adminpanel_endpoint "off"` turns the panel off.
 
 ### Pages
 

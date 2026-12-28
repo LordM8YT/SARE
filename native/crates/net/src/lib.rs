@@ -56,6 +56,8 @@ pub const DEFAULT_PORT: u16 = 7777;
 pub const VERSION: u32 = 9;
 /// How long after a server teleport a player's jump is allowed.
 const TELEPORT_GRACE: Duration = Duration::from_secs(10);
+/// When the server moved a player, and where to if it is known.
+type Approved = (Instant, Option<[f32; 3]>);
 /// How long a slow computer may load before the player turns up where the
 /// server sent them.
 const ARRIVAL_GRACE: Duration = Duration::from_secs(180);
@@ -916,7 +918,7 @@ struct Mailbox {
     discarded: Mutex<HashMap<u32, (u32, String)>>,
     /// Hosts: players the server just moved, when and where to if it is
     /// known (allowed jumps).
-    teleports: Mutex<HashMap<u32, (Instant, Option<[f32; 3]>)>>,
+    teleports: Mutex<HashMap<u32, Approved>>,
     /// Hosts: clients may not share their ambient traffic (`sv_entityLockdown`).
     lockdown: AtomicBool,
     /// Hosts: the server list card.

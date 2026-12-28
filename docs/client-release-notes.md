@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.68.0 — Easier to run a server:
+- Server owners: the server tells you which address players use, and checks from the internet whether they get in. If not, it says which port to open. See it in the server window, or under Invite players in the admin panel, with a Copy button.
+- Server owners: the admin panel is ready from the first start. Your browser opens a page where you make your account, so there is no password to put in server.cfg first. It still answers only on the server's own computer. `set adminpanel_endpoint "off"` turns it off.
+- Fixed: honest players were reported for cheating when they had just joined, went through a door to a place far away, or had a computer that loaded slowly after a teleport. On servers with `sv_movementChecks enforce` a door could send them back.
+
 Version 0.67.0 — Easier for everyone:
 - Joining a friend is one box and one button. Open Servers, paste the address or join code, press Join. No port, no world to choose and no San Andreas folder: SARE asks the server which world it plays in and gets it for you.
 - Players without San Andreas can join every server that has its own SARE world. The Connect button stayed grey for them before.

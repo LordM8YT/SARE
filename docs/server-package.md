@@ -27,9 +27,11 @@ start-relay.*      optional relay for a server browser and join codes
    Without a console (hosting panels, systemd) pass
    `+set sv_template sare-rp`, `sare-rp-fjordvik`, `sare-rp-meridian`, `sarebox` or `freeroam`; with none of them,
    Freeroam is created.
-3. Edit `server-data/server.cfg` (name, slots, rcon password, admins) and
+3. Your browser opens the [admin panel](server-hosting.md#admin-panel). Make
+   your account there; the dashboard shows the address players use.
+4. Edit `server-data/server.cfg` (name, slots, rcon password, admins) and
    restart. To pick another template later, rename `server.cfg` and start again.
-4. For internet hosting, allow TCP and UDP 7777 in the firewall/router,
+5. For internet hosting, allow TCP and UDP 7777 in the firewall/router,
    or publish through a relay with `set sv_relay "ip:port"`.
 
 The first start also creates `server-data/server.key`, the key players' licenses

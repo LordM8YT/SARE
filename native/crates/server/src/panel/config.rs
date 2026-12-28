@@ -540,8 +540,11 @@ impl Config {
                 if let Err(error) = setting.check(value) {
                     say(true, error);
                 }
-            } else if name == "adminpanel_endpoint" && value.parse::<SocketAddr>().is_err() {
-                say(true, "adminpanel_endpoint is ip:port.".into());
+            } else if name == "adminpanel_endpoint"
+                && !value.eq_ignore_ascii_case("off")
+                && value.parse::<SocketAddr>().is_err()
+            {
+                say(true, "adminpanel_endpoint is ip:port, or off.".into());
             } else if name == "adminpanel_password"
                 && !value.is_empty()
                 && value.chars().count() < 8

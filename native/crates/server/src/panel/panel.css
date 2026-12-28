@@ -107,3 +107,4 @@ dialog .log { max-height: 260px; }
   main { padding: 14px 12px 40px; } .filter { width: 100%; } .optional { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) { button, #side a { transition: background .12s, border-color .12s, color .12s; } }
+.invite { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--line); } .invite > span:first-child { min-width: 130px; } .invite > p { flex-basis: 100%; margin: 0; }
