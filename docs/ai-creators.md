@@ -73,6 +73,13 @@ Restart Claude Desktop. "sare" shows up under the tools button in a new chat.
 claude mcp add sare -- /path/to/sa-mcp --content-dir /path/to/SARE/content --resources-dir /path/to/server-data/resources
 ```
 
+### Aura
+
+Aura supports custom MCP servers. Follow the [Aura + SARE setup guide](aura-integration.md)
+to register `sa-mcp`, install the reusable SARE World Builder skill and run a safe
+first-connection test. Aura's native Unreal/Unity editor tools do not automatically
+become SARE tools; the integration uses SARE's own MCP operations.
+
 ### Other apps
 
 Any app that supports MCP servers over stdio works the same way: the command
