@@ -55,7 +55,7 @@ pub struct UiState {
     /// Docks closed with their close button (the View tab opens them again).
     hide_toolbox: bool,
     hide_explorer: bool,
-    hide_properties: bool,
+    pub hide_properties: bool,
     /// The Explorer's Workspace row is folded.
     workspace_collapsed: bool,
     /// Objects copied or cut, as they were then (see [`ops::copy`]).
@@ -1878,6 +1878,8 @@ fn status_bar(build: &mut BuildMode, ui: &mut Ui) {
             .filter(|n| !n.is_group())
             .count();
         ui.label(format!("{objects} objects"));
+        ui.separator();
+        super::memory::status(build, ui);
         ui.separator();
         ui.label(format!("{} selected", build.selection.len()));
         if let Some(node) = build
@@ -3859,6 +3861,7 @@ fn world_settings(build: &mut BuildMode, ui: &mut Ui) {
             after,
         });
     }
+    super::memory::workspace_section(build, ui);
     sharing(build, ui, &info);
     vehicles_section(build, ui, &build.doc.info.clone());
     ui.label(
@@ -4731,8 +4734,8 @@ fn unsaved_dialog(ctx: &egui::Context, title: &str, [save, leave]: [&str; 2]) ->
     }
 }
 
-/// `--smoke-build`: show New world (1), Open world (2), the controls (3) or
-/// no dialog (0).
+/// `--smoke-build`: show New world (1), Open world (2), the controls (3),
+/// Publish to Discover (4) or no dialog (0).
 pub(super) fn smoke_dialog(build: &mut BuildMode, which: usize) {
     build.ui.new_world = (which == 1).then(|| "Harbour Town".to_owned());
     build.ui.open_world = None;
@@ -4740,6 +4743,11 @@ pub(super) fn smoke_dialog(build: &mut BuildMode, which: usize) {
         open_world_dialog(build);
     }
     build.ui.show_help = which == 3;
+    if which == 4 {
+        build.open_discover();
+    } else {
+        build.close_discover();
+    }
 }
 
 fn dialogs(build: &mut BuildMode, root: &mut Ui) {
