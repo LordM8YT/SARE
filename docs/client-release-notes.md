@@ -4,6 +4,8 @@ Version 0.73.0 — Passengers, and Qbox's first jobs:
 - Script authors: people made by a client script (`CreatePed`) now stand in the world. They walk where you send them, get into a car and out again, and wear ordinary clothes when SARE lacks their model.
 - Script authors: Qbox's taxi, bus, garbage and trucker jobs (`qbx_taxijob`, `qbx_busjob`, `qbx_garbagejob`, `qbx_truckerjob`) and `qbx_radialmenu` run without changes to their code; only the places in their config are new.
 - Script authors: `DeleteVehicle` and `DeleteEntity` work in client scripts for the vehicle a player drives or drove last. `GetVehiclePedIsIn(ped, true)`, `IsAnyVehicleNearPoint` and `CalculateTravelDistanceBetweenPoints` are new. Props are not drawn yet.
+- Tow trucks can carry a car: `AttachEntityToEntity` and `DetachEntity` hang one vehicle on another for everyone on the server, from the server's scripts or from the game of whoever drives the truck. Nobody can drive a car away while it is being towed. Qbox's `qbx_towjob` uses this and runs without changes to its code.
+- Script authors: rays (`StartShapeTestRay`, `StartShapeTestCapsule`, `CastRayPointToPoint`, `GetShapeTestResult`) find vehicles and people. They pass through the world for now.
 
 Version 0.72.0 — Qbox's vehicle scripts work:
 - Script authors: Qbox's own `qbx_vehicleshop`, `qbx_garages`, `qbx_vehiclekeys`, `qbx_vehicles` and `qbx_management` run on SARE without changes to their code; only the places in their config are new. Buy, test drive or finance a car, lock it, park it, and get it back from the impound lot.

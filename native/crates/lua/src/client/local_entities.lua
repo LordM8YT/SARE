@@ -66,6 +66,27 @@ do
   extend('PlaceObjectOnGroundProperly', function(entity) native.local_ground(entity) end)
 
   -- Hanging on something, and sitting in a car.
+  -- The server's own hang for everyone, if this player drives one of them.
+  local cannot_attach, cannot_detach = AttachEntityToEntity, DetachEntity
+  local function shared(entity)
+    entity = tonumber(entity) or 0
+    return entity > 0 and not IsPedAPlayer(entity) and DoesEntityExist(entity)
+  end
+  function AttachEntityToEntity(entity, to, bone, ...)
+    if shared(entity) and shared(to) then
+      local x, y, z, _, _, turn = xyz(...)
+      return native.attach_entity(entity, to, { x, y, z }, real(turn))
+    end
+    return cannot_attach(entity, to, bone, ...)
+  end
+  function DetachEntity(entity)
+    if shared(entity) then return native.attach_entity(entity) end
+    return cannot_detach(entity)
+  end
+  function GetEntityAttachedTo(entity)
+    local hangs = shared(entity) and Entity(entity).state['sare:attached']
+    return hangs and hangs.to or 0
+  end
   extend('AttachEntityToEntity', function(entity, _, to, _bone, ...)
     native.local_hang(entity, to, point(...))
   end)

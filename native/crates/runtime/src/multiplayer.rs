@@ -547,6 +547,35 @@ impl State {
         self.server_entities.peers = peers;
         self.server_entities.peers_revision = Some(self.server_entities.revision);
     }
+    /// Where the entities that hang on others are, right on what carries them
+    /// instead of where the server last said.
+    fn carried(&self) -> Vec<(u32, VehiclePose)> {
+        let pose_of = |handle: u32| {
+            if self.driving && self.pack.server_vehicle == Some(handle) {
+                return self.local_pose().vehicle;
+            }
+            let actor = |id: u32| self.remote_actors.iter().find(|a| a.id == id);
+            let driver = self.scripts.driver_of(handle).and_then(actor);
+            let carrier = driver.or_else(|| actor(handle))?;
+            carrier.current.vehicle
+        };
+        let all = self.scripts.attached().into_iter();
+        all.filter_map(|(child, to, [right, ahead, up], turn)| {
+            let by = pose_of(to)?;
+            let rotation = sa_scene::vehicle::model_rotation(by.yaw, by.pitch, by.roll);
+            // Models look along -Z, with their right along +X.
+            let at = Vec3::from_array(by.position) + rotation * Vec3::new(right, up, -ahead);
+            let position = at.to_array();
+            let yaw = by.yaw + turn.to_radians();
+            let pose = VehiclePose {
+                position,
+                yaw,
+                ..by
+            };
+            Some((child, pose))
+        })
+        .collect()
+    }
     /// Remote-actor poses of the peds client scripts made. A model this game
     /// lacks (FiveM scripts name GTA V's) becomes one it has, always the same.
     fn local_peers(&self) -> Vec<Peer> {
@@ -856,6 +885,7 @@ impl State {
                 }
             }
         }
+        let carried = self.carried();
         let mut visibility_changed = false;
         for actor in &mut self.remote_actors {
             match actor.track.at(&self.network_clock, now) {
@@ -870,6 +900,12 @@ impl State {
                 (actor.current.position, actor.current.yaw) = (position, yaw);
                 if let Some(car) = &mut actor.current.vehicle {
                     (car.position, car.yaw) = (position, yaw);
+                }
+            }
+            if let Some((_, pose)) = carried.iter().find(|(id, _)| *id == actor.id) {
+                (actor.current.position, actor.current.yaw) = (pose.position, pose.yaw);
+                if let Some(car) = &mut actor.current.vehicle {
+                    *car = *pose;
                 }
             }
             let previous_visibility = (actor.ped_visible, actor.car_visible);

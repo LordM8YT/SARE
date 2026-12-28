@@ -184,8 +184,8 @@ engine, fuel and damage that all scripts see, on the server and in the game:
 - In the game also `GetVehiclePedIsIn`, `GetClosestVehicle`, `SetVehicleFixed`,
   `TaskLeaveVehicle` and `TaskWarpPedIntoVehicle`.
 
-What the game sets counts for everyone when the player drives that vehicle, and
-only on their own machine otherwise. The server alone sets plates. Nobody gets
+What the game sets counts for everyone when the player drives that vehicle, or
+drove it last and nobody drives it now, and only on their own machine otherwise. The server alone sets plates. Nobody gets
 into a vehicle with a lock status of 2 or more, unless a server script puts them
 there. The engine starts when a driver gets in and stops when they leave; a car
 with its engine off only rolls. Fuel is a number for scripts: driving does not
@@ -206,6 +206,14 @@ Good to know:
   exist for the script but are not drawn yet. All go when the resource stops.
 - `DeleteVehicle` in a client script asks the server, which deletes the vehicle
   if this player drives it, drove it last or controls it.
+- `AttachEntityToEntity(car, truck, bone, x, y, z, rx, ry, rz)` hangs one server
+  vehicle on another for everyone, at most 20 m away, when this player drives or
+  drove last the one that carries. The bone and the first two rotations are not
+  used. A hanging vehicle follows, and nobody gets into it until `DetachEntity`.
+  Server scripts have both functions too, for any two entities.
+- Rays (`StartShapeTestRay`, `StartShapeTestCapsule`, `CastRayPointToPoint`,
+  then `GetShapeTestResult`) meet vehicles (flag 2) and people (4, 8), and pass
+  through the world. The answer is ready at once.
 - Sounds, animations, particles, vehicles made by the client, opening doors,
   tuning, invincibility and screen effects are not there yet. Calling them does
   no harm: the F8 console says once which one does nothing.

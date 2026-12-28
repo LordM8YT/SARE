@@ -714,6 +714,60 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
         None
     );
 
+    // The one who drove it last may hang another car on it: that one then goes
+    // along, and nobody drives it off before it is let go.
+    let wreck = server
+        .shared
+        .borrow_mut()
+        .entities
+        .create(
+            "",
+            EntityKind::Vehicle,
+            sa_net::entities::ModelRef::Name("sedan".into()),
+            [parked[0] + 6.0, parked[1], 0.2],
+            0.0,
+        )
+        .unwrap();
+    let hang = |player: &mut Player, args: Json| {
+        let name = "__sare:attachEntity";
+        let sent = player.client.trigger(None, name, &args.to_string());
+        sent.unwrap();
+    };
+    let at = |server: &Sarebox| {
+        let shared = server.shared.borrow();
+        shared.entities.get(wreck).unwrap().state.position
+    };
+    let on_top = json!([wreck, car, 0.0, 0.0, 1.0, 0.0]);
+    hang(&mut bob, on_top.clone());
+    server.settle(&mut bob);
+    assert!(server.shared.borrow().attached.is_empty());
+    hang(&mut anna, on_top);
+    server.until(
+        &mut [&mut anna, &mut bob],
+        "the wreck on the car",
+        |s, _| (at(s)[0] - parked[0]).abs() < 0.1 && at(s)[2] > 1.0,
+    );
+    go(&mut server, &mut bob, [parked[0] + 1.0, parked[1], 0.2]);
+    enter(&mut bob, wreck);
+    server.until(&mut [&mut anna, &mut bob], "bob refused", |_, p| {
+        refused(p[1], wreck, "being towed")
+    });
+    server
+        .shared
+        .borrow_mut()
+        .entities
+        .set_position(car, [parked[0] + 3.0, parked[1], 0.2]);
+    server.until(&mut [&mut anna, &mut bob], "the wreck to follow", |s, _| {
+        (at(s)[0] - parked[0] - 3.0).abs() < 0.1
+    });
+    hang(&mut bob, json!([wreck]));
+    server.settle(&mut bob);
+    assert_eq!(server.shared.borrow().attached.len(), 1);
+    hang(&mut anna, json!([wreck]));
+    server.until(&mut [&mut anna, &mut bob], "the wreck let go", |s, _| {
+        s.shared.borrow().attached.is_empty() && at(s)[2] < 0.5
+    });
+
     // Scripts in a game may delete what its player drove last, nothing else.
     delete(&mut bob, car);
     server.settle(&mut bob);

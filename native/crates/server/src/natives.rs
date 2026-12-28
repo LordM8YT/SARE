@@ -1420,6 +1420,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         Ok(peer(&shared, &entity).map_or(0.0, |p| p.pose.speed))
     });
     crate::networking::natives(&lua, shared)?;
+    crate::attach::natives(&lua, shared)?;
     func!(g, "IsPedInAnyVehicle", shared, name, |_lua,
                                                  (ped, _last): (
         Value,

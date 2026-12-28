@@ -218,6 +218,17 @@ impl Registry {
                 Self::overrule(e);
             })
     }
+    /// Move an entity along with what it hangs on.
+    pub fn carry(&mut self, handle: u32, position: [f32; 3], heading: f32) {
+        let heading = heading.rem_euclid(360.0);
+        let there = |e: &&Entity| e.state.position != position || e.state.heading != heading;
+        if self.entities.get(&handle).filter(there).is_some() {
+            self.change(handle, |e| {
+                (e.state.position, e.state.heading) = (position, heading);
+                e.velocity = [0.0; 3];
+            });
+        }
+    }
     /// False for an entity that is gone or a speed over `MAX_ENTITY_SPEED`.
     pub fn set_velocity(&mut self, handle: u32, velocity: [f32; 3]) -> bool {
         velocity

@@ -3,14 +3,20 @@
 //! does not send as entities because they are their driver's own car.
 //!
 //! A script's change shows here at once. The server takes it only from the
-//! driver, and passes it on; anyone else's stays on their own machine.
+//! driver, or from who drove it last while it stands empty, and passes it on;
+//! anyone else's stays on their own machine.
 use super::{push, EntityView, Host, Output, Shared, SharedRef};
 use crate::vehicle::{change, locked, Side, CHANGE, KEY};
 use mlua::{Lua, LuaSerdeExt, Table, Value};
 use serde_json::{json, Map, Value as Json};
+use std::collections::BTreeMap;
 
 /// Shortest time between two messages about the car, milliseconds.
 const TELL_EVERY_MS: i64 = 500;
+/// Ask the server to hang an entity on another, or let go of it.
+const ATTACH: &str = "__sare:attachEntity";
+/// State bag key of what hangs on what.
+const ATTACHED: &str = "sare:attached";
 /// Ask the server to delete an entity this player drives or controls.
 const DELETE: &str = "__sare:deleteEntity";
 /// Damage smaller than this is not worth a message.
@@ -57,7 +63,7 @@ impl Shared {
         let driven: Vec<EntityView> = driven.filter(|e| !known(e)).collect();
         self.view.entities.extend(driven);
 
-        let own = self.view.game.vehicle;
+        let own = self.own_vehicle();
         if self.vehicles.about != own {
             self.vehicles = Vehicles {
                 about: own,
@@ -66,7 +72,7 @@ impl Shared {
         }
         let health = self.view.game.vehicle_health;
         let before = self
-            .vehicle(own)
+            .vehicle(self.view.game.vehicle)
             .map(|state| state["engineHealth"].as_f64());
         if let Some(before) = before {
             if (before.unwrap_or(0.0) as f32 - health).abs() >= DAMAGE_STEP {
@@ -82,6 +88,13 @@ impl Shared {
             });
         }
     }
+    /// The vehicle this player drives, or drove last.
+    fn own_vehicle(&self) -> u32 {
+        match self.view.game.vehicle {
+            0 => self.last_vehicle,
+            driven => driven,
+        }
+    }
     fn set_vehicle(&mut self, handle: u32, field: &str, value: &Json) {
         let state = self.bags.get_mut(&bag(handle));
         let Some(state) = state.and_then(|bag| bag.get_mut(KEY)) else {
@@ -93,7 +106,7 @@ impl Shared {
             return;
         }
         let value = state[field].clone();
-        if handle == self.view.game.vehicle && !matches!(field, "plate" | "driver") {
+        if handle == self.own_vehicle() && !matches!(field, "plate" | "driver") {
             self.vehicles.untold.insert(field.into(), value);
         }
     }
@@ -103,6 +116,26 @@ impl Host {
     /// knows; the server has the last word.
     pub fn vehicle_locked(&self, handle: u32) -> bool {
         self.shared.borrow().vehicle(handle).is_some_and(locked)
+    }
+    /// Entities that hang on others: which, on what, where seen from there
+    /// (right, ahead, up) and how many degrees turned.
+    pub fn attached(&self) -> Vec<(u32, u32, [f32; 3], f32)> {
+        let state = self.shared.borrow();
+        let read = |(name, bag): (&String, &BTreeMap<String, Json>)| {
+            let value = bag.get(ATTACHED)?;
+            let number = |key: &str| Some(value[key].as_f64()? as f32);
+            let handle = name.strip_prefix("entity:")?.parse().ok()?;
+            let to = u32::try_from(value["to"].as_u64()?).ok()?;
+            let at = [number("x")?, number("y")?, number("z")?];
+            Some((handle, to, at, number("turn")?))
+        };
+        state.bags.iter().filter_map(read).collect()
+    }
+    /// The player who drives a server vehicle.
+    pub fn driver_of(&self, handle: u32) -> Option<u32> {
+        let state = self.shared.borrow();
+        let driver = state.vehicle(handle)?["driver"].as_u64()?;
+        u32::try_from(driver).ok().filter(|id| *id != 0)
     }
     /// Whether its engine runs. One without a state (an older server) does.
     pub fn vehicle_runs(&self, handle: u32) -> bool {
@@ -167,6 +200,22 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
     native!("delete_entity", |_lua, shared, handle: u32| {
         let name = DELETE.into();
         let payload = json!([handle]).to_string();
+        push(&shared, Output::ServerEvent { name, payload });
+        Ok(())
+    });
+    native!("attach_entity", |_lua,
+                              shared,
+                              (handle, to, at, turn): (
+        u32,
+        Option<u32>,
+        Option<[f32; 3]>,
+        Option<f32>
+    )| {
+        let payload = match (to, at) {
+            (Some(to), Some([x, y, z])) => json!([handle, to, x, y, z, turn.unwrap_or(0.0)]),
+            _ => json!([handle]),
+        };
+        let (name, payload) = (ATTACH.into(), payload.to_string());
         push(&shared, Output::ServerEvent { name, payload });
         Ok(())
     });
@@ -252,5 +301,50 @@ mod tests {
         assert_eq!(told[0][1], json!({ "fuel": 42.0, "engineHealth": 700.0 }));
         frame(&mut host, false, 0.0);
         assert!(news(&mut host).is_empty());
+    }
+
+    #[test]
+    fn a_ray_finds_the_car_to_tow_and_the_server_is_asked() {
+        let mut host = Host::new();
+        let hung = json!({ "to": 70, "x": 0.0, "y": -2.0, "z": 1.0, "turn": 0.0 });
+        let bags = json!([
+            ["entity:70", KEY, state(3)],
+            ["entity:71", KEY, state(9)],
+            ["entity:72", ATTACHED, hung]
+        ]);
+        host.handle_event("__sare:bags", &bags.to_string());
+        assert_eq!(host.attached(), [(72, 70, [0.0, -2.0, 1.0], 0.0)]);
+        assert_eq!(host.driver_of(71), Some(9));
+        frame(&mut host, true, 1000.0);
+        start(
+            &mut host,
+            1,
+            "tow",
+            &[(
+                "client.lua",
+                "local car = GetVehiclePedIsIn(PlayerPedId(), false)
+                 local from = GetEntityCoords(car) + vector3(0.0, 0.0, 0.5)
+                 local ray = CastRayPointToPoint(from, vector3(90.0, 20.0, 3.5), 10, PlayerPedId(), 0)
+                 local _, hit, at, side, found = GetRaycastResult(ray)
+                 print(hit, at.x, side.x, found)
+                 ray = StartShapeTestRay(from.x, from.y, from.z, 10.0, 90.0, 3.5, 10, PlayerPedId(), 0)
+                 print(select(2, GetShapeTestResult(ray)), 'none')
+                 AttachEntityToEntity(found, car, 0, 0.0, -2.35, 1.15, 0, 0, 0, true, true, false, true, 0, true)
+                 DetachEntity(found, true, true)",
+            )],
+        );
+        let out = host.take_outputs();
+        let asked = out.iter().filter_map(|o| match o {
+            Output::ServerEvent { name, payload } if name == ATTACH => Some(payload.as_str()),
+            _ => None,
+        });
+        let asked: Vec<_> = asked.collect();
+        assert_eq!(asked.len(), 2, "{out:?}");
+        assert!(asked[0].starts_with("[71,70,0.0,-2.3"), "{asked:?}");
+        assert_eq!(asked[1], "[71]");
+        let said: Vec<_> = out.iter().map(|o| format!("{o:?}")).collect();
+        let said = said.join("\n").replace("\\t", " ");
+        assert!(said.contains("true 49.0 -1.0 71"), "{said}");
+        assert!(said.contains("false"), "{said}");
     }
 }
