@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 pub const ENTER: &str = "__sare:enterVehicle";
 /// Client -> server: `[handle]`, the player got out.
 pub const EXIT: &str = "__sare:exitVehicle";
+/// Client -> server: `[handle]`, a script in the player's game deletes the
+/// vehicle they drive or drove last, or an entity they control.
+pub const DELETE: &str = "__sare:deleteEntity";
 /// Server -> client: `[handle, model, x, y, z, heading, colour or null]`.
 pub const GRANTED: &str = "__sare:vehicleGranted";
 /// Server -> client: `[handle, reason]`.
@@ -36,6 +39,15 @@ fn handle_arg(args: &[Json]) -> Option<u32> {
         .and_then(Json::as_f64)
         .filter(|v| v.is_finite() && *v >= 0.0 && *v <= u32::MAX as f64)
         .map(|v| v as u32)
+}
+
+/// Remove an entity; whoever drives it gets out first.
+pub fn delete(shared: &Shared, handle: u32) {
+    revoke(shared, handle);
+    let mut state = shared.borrow_mut();
+    if state.entities.delete(handle) {
+        state.forget_bag(&format!("entity:{handle}"));
+    }
 }
 
 /// Handle a vehicle request from a client; false for other events.
@@ -62,17 +74,38 @@ pub fn handle_event(shared: &Shared, source: u32, name: &str, args: &[Json]) -> 
             }
             true
         }
+        DELETE => {
+            let handle = handle_arg(args);
+            if let Some(handle) = handle.filter(|h| in_charge(shared, *h) == source) {
+                delete(shared, handle);
+            }
+            true
+        }
         CHANGE => {
             let handle = handle_arg(args);
-            let driven = shared.borrow().drivers.get(&source).map(|d| d.0);
-            if let (Some(handle), Some(Json::Object(fields))) =
-                (handle.filter(|_| driven == handle), args.get(1))
-            {
+            let handle = handle.filter(|h| in_charge(shared, *h) == source);
+            if let (Some(handle), Some(Json::Object(fields))) = (handle, args.get(1)) {
                 change(shared, handle, Side::Driver, fields);
             }
             true
         }
         _ => false,
+    }
+}
+
+/// The player whose game speaks for an entity: its driver, who controls it, or
+/// who drove it last and is still here. 0 = nobody.
+pub fn in_charge(shared: &Shared, handle: u32) -> u32 {
+    let state = shared.borrow();
+    let Some(entity) = state.entities.get(handle) else {
+        return 0;
+    };
+    let last = entity.last_driver;
+    let here = state.peers.iter().any(|p| p.id == last);
+    match (entity.driver, entity.owner) {
+        (Some(driver), _) => driver,
+        (None, 0) if here => last,
+        (None, owner) => owner,
     }
 }
 
@@ -161,6 +194,9 @@ pub fn enter(shared: &Shared, player: u32, handle: u32, checked: bool) -> Result
         if gap > ENTER_RANGE {
             return Err("Too far away.");
         }
+        if shared.borrow().attached.contains_key(&handle) {
+            return Err("That vehicle is being towed.");
+        }
         if script::dispatch(
             shared,
             "sare:enteringVehicle",
@@ -188,6 +224,7 @@ pub fn enter(shared: &Shared, player: u32, handle: u32, checked: bool) -> Result
     {
         release(shared, player);
     }
+    crate::attach::attach(shared, handle, None);
     // A script may seat a player from across the street: not a teleport hack.
     if let Some(session) = session.filter(|_| !checked) {
         let to = crate::natives::runtime_position(entity.state.position);

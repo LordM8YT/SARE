@@ -3,6 +3,7 @@
 //! No window, GPU, Steam or game installation is needed.
 mod acl;
 mod announce;
+mod attach;
 mod bans;
 mod cfg;
 mod combat;
@@ -557,6 +558,9 @@ fn pump(
         if vehicles::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
+        if attach::handle_event(shared, event.source, &event.name, &args) {
+            continue;
+        }
         if networking::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
@@ -574,6 +578,7 @@ fn pump(
     world::tick(shared);
     screens::tick(shared);
     vehicles::track(shared);
+    attach::track(shared);
     networking::tick(shared, session);
     script::replicate_entities(shared);
     monitor::finish_recording(shared, false);

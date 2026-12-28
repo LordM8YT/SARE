@@ -278,7 +278,7 @@ pub fn natives(lua: &Lua, shared: &Shared) -> mlua::Result<()> {
         server_entity(&shared, &entity).map_or_else(
             // A player's ped belongs to that player.
             || player_id(&entity).unwrap_or(0),
-            |e| e.driver.unwrap_or(e.owner),
+            |e| crate::vehicles::in_charge(&shared, e.state.handle),
         )
     });
     // SARE: hand control to a player (0 takes it back).

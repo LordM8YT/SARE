@@ -5,7 +5,8 @@ use serde_json::{json, Value as Json};
 
 /// State bag key on `entity:<handle>`.
 pub const KEY: &str = "sare:vehicle";
-/// Client -> server: `[handle, { field = value }]`, from the driver.
+/// Client -> server: `[handle, { field = value }]`, from the driver, or the last
+/// one while nobody drives it.
 pub const CHANGE: &str = "__sare:changeVehicle";
 /// Letters on a plate, as in GTA.
 const PLATE: usize = 8;

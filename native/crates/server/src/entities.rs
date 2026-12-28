@@ -53,6 +53,8 @@ pub struct Entity {
     /// The player driving it. A driven vehicle is the driver's own synced
     /// car meanwhile, so players do not get it as an entity.
     pub driver: Option<u32>,
+    /// Who drove it last; 0 = nobody yet.
+    pub last_driver: u32,
     /// Metres a second along the world axes; the server moves it.
     pub velocity: [f32; 3],
     /// The player who controls it; 0 = the server.
@@ -165,6 +167,7 @@ impl Registry {
                 resource: resource.to_string(),
                 revision: self.revision,
                 driver: None,
+                last_driver: 0,
                 velocity: [0.0; 3],
                 owner: 0,
                 epoch: 0,
@@ -214,6 +217,17 @@ impl Registry {
                 e.state.heading = heading.rem_euclid(360.0);
                 Self::overrule(e);
             })
+    }
+    /// Move an entity along with what it hangs on.
+    pub fn carry(&mut self, handle: u32, position: [f32; 3], heading: f32) {
+        let heading = heading.rem_euclid(360.0);
+        let there = |e: &&Entity| e.state.position != position || e.state.heading != heading;
+        if self.entities.get(&handle).filter(there).is_some() {
+            self.change(handle, |e| {
+                (e.state.position, e.state.heading) = (position, heading);
+                e.velocity = [0.0; 3];
+            });
+        }
     }
     /// False for an entity that is gone or a speed over `MAX_ENTITY_SPEED`.
     pub fn set_velocity(&mut self, handle: u32, velocity: [f32; 3]) -> bool {
@@ -403,6 +417,7 @@ impl Registry {
         }
         self.change(handle, |e| {
             e.driver = driver;
+            e.last_driver = driver.unwrap_or(e.last_driver);
             e.velocity = [0.0; 3];
         })
     }

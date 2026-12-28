@@ -38,9 +38,12 @@ function IsEntityDead(entity) return me(entity) and (select(3, native.life())) o
 IsPedDeadOrDying, IsPedFatallyInjured, IsPlayerDead = IsEntityDead, IsEntityDead, IsEntityDead
 
 -- Vehicles. The rest is in vehicle.lua.
-function GetVehiclePedIsIn(ped)
-  return me(ped) and native.vehicle() or native.vehicle_of(tonumber(ped) or 0)
+function GetVehiclePedIsIn(ped, last)
+  if not me(ped) then return native.vehicle_of(tonumber(ped) or 0) end
+  local vehicle = native.vehicle()
+  return vehicle == 0 and on(last) and DoesEntityExist(native.last_vehicle()) and native.last_vehicle() or vehicle
 end
+function GetPlayersLastVehicle() return GetVehiclePedIsIn(-1, true) end
 function SetVehicleFixed(vehicle)
   SetVehicleBodyHealth(vehicle, 1000.0)
   SetVehicleEngineHealth(vehicle, 1000.0)
@@ -64,12 +67,84 @@ function GetClosestVehicle(...)
   end
   return near
 end
+function IsAnyVehicleNearPoint(...) return GetClosestVehicle(...) ~= 0 end
+-- Rays from one place to another. They meet vehicles and people, as boxes, and
+-- pass through the ignored entity, the car it sits in and the world.
+do
+  local results, last = {}, 0
+  -- Where the way from `a` by `d` enters a box, 0 to 1, and from which side.
+  -- A box reaches a metre into the ground: scripts cast from an entity's
+  -- coordinates, which are at its feet here, and streets slope.
+  local function enters(a, d, half, top)
+    local first, final, normal = 0.0, 1.0, nil
+    for axis, range in pairs({ x = { -half[1], half[1] }, y = { -half[2], half[2] }, z = { -1.0, top } }) do
+      if math.abs(d[axis]) < 1e-6 then
+        if a[axis] < range[1] or a[axis] > range[2] then return end
+      else
+        local near, far = (range[1] - a[axis]) / d[axis], (range[2] - a[axis]) / d[axis]
+        if near > far then near, far = far, near end
+        if near > first then first, normal = near, { axis, d[axis] > 0 and -1.0 or 1.0 } end
+        final = math.min(final, far)
+      end
+    end
+    -- Without a side the ray starts inside.
+    if normal and first <= final then return first, normal end
+  end
+  local function cast(from, to, radius, flags, ignored)
+    local best, result = 2.0, { 2, false, vector3(0.0, 0.0, 0.0), vector3(0.0, 0.0, 0.0), 0 }
+    ignored = tonumber(ignored) or 0
+    local ride = ignored ~= 0 and GetEntityType(ignored) == 1 and GetVehiclePedIsIn(ignored, false) or 0
+    local function try(pool, wide, long, top)
+      for _, entity in ipairs(GetGamePool(pool)) do
+        if entity ~= ignored and entity ~= ride then
+          local a = GetOffsetFromEntityGivenWorldCoords(entity, from)
+          local d = GetOffsetFromEntityGivenWorldCoords(entity, to) - a
+          local at, side = enters(a, d, { wide + radius, long + radius }, top + radius)
+          if at and at < best then
+            local n = { x = 0.0, y = 0.0, z = 0.0 }
+            n[side[1]] = side[2]
+            local normal = GetOffsetFromEntityInWorldCoords(entity, n.x, n.y, n.z) - GetEntityCoords(entity)
+            best, result = at, { 2, true, from + (to - from) * at, normal, entity }
+          end
+        end
+      end
+    end
+    flags = whole(flags)
+    if flags & 2 ~= 0 then try('CVehicle', 1.0, 2.4, 1.6) end
+    if flags & 12 ~= 0 then try('CPed', 0.35, 0.35, 1.8) end
+    last = last + 1
+    results[last] = result
+    return last
+  end
+  local function ray(...)
+    local x, y, z, a, b, c, d, e, f = xyz(...)
+    local x2, y2, z2, flags, ignored = xyz(a, b, c, d, e, f)
+    return cast(vector3(x, y, z), vector3(x2, y2, z2), 0.0, flags, ignored)
+  end
+  CastRayPointToPoint, StartShapeTestRay, StartShapeTestLosProbe = ray, ray, ray
+  StartExpensiveSynchronousShapeTestLosProbe = ray
+  function StartShapeTestCapsule(...)
+    local x, y, z, a, b, c, d, e, f = xyz(...)
+    local x2, y2, z2, radius, flags, ignored = xyz(a, b, c, d, e, f)
+    return cast(vector3(x, y, z), vector3(x2, y2, z2), real(radius), flags, ignored)
+  end
+  -- 2 (ready), whether it hit, where, the side it hit and what.
+  function GetShapeTestResult(handle)
+    local result = results[handle]
+    results[handle] = nil
+    if not result then return 0, false, vector3(0.0, 0.0, 0.0), vector3(0.0, 0.0, 0.0), 0 end
+    return table.unpack(result)
+  end
+  GetRaycastResult = GetShapeTestResult
+end
+-- As the crow flies: SARE has no road network to measure.
+function CalculateTravelDistanceBetweenPoints(x1, y1, z1, x2, y2, z2) return #(vector3(x1, y1, z1) - vector3(x2, y2, z2)) end
 -- SARE has no classes or seats per model: a sedan with four seats.
 function GetVehicleClass() return 1 end
 GetVehicleClassFromName = GetVehicleClass
 function GetVehicleMaxNumberOfPassengers() return 3 end
 function GetVehicleModelNumberOfSeats() return 4 end
-GetVehiclePedIsUsing = GetVehiclePedIsIn
+function GetVehiclePedIsUsing(ped) return GetVehiclePedIsIn(ped) end
 function GetVehicleType(vehicle) return IsEntityAVehicle(vehicle) and 'automobile' or nil end
 function GetVehicleNumberOfPassengers() return 0 end
 -- Bones have no names: every one is where the entity is.
@@ -402,7 +477,7 @@ for _, name in ipairs({
   'SetTextFont', 'SetTextProportional', 'SetTextEdge', 'SetTextWrap', 'HideHudComponentThisFrame',
   'HideHelpTextThisFrame', 'SetFocusEntity', 'ClearFocus', 'SetFocusPosAndVel', 'ReleaseSoundId',
   'ReleaseNamedScriptAudioBank', 'SetEveryoneIgnorePlayer', 'SetCamUseShallowDofMode', 'SetCamNearDof',
-  'ResetPedLastVehicle', 'TaskVehicleTempAction', 'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
+  'ResetPedLastVehicle', 'SetBlipRouteColour', 'PlaceObjectOnGroundProperly', 'TaskVehicleTempAction', 'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -418,16 +493,18 @@ for _, name in ipairs({
   'ResetPedMovementClipset', 'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
   'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
+  'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
   'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
 }) do missing(name) end
 for _, name in ipairs({
   'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
+  'SetVehicleHandbrake', 'SetVehicleSteeringScale', 'WashDecalsFromVehicle',
   'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
 }) do missing(name) end
 missing('CreateVehicle', 0)
-missing('CreateObject', 0)
-missing('CreateObjectNoOffset', 0)
-DeleteObject = DeleteEntity
+missing('GetEntityAttachedTo', 0)
+-- The doors of SARE's vehicles do not move, so none is ever in the way.
+function GetVehicleDoorAngleRatio() return 1.0 end
 missing('GetClosestObjectOfType', 0)
 function GetSoundId() return 0 end
 

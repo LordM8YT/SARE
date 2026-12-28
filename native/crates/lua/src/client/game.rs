@@ -145,7 +145,7 @@ impl Game {
     }
 }
 /// How far along something that lasts `lasts` milliseconds is, 0-1.
-fn share(now: i64, since: i64, lasts: i64) -> f32 {
+pub(super) fn share(now: i64, since: i64, lasts: i64) -> f32 {
     if lasts <= 0 {
         return 1.0;
     }
@@ -165,6 +165,8 @@ pub struct Wishes {
     /// The script's camera, and how far the view has moved to it, 0-1.
     pub camera: Option<(Camera, f32)>,
     pub draws: Vec<Draw>,
+    /// Peds scripts made in this game only.
+    pub peds: Vec<super::LocalPed>,
 }
 impl Host {
     pub fn wishes(&self) -> Wishes {
@@ -185,6 +187,7 @@ impl Host {
             darkness: game.darkness(now),
             camera,
             draws: game.draws.clone(),
+            peds: state.locals.peds(now),
         }
     }
     /// Whether a script took one of these controls away this frame.
@@ -246,6 +249,7 @@ pub(super) fn natives(
     native!("paused", |state, _name, (): ()| state.view.game.paused);
     native!("screen", |state, _name, (): ()| state.view.game.screen);
     native!("vehicle", |state, _name, (): ()| state.view.game.vehicle);
+    native!("last_vehicle", |state, _name, (): ()| state.last_vehicle);
     native!("camera", |state, _name, (): ()| {
         let Camera {
             position: [x, y, z],
@@ -577,11 +581,21 @@ mod tests {
     #[test]
     fn what_sare_lacks_is_said_once() {
         let mut host = Host::new();
+        frame(&mut host);
         let said = run(
             &mut host,
             "PlaySoundFrontend(-1, 'SELECT', 'SET', true) PlaySoundFrontend(-1, 'SELECT', 'SET', true)
              SetEntityAsMissionEntity(1, true, true)
-             print(CreateObject(1, 0.0, 0.0, 0.0, true, true, false))",
+             local box, me = CreateObject(5, 1.0, 2.0, 3.0, true, true, false), PlayerPedId()
+             print(DoesEntityExist(box), GetEntityModel(box), GetEntityType(box), GetEntityCoords(box))
+             AttachEntityToEntity(box, me, 0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, true)
+             print(IsEntityAttachedToEntity(box, me), (GetEntityCoords(box) - GetEntityCoords(me)).z)
+             DeleteObject(box)
+             print(DoesEntityExist(box), DoesEntityExist(me), GetEntityCoords(me).x)",
+        );
+        assert!(
+            said.contains("true\t5\t3\tvector3(1.0, 2.0, 3.0)\ntrue\t1.0\nfalse\ttrue\t2495.0"),
+            "{said}"
         );
         assert_eq!(said.matches("PlaySoundFrontend").count(), 1, "{said}");
         assert!(!said.contains("MissionEntity"), "{said}");

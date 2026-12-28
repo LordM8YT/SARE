@@ -27,10 +27,12 @@ use std::{
 mod entities;
 mod game;
 mod keys;
+mod locals;
 mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
 pub use game::{Camera, Draw, GameView, Wishes};
 pub use keys::KeyMapping;
+pub use locals::LocalPed;
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
@@ -112,6 +114,8 @@ struct Shared {
     view: View,
     /// `view.keys` of the frame before.
     last_keys: Vec<&'static str>,
+    /// The vehicle the player sits in, or sat in last.
+    last_vehicle: u32,
     now_ms: i64,
     outputs: Vec<Output>,
     ui: Ui,
@@ -134,6 +138,7 @@ struct Shared {
     bags: BTreeMap<String, BTreeMap<String, Json>>,
     web_focus: web::Focus,
     game: game::Game,
+    locals: locals::Locals,
     vehicles: vehicles::Vehicles,
 }
 type SharedRef = Rc<RefCell<Shared>>;
@@ -541,6 +546,7 @@ impl Host {
         state.blips.retain(|_, (owner, _)| owner != name);
         state.web_focus.set(name, false, false);
         state.game.forget(name);
+        state.locals.forget(name);
     }
     /// Disconnecting: stop every client resource and clear the UI.
     pub fn stop_all(&mut self) {
@@ -556,6 +562,7 @@ impl Host {
         state.bags.clear();
         state.entities = Default::default();
         state.view = View::default();
+        state.last_vehicle = 0;
         state.web_focus = Default::default();
         state.game = Default::default();
         state.vehicles = Default::default();
@@ -623,6 +630,9 @@ impl Host {
         {
             let mut state = self.shared.borrow_mut();
             state.last_keys = std::mem::replace(&mut state.view, view).keys;
+            if state.view.game.vehicle != 0 {
+                state.last_vehicle = state.view.game.vehicle;
+            }
             let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
             state.game.next_frame();
@@ -1407,6 +1417,7 @@ fn create_state(
         Ok(())
     });
     game::natives(&lua, &native, shared, resource)?;
+    locals::natives(&lua, &native, shared, resource)?;
     vehicles::natives(&lua, &native, shared)?;
     g.set("__sare", native)?;
 
@@ -1766,6 +1777,19 @@ fn create_state(
         with_blip(shared, name, handle, |b| b.sprite = sprite);
         Ok(())
     });
+    func!(
+        g,
+        "ClearAllBlipRoutes",
+        shared,
+        name,
+        deadline,
+        |_lua, (): ()| {
+            let mut state = shared.borrow_mut();
+            let own = state.blips.values_mut().filter(|(owner, _)| owner == name);
+            own.for_each(|(_, blip)| blip.route = false);
+            Ok(())
+        }
+    );
     func!(g, "SetBlipRoute", shared, name, deadline, |_lua,
                                                       (
         handle,
@@ -1838,6 +1862,7 @@ fn create_state(
         include_str!("client.lua"),
         crate::vehicle::PRELUDE,
         include_str!("client/game.lua"),
+        include_str!("client/local_entities.lua"),
     ]
     .join("\n");
     lua.load(&prelude)

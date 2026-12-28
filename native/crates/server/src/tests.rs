@@ -1066,11 +1066,13 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         .unwrap();
     assert_eq!(kind, "vector2(1.0, 2.0)");
     crate::vehicles::release(&shared, alice);
+    // The last driver speaks for the empty car, nobody else does.
     let state = say(alice, json!({ "fuel": 99.0 }));
     assert_eq!(
         (&state["driver"], &state["fuel"]),
-        (&json!(0), &json!(12.5))
+        (&json!(0), &json!(99.0))
     );
+    assert_eq!(say(alice + 1, json!({ "fuel": 1.0 }))["fuel"], 99.0);
     // Moving it is replicated; Bob changing instance removes it for him only.
     lua.load(format!("SetEntityCoords({car}, 1.0, 2.0, 3.0)"))
         .exec()

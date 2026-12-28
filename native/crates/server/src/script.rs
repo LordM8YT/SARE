@@ -79,6 +79,8 @@ pub struct State {
     pub entities: crate::entities::Registry,
     /// Players driving server vehicles.
     pub drivers: crate::vehicles::Drivers,
+    /// Entities that hang on others.
+    pub attached: crate::attach::Attached,
     /// Character looks set with `SetPlayerAppearance`, by player id.
     pub appearances: BTreeMap<u32, sa_net::appearance::Appearance>,
     /// Build Mode gameplay of the content pack world, run by the server.
@@ -196,6 +198,7 @@ impl State {
             db: crate::db::Db::new(root),
             entities: crate::entities::Registry::default(),
             drivers: Default::default(),
+            attached: Default::default(),
             appearances: BTreeMap::new(),
             world: None,
             screens: Default::default(),
