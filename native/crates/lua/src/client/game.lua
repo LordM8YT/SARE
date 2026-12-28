@@ -68,6 +68,13 @@ function GetClosestVehicle(...)
   return near
 end
 function IsAnyVehicleNearPoint(...) return GetClosestVehicle(...) ~= 0 end
+-- Half the width and length of a car and its height, whatever the model.
+local car_box = { 1.0, 2.4, 1.6 }
+function GetModelDimensions()
+  local wide, long, top = table.unpack(car_box)
+  return vector3(-wide, -long, 0.0), vector3(wide, long, top)
+end
+function IsVehicleStopped(vehicle) return GetEntitySpeed(vehicle) < 0.1 end
 -- Rays from one place to another. They meet vehicles and people, as boxes, and
 -- pass through the ignored entity, the car it sits in and the world.
 do
@@ -87,8 +94,8 @@ do
         final = math.min(final, far)
       end
     end
-    -- Without a side the ray starts inside.
-    if normal and first <= final then return first, normal end
+    -- Without a side it starts inside.
+    if first <= final then return first, normal end
   end
   local function cast(from, to, radius, flags, ignored)
     local best, result = 2.0, { 2, false, vector3(0.0, 0.0, 0.0), vector3(0.0, 0.0, 0.0), 0 }
@@ -100,17 +107,20 @@ do
           local a = GetOffsetFromEntityGivenWorldCoords(entity, from)
           local d = GetOffsetFromEntityGivenWorldCoords(entity, to) - a
           local at, side = enters(a, d, { wide + radius, long + radius }, top + radius)
+          -- A thin ray that starts inside something does not hit it; a wide
+          -- one touches it there already, and the nearest one counts.
+          if at and not side then at = radius > 0 and #(GetEntityCoords(entity) - from) / 1000 - 1 or nil end
           if at and at < best then
-            local n = { x = 0.0, y = 0.0, z = 0.0 }
-            n[side[1]] = side[2]
+            local n = { x = 0.0, y = side and 0.0 or -1.0, z = 0.0 }
+            if side then n[side[1]] = side[2] end
             local normal = GetOffsetFromEntityInWorldCoords(entity, n.x, n.y, n.z) - GetEntityCoords(entity)
-            best, result = at, { 2, true, from + (to - from) * at, normal, entity }
+            best, result = at, { 2, true, from + (to - from) * math.max(at, 0.0), normal, entity }
           end
         end
       end
     end
     flags = whole(flags)
-    if flags & 2 ~= 0 then try('CVehicle', 1.0, 2.4, 1.6) end
+    if flags & 2 ~= 0 then try('CVehicle', table.unpack(car_box)) end
     if flags & 12 ~= 0 then try('CPed', 0.35, 0.35, 1.8) end
     last = last + 1
     results[last] = result
@@ -152,14 +162,12 @@ function GetEntityBoneIndexByName() return -1 end
 function GetPedBoneIndex() return 0 end
 function GetWorldPositionOfEntityBone(entity) return GetEntityCoords(entity) end
 function GetEntityPlayerIsFreeAimingAt() return false, 0 end
-function GetWeapontypeGroup() return 0 end
 function GetEntityScript() end
 function GetWaterHeight() return false, 0.0 end
 GetWaterHeightNoWaves = GetWaterHeight
-function GetCurrentPedWeapon() return false, 0 end
 function IsThisModelACar() return true end
 function IsThisModelABike() return false end
-GetLabelText, GetDisplayNameFromVehicleModel = tostring, tostring
+GetDisplayNameFromVehicleModel = tostring
 function GetEntityFromStateBagName(bag)
   local id = tonumber(bag:match('^entity:(%d+)$'))
   return id and DoesEntityExist(id) and id or 0
@@ -302,7 +310,14 @@ function SetTextJustification(side) style.centred = side == 0 end
 function SetTextOutline() style.shadow = true end
 function SetTextDropShadow() style.shadow = true end
 SetTextDropshadow = SetTextDropShadow
-function BeginTextCommandDisplayText() parts = {} end
+-- Texts a script gave a name (`AddTextEntry`), to begin a text with.
+local entries = {}
+function AddTextEntry(entry, text) entries[tostring(entry)] = tostring(text) end
+function DoesTextLabelExist(entry) return entries[tostring(entry)] ~= nil end
+function GetLabelText(entry) return entries[tostring(entry)] or tostring(entry) end
+-- What such a text says before anything is added to it.
+local function begins(entry) return ((entries[tostring(entry)] or ''):gsub('~[a1]~', '')) end
+function BeginTextCommandDisplayText(entry) parts = { begins(entry) } end
 SetTextEntry = BeginTextCommandDisplayText
 function EndTextCommandDisplayText(x, y)
   x, y = real(x), real(y)
@@ -320,7 +335,11 @@ DrawText = EndTextCommandDisplayText
 local blip_text = AddTextComponentSubstringPlayerName
 local naming = false
 local begin_blip, end_blip = BeginTextCommandSetBlipName, EndTextCommandSetBlipName
-function BeginTextCommandSetBlipName(entry) naming = true begin_blip(entry) end
+function BeginTextCommandSetBlipName(entry)
+  naming = true
+  begin_blip(entry)
+  if entries[tostring(entry)] then blip_text(begins(entry)) end
+end
 function EndTextCommandSetBlipName(blip) naming = false end_blip(blip) end
 function AddTextComponentSubstringPlayerName(text)
   if naming then blip_text(tostring(text)) elseif #parts < 32 then parts[#parts + 1] = tostring(text) end
@@ -478,6 +497,10 @@ for _, name in ipairs({
   'HideHelpTextThisFrame', 'SetFocusEntity', 'ClearFocus', 'SetFocusPosAndVel', 'ReleaseSoundId',
   'ReleaseNamedScriptAudioBank', 'SetEveryoneIgnorePlayer', 'SetCamUseShallowDofMode', 'SetCamNearDof',
   'ResetPedLastVehicle', 'SetBlipRouteColour', 'PlaceObjectOnGroundProperly', 'TaskVehicleTempAction', 'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
+  'SetBlipDisplay', 'SetBlipScale', 'SetBlipCategory', 'DisablePlayerVehicleRewards', 'HudWeaponWheelIgnoreSelection',
+  'SetWeaponsNoAutoreload', 'SetWeaponsNoAutoswap', 'SetPedUsingActionMode', 'SetPedPreloadPropData',
+  'SetCinematicModeActive', 'SetPlayerMaxArmour', 'TriggerScreenblurFadeIn', 'TriggerScreenblurFadeOut',
+  'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -503,6 +526,50 @@ for _, name in ipairs({
 }) do missing(name) end
 missing('CreateVehicle', 0)
 missing('GetEntityAttachedTo', 0)
+-- Scripts can not put a weapon in the player's hands yet: everyone is unarmed.
+local unarmed = GetHashKey('WEAPON_UNARMED')
+function GetSelectedPedWeapon() return unarmed end
+function GetCurrentPedWeapon() return false, unarmed end
+function GetCurrentPedVehicleWeapon() return false, 0 end
+function HasPedGotWeapon(_ped, weapon) return weapon == unarmed end
+function GetAmmoInClip() return false, 0 end
+function GetMaxAmmo() return false, 0 end
+function IsPedWeaponReadyToShoot() return false end
+for _, name in ipairs({
+  'GetWeapontypeGroup', 'GetAmmoInPedWeapon', 'GetMaxAmmoInClip', 'GetWeaponDamageType', 'GetWeaponTimeBetweenShots',
+  'GetPedArmour', 'GetPedDrawableVariation', 'GetPedTextureVariation', 'GetPedPropTextureIndex',
+}) do _G[name] = function() return 0 end end
+function GetPedPropIndex() return -1 end
+function GetPedParachuteState() return -1 end
+for _, name in ipairs({
+  'GiveWeaponToPed', 'RemoveWeaponFromPed', 'SetCurrentPedWeapon', 'GiveWeaponComponentToPed',
+  'RemoveWeaponComponentFromPed', 'SetPedWeaponTintIndex', 'SetPedAmmo', 'AddAmmoToPed', 'SetAmmoInClip',
+  'RefillAmmoInstantly', 'TaskSwapWeapon', 'TaskReloadWeapon', 'MakePedReload', 'SetPedGadget',
+  'SetPlayerParachuteTintIndex', 'SetEntityHealth', 'SetPedArmour', 'SetPedComponentVariation', 'SetPedPropIndex',
+  'ClearPedProp',
+}) do missing(name) end
+-- What the player's character never does here.
+for _, name in ipairs({
+  'DoesWeaponTakeWeaponComponent', 'HasPedGotWeaponComponent', 'IsCinematicCamRendering', 'IsEntityInWater',
+  'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
+  'IsPedRagdoll', 'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
+  'IsScreenblurFadeRunning',
+}) do _G[name] = function() return false end end
+function IsEntityVisible(entity) return DoesEntityExist(entity) end
+function IsModelValid() return true end
+function IsModelInCdimage() return true end
+function NetworkGetPlayerIndexFromPed(ped)
+  for _, player in ipairs(GetActivePlayers()) do
+    if GetPlayerPed(player) == ped then return player end
+  end
+  return -1
+end
+-- As FiveM writes it: `t_E`.
+function GetControlInstructionalButton(_group, control) return 't_' .. (native.control_key(whole(control)) or '') end
+-- FiveM's names for natives without one: rewards for vehicle weapons.
+N_0x762db2d380b48d04, N_0xf92099527db8e2a7 = nothing, nothing
+-- Every vehicle has two front doors, two back doors, a bonnet and a boot.
+function GetIsDoorValid(_vehicle, door) return whole(door) >= 0 and whole(door) <= 5 end
 -- The doors of SARE's vehicles do not move, so none is ever in the way.
 function GetVehicleDoorAngleRatio() return 1.0 end
 missing('GetClosestObjectOfType', 0)
@@ -523,6 +590,9 @@ function TaskPlayAnim(ped, dict, name, _in, _out, ms, flags)
   local lasts = whole(ms)
   local loops = whole(flags) % 2 == 1
   playing = { dict = dict, name = name, till = lasts > 0 and GetGameTimer() + lasts or not loops and GetGameTimer() + 1000 }
+end
+function TaskPlayAnimAdvanced(ped, dict, name, _x, _y, _z, _rx, _ry, _rz, blend_in, blend_out, ms, flags)
+  TaskPlayAnim(ped, dict, name, blend_in, blend_out, ms, flags)
 end
 function IsEntityPlayingAnim(ped, dict, name)
   if playing and playing.till and GetGameTimer() > playing.till then playing = nil end

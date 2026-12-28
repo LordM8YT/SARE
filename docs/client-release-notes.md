@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.74.0 — ox_inventory works:
+- `ox_inventory`, the inventory most FiveM servers know, runs on SARE without changes to its code: open it with Tab, drag things around, drop them and pick them up, use them, buy in shops, and put them in the boot (K) or the glove box of a car. Weapons as items do not work yet, so leave weapon shops out.
+- Script authors: `setr` in server.cfg reaches the game's scripts (`GetConvar`, `GetConvarInt`, `GetConvarBool`), and lists such as `setr name ["a", "b"]` can stand without quotes around them, over several lines too.
+- Script authors: a web page can call its script before the script is ready. The request waits for its `RegisterNUICallback` for up to 10 seconds after the resource has started.
+- Script authors: `defer`, `AddTextEntry`, `GetModelDimensions`, `GetControlInstructionalButton`, `ox_libs { ... }` in the manifest and about 90 small FiveM functions are new. `CreateThread` starts on the next frame, as in FiveM.
+- Script authors: `MySQL.prepare` returns the new id or the number of changed rows, as oxmysql does. `os.nanotime` and `os.microtime` are new.
+- Script errors in the game are also written to SARE's log file, not only to the F8 console.
+
 Version 0.73.0 — Passengers, and Qbox's first jobs:
 - Script authors: people made by a client script (`CreatePed`) now stand in the world. They walk where you send them, get into a car and out again, and wear ordinary clothes when SARE lacks their model.
 - Script authors: Qbox's taxi, bus, garbage and trucker jobs (`qbx_taxijob`, `qbx_busjob`, `qbx_garbagejob`, `qbx_truckerjob`) and `qbx_radialmenu` run without changes to their code; only the places in their config are new.

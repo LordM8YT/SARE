@@ -6,6 +6,7 @@ pub mod bundle;
 pub mod cfxlua;
 pub mod client;
 mod controls;
+pub mod convars;
 pub mod js;
 pub mod json;
 pub mod msgpack;
@@ -20,6 +21,20 @@ pub fn run_script(lua: &mlua::Lua, chunk: mlua::Function) -> mlua::Result<()> {
     lua.globals()
         .get::<mlua::Function>("__sare_run")?
         .call(chunk)
+}
+
+/// CfxLua's `os.nanotime` and `os.microtime`: time since the script started, for
+/// measuring how long something takes.
+pub fn add_clocks(lua: &mlua::Lua, os: &mlua::Table) -> mlua::Result<()> {
+    let started = std::time::Instant::now();
+    os.set(
+        "nanotime",
+        lua.create_function(move |_, ()| Ok(started.elapsed().as_nanos() as i64))?,
+    )?;
+    os.set(
+        "microtime",
+        lua.create_function(move |_, ()| Ok(started.elapsed().as_micros() as i64))?,
+    )
 }
 
 /// Scheduler, events, exports, function references, vectors, json and the

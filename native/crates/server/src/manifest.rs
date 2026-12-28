@@ -123,6 +123,11 @@ pub fn read(folder: &Path) -> Result<Manifest> {
                 .unwrap_or(key);
             let collected = collected_ref.clone();
             lua.create_function(move |lua, value: Value| {
+                // A list under any plural name, as FiveM: `ox_libs { 'math' }`.
+                let key = match (&value, key.strip_suffix('s')) {
+                    (Value::Table(_), Some(single)) => single.to_string(),
+                    _ => key.clone(),
+                };
                 let push = |v: String| -> mlua::Result<()> {
                     let entry = lua.create_table()?;
                     entry.set(1, key.clone())?;
@@ -249,7 +254,7 @@ mod tests {
         fs::write(dir.join("server/b.lua"), "").unwrap();
         fs::write(
             dir.join("fxmanifest.lua"),
-            "fx_version 'cerulean'\ngame 'common'\nresource_type 'map' { gameTypes = { ['basic-gamemode'] = true } }\nserver_scripts { 'server/*.lua' }\nclient_script 'c.lua'\ndependency 'mapmanager'",
+            "fx_version 'cerulean'\ngame 'common'\nresource_type 'map' { gameTypes = { ['basic-gamemode'] = true } }\nserver_scripts { 'server/*.lua' }\nclient_script 'c.lua'\nox_libs { 'locale', 'math' }\ndependency 'mapmanager'",
         )
         .unwrap();
         let m = read(&dir).unwrap();
@@ -259,6 +264,7 @@ mod tests {
             ["server/*.lua"]
         );
         assert_eq!(m.first("dependency"), Some("mapmanager"));
+        assert_eq!(m.values("ox_lib").collect::<Vec<_>>(), ["locale", "math"]);
         assert!(m.extra["resource_type"].contains("basic-gamemode"));
         let scripts = expand(&dir, "server/*.lua").unwrap();
         assert_eq!(scripts.len(), 2);

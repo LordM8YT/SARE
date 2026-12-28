@@ -408,6 +408,19 @@ pub fn set_bag(shared: &Shared, bag: &str, key: &str, value: Json, replicated: b
     }
 }
 
+/// Change a setting, and tell the games if they know it or shall `replicate`.
+pub fn set_convar(shared: &Shared, key: &str, value: String, replicate: bool) {
+    let known = {
+        let mut state = shared.borrow_mut();
+        state.convars.insert(key.into(), value.clone());
+        let bag = state.bags.get(sa_lua::convars::BAG);
+        bag.is_some_and(|bag| bag.contains_key(key))
+    };
+    if replicate || known {
+        set_bag(shared, sa_lua::convars::BAG, key, value.into(), true);
+    }
+}
+
 const CLIENT_BAG_BYTES: usize = 16 * 1024;
 const CLIENT_BAG_KEYS: usize = 128;
 /// A game sets a replicated value (`LocalPlayer.state:set(key, value, true)`).
@@ -792,6 +805,21 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
                 format!("{name}: client scripts not sent: {error:#}"),
             );
         }
+    } else {
+        // Games know that it runs, and its version.
+        let version = {
+            let state = shared.borrow();
+            let manifest = &state.resources[name].manifest;
+            let version = manifest.values("version").next();
+            version.unwrap_or("").to_string()
+        };
+        set_bag(
+            shared,
+            sa_lua::client::RESOURCES,
+            name,
+            version.into(),
+            true,
+        );
     }
     if failed > 0 {
         let text = format!("{failed} script file(s) failed to load");
@@ -923,6 +951,7 @@ fn stop_one(shared: &Shared, name: &str) -> Result<()> {
     dispatch(shared, "onResourceStop", 0, &args, false);
     dispatch(shared, "onServerResourceStop", 0, &args, false);
     unpublish_client(shared, name);
+    set_bag(shared, sa_lua::client::RESOURCES, name, Json::Null, false);
     let mut state = shared.borrow_mut();
     let resource = state.resources.get_mut(name).unwrap();
     resource.started = false;
@@ -983,7 +1012,9 @@ fn relative(folder: &Path, file: &Path) -> String {
 }
 
 /// Text files a client script may read with `LoadResourceFile`.
-const CLIENT_TEXT: &[&str] = &["lua", "json", "txt", "cfg", "md", "csv", "xml", "meta"];
+const CLIENT_TEXT: &[&str] = &[
+    "lua", "json", "txt", "cfg", "md", "csv", "xml", "meta", "html",
+];
 
 /// Send the resource's `shared_script` and `client_script` files (and text
 /// `files`) to players: shared first, then client, as FiveM loads them.

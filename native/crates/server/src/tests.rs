@@ -29,6 +29,8 @@ n += 2
 local loaded = load('local t = { a = 1 } t.a *= 5 return t?.a')()
 SetConvar('tester_cfx', ('%d %d %s %d %s %s %s'):format(n, `adder`, tostring(none?.x), loaded,
   table.type({ 1, 2 }), table.type({ a = 1 }), (select(2, string.strsplit('%:', 'a:b:c', 2)))))
+local nano, micro = os.nanotime(), os.microtime()
+assert(math.type(nano) == 'integer' and micro <= os.microtime())
 "#;
 
 pub fn temp_root() -> PathBuf {
@@ -208,7 +210,10 @@ fn default_resources_spawn_chat_commands_acl_and_exports() {
     assert!(named(&received.borrow(), "chat:addSuggestions")[0][0]
         .to_string()
         .contains("/respawn"));
-    assert_eq!(shared.borrow().convar("tester_thread"), Some("done"));
+    // The thread waits 50 ms from its first tick, which a fast join can beat.
+    run(&mut console, &mut |_| {
+        shared.borrow().convar("tester_thread") == Some("done")
+    });
 
     // Unrestricted script command from a player, through an export.
     client

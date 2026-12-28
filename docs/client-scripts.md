@@ -145,6 +145,15 @@ getting in (23) and out (75), and driving (59, 63, 64, 71, 72, 76).
 `DisableAllControlActions`, `EnableControlAction` and `DisablePlayerFiring`
 work too.
 
+`GetControlInstructionalButton(0, control, true)` gives the key of a control, or of
+a mapped command by its hash, as `t_E`.
+
+### Settings from server.cfg
+
+`setr name value` in `server.cfg` (or `SetConvarReplicated` in a server script) is
+sent to every player, and client scripts read it with `GetConvar`, `GetConvarInt`
+and `GetConvarBool`. `set` and `sets` stay on the server: keep passwords there.
+
 ### The player's own game
 
 These have FiveM's names and arguments:
@@ -214,6 +223,11 @@ Good to know:
 - Rays (`StartShapeTestRay`, `StartShapeTestCapsule`, `CastRayPointToPoint`,
   then `GetShapeTestResult`) meet vehicles (flag 2) and people (4, 8), and pass
   through the world. The answer is ready at once.
+- A wide ray (`StartShapeTestCapsule`) that starts against a vehicle or a person
+  hits the nearest one.
+- Scripts can not give a player a weapon, armour, health or clothes yet:
+  `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`,
+  `SetPedArmour`, `SetEntityHealth` and `SetPedComponentVariation` do nothing.
 - Sounds, animations, particles, vehicles made by the client, opening doors,
   tuning, invincibility and screen effects are not there yet. Calling them does
   no harm: the F8 console says once which one does nothing.

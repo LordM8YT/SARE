@@ -661,7 +661,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         Ok(shared
             .borrow()
             .convar(&key)
-            .and_then(|v| v.parse().ok())
+            .and_then(sa_lua::convars::int)
             .or(default)
             .unwrap_or(0))
     });
@@ -670,17 +670,15 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         String,
         Option<bool>
     )| {
-        Ok(match shared.borrow().convar(&key) {
-            Some(v) => matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on"),
-            None => default.unwrap_or(false),
-        })
+        let set = shared.borrow().convar(&key).map(sa_lua::convars::flag);
+        Ok(set.or(default).unwrap_or(false))
     });
     func!(g, "SetConvar", shared, name, |_lua,
                                          (key, value): (
         String,
         String
     )| {
-        shared.borrow_mut().convars.insert(key, value);
+        script::set_convar(&shared, &key, value, false);
         Ok(())
     });
     func!(g, "SetConvarServerInfo", shared, name, |_lua,
@@ -698,7 +696,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         String,
         String
     )| {
-        shared.borrow_mut().convars.insert(key, value);
+        script::set_convar(&shared, &key, value, true);
         Ok(())
     });
     func!(g, "SetGameType", shared, name, |_lua, value: String| {
@@ -1729,6 +1727,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         Ok(())
     });
 
+    sa_lua::add_clocks(&lua, &g.get("os")?)?;
     lua.load(format!(
         "{}\n{}\n{}",
         sa_lua::COMMON_PRELUDE,

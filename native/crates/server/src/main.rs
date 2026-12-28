@@ -513,8 +513,9 @@ fn pump(
                 state.leaving.remove(id);
                 state.joined.insert(*id, (license, Instant::now()));
                 drop(state);
-                script::announce_client_bundles(shared, *id);
+                // First what its scripts read as they start.
                 script::send_bags(shared, *id);
+                script::announce_client_bundles(shared, *id);
                 natives::send_appearances(shared, *id);
                 // Already connected: a rejecting handler drops the player.
                 let rejected = script::dispatch(

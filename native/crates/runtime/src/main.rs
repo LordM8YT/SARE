@@ -363,6 +363,8 @@ struct State {
     server_entities_seen: u64,
     /// The peds of client scripts that the remote actors show.
     local_peds_seen: Vec<sa_lua::client::LocalPed>,
+    /// Script errors already in the log.
+    script_errors: std::collections::BTreeSet<String>,
     traffic: traffic::Traffic,
     police: police::Police,
     arsenal: weapons::Arsenal,
@@ -1334,6 +1336,7 @@ impl State {
             server_entities: Default::default(),
             server_entities_seen: 0,
             local_peds_seen: Vec::new(),
+            script_errors: Default::default(),
             traffic: traffic::Traffic::default(),
             police: police::Police::default(),
             arsenal: weapons::Arsenal::default(),

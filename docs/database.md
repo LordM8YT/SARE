@@ -56,7 +56,7 @@ that call `exports.oxmysql:query(sql, params, cb)` directly work too.
 | `MySQL.scalar` | the first column of the first row, or `nil` |
 | `MySQL.insert` | the new row's id |
 | `MySQL.update` | how many rows changed |
-| `MySQL.prepare` | one value, one row or a list of rows; a list of parameter lists runs the query once per list |
+| `MySQL.prepare` | one value, one row or a list of rows, the new id of an `INSERT`, or the number of changed rows; a list of parameter lists runs the query once per list |
 | `MySQL.transaction` | `true` when every query worked, `false` (and nothing changed) otherwise |
 
 Every call has an `.await` version (`MySQL.scalar.await(...)`) that returns

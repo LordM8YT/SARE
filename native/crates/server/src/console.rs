@@ -138,12 +138,11 @@ impl Console {
         match command.as_str() {
             "exec" => self.exec(arg(0)),
             "set" | "sets" | "setr" | "seta" if args.len() >= 2 => {
-                let mut state = self.shared.borrow_mut();
                 if command == "sets" {
+                    let mut state = self.shared.borrow_mut();
                     state.server_info.insert(args[0].clone());
                 }
-                state.convars.insert(args[0].clone(), args[1].clone());
-                drop(state);
+                script::set_convar(&self.shared, &args[0], args[1].clone(), command == "setr");
                 self.convar_changed(&args[0]);
             }
             "endpoint_add_tcp" => match arg(0).parse() {
@@ -566,8 +565,8 @@ impl Console {
                     self.files.push(file.into());
                 }
                 self.exec_depth += 1;
-                for line in text.lines() {
-                    self.execute_line(0, line);
+                for line in cfg::lines(&text) {
+                    self.execute_line(0, &line);
                 }
                 self.exec_depth -= 1;
             }

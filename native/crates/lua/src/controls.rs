@@ -85,6 +85,11 @@ const KEYS: &[(&str, &[u16])] = &[
     ("RIGHT", &[175, 190, 307]),
 ];
 
+/// The key of a control, or the first of several.
+pub fn key(control: i64) -> Option<&'static str> {
+    let owns = |controls: &[u16]| controls.iter().any(|c| i64::from(*c) == control);
+    KEYS.iter().find(|(_, c)| owns(c)).map(|(key, _)| *key)
+}
 /// Whether one of a control's keys is in `down`.
 pub fn held(down: &[&str], control: i64) -> bool {
     KEYS.iter().any(|(key, controls)| {

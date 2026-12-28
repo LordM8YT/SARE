@@ -150,6 +150,8 @@ function __cfx_safe(value, key)
   return value[key]
 end
 
+-- `local _ <close> = defer(fn)` runs fn when the block ends, also by an error.
+function defer(fn) return setmetatable({}, { __close = function(_, err) fn(err) end }) end
 -- CfxLua library additions used by ox_lib and Qbox.
 function table.clone(t)
   local copy = {}
@@ -206,16 +208,24 @@ end
 Citizen = {}
 local thread_ids = 0
 local thread_of = setmetatable({}, { __mode = 'v' })
--- The thread's number is returned and given to `fn`, for TerminateThread.
-function Citizen.CreateThread(fn)
+local function new_thread(fn)
   thread_ids = thread_ids + 1
-  local id = thread_ids
   local co = coroutine.create(fn)
-  thread_of[id] = co
+  thread_of[thread_ids] = co
+  return co, thread_ids
+end
+-- The thread's number is returned and given to `fn`, for TerminateThread. It
+-- starts at the next tick, so what stands below it in the file runs first.
+function Citizen.CreateThread(fn)
+  local co, id = new_thread(fn)
+  threads[#threads + 1] = { co = co, wake = now, id = id }
+  return id
+end
+function Citizen.CreateThreadNow(fn)
+  local co, id = new_thread(fn)
   resume(co, id)
   return id
 end
-Citizen.CreateThreadNow = Citizen.CreateThread
 function TerminateThread(id)
   local co = thread_of[id]
   thread_of[id] = nil
@@ -233,7 +243,7 @@ function Citizen.Wait(ms)
   coroutine.yield(ms or 0)
 end
 function Citizen.SetTimeout(ms, fn)
-  return Citizen.CreateThread(function() Citizen.Wait(ms) fn() end)
+  return Citizen.CreateThreadNow(function() Citizen.Wait(ms) fn() end)
 end
 function print(...)
   local parts = {}
@@ -241,6 +251,13 @@ function print(...)
   native.print(table.concat(parts, '	'))
 end
 Citizen.Trace = print
+-- Natives have names here, not numbers. ox_lib's callbacks ask for this one
+-- when they report an error.
+function Citizen.ResultAsString() end
+function Citizen.InvokeNative(hash)
+  if hash == 0xD70C3BCA then return debug.traceback and debug.traceback() or '' end
+  error('Citizen.InvokeNative does not work in SARE: call the native by its name', 2)
+end
 CreateThread, Wait, SetTimeout = Citizen.CreateThread, Citizen.Wait, Citizen.SetTimeout
 CreateThreadNow = Citizen.CreateThreadNow
 
@@ -256,7 +273,7 @@ function __sare_tick(time)
     if thread.wake <= now then ready[#ready + 1] = thread else waiting[#waiting + 1] = thread end
   end
   threads = waiting
-  for _, thread in ipairs(ready) do resume(thread.co) end
+  for _, thread in ipairs(ready) do resume(thread.co, thread.id) end
 end
 
 function AddEventHandler(name, fn)
@@ -477,7 +494,7 @@ function promise:next(on_resolve, on_reject)
     local ok = self.state == 3
     local fn = ok and on_resolve or not ok and on_reject
     if not fn then return ok and after:resolve(self.value) or after:reject(self.value) end
-    Citizen.CreateThread(function()
+    Citizen.CreateThreadNow(function()
       local worked, value = pcall(fn, self.value)
       if worked then after:resolve(value) else after:reject(value) end
     end)

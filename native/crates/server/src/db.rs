@@ -122,11 +122,15 @@ impl Db {
         if mode == Mode::Prepare {
             if let Json::Array(lists) = params {
                 if lists.first().is_some_and(|p| p.is_array() || p.is_object()) {
-                    let results = lists
+                    let mut results = lists
                         .iter()
-                        .map(|p| run(conn, sql, p).map(prepared))
+                        .map(|p| run(conn, sql, p).map(|outcome| prepared(sql, outcome)))
                         .collect::<Result<Vec<_>>>()?;
-                    return Ok(Json::Array(results));
+                    // One list gives its result alone, as in the original.
+                    return Ok(match results.len() {
+                        1 => results.remove(0),
+                        _ => Json::Array(results),
+                    });
                 }
             }
         }
@@ -147,7 +151,7 @@ impl Db {
             (Mode::Insert, _) => json!(conn.last_insert_rowid()),
             (Mode::Update, Outcome::Changes { affected, .. }) => json!(affected),
             (Mode::Update, Outcome::Rows(_)) => json!(conn.changes()),
-            (Mode::Prepare, outcome) => prepared(outcome),
+            (Mode::Prepare, outcome) => prepared(sql, outcome),
             (
                 _,
                 Outcome::Changes {
@@ -646,10 +650,18 @@ fn object(row: Vec<(String, Json)>) -> Json {
 }
 
 fn changes(affected: u64, insert_id: i64) -> Json {
-    json!({ "affectedRows": affected, "insertId": insert_id, "changedRows": affected })
+    // SQLite counts an updated row once, so there are no duplicates to take off.
+    json!({ "affectedRows": affected, "insertId": insert_id, "changedRows": affected,
+        "info": format!("Records: {affected}  Duplicates: 0  Warnings: 0") })
 }
 
-fn prepared(outcome: Outcome) -> Json {
+/// A single value, a row or rows; the new id of an INSERT, otherwise the number
+/// of changed rows.
+fn prepared(sql: &str, outcome: Outcome) -> Json {
+    let insert = sql
+        .trim_start()
+        .get(..6)
+        .is_some_and(|w| w.eq_ignore_ascii_case("INSERT"));
     match outcome {
         Outcome::Rows(mut rows) if rows.len() == 1 => {
             let row = rows.remove(0);
@@ -664,7 +676,7 @@ fn prepared(outcome: Outcome) -> Json {
         Outcome::Changes {
             affected,
             insert_id,
-        } => changes(affected, insert_id),
+        } => json!(if insert { insert_id } else { affected as i64 }),
     }
 }
 
@@ -700,7 +712,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             result,
-            json!({"affectedRows": 1, "insertId": 2, "changedRows": 1})
+            json!({"affectedRows": 1, "insertId": 2, "changedRows": 1,
+                "info": "Records: 1  Duplicates: 0  Warnings: 0"})
         );
 
         let rows = Db::execute(
@@ -742,6 +755,16 @@ mod tests {
             Db::execute(&conn, Mode::Prepare, single, &json!([["a"], ["b"]])).unwrap(),
             json!([15, 25])
         );
+        let raise = "UPDATE players SET cash = cash + 0 WHERE license = ?";
+        for (lists, result) in [
+            (json!([["a"]]), json!(1)),
+            (json!([["a"], ["zz"]]), json!([1, 0])),
+        ] {
+            assert_eq!(
+                Db::execute(&conn, Mode::Prepare, raise, &lists).unwrap(),
+                result
+            );
+        }
         // Tables are stored as JSON text.
         let job = "UPDATE players SET job = ? WHERE id = 1";
         Db::execute(&conn, Mode::Update, job, &json!([{"name": "police"}])).unwrap();

@@ -23,7 +23,7 @@ animasjoner, lyd og props mangler ennå.
 | `qbx_core` | 1.24.0 (`1825a3c`) | – | Laster med oxmysql-stub, stopper i sin egen oppstartsjekk: krever `ox_inventory` ≥ 2.42.1 |
 | `ox_lib` | 3.40.0 (release-zip) | ≥ 3.20.0 | **Starter.** `@ox_lib/init.lua` i en annen ressurs fungerer for testede servermoduler |
 | `oxmysql` | `main` `bae715c` | påkrevd | **Erstattet:** originalen er en Node-ressurs og kan ikke kjøre; SARE har sin egen `oxmysql` med samme API mot SQLite (se [Serverdatabase](database.md)) |
-| `ox_inventory` | 2.48.0 | ≥ 2.42.1 | Ikke testet: serverdelen er ikke prøvd; nettsiden virker |
+| `ox_inventory` | 2.45.0 | ≥ 2.42.1 | **Virker** fra 0.74.0 med qbx_core: lomme, slippe og plukke opp, butikk, bagasjerom og hanskerom er prøvd i spillet. Våpen virker ikke ennå |
 | `qbx_vehicles` | 1.4.2 | ≥ 1.4.1 | Ikke testet: trenger qbx_core og oxmysql |
 | FXServer | – | build ≥ 10731, OneSync | Versjonskrav ignoreres; OneSync finnes ikke |
 | Database | – | MySQL/MariaDB + `qbx_core.sql` | **Delvis** (nytt): innebygd SQLite; MySQL-spesifikk SQL i `qbx_core.sql` må skrives om (se [Serverdatabase](database.md#sql-dialect)) |

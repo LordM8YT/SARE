@@ -1,6 +1,7 @@
 //! Keys that scripts give their commands (`RegisterKeyMapping`), and the
 //! player's own choice of key for them.
 use super::{push, Host, Output, Shared};
+use crate::cfxlua::joaat;
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -30,6 +31,14 @@ pub(super) struct Keys {
     choices: BTreeMap<String, String>,
     /// `-` commands to run when their key is let go.
     down: Vec<(String, String)>,
+}
+impl Keys {
+    /// The key of the command with this hash and the top bit set.
+    pub(super) fn of_command(&self, control: i64) -> Option<String> {
+        let hash = |m: &KeyMapping| joaat(&m.command) as u32 | 0x8000_0000;
+        let mapped = self.mappings.iter().find(|m| hash(m) == control as u32);
+        mapped.map(|m| m.key.clone())
+    }
 }
 impl Shared {
     pub(super) fn map_key(

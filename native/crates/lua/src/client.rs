@@ -37,9 +37,15 @@ pub use locals::LocalPed;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
 const CALL_LIMIT: Duration = Duration::from_millis(250);
+/// How long after its start a resource may still say what it answers.
+const EARLY_MS: i64 = 10_000;
+const MAX_EARLY_CALLS: usize = 64;
 /// The largest event, as `sa_net::MAX_LARGE_PAYLOAD`.
 const MAX_EVENT: usize = 256 * 1024;
 const MAX_OUTPUTS: usize = 256;
+/// State bag of the resources that run on the server alone, with their
+/// versions: `GetResourceState` and `GetResourceMetadata` know them.
+pub const RESOURCES: &str = "sare:resources";
 const MAX_RESOURCES: usize = 64;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -106,12 +112,22 @@ const MAX_BLIPS: usize = 256;
 
 struct Resource {
     lua: Lua,
+    /// `now_ms` when it started.
+    since: i64,
     bundle: Rc<Bundle>,
     sha256: String,
+}
+struct WebCall {
+    resource: String,
+    name: String,
+    data: Json,
+    id: u64,
 }
 #[derive(Default)]
 struct Shared {
     view: View,
+    /// Requests of pages that were ready before their resource's scripts.
+    early_calls: Vec<WebCall>,
     /// `view.keys` of the frame before.
     last_keys: Vec<&'static str>,
     /// The vehicle the player sits in, or sat in last.
@@ -120,6 +136,8 @@ struct Shared {
     outputs: Vec<Output>,
     ui: Ui,
     resources: BTreeMap<String, Resource>,
+    /// Bundles that are here while their resources start one by one.
+    arrived: Vec<Rc<Bundle>>,
     exports: BTreeSet<(String, String)>,
     commands: BTreeMap<String, String>,
     keys: keys::Keys,
@@ -240,7 +258,7 @@ pub struct Host {
     /// Announced bundles not loaded yet: SHA-256 -> resource.
     wanted: BTreeMap<String, String>,
     /// Downloaded bundles waiting for a resource they include to start first.
-    ready: Vec<(String, Bundle)>,
+    ready: Vec<(String, Rc<Bundle>)>,
     requests: Vec<String>,
     deadline: Rc<Cell<Option<Instant>>>,
     started: Instant,
@@ -360,6 +378,10 @@ impl Host {
                     self.wanted.retain(|_, r| r != resource);
                     self.ready.retain(|(_, b)| b.resource != resource);
                     self.stop(resource);
+                    // The others may have waited for this one alone.
+                    if let Err(error) = self.start_when_all_here() {
+                        console(&self.shared, error);
+                    }
                 }
             }
             // The server refused `NetworkRequestControlOfEntity` or a use.
@@ -428,9 +450,10 @@ impl Host {
         true
     }
 
-    /// Start a downloaded bundle announced with `__sare:resource`. A bundle
-    /// that includes `@other/...` waits until `other` has started, when
-    /// `other` is still downloading.
+    /// A downloaded bundle announced with `__sare:resource`. Resources start
+    /// when all that were announced are here, in that order: one may read the
+    /// files of another that starts later. One that includes `@other/...`
+    /// starts after `other`.
     pub fn load(&mut self, sha256: &str, bytes: &[u8]) -> Result<(), String> {
         let Some(name) = self.wanted.remove(sha256) else {
             // A second copy of a bundle that is already running (a quick
@@ -446,24 +469,41 @@ impl Host {
             }
             return Err("bundle was not announced".into());
         };
-        let bundle = Bundle::from_bytes(bytes)?;
-        if bundle.resource != name {
-            return Err(format!(
+        let bundle = Bundle::from_bytes(bytes).and_then(|bundle| {
+            if bundle.resource == name {
+                return Ok(bundle);
+            }
+            Err(format!(
                 "bundle for {} announced as {name}",
                 bundle.resource
-            ));
+            ))
+        });
+        // The others start without one that is broken.
+        let broken = match bundle {
+            Ok(bundle) => {
+                self.ready.retain(|(_, b)| b.resource != name);
+                self.ready.push((sha256.to_string(), Rc::new(bundle)));
+                Ok(())
+            }
+            Err(error) => Err(error),
+        };
+        broken.and(self.start_when_all_here())
+    }
+    fn start_when_all_here(&mut self) -> Result<(), String> {
+        if !self.wanted.is_empty() {
+            return Ok(());
         }
-        self.ready.retain(|(_, b)| b.resource != name);
-        self.ready.push((sha256.to_string(), bundle));
-        self.start_ready()
+        let here = self.ready.iter().map(|(_, b)| b.clone()).collect();
+        self.shared.borrow_mut().arrived = here;
+        let result = self.start_ready();
+        self.shared.borrow_mut().arrived.clear();
+        result
     }
     fn start_ready(&mut self) -> Result<(), String> {
         let mut result = Ok(());
         loop {
             let waiting = |other: &str, this: &str| {
-                other != this
-                    && (self.wanted.values().any(|r| r == other)
-                        || self.ready.iter().any(|(_, b)| b.resource == other))
+                other != this && self.ready.iter().any(|(_, b)| b.resource == other)
             };
             let next = self.ready.iter().position(|(_, bundle)| {
                 !bundle.scripts.iter().any(|path| {
@@ -476,8 +516,7 @@ impl Host {
             let index = match next {
                 Some(index) => index,
                 None if self.ready.is_empty() => return result,
-                None if self.wanted.is_empty() => 0,
-                None => return result,
+                None => 0,
             };
             let (sha256, bundle) = self.ready.remove(index);
             if let Err(error) = self.start(&sha256, bundle) {
@@ -485,18 +524,19 @@ impl Host {
             }
         }
     }
-    fn start(&mut self, sha256: &str, bundle: Bundle) -> Result<(), String> {
+    fn start(&mut self, sha256: &str, bundle: Rc<Bundle>) -> Result<(), String> {
         let name = bundle.resource.clone();
         if self.shared.borrow().resources.len() >= MAX_RESOURCES {
             return Err("too many client resources".into());
         }
         self.stop(&name);
         let lua = create_state(&self.shared, &name, &self.deadline).map_err(|e| e.to_string())?;
-        let bundle = Rc::new(bundle);
+        let since = self.shared.borrow().now_ms;
         self.shared.borrow_mut().resources.insert(
             name.clone(),
             Resource {
                 lua: lua.clone(),
+                since,
                 bundle: bundle.clone(),
                 sha256: sha256.to_string(),
             },
@@ -564,6 +604,7 @@ impl Host {
         state.view = View::default();
         state.last_vehicle = 0;
         state.web_focus = Default::default();
+        state.early_calls.clear();
         state.game = Default::default();
         state.vehicles = Default::default();
     }
@@ -578,26 +619,47 @@ impl Host {
     /// A page asked its resource for something (`RegisterNUICallback`). The
     /// answer comes as `web::Order::Reply`, at once when nobody listens.
     pub fn web_call(&mut self, resource: &str, name: &str, data: &Json, id: u64) {
-        let lua = {
+        let running = {
             let state = self.shared.borrow();
             // Browsers write the names in addresses in lower case.
             let mut all = state.resources.iter();
             all.find(|(name, _)| name.eq_ignore_ascii_case(resource))
-                .map(|(_, r)| r.lua.clone())
+                .map(|(_, r)| (r.lua.clone(), state.now_ms - r.since))
         };
-        let heard = lua.is_some_and(|lua| {
+        // A page can be ready before the scripts, and says so only once.
+        let mut early = running.as_ref().is_none_or(|(_, age)| *age < EARLY_MS);
+        let heard = running.is_some_and(|(lua, _)| {
             let result = self.guarded(|| {
                 let call: Function = lua.globals().get("__sare_web_call")?;
                 call.call::<bool>((name, lua.to_value_with(data, serialize())?, id))
             });
             result.unwrap_or_else(|error| {
+                early = false;
                 console(&self.shared, format!("SCRIPT ERROR in {resource}: {error}"));
                 false
             })
         });
-        if !heard {
-            let json = "null".into();
-            push(&self.shared, Output::Web(web::Order::Reply { id, json }));
+        if heard {
+            return;
+        }
+        let mut state = self.shared.borrow_mut();
+        if early && state.early_calls.len() < MAX_EARLY_CALLS {
+            state.early_calls.push(WebCall {
+                resource: resource.into(),
+                name: name.into(),
+                data: data.clone(),
+                id,
+            });
+            return;
+        }
+        drop(state);
+        let json = "null".into();
+        push(&self.shared, Output::Web(web::Order::Reply { id, json }));
+    }
+    fn repeat_early_calls(&mut self) {
+        let calls = std::mem::take(&mut self.shared.borrow_mut().early_calls);
+        for call in calls {
+            self.web_call(&call.resource, &call.name, &call.data, call.id);
         }
     }
     /// Store a replicated state bag value and tell every resource's
@@ -653,6 +715,7 @@ impl Host {
             self.reply(owner, token, "sare:ui:progressResult", json!(true));
         }
         self.free_unclaimed_refs();
+        self.repeat_early_calls();
         let states = states(&self.shared);
         self.guarded(|| {
             for (resource, lua) in &states {
@@ -927,6 +990,7 @@ fn create_state(
                 .map_or(0, |d| d.as_secs() as i64))
         })?,
     )?;
+    crate::add_clocks(&lua, &os)?;
     g.set("os", os)?;
     // `debug.getinfo(level, what)` tells where code is, as ox_lib's `require`
     // needs. It gives no functions, so nothing leaks out of the sandbox.
@@ -1459,18 +1523,32 @@ fn create_state(
         shared,
         name,
         deadline,
-        |_lua, (_key, default): (String, Option<String>)| Ok(default.unwrap_or_default())
+        |_lua, (key, default): (String, Option<String>)| Ok(convar(shared, &key)
+            .or(default)
+            .unwrap_or_default())
     );
+    func!(g, "GetConvarBool", shared, name, deadline, |_lua,
+                                                       (
+        key,
+        default,
+    ): (
+        String,
+        Option<bool>
+    )| {
+        let set = convar(shared, &key).map(|v| crate::convars::flag(&v));
+        Ok(set.or(default).unwrap_or(false))
+    });
     func!(g, "GetConvarInt", shared, name, deadline, |_lua,
                                                       (
-        _key,
+        key,
         default,
     ): (
         String,
         Option<i64>
-    )| Ok(
-        default.unwrap_or(0)
-    ));
+    )| {
+        let set = convar(shared, &key).and_then(|v| crate::convars::int(&v));
+        Ok(set.or(default).unwrap_or(0))
+    });
     func!(
         g,
         "GetResourceState",
@@ -1479,11 +1557,10 @@ fn create_state(
         deadline,
         |_lua, resource: String| {
             let resource = resolve(shared, resource);
-            Ok(if shared.borrow().resources.contains_key(&resource) {
-                "started"
-            } else {
-                "missing"
-            })
+            let state = shared.borrow();
+            let runs =
+                state.resources.contains_key(&resource) || state.server_only(&resource).is_some();
+            Ok(if runs { "started" } else { "missing" })
         }
     );
     func!(
@@ -1517,10 +1594,9 @@ fn create_state(
         let resource = resolve(shared, resource);
         let state = shared.borrow();
         let file = file.trim_start_matches("./").replace('\\', "/");
-        Ok(state
-            .resources
-            .get(&resource)
-            .and_then(|r| r.bundle.files.get(&file).cloned()))
+        let running = state.resources.get(&resource).map(|r| &r.bundle);
+        let bundle = running.or_else(|| state.arrived.iter().find(|b| b.resource == resource));
+        Ok(bundle.and_then(|b| b.files.get(&file).cloned()))
     });
     func!(g, "PlayerId", shared, name, deadline, |_lua, (): ()| Ok(
         shared.borrow().view.local_id
@@ -1871,13 +1947,30 @@ fn create_state(
     Ok(lua)
 }
 
+/// A setting the server shares with every game (`setr`).
+fn convar(shared: &SharedRef, key: &str) -> Option<String> {
+    let state = shared.borrow();
+    let value = state.bags.get(crate::convars::BAG)?.get(key)?;
+    value.as_str().map(str::to_string)
+}
+
 /// The values of one key in a resource's fxmanifest.lua.
 fn metadata(shared: &SharedRef, resource: String, key: &str) -> Vec<String> {
     let resource = resolve(shared, resource);
     let state = shared.borrow();
+    if let ("version", Some(version)) = (key, state.server_only(&resource)) {
+        return vec![version.to_string()];
+    }
     let entries = state.resources.get(&resource).map(|r| &r.bundle.metadata);
     let values = entries.into_iter().flatten().filter(|(k, _)| k == key);
     values.map(|(_, value)| value.clone()).collect()
+}
+
+impl Shared {
+    /// The version of a resource that runs on the server alone.
+    fn server_only(&self, resource: &str) -> Option<&str> {
+        self.bags.get(RESOURCES)?.get(resource)?.as_str()
+    }
 }
 
 /// A resource name, or the running resource that `provide`s it.
@@ -1965,6 +2058,8 @@ mod tests {
         let sha = "b".repeat(64);
         let page = json!(["phone", "web/index.html", [sha]]);
         host.handle_event("__sare:web", &page.to_string());
+        // The page is faster than the scripts.
+        host.web_call("phone", "late", &json!(null), 6);
         start(
             &mut host,
             1,
@@ -1974,6 +2069,7 @@ mod tests {
                 "SendNUIMessage({ action = 'open' }) SetNuiFocus(true, true)
                  RegisterNUICallback('close', function(data, cb)
                    Wait(0) SetNuiFocus(false, false) cb({ was = data.app }) cb('twice') end)
+                 SetTimeout(0, function() RegisterNUICallback('late', function(_, cb) cb('here') end) end)
                  RegisterNuiCallbackType('old')
                  AddEventHandler('__cfx_nui:old', function(data, cb) cb(data[1]) end)",
             )],
@@ -1997,10 +2093,14 @@ mod tests {
         assert_eq!(host.web_focus().page(), Some("phone"));
         host.web_call("phone", "close", &json!({ "app": "maps" }), 7);
         host.web_call("Phone", "old", &json!([5]), 8);
+        host.tick(view());
+        host.tick(view());
+        let phone = |host: &mut Host, since| {
+            let mut state = host.shared.borrow_mut();
+            state.resources.get_mut("phone").unwrap().since = since;
+        };
+        phone(&mut host, -EARLY_MS);
         host.web_call("phone", "nobody", &json!(null), 9);
-        host.web_call("gone", "close", &json!(null), 10);
-        host.tick(view());
-        host.tick(view());
         let reply = |id, json: &str| web::Order::Reply {
             id,
             json: json.into(),
@@ -2013,10 +2113,10 @@ mod tests {
         assert_eq!(
             orders,
             [
+                reply(6, "\"here\""),
                 reply(7, "{\"was\":\"maps\"}"),
                 reply(8, "5"),
                 reply(9, "null"),
-                reply(10, "null")
             ]
         );
         assert_eq!(host.web_focus().page(), None);
@@ -2084,16 +2184,19 @@ mod tests {
             &[(
                 "client.lua",
                 "local id = CreateThread(function(ref)
-                   print(type(ref)) Wait(0) print('never')
+                   print('late', type(ref)) Wait(0) print('never')
                  end)
-                 print(IsThreadActive(id)) TerminateThread(id) print(IsThreadActive(id))",
+                 CreateThreadNow(function(ref)
+                   print('now', type(ref)) Wait(0)
+                   print(IsThreadActive(id)) TerminateThread(id) print(IsThreadActive(id))
+                 end)",
             )],
         );
         host.tick(view());
         host.tick(view());
         let lines = consoles(&mut host).join(",");
         assert!(
-            lines.contains("[threads] number,[threads] true,[threads] false"),
+            lines.contains("[threads] now\tnumber,Started client resource threads,[threads] late\tnumber,[threads] true,[threads] false"),
             "{lines}"
         );
         assert!(!lines.contains("never"), "{lines}");
@@ -2177,6 +2280,7 @@ mod tests {
                 "CreateThread(function() while true do end end)",
             )],
         );
+        host.tick(view());
         let lines = consoles(&mut host);
         assert!(
             lines.iter().any(|l| l.contains("ran too long")),
@@ -2428,6 +2532,7 @@ mod tests {
                  p:next(function(v) return v + 1 end):next(function(v) error('at ' .. v, 0) end)\n\
                    :next(nil, function(err) print('caught', err, p.state) end)\n\
                  print('waiting', p.state)\n\
+                 do local _ <close> = defer(function() print('closed') end) print('open') end\n\
                  p:resolve(4)\n\
                  p:resolve(9)\n\
                  print(pcall(function()\n\
@@ -2438,9 +2543,10 @@ mod tests {
         );
         let text = format!("{:?}", host.take_outputs());
         assert!(text.contains("waiting\\t0"), "{text}");
+        assert!(text.contains("open\"), Console(\"[app] closed"), "{text}");
         assert!(text.contains("caught\\tat 5\\t3"), "{text}");
         assert!(
-            text.contains("@app/client.lua\\t8\\tnil\\tnil\\tnil"),
+            text.contains("@app/client.lua\\t9\\tnil\\tnil\\tnil"),
             "{text}"
         );
     }
@@ -2604,6 +2710,22 @@ mod tests {
         host.handle_event("__sare:resource", &json!(["../x", sha(2)]).to_string());
         host.handle_event("__sare:resource", &json!(["x", "nothex"]).to_string());
         assert!(host.take_requests().len() == 1);
+
+        // A broken or stopped resource does not hold the others back.
+        for (n, stop) in [(3, false), (5, true)] {
+            for (name, n) in [("x", n), ("bad", n + 1)] {
+                host.handle_event("__sare:resource", &json!([name, sha(n)]).to_string());
+            }
+            host.load(&sha(n), &bundle.to_bytes()).unwrap();
+            assert!(!host.shared.borrow().resources.contains_key("x"));
+            if stop {
+                host.handle_event("__sare:resourceStop", r#"["bad"]"#);
+            } else {
+                assert!(host.load(&sha(n + 1), b"{").is_err());
+            }
+            assert!(host.shared.borrow().resources.contains_key("x"));
+            host.handle_event("__sare:resourceStop", r#"["x"]"#);
+        }
     }
 
     #[test]
