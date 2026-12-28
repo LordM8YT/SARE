@@ -82,6 +82,11 @@ protocol.registerSchemesAsPrivileged([
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 app.commandLine.appendSwitch('disable-component-update')
 app.commandLine.appendSwitch('dns-prefetch-disable')
+// Or it fetches dictionaries from Google.
+app.on('session-created', every => {
+  every.setSpellCheckerEnabled(false)
+  if (process.platform !== 'darwin') every.setSpellCheckerLanguages([])
+})
 // One process for all the pages: they come from the same server, it takes far
 // less memory, and Electron gives the mouse and keys only to the first one.
 app.commandLine.appendSwitch('disable-site-isolation-trials')
@@ -108,8 +113,6 @@ app.whenReady().then(() => {
   own.setPermissionRequestHandler((_page, _permission, answer) => answer(false))
   own.setPermissionCheckHandler(() => false)
   own.on('will-download', event => event.preventDefault())
-  // Or it fetches dictionaries from Google.
-  for (const every of [own, session.defaultSession]) every.setSpellCheckerEnabled(false)
   const blocked = new Set()
   const block = host => {
     if (blocked.has(host) || blocked.size > 50) return
