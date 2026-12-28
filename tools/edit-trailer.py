@@ -101,7 +101,7 @@ def main():
         if text == 'LOGO':
             chain += (f",fade=t=out:st=2.0:d=1.2,"
                       + caption(font, 'SARE', 190, '(h/2)-200', 2.6, seconds) + ","
-                      + caption(font, 'SAN ANDREAS RUST EDITION', 52, '(h/2)+10', 3.0, seconds) + ","
+                      + caption(font, 'PLAY. BUILD. SHARE.', 52, '(h/2)+10', 3.0, seconds) + ","
                       + caption(font, REPO, 30, '(h/2)+100', 3.6, seconds) + ","
                       + caption(font, 'Requires your own copy of Grand Theft Auto: San Andreas. '
                                 'Not affiliated with Rockstar Games.', 22, f'h-{BARS_HEIGHT}-50', 3.6, seconds))

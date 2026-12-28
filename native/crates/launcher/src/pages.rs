@@ -48,7 +48,7 @@ impl Launcher {
     }
     fn play(&mut self, experience: &Experience) {
         match &experience.kind {
-            Kind::SanAndreas => self.start(Session::Offline),
+            Kind::SanAndreas => self.start_with(Session::Offline, None, None),
             Kind::Testbed => self.start_testbed(),
             Kind::Pack(folder) => self.start_pack(folder.clone()),
         }
@@ -111,6 +111,17 @@ impl Launcher {
     }
 
     pub(super) fn home(&mut self, ui: &mut egui::Ui) {
+        if !self.greeting
+            && !self.config.welcomed
+            && matches!(self.config.player.trim(), "" | "Player")
+        {
+            self.greeting = true;
+            self.config.player.clear();
+        }
+        if self.greeting && !self.config.welcomed {
+            self.welcome(ui);
+            return;
+        }
         // Featured: worlds with their own cover first, then the rest.
         let mut featured: Vec<Experience> = self.games();
         featured.sort_by_key(|e| {
@@ -230,7 +241,7 @@ impl Launcher {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
                                 .add_enabled(
-                                    self.join_ready(),
+                                    self.testbed_ready(),
                                     egui::Button::new(
                                         RichText::new("Reconnect").font(shell::semibold(14.)),
                                     )
@@ -238,14 +249,7 @@ impl Launcher {
                                 )
                                 .clicked()
                             {
-                                self.start(if recent.relay {
-                                    Session::Relay {
-                                        address: recent.address.clone(),
-                                        code: recent.code.clone(),
-                                    }
-                                } else {
-                                    Session::Direct(recent.address.clone())
-                                });
+                                self.join(recent.clone());
                             }
                         });
                     });
@@ -496,6 +500,12 @@ impl Launcher {
         if filter != 2 && self.catalog_search.trim().is_empty() {
             self.featured_worlds(ui);
         }
+        // Without a search the worlds to get come first; what is already on
+        // this PC is in the Library too.
+        let searching = !self.catalog_search.trim().is_empty();
+        if filter != 2 && !searching {
+            self.community_worlds(ui);
+        }
         let found: Vec<Experience> = self
             .games()
             .into_iter()
@@ -540,7 +550,7 @@ impl Launcher {
             }
             self.grid(ui, &found);
         }
-        if filter != 2 {
+        if filter != 2 && searching {
             self.community_worlds(ui);
         }
     }
@@ -661,8 +671,12 @@ impl Launcher {
             .inner_margin(14)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
+                // Room for the buttons first: a long description must wrap
+                // instead of squeezing them.
+                let text = (ui.available_width() - 300.).max(200.);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
+                        ui.set_width(text);
                         ui.label(RichText::new(&world.name).font(shell::semibold(16.)));
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.;
@@ -717,7 +731,7 @@ impl Launcher {
                             ui.label(if share >= 1.0 {
                                 "Installing..."
                             } else if play {
-                                "Downloading, then playing"
+                                "Starts when ready"
                             } else {
                                 "Downloading"
                             });
@@ -1337,7 +1351,7 @@ impl Launcher {
                                 .and_then(|o| o.playing.as_ref()?.server.clone())
                             {
                                 if ui
-                                    .add_enabled(self.join_ready(), egui::Button::new("Join"))
+                                    .add_enabled(self.testbed_ready(), egui::Button::new("Join"))
                                     .clicked()
                                 {
                                     join = Some(server);
@@ -1352,8 +1366,13 @@ impl Launcher {
             self.config.friends.remove(index);
             self.save_friends();
         }
-        if let Some(server) = join {
-            self.start(Session::Direct(server));
+        if let Some(address) = join {
+            self.join(sa_client::Favorite {
+                name: address.clone(),
+                address,
+                relay: false,
+                code: String::new(),
+            });
         }
     }
 

@@ -322,13 +322,18 @@ pub fn state(entry: &Entry, content: &Path) -> State {
     }
 }
 
+/// A world past this client's limits. The catalog only lists worlds that fit
+/// the newest SARE, so the client is the old one.
+const NEWER: &str =
+    "This world needs a newer version of SARE. Update SARE under Settings, then try again.";
+
 /// Unpack `zip` into `target`. The world may sit at the archive's root or
 /// in one top folder; anything outside that folder is ignored.
 fn unpack(zip: &[u8], target: &Path) -> Result<(), String> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip))
         .map_err(|e| format!("The download is not a ZIP: {e}"))?;
     if archive.len() > MAX_ENTRIES {
-        return Err("The world has too many files.".into());
+        return Err(NEWER.into());
     }
     let mut names = Vec::new();
     for i in 0..archive.len() {
@@ -379,7 +384,7 @@ fn unpack(zip: &[u8], target: &Path) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         total += data.len() as u64;
         if total > MAX_UNPACKED_BYTES {
-            return Err("The world is larger than 256 MiB unpacked.".into());
+            return Err(NEWER.into());
         }
         std::fs::write(&out, data).map_err(|e| e.to_string())?;
     }

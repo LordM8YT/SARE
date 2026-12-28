@@ -15,6 +15,7 @@ mod artwork;
 mod community;
 mod experience;
 mod friends;
+mod join;
 mod local_mods;
 mod pages;
 mod servers;
@@ -158,9 +159,13 @@ struct Launcher {
     work_scope: Page,
     details: String,
     settings_message: Option<String>,
-    code: String,
-    direct: String,
-    relay_mode: bool,
+    /// The address box on the Servers page.
+    address: String,
+    /// A server being checked, and what stopped the player last.
+    joining: Option<join::Joining>,
+    problem: Option<Box<join::Problem>>,
+    /// The first-run welcome is showing (it stays while the name is typed).
+    greeting: bool,
     child: Option<Child>,
     log: Option<PathBuf>,
     report: String,
@@ -186,9 +191,6 @@ struct Launcher {
     /// launch opens in the editor.
     new_world_name: String,
     build_target: Option<PathBuf>,
-    /// World used to join servers: a content pack folder, or `None` for the
-    /// San Andreas installation.
-    join_pack: Option<PathBuf>,
     /// The last relay directory error written to the log.
     logged_browser_error: Option<String>,
     gilrs: Option<gilrs::Gilrs>,
@@ -284,9 +286,10 @@ impl Launcher {
             work_scope: Page::Home,
             details: String::new(),
             settings_message: None,
-            code: String::new(),
-            direct: "127.0.0.1:7777".into(),
-            relay_mode: true,
+            address: String::new(),
+            joining: None,
+            problem: None,
+            greeting: false,
             child: None,
             log: None,
             report: String::new(),
@@ -302,7 +305,6 @@ impl Launcher {
             discover_filter: 0,
             new_world_name: String::new(),
             build_target: None,
-            join_pack: None,
             logged_browser_error: None,
             gilrs: if detect {
                 gilrs::Gilrs::new().ok()
@@ -338,6 +340,11 @@ impl Launcher {
                 .unwrap_or(0)
                 .min(2);
             app.direct_open = std::env::var_os("SARE_PREVIEW_DIRECT").is_some();
+            if let Ok(address) = std::env::var("SARE_PREVIEW_JOIN") {
+                app.address = address;
+                app.join_typed();
+            }
+            app.updates.failed = std::env::var_os("SARE_PREVIEW_UPDATE_FAILED").is_some();
             app.selected = std::env::var("SARE_PREVIEW_EXPERIENCE").ok();
             app.creator =
                 std::env::var("SARE_PREVIEW_CREATOR")
@@ -414,6 +421,7 @@ impl Launcher {
     fn poll(&mut self) {
         self.friends.poll();
         self.heartbeat(false);
+        self.poll_join();
         if let Some(worker) = &self.world_list_worker {
             match worker.try_recv() {
                 Ok(Ok(list)) => {
@@ -643,9 +651,12 @@ impl Launcher {
                         self.message = if status.success() {
                             "Game closed. Any saved offline checkpoint is available on the home page.".into()
                         } else {
-                            "The game stopped with an error. Open Help to preview the diagnostic report.".into()
+                            "The game stopped unexpectedly.".into()
                         };
                         self.update_report();
+                        if !status.success() {
+                            self.problem = Some(join::crash(&self.report));
+                        }
                     }
                     Ok(None) => {}
                     Err(error) => self.message = format!("Cannot check game process: {error}"),
@@ -668,42 +679,22 @@ impl Launcher {
             },
         );
     }
-    fn start(&mut self, session: Session) {
-        let content = self.join_content(&session);
-        self.start_with(session, content);
-    }
-    /// Servers are joined in the world picked on the Servers page; offline
-    /// free roam always uses the installation.
-    fn join_content(&self, session: &Session) -> Option<std::ffi::OsString> {
-        match session {
-            Session::Offline => None,
-            _ => self.join_pack.clone().map(PathBuf::into_os_string),
-        }
-    }
-    /// Joining needs the installation, unless a content pack is the world.
-    fn join_ready(&self) -> bool {
-        if self.join_pack.is_some() {
-            self.testbed_ready()
-        } else {
-            self.ready()
-        }
-    }
     /// Offline SARE Testbed on built-in content, without game files.
     fn start_testbed(&mut self) {
-        self.start_with(Session::Offline, Some("testbed".into()));
+        self.start_with(Session::Offline, Some("testbed".into()), None);
     }
     /// Offline play in a content pack, without game files.
     /// Build Mode: make a new world or edit a pack. No game files needed.
     fn edit_world(&mut self, folder: PathBuf) {
         self.build_target = Some(folder.clone());
         self.message = "SARE Studio is starting.".into();
-        self.start_with(Session::Offline, Some(folder.into_os_string()));
+        self.start_with(Session::Offline, Some(folder.into_os_string()), None);
         if self.child.is_none() {
             self.build_target = None;
         }
     }
     fn start_pack(&mut self, folder: PathBuf) {
-        self.start_with(Session::Offline, Some(folder.into_os_string()));
+        self.start_with(Session::Offline, Some(folder.into_os_string()), None);
     }
     /// Find content packs again (on start and from the Home page).
     fn scan_packs(&mut self) {
@@ -714,15 +705,14 @@ impl Launcher {
             .into_iter()
             .map(|(folder, manifest)| (folder, manifest.name))
             .collect();
-        if self
-            .join_pack
-            .as_ref()
-            .is_some_and(|pack| !self.packs.iter().any(|(folder, _)| folder == pack))
-        {
-            self.join_pack = None;
-        }
     }
-    fn start_with(&mut self, session: Session, content: Option<std::ffi::OsString>) {
+    /// `recent`: the server to remember under "Jump back in".
+    fn start_with(
+        &mut self,
+        session: Session,
+        content: Option<std::ffi::OsString>,
+        recent: Option<Favorite>,
+    ) {
         let testbed = content.is_some();
         let network = !matches!(session, Session::Offline);
         if testbed && !self.testbed_ready() {
@@ -747,21 +737,6 @@ impl Launcher {
         let playing_server = match &session {
             Session::Direct(address) => Some(address.clone()),
             _ => None,
-        };
-        let recent = match &session {
-            Session::Offline => None,
-            Session::Direct(address) => Some(Favorite {
-                name: "Direct session".into(),
-                address: address.clone(),
-                relay: false,
-                code: String::new(),
-            }),
-            Session::Relay { address, code } => Some(Favorite {
-                name: "Relay session".into(),
-                address: address.clone(),
-                relay: true,
-                code: code.clone(),
-            }),
         };
         let result = (|| -> anyhow::Result<(Child, PathBuf)> {
             let exe = std::env::current_exe()?
@@ -816,9 +791,6 @@ impl Launcher {
         })();
         match result {
             Ok((child, log)) => {
-                if network {
-                    self.connection_error = None;
-                }
                 self.child = Some(child);
                 self.log = Some(log);
                 self.friends.playing = Some(sa_net::directory::Playing {
@@ -852,26 +824,11 @@ impl Launcher {
             }
         }
     }
-    fn favorite(&mut self, name: String) {
+    fn favorite(&mut self, item: Favorite) {
         if self.config.favorites.len() >= 32 {
             self.message = "The favorite list is full (32). Remove one first.".into();
             return;
         }
-        let address = if self.relay_mode {
-            self.config.relay.clone()
-        } else {
-            self.direct.clone()
-        };
-        let item = Favorite {
-            name,
-            address,
-            relay: self.relay_mode,
-            code: if self.relay_mode {
-                self.code.clone()
-            } else {
-                String::new()
-            },
-        };
         if !self.config.favorites.contains(&item) {
             self.config.favorites.push(item);
         }
@@ -1008,25 +965,12 @@ impl Launcher {
             let start = Instant::now();
             let result = address
                 .parse()
-                .map_err(|_| "Enter a relay IP and port in Direct connect.".to_owned())
+                .map_err(|_| "Enter the relay address (IP and port) under More options.".to_owned())
                 .and_then(|parsed| {
                     sa_net::relay::browse(parsed).map_err(|e| relay_error(&address, &e))
                 });
             let _ = tx.send((address, result, start.elapsed()));
         });
-    }
-    fn connection_valid(&self) -> bool {
-        let address = if self.relay_mode {
-            &self.config.relay
-        } else {
-            &self.direct
-        };
-        address
-            .parse::<std::net::SocketAddr>()
-            .is_ok_and(|a| a.port() != 0)
-            && (!self.relay_mode
-                || (self.code.trim().len() == 12
-                    && self.code.trim().bytes().all(|b| b.is_ascii_hexdigit())))
     }
     fn controller_events(&mut self, raw: &mut egui::RawInput) {
         if let Some(gilrs) = &mut self.gilrs {
@@ -1656,15 +1600,12 @@ fn key_row(ui: &mut egui::Ui, what: &str, keys: &[&str]) {
     });
 }
 fn input(ui: &mut egui::Ui, value: &mut String, hint: &str) -> egui::Response {
-    input_limit(ui, value, hint, 1024)
-}
-fn input_limit(ui: &mut egui::Ui, value: &mut String, hint: &str, limit: usize) -> egui::Response {
     ui.add(
         egui::TextEdit::singleline(value)
             .hint_text(hint)
             .desired_width(ui.available_width().min(720.))
             .margin(egui::vec2(12., 11.))
-            .char_limit(limit),
+            .char_limit(1024),
     )
 }
 fn primary(label: &str) -> egui::Button<'_> {
@@ -1766,6 +1707,7 @@ impl Launcher {
             self.preview_frames = self.preview_frames.saturating_add(1);
             if self.preview_frames >= 6
                 && self.worker.is_none()
+                && self.joining.is_none()
                 && self.browser_worker.is_none()
                 && self.community_worker.is_none()
                 && self.world_list_worker.is_none()
@@ -1856,6 +1798,7 @@ impl Launcher {
                         }
                     });
             });
+        self.update_bar(ui);
         egui::Panel::top("header")
             .frame(
                 egui::Frame::new()
@@ -1910,6 +1853,7 @@ impl Launcher {
                         ui.add_space(28.);
                     });
             });
+        self.join_dialogs(&ctx);
         if self.worker.is_some()
             || self.browser_worker.is_some()
             || self.community_worker.is_some()
@@ -2028,7 +1972,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        &format!("SARE v{} - San Andreas Rust Edition", sa_client::VERSION),
+        "SARE Client",
         options,
         Box::new(|cc| Ok(Box::new(Launcher::new(&cc.egui_ctx)))),
     )
@@ -2055,14 +1999,6 @@ mod tests {
             false,
         );
         assert!(app.config.relay.is_empty());
-        assert!(!app.connection_valid());
-        app.config.relay = "127.0.0.1:7778".into();
-        app.code = "ABCDEF123456".into();
-        assert!(app.connection_valid());
-        app.code = "invalid".into();
-        assert!(!app.connection_valid());
-        app.code.clear();
-        app.config.relay.clear();
         app.browse();
         assert!(app.browser_worker.is_none());
         assert!(app.browser_error.is_none());
@@ -2324,7 +2260,7 @@ mod tests {
         assert_eq!(clicked, 1);
     }
     #[test]
-    fn servers_can_be_joined_in_a_content_pack_without_an_installation() {
+    fn joining_needs_no_installation_and_shows_problems_in_words() {
         let context = egui::Context::default();
         let mut app = Launcher::configured(
             &context,
@@ -2332,36 +2268,25 @@ mod tests {
             Settings::default(),
             false,
         );
-        let direct = Session::Direct("127.0.0.1:7777".into());
-        assert!(!app.join_ready(), "no installation, no pack");
-        assert_eq!(app.join_content(&direct), None);
-        let pack = PathBuf::from("content").join("sare-rp-town");
-        app.packs = vec![(pack.clone(), "SARE RP Town".into())];
-        app.join_pack = Some(pack.clone());
-        assert!(app.join_ready());
-        assert_eq!(
-            app.join_content(&direct),
-            Some(pack.clone().into_os_string())
-        );
-        assert_eq!(app.join_content(&Session::Offline), None);
-        let args = sa_client::launch::Launch {
-            game: PathBuf::new(),
-            mods: PathBuf::from("mods"),
-            cache: PathBuf::from("cache"),
-            player: "Player".into(),
-            session: direct.clone(),
-            content: app.join_content(&direct),
+        app.address = "not an address".into();
+        app.join_typed();
+        assert!(app.joining.is_none());
+        assert!(app.problem.is_some());
+        // Nothing listens here: the player gets a way to try again.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        app.address = port.local_addr().unwrap().to_string();
+        drop(port);
+        app.join_typed();
+        assert!(app.problem.is_none());
+        assert!(!app.ready(), "no San Andreas installation");
+        let start = Instant::now();
+        while app.joining.is_some() {
+            app.poll();
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(10));
         }
-        .args()
-        .unwrap();
-        let args: Vec<String> = args
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        let at = |flag: &str| args.iter().position(|a| a == flag).unwrap();
-        assert_eq!(args[at("--content") + 1], pack.to_string_lossy());
-        assert_eq!(args[at("--join") + 1], "127.0.0.1:7777");
-        assert!(!args.iter().any(|a| a == "--game-dir"));
+        assert!(app.problem.is_some());
+        assert!(app.child.is_none());
     }
     #[test]
     fn back_returns_to_home_and_disabled_launch_cannot_spawn() {
@@ -2383,7 +2308,7 @@ mod tests {
         output.textures_delta.clear();
         assert!(app.page == Page::Home);
         assert!(!app.ready());
-        app.start(Session::Offline);
+        app.start_with(Session::Offline, None, None);
         assert!(app.child.is_none());
         // The testbed needs no installation, only a free runtime slot.
         assert!(app.testbed_ready());

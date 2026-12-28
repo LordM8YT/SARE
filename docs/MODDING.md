@@ -53,7 +53,7 @@ plugins or CLEO scripts.
 ## 2. Tools you need
 
 - **SARE** itself: the launcher from the
-  [latest release](https://github.com/LordM8YT/GTA-San-Andreas-Rust-Edition/releases/latest).
+  [latest release](https://github.com/LordM8YT/SARE/releases/latest).
 - **Nothing else to build a world**: SARE's own **Build Mode** editor places
   ready-made pieces (ground, roads, walls, stairs, houses, trees and more)
   and your own models.

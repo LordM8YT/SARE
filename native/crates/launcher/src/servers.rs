@@ -2,14 +2,11 @@
 //! table of servers, a details panel with one Connect button, and direct
 //! connect as a dialog.
 use super::{
-    input, input_limit, log_error, primary,
+    log_error, primary,
     shell::{self, glyph, palette::HOVER},
-    surface, Launcher, Session, ACCENT, MUTED, SURFACE, SURFACE_HIGH, TEXT,
+    surface, Favorite, Launcher, ACCENT, MUTED, SURFACE, SURFACE_HIGH, TEXT,
 };
 use eframe::egui::{self, Color32, RichText};
-
-/// World picker entry for the player's own San Andreas installation.
-const INSTALLATION: &str = "San Andreas (your installation)";
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum ServerTab {
@@ -32,10 +29,19 @@ struct Row {
     world: Option<String>,
     /// Description, tags, language, rules and Discord the server shares.
     card: Option<sa_net::ServerCard>,
-    session: Session,
+    server: Favorite,
     saved: Option<usize>,
 }
 
+/// A community list entry as something to join or save.
+fn direct(entry: &crate::community::Entry) -> Favorite {
+    Favorite {
+        name: entry.name.clone(),
+        address: entry.address.clone(),
+        relay: false,
+        code: String::new(),
+    }
+}
 fn initial(name: &str) -> String {
     name.chars()
         .find(|c| c.is_alphanumeric())
@@ -169,12 +175,10 @@ impl Launcher {
                     offline: None,
                     world,
                     card,
-                    saved: self
-                        .config
-                        .favorites
-                        .iter()
-                        .position(|f| !f.relay && f.address == address),
-                    session: Session::Direct(address),
+                    saved: self.config.favorites.iter().position(|f| {
+                        !f.relay && (f.address == address || f.address == entry.address)
+                    }),
+                    server: direct(entry),
                 }
             }
             crate::community::Status::Offline(reason) => Row {
@@ -187,17 +191,10 @@ impl Launcher {
                 world: None,
                 card: None,
                 saved: None,
-                session: Session::Offline,
+                server: direct(entry),
             },
         }
     }
-    /// Whether the content pack a server plays on is in `content/`.
-    fn has_pack(&self, id: &str) -> bool {
-        self.packs
-            .iter()
-            .any(|(folder, _)| folder.file_name().is_some_and(|name| name == id))
-    }
-
     fn rows(&self) -> Vec<Row> {
         let search = self.search.to_lowercase();
         let mut rows: Vec<Row> = match self.server_tab {
@@ -214,8 +211,10 @@ impl Launcher {
                     offline: None,
                     world: None,
                     card: None,
-                    session: Session::Relay {
+                    server: Favorite {
+                        name: server.name.clone(),
                         address: self.config.relay.clone(),
+                        relay: true,
                         code: server.code.clone(),
                     },
                     saved: self.config.favorites.iter().position(|f| {
@@ -260,15 +259,12 @@ impl Launcher {
             self.favorites_only = false;
         }
         let relay = !self.config.relay.trim().is_empty();
-        let (mut direct, mut refresh) = (false, false);
+        let mut refresh = false;
         shell::page_header(
             ui,
             "Servers",
-            "Join a community server, or connect with an address from a friend.",
+            "Play together: join a friend, or pick a public server.",
             |ui| {
-                direct = ui
-                    .add(shell::icon_button(glyph::PLUGS_CONNECTED, "Direct connect"))
-                    .clicked();
                 refresh = ui
                     .add_enabled(
                         self.browser_worker.is_none()
@@ -279,16 +275,13 @@ impl Launcher {
                     .clicked();
             },
         );
-        if direct {
-            self.relay_mode = false;
-            self.direct_open = true;
-        }
         if refresh {
             self.browse_community();
             if relay {
                 self.browse();
             }
         }
+        self.join_box(ui);
         ui.horizontal_wrapped(|ui| {
             const TABS: [ServerTab; 3] = [ServerTab::All, ServerTab::Favorites, ServerTab::History];
             let current = TABS.iter().position(|tab| *tab == self.server_tab);
@@ -336,12 +329,8 @@ impl Launcher {
                         if response.clicked() {
                             self.selected_server = Some(row.key.clone());
                         }
-                        if response.double_clicked()
-                            && row.compatible
-                            && row.offline.is_none()
-                            && self.join_ready()
-                        {
-                            self.start(row.session.clone());
+                        if response.double_clicked() && row.offline.is_none() {
+                            self.join(row.server.clone());
                         }
                     }
                     if rows.is_empty() {
@@ -361,7 +350,7 @@ impl Launcher {
             ui.add_space(12.);
             self.details(ui, &rows);
         }
-        self.direct_dialog(ui);
+        self.options_dialog(ui);
     }
 
     fn browser_notices(&mut self, ui: &mut egui::Ui) {
@@ -401,8 +390,7 @@ impl Launcher {
                     if ui.button("Retry").clicked() {
                         self.browse();
                     }
-                    if ui.button("Configure connection").clicked() {
-                        self.relay_mode = true;
+                    if ui.button("Join options").clicked() {
                         self.direct_open = true;
                     }
                 });
@@ -412,13 +400,6 @@ impl Launcher {
                 });
             });
         } else if self.config.relay.trim().is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Got a relay or join code from a host?").color(MUTED));
-                if ui.link("Configure relay").clicked() {
-                    self.relay_mode = true;
-                    self.direct_open = true;
-                }
-            });
         } else if self.browser_time.is_none() {
             ui.label("Refresh to load servers from your configured relay.");
         } else if self
@@ -431,20 +412,14 @@ impl Launcher {
         }
         if let Some(error) = self.connection_error.clone() {
             surface(ui, |ui| {
-                ui.colored_label(ACCENT, "The connection action could not be completed.");
-                if ui.button("Review connection").clicked() {
-                    self.direct_open = true;
-                }
-                ui.collapsing("Connection details", |ui| {
-                    ui.label(error);
-                });
+                ui.colored_label(ACCENT, error);
             });
         }
         ui.add_space(4.);
     }
 
     fn empty_tab(&mut self, ui: &mut egui::Ui) {
-        let (icon, heading, body, button) = match self.server_tab {
+        let (icon, heading, body) = match self.server_tab {
             ServerTab::All
                 if !self.search.is_empty()
                     && !(self.servers.is_empty() && self.community.is_empty()) =>
@@ -453,7 +428,6 @@ impl Launcher {
                     glyph::MAGNIFYING_GLASS,
                     "Nothing found",
                     "No servers match this search.",
-                    None,
                 )
             }
             ServerTab::All if self.community_worker.is_some() || self.browser_worker.is_some() => {
@@ -462,26 +436,20 @@ impl Launcher {
             ServerTab::All => (
                 glyph::HARD_DRIVES,
                 "No public servers yet",
-                "Got an IP address or a join code from a friend? Connect straight to them. Running a server? Add it to the community list on GitHub.",
-                Some("Direct connect"),
+                "Got an address from a friend? Paste it in the box above. Running a server? Add it to the community list on GitHub.",
             ),
             ServerTab::Favorites => (
                 glyph::STAR,
                 "No favorites yet",
                 "Pick a server and add it to favorites to find it here.",
-                None,
             ),
             ServerTab::History => (
                 glyph::CLOCK_COUNTER_CLOCKWISE,
                 "No history yet",
                 "Servers you join show up here.",
-                None,
             ),
         };
-        if shell::empty_state(ui, icon, heading, body, button) {
-            self.relay_mode = false;
-            self.direct_open = true;
-        }
+        shell::empty_state(ui, icon, heading, body, None);
     }
 
     fn details(&mut self, ui: &mut egui::Ui, rows: &[Row]) {
@@ -517,51 +485,38 @@ impl Launcher {
                         format!("This server did not answer: {reason}."),
                     );
                 }
-                if let Some(world) = &row.world {
-                    if self.has_pack(world) {
-                        ui.label(format!("Plays on the world \"{world}\"."));
-                    } else {
-                        ui.colored_label(
-                            Color32::from_rgb(230, 170, 90),
-                            format!("Plays on the world \"{world}\", which you do not have yet. Copy its folder into SARE's content folder before you join."),
-                        );
-                    }
-                }
-                if !row.compatible {
-                    ui.colored_label(
-                        Color32::from_rgb(230, 120, 90),
-                        format!(
-                            "This server needs a different SARE version (protocol {}).",
-                            sa_net::VERSION
-                        ),
+                if row.world.is_some() {
+                    ui.label(
+                        RichText::new("Has its own world. SARE gets it for you when you join.")
+                            .size(12.5)
+                            .color(MUTED),
                     );
                 }
                 ui.add_space(10.);
-                self.world_picker(ui);
-                ui.add_space(8.);
                 let full = row.players.is_some_and(|(n, max)| n >= max);
-                let can_join =
-                    row.compatible && row.offline.is_none() && !full && self.join_ready();
+                let can_join = row.offline.is_none() && self.testbed_ready();
                 let connect = ui
                     .add_enabled_ui(can_join, |ui| {
-                        ui.add_sized([ui.available_width(), 44.], primary("Connect"))
+                        ui.add_sized(
+                            [ui.available_width(), 44.],
+                            primary(if full { "Join the queue" } else { "Join" }),
+                        )
                     })
-                    .inner;
-                if connect.clicked() {
-                    self.start(row.session.clone());
-                }
-                if !self.join_ready() && self.join_pack.is_none() {
-                    ui.small(if self.packs.is_empty() {
-                        "Choose a valid installation in Settings to connect."
+                    .inner
+                    .on_disabled_hover_text(if row.offline.is_some() {
+                        "The server is offline"
                     } else {
-                        "Choose a valid installation in Settings, or pick a content pack under World."
+                        "Close the running game first"
                     });
+                if connect.clicked() {
+                    self.join(row.server.clone());
                 }
+                ui.add_space(4.);
                 ui.horizontal_wrapped(|ui| match (row.saved, self.server_tab) {
                     (None, _) if row.offline.is_some() => {}
                     (None, _) => {
                         if ui.button("Add to favorites").clicked() {
-                            self.save_row(&row);
+                            self.favorite(row.server.clone());
                         }
                     }
                     (Some(index), _) => {
@@ -576,190 +531,29 @@ impl Launcher {
                             }
                         }
                         if ui.button("Edit").clicked() {
-                            self.edit_session(&row.session);
+                            self.edit_server(&row.server);
                         }
                     }
                 });
             });
     }
 
-    fn save_row(&mut self, row: &Row) {
-        match &row.session {
-            Session::Relay { address, code } => {
-                self.relay_mode = true;
-                self.config.relay = address.clone();
-                self.code = code.clone();
-            }
-            Session::Direct(address) => {
-                self.relay_mode = false;
-                self.direct = address.clone();
-            }
-            Session::Offline => return,
-        }
-        self.favorite(row.name.clone());
-    }
-
-    fn edit_session(&mut self, session: &Session) {
-        match session {
-            Session::Relay { address, code } => {
-                self.relay_mode = true;
-                self.config.relay = address.clone();
-                self.code = code.clone();
-                self.servers.clear();
-                self.browser_time = None;
-                self.browser_error = None;
-            }
-            Session::Direct(address) => {
-                self.relay_mode = false;
-                self.direct = address.clone();
-            }
-            Session::Offline => {}
+    fn edit_server(&mut self, server: &Favorite) {
+        if server.relay {
+            self.config.relay = server.address.clone();
+            self.address = server.code.clone();
+            self.servers.clear();
+            self.browser_time = None;
+            self.browser_error = None;
+        } else {
+            self.address = server.address.clone();
         }
         self.direct_open = true;
-    }
-
-    /// Which world to join in: the San Andreas installation or a content
-    /// pack. Servers on their own map (like SARE RP Town) need their pack.
-    fn world_picker(&mut self, ui: &mut egui::Ui) {
-        if self.packs.is_empty() {
-            return;
-        }
-        let current = self
-            .join_pack
-            .as_ref()
-            .and_then(|pack| self.packs.iter().find(|(folder, _)| folder == pack))
-            .map_or(INSTALLATION, |(_, name)| name.as_str())
-            .to_owned();
-        ui.horizontal(|ui| {
-            ui.label("World");
-            egui::ComboBox::from_id_salt("join-world")
-                .selected_text(current)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.join_pack, None, INSTALLATION);
-                    for (folder, name) in &self.packs {
-                        ui.selectable_value(&mut self.join_pack, Some(folder.clone()), name.as_str());
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "Use the content pack the server is made for (for example SARE RP Town). Content packs need no San Andreas installation.",
-                );
-        });
-    }
-
-    fn direct_dialog(&mut self, ui: &mut egui::Ui) {
-        if !self.direct_open {
-            return;
-        }
-        let ctx = ui.ctx().clone();
-        let modal = egui::Modal::new(egui::Id::new("direct-connect"))
-            .frame(
-                egui::Frame::new()
-                    .fill(SURFACE)
-                    .corner_radius(10)
-                    .inner_margin(24),
-            )
-            .show(&ctx, |ui| {
-                ui.set_width(460.);
-                ui.label(RichText::new("Direct connect").font(shell::semibold(20.)));
-                ui.spacing_mut().item_spacing.y = 8.;
-                ui.label("Player name");
-                input_limit(ui, &mut self.config.player, "Player", 24);
-                if let Some(picked) = shell::segmented(
-                    ui,
-                    &["IP address", "Relay / join code"],
-                    Some(usize::from(self.relay_mode)),
-                ) {
-                    self.relay_mode = picked == 1;
-                }
-                if self.relay_mode {
-                    ui.label("Relay address (IP:port)");
-                    if input(ui, &mut self.config.relay, "Relay supplied by your host").changed() {
-                        self.servers.clear();
-                        self.browser_time = None;
-                        self.browser_error = None;
-                    }
-                    ui.label("Join code");
-                    input_limit(ui, &mut self.code, "12-character code", 12);
-                } else {
-                    ui.label("Server address (IP:port)");
-                    input(ui, &mut self.direct, "127.0.0.1:7777");
-                }
-                self.world_picker(ui);
-                ui.add_space(6.);
-                let mut close = false;
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(
-                            self.join_ready() && self.connection_valid(),
-                            primary("Connect"),
-                        )
-                        .clicked()
-                    {
-                        close = true;
-                        self.start(if self.relay_mode {
-                            Session::Relay {
-                                address: self.config.relay.clone(),
-                                code: self.code.clone(),
-                            }
-                        } else {
-                            Session::Direct(self.direct.clone())
-                        });
-                    }
-                    if ui
-                        .add_enabled(self.connection_valid(), egui::Button::new("Save favorite"))
-                        .clicked()
-                    {
-                        self.favorite(if self.relay_mode {
-                            "Saved relay session".into()
-                        } else {
-                            self.direct.clone()
-                        });
-                    }
-                    if ui.button("Save relay").clicked() {
-                        match self.config.save() {
-                            Ok(()) => {
-                                self.connection_error = None;
-                                self.message = "Connection saved.".into();
-                                if !self.config.relay.trim().is_empty() {
-                                    self.browse();
-                                }
-                            }
-                            Err(e) => {
-                                let error = format!("Could not save connection: {e}");
-                                log_error(&error);
-                                self.connection_error = Some(error);
-                            }
-                        }
-                    }
-                    if !self.relay_mode
-                        && ui
-                            .add_enabled(
-                                self.connection_valid() && self.connection_check.is_none(),
-                                egui::Button::new("Test connection"),
-                            )
-                            .on_hover_text("Checks the port, the server, an encrypted join and the ping. Hosts: run it from another network to see what players see.")
-                            .clicked()
-                    {
-                        self.start_connection_check();
-                    }
-                    if ui.button("Close").clicked() {
-                        close = true;
-                    }
-                });
-                self.connection_check_results(ui);
-                ui.small("Servers run sa-server, or a player hosts from Multiplayer in the game.");
-                close
-            });
-        if modal.inner || modal.should_close() {
-            self.direct_open = false;
-        }
     }
 }
 
 impl Launcher {
-    fn start_connection_check(&mut self) {
-        let address = self.direct.trim().to_string();
+    pub(super) fn start_connection_check(&mut self, address: String) {
         let (send, receive) = std::sync::mpsc::channel();
         let target = address.clone();
         std::thread::spawn(move || {
@@ -781,7 +575,7 @@ impl Launcher {
         self.check_result = None;
         self.connection_check = Some((address, receive));
     }
-    fn connection_check_results(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn connection_check_results(&mut self, ui: &mut egui::Ui) {
         if let Some((address, receive)) = &self.connection_check {
             match receive.try_recv() {
                 Ok(steps) => {
@@ -856,7 +650,7 @@ fn server_card(ui: &mut egui::Ui, card: &sa_net::ServerCard) {
     }
 }
 
-fn saved_row(f: &sa_client::Favorite, saved: Option<usize>) -> Row {
+fn saved_row(f: &Favorite, saved: Option<usize>) -> Row {
     Row {
         key: format!("saved:{}:{}:{}", f.relay, f.address, f.code),
         name: f.name.clone(),
@@ -870,14 +664,7 @@ fn saved_row(f: &sa_client::Favorite, saved: Option<usize>) -> Row {
         offline: None,
         world: None,
         card: None,
-        session: if f.relay {
-            Session::Relay {
-                address: f.address.clone(),
-                code: f.code.clone(),
-            }
-        } else {
-            Session::Direct(f.address.clone())
-        },
+        server: f.clone(),
         saved,
     }
 }

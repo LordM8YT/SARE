@@ -35,8 +35,9 @@ sudo bash install-vps.sh
 If the provider has a firewall of its own (Hostinger: *VPS › Security ›
 Firewall*), open 7777 for both TCP and UDP there, and keep SSH open.
 
-Then test from another network: SARE Client, **Servers › Direct connect › IP
-address**, the VPS address with `:7777`, **Test connection**.
+Then test from another network: SARE Client, **Servers**, paste the VPS
+address under **Join a friend** and press **Join**. **More options › Test
+connection** checks each step if something stops you.
 
 ## Settings
 

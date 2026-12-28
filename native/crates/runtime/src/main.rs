@@ -250,8 +250,6 @@ struct State {
     room_entry: Option<Vec3>,
     /// Prevents immediately re-entering the reverse side of the portal just used.
     portal_exit_guard: Option<([f32; 3], [f32; 3])>,
-    title_updated: Instant,
-    frame_count: u32,
     destination: Option<[f32; 2]>,
     capture_next: Option<PathBuf>,
     /// Read the next rendered frame back into `captured_frame` (trailer recording).
@@ -1234,8 +1232,6 @@ impl State {
             pending_interior_id: None,
             room_entry: None,
             portal_exit_guard: None,
-            title_updated: Instant::now(),
-            frame_count: 0,
             destination: None,
             capture_next: None,
             capture_raw: false,
@@ -2275,15 +2271,6 @@ impl State {
             }
             if self.position.y < -100.0 {
                 self.respawn();
-            }
-            self.frame_count += 1;
-            if now.duration_since(self.title_updated).as_secs_f32() >= 1.0 {
-                let fps =
-                    self.frame_count as f32 / now.duration_since(self.title_updated).as_secs_f32();
-                let pending = self.loading();
-                self.window.set_title(&format!("SARE | {:.0} FPS | {:.0}, {:.0}, {:.1} | {}{} | WASD Shift Space | P fly | R reset", fps, center[0], center[1], self.position.y, if self.driving { "Drive" } else if self.walking { "Walk" } else { "Fly" }, if pending { " | loading map..." } else { "" }));
-                self.frame_count = 0;
-                self.title_updated = now;
             }
         }
         self.update_network();
@@ -3771,7 +3758,7 @@ impl ApplicationHandler for App {
         } else if self.first_model {
             "SA Native Runtime - First model"
         } else {
-            "SARE - loading"
+            "SARE"
         };
         let window = Arc::new(
             event_loop
@@ -7071,16 +7058,27 @@ fn run() -> Result<()> {
     if let Some(next) = pack_restart {
         drop(app);
         drop(_runtime_guard);
-        let exe = std::env::current_exe().context("finding SARE to restart it")?;
-        std::process::Command::new(exe)
-            .args(&next)
-            .spawn()
-            .context("starting SARE in the server's content pack")?;
+        run_again(&next)?;
     } else if let Some(folder) = restart {
         drop(app);
         // Let the new SARE take the one-game lock.
         drop(_runtime_guard);
         build_mode::restart_on(&args, &folder)?;
+    }
+    Ok(())
+}
+
+/// Run SARE again with other arguments, in another world, and end the way
+/// it ends. This process waits, so SARE Client knows that the game is still
+/// running, does not update under it and sees when it crashes.
+fn run_again(args: &[String]) -> Result<()> {
+    let exe = std::env::current_exe().context("finding SARE to restart it")?;
+    let status = std::process::Command::new(exe)
+        .args(args)
+        .status()
+        .context("starting SARE again in the other world")?;
+    if !status.success() {
+        std::process::exit(status.code().unwrap_or(1));
     }
     Ok(())
 }

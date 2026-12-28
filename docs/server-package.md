@@ -21,8 +21,8 @@ start-relay.*      optional relay for a server browser and join codes
      paychecks and an admin menu.
    - **SARE RP Town**: a ready roleplay server on its own map (no GTA files):
      IDs, bank, shops, police, EMS, taxi, mechanic, car dealer and garages.
-     Players join with the client's SARE RP Town pack (*World: SARE RP
-     Town* on the launcher's Servers page). Scripts are in
+     Players paste the server's address on the client's Servers page and
+     get the world by themselves. Scripts are in
      `server-data/resources/[sare-rp]`.
    Without a console (hosting panels, systemd) pass
    `+set sv_template sare-rp`, `sare-rp-fjordvik`, `sare-rp-meridian`, `sarebox` or `freeroam`; with none of them,

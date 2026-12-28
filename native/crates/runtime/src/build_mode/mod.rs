@@ -1323,12 +1323,7 @@ pub fn restart_on(args: &[String], folder: &Path) -> Result<()> {
     }
     next.push("--build".into());
     next.push(folder.display().to_string());
-    let exe = std::env::current_exe().context("finding SARE to restart it")?;
-    std::process::Command::new(exe)
-        .args(&next)
-        .spawn()
-        .context("starting SARE on the other world")?;
-    Ok(())
+    crate::run_again(&next)
 }
 
 /// An object of the smoke world by name: (id, position).
