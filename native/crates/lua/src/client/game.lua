@@ -90,6 +90,16 @@ function GetVehiclePedIsIn(ped, last)
   return vehicle == 0 and on(last) and DoesEntityExist(native.last_vehicle()) and native.last_vehicle() or vehicle
 end
 function GetPlayersLastVehicle() return GetVehiclePedIsIn(-1, true) end
+-- Cars use fuel only once a script asks for it.
+do
+  local uses, rate = false, 1.0
+  local function tell() native.thirst(uses and rate or nil) end
+  function SetFuelConsumptionState(state) uses = on(state) tell() end
+  function GetFuelConsumptionState() return uses end
+  function SetFuelConsumptionRateMultiplier(value) rate = real(value) tell() end
+  function GetFuelConsumptionRateMultiplier() return rate end
+  function DoesVehicleUseFuel(vehicle) return IsEntityAVehicle(vehicle) end
+end
 function SetVehicleFixed(vehicle)
   SetVehicleBodyHealth(vehicle, 1000.0)
   SetVehicleEngineHealth(vehicle, 1000.0)
@@ -129,7 +139,8 @@ function GetModelDimensions()
 end
 function IsVehicleStopped(vehicle) return GetEntitySpeed(vehicle) < 0.1 end
 -- Rays from one place to another. They meet vehicles and people, as boxes, and
--- pass through the ignored entity, the car it sits in and the world.
+-- pass through the ignored entity and the car it sits in. Thin ones meet the
+-- world too, a frame later.
 do
   local results, last = {}, 0
   -- Where the way from `a` by `d` enters a box, 0 to 1, and from which side.
@@ -177,6 +188,7 @@ do
     if flags & 12 ~= 0 then try('CPed', 0.35, 0.35, 1.8) end
     last = last + 1
     results[last] = result
+    result.at = best
     return last
   end
   local function ray(...)
@@ -184,7 +196,19 @@ do
     local x2, y2, z2, flags, ignored = xyz(a, b, c, d, e, f)
     return cast(vector3(x, y, z), vector3(x2, y2, z2), 0.0, flags, ignored)
   end
-  CastRayPointToPoint, StartShapeTestRay, StartShapeTestLosProbe = ray, ray, ray
+  -- 1 is the world, 16 its objects.
+  local function far_ray(...)
+    local handle = ray(...)
+    local x, y, z, a, b, c, d, e = xyz(...)
+    local x2, y2, z2, flags = xyz(a, b, c, d, e)
+    if whole(flags) & 17 ~= 0 then
+      local result = results[handle]
+      result.from, result.to = vector3(x, y, z), vector3(x2, y2, z2)
+      result.world = native.cast({ x, y, z }, { x2, y2, z2 })
+    end
+    return handle
+  end
+  CastRayPointToPoint, StartShapeTestRay, StartShapeTestLosProbe = far_ray, far_ray, far_ray
   StartExpensiveSynchronousShapeTestLosProbe = ray
   function StartShapeTestCapsule(...)
     local x, y, z, a, b, c, d, e, f = xyz(...)
@@ -194,11 +218,23 @@ do
   -- 2 (ready), whether it hit, where, the side it hit and what.
   function GetShapeTestResult(handle)
     local result = results[handle]
+    if result and result.world then
+      local ready, at, side = native.landed(result.world)
+      if not ready then return 1, false, vector3(0.0, 0.0, 0.0), vector3(0.0, 0.0, 0.0), 0 end
+      if at and at < result.at then
+        result = { 2, true, result.from + (result.to - result.from) * at, vector3(side[1], side[2], side[3]), 0 }
+      end
+    end
     results[handle] = nil
     if not result then return 0, false, vector3(0.0, 0.0, 0.0), vector3(0.0, 0.0, 0.0), 0 end
-    return table.unpack(result)
+    return table.unpack(result, 1, 5)
   end
   GetRaycastResult = GetShapeTestResult
+  -- The same with what the surface is made of, which SARE does not tell.
+  function GetShapeTestResultIncludingMaterial(handle)
+    local ready, hit, at, side, entity = GetShapeTestResult(handle)
+    return ready, hit, at, side, 0, entity
+  end
 end
 -- As the crow flies: SARE has no road network to measure.
 function CalculateTravelDistanceBetweenPoints(x1, y1, z1, x2, y2, z2) return #(vector3(x1, y1, z1) - vector3(x2, y2, z2)) end
@@ -214,6 +250,8 @@ function GetVehicleNumberOfPassengers() return 0 end
 function GetEntityBoneIndexByName() return -1 end
 function GetPedBoneIndex() return 0 end
 function GetWorldPositionOfEntityBone(entity) return GetEntityCoords(entity) end
+GetEntityBonePosition_2 = GetWorldPositionOfEntityBone
+function HasEntityClearLosToEntity(entity, other) return DoesEntityExist(entity) and DoesEntityExist(other) end
 function GetEntityPlayerIsFreeAimingAt() return false, 0 end
 function GetEntityScript() end
 function GetWaterHeight() return false, 0.0 end
@@ -434,6 +472,70 @@ end
 AddTextComponentString = AddTextComponentSubstringPlayerName
 AddTextComponentSubstringKeyboardDisplay = AddTextComponentSubstringPlayerName
 AddTextComponentInteger = AddTextComponentSubstringPlayerName
+-- What GTA V says in the corner: help for as long as a script repeats it, or
+-- for a while, and notifications. SARE's own text box and notes show them.
+do
+  local names = {
+    CONTEXT = 51, CONTEXT_SECONDARY = 52, PICKUP = 38, TALK = 46, DETONATE = 47, ENTER = 23, VEH_EXIT = 75, JUMP = 22,
+    SPRINT = 21, DUCK = 36, COVER = 44, RELOAD = 45, ATTACK = 24, AIM = 25, VEH_HORN = 86, VEH_HEADLIGHT = 74,
+    VEH_DUCK = 73, PHONE = 27, INTERACTION_MENU = 244, MP_TEXT_CHAT_TEAM = 246, FRONTEND_ACCEPT = 201,
+    FRONTEND_RDOWN = 191, FRONTEND_CANCEL = 202, CELLPHONE_UP = 172, CELLPHONE_DOWN = 173, CELLPHONE_LEFT = 174,
+    CELLPHONE_RIGHT = 175, CELLPHONE_SELECT = 176, CELLPHONE_CANCEL = 177,
+  }
+  local function plain_text(text)
+    text = text:gsub('~INPUT_([%w_]+)~', function(name)
+      local key = native.control_key(names[name] or #name == 8 and tonumber(name, 16) or -1)
+      return '[' .. (key or name) .. ']'
+    end)
+    return (text:gsub('~n~', '\n'):gsub('~[%w_]+~', ''))
+  end
+  local function said()
+    local text = table.concat(parts)
+    parts = {}
+    return plain_text(text)
+  end
+  local shown, till = nil, 0
+  local function help(text, ms)
+    till = GetGameTimer() + ms
+    if text == shown then return end
+    local watched = shown ~= nil
+    shown = text
+    UI.showTextUI(text)
+    if watched then return end
+    CreateThread(function()
+      while GetGameTimer() < till do Wait(0) end
+      shown = nil
+      UI.hideTextUI()
+    end)
+  end
+  BeginTextCommandDisplayHelp = BeginTextCommandDisplayText
+  SetTextComponentFormat = BeginTextCommandDisplayText
+  -- Without a time it is for this frame, so a script that repeats it keeps it.
+  function EndTextCommandDisplayHelp(_shape, loop, _beep, ms)
+    ms = whole(ms)
+    help(said(), on(loop) and 3600000 or ms > 0 and ms or 250)
+  end
+  DisplayHelpTextFromStringLabel = EndTextCommandDisplayHelp
+  function DisplayHelpTextThisFrame(entry)
+    BeginTextCommandDisplayText(entry)
+    help(said(), 250)
+  end
+  BeginTextCommandThefeedPost = BeginTextCommandDisplayText
+  SetNotificationTextEntry = BeginTextCommandDisplayText
+  local title
+  function EndTextCommandThefeedPostMessagetext(_dict, _name, _flash, _icon, sender, subject)
+    title = plain_text(tostring(sender or '') .. (subject and subject ~= '' and ': ' .. tostring(subject) or ''))
+    return 0
+  end
+  SetNotificationMessage = EndTextCommandThefeedPostMessagetext
+  function EndTextCommandThefeedPostTicker()
+    local text = said()
+    UI.notify({ title = title, description = text })
+    title = nil
+    return 0
+  end
+  DrawNotification = EndTextCommandThefeedPostTicker
+end
 function World3dToScreen2d(...)
   local x, y, z = xyz(...)
   return native.project(x, y, z)
@@ -441,6 +543,14 @@ end
 GetScreenCoordFromWorldCoord = World3dToScreen2d
 function SetDrawOrigin(...) local x, y, z = xyz(...) origin = vector3(x, y, z) end
 function ClearDrawOrigin() origin = nil end
+-- GTA V's textures are not here. Its dots are, as the text they look like.
+function DrawSprite(_dict, texture, x, y, _width, height, _turn, r, g, b, a)
+  if not tostring(texture):find('dot') then return end
+  style.scale, style.color, style.centred = real(height) * 30, rgba(r, g, b, a), true
+  parts = { '•' }
+  EndTextCommandDisplayText(real(x), real(y) - real(height) * 0.75)
+end
+function SetCursorLocation(x, y) native.cursor({ real(x), real(y) }) end
 
 -- Cameras. Rotations are GTA's: a yaw of 0 looks north and grows to the west.
 local cams, next_cam, shown, ease = {}, 0, false, 0
@@ -777,6 +887,7 @@ function GetControlInstructionalButton(_group, control) return 't_' .. (native.c
 -- FiveM's names for natives without one: rewards for vehicle weapons.
 N_0x762db2d380b48d04, N_0xf92099527db8e2a7 = nothing, nothing
 -- Every vehicle has two front doors, two back doors, a bonnet and a boot.
+function IsVehicleDoorDamaged() return false end
 function GetIsDoorValid(_vehicle, door) return whole(door) >= 0 and whole(door) <= 5 end
 -- The doors of SARE's vehicles do not move, so none is ever in the way.
 function GetVehicleDoorAngleRatio() return 1.0 end

@@ -30,7 +30,7 @@ mod keys;
 mod locals;
 mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
-pub use game::{weapon_hash, Camera, Draw, GameView, Wishes};
+pub use game::{weapon_hash, Camera, Draw, GameView, Ray, RayHit, Wishes};
 pub use keys::KeyMapping;
 pub use locals::LocalPed;
 
@@ -73,6 +73,8 @@ pub struct View {
     /// Keys held down, by FiveM key name; empty while a menu or the chat is open.
     pub keys: Vec<&'static str>,
     pub game: GameView,
+    /// Where the rays of [`Wishes::rays`] met the world.
+    pub rays: Vec<(u32, Option<RayHit>)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +91,8 @@ pub enum Output {
     /// Move the local player (SA world coordinates).
     Teleport([f32; 3]),
     Heading(f32),
+    /// Put the cursor there, 0-1 across and down, once it shows.
+    Cursor([f32; 2]),
     /// A line for the F8 console.
     Console(String),
     /// A script's own `chat:addMessage` and the like (`payload` is a JSON array).
@@ -741,8 +745,10 @@ impl Host {
             let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
             state.game.next_frame();
+            let landed = std::mem::take(&mut state.view.rays);
+            state.game.land(landed);
             state.follow_entities(seconds);
-            state.follow_vehicles();
+            state.follow_vehicles(seconds);
             state.ui.expire(now);
         }
         let finished = self

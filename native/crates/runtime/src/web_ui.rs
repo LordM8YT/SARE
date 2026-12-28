@@ -145,6 +145,8 @@ pub(crate) struct WebUi {
     size: [u32; 2],
     muted: Option<bool>,
     pointer: [f32; 2],
+    /// Where a script wants the cursor, 0-1, once there is one.
+    pub cursor_to: Option<[f32; 2]>,
     modifiers: ModifiersState,
     escape: Option<Instant>,
 }
