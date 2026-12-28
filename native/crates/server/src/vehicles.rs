@@ -237,6 +237,22 @@ pub fn enter(shared: &Shared, player: u32, handle: u32, checked: bool) -> Result
     }
     // Before the car itself, so that the game knows its state in time.
     set(shared, handle, json!({ "driver": player, "engine": true }));
+    grant(shared, player, handle);
+    script::dispatch(
+        shared,
+        "sare:vehicleEntered",
+        player,
+        &[handle.into()],
+        false,
+    );
+    Ok(())
+}
+
+/// Put `player` behind the wheel where the server has the vehicle.
+fn grant(shared: &Shared, player: u32, handle: u32) {
+    let Some(entity) = shared.borrow().entities.get(handle).cloned() else {
+        return;
+    };
     let [x, y, z] = entity.state.position;
     let color = entity
         .state
@@ -256,14 +272,23 @@ pub fn enter(shared: &Shared, player: u32, handle: u32, checked: bool) -> Result
             color,
         ],
     );
-    script::dispatch(
-        shared,
-        "sare:vehicleEntered",
-        player,
-        &[handle.into()],
-        false,
-    );
-    Ok(())
+}
+/// The server moved a vehicle: its driver's car goes along, or it would be
+/// pulled back to where the driver says it is.
+pub fn moved(shared: &Shared, handle: u32) {
+    let (driver, session, to) = {
+        let state = shared.borrow();
+        let Some(entity) = state.entities.get(handle) else {
+            return;
+        };
+        let to = crate::natives::runtime_position(entity.state.position);
+        (entity.driver, state.session.clone(), to)
+    };
+    let Some(driver) = driver else { return };
+    if let Some(session) = session {
+        session.approve_teleport(driver, Some(to));
+    }
+    grant(shared, driver, handle);
 }
 
 /// Take `player` out of their vehicle and give it back to everyone where

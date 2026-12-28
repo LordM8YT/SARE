@@ -386,6 +386,10 @@ impl Host {
             }
             // The server refused `NetworkRequestControlOfEntity` or a use.
             "__sare:entityRefused" => self.dispatch_local(&["sare:entityRefused"], &args),
+            "__sare:freeze" => {
+                let mut state = self.shared.borrow_mut();
+                state.game.freeze("", arg(0) == true);
+            }
             "sare:ui:notify" => self.ui_mut().notify(&arg(0), now),
             "sare:ui:context" => {
                 self.ui_mut().context = Ui::parse_context(&arg(0), Owner::Server);

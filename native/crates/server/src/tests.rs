@@ -959,6 +959,7 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
     // Each client's view: entity handle -> model, from replication events.
     type Views = [RefCell<BTreeMap<u32, String>>; 2];
     let views: Views = Default::default();
+    let told: RefCell<Vec<(String, Json)>> = Default::default();
     let mut run = |console: &mut Console, until: &mut dyn FnMut(&Views) -> bool| {
         let start = Instant::now();
         loop {
@@ -966,6 +967,8 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
                 client.update(sa_net::Pose::default());
                 for event in client.events() {
                     let mut view = view.borrow_mut();
+                    let args = serde_json::from_str(&event.payload).unwrap_or_default();
+                    told.borrow_mut().push((event.name.clone(), args));
                     if event.name == ENTITIES_EVENT {
                         for e in parse_entities(&event.payload) {
                             view.insert(e.handle, format!("{:?}", e.model));
@@ -1043,6 +1046,22 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         (&json!(alice), &json!(true))
     );
     assert_eq!(say(alice + 1, json!({ "fuel": 99.0 }))["fuel"], 12.5);
+    // The server moves it and holds it: the driver's car goes along.
+    lua.load(format!(
+        "SetEntityCoords({car}, 2400.0, -1650.0, 13.0) SetEntityHeading({car}, 90.0)
+         FreezeEntityPosition({car}, true) FreezeEntityPosition({alice}, 1)"
+    ))
+    .exec()
+    .unwrap();
+    assert_eq!(say(alice, json!({ "frozen": false }))["frozen"], true);
+    let granted = json!([car, "infernus", 2400.0, -1650.0, 13.0, 90.0]);
+    run(&mut console, &mut |_| {
+        let told = told.borrow();
+        let got = |name: &str| told.iter().rev().find(|t| t.0 == name).map(|t| &t.1);
+        let there = |args: &Json| args.as_array().unwrap()[..6] == granted.as_array().unwrap()[..];
+        got(crate::vehicles::GRANTED).is_some_and(there)
+            && got("__sare:freeze") == Some(&json!([true]))
+    });
     // A game's own state values: only when the server allows them, and only
     // for the player and the car they drive.
     let set = |bag: String, key: &str| {
@@ -1087,8 +1106,9 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         [1.0, 2.0, 3.0]
     );
     command(&b, "/instance 5");
-    run(&mut console, &mut |v| v[1].borrow().is_empty());
-    assert_eq!(views[0].borrow().len(), 1);
+    run(&mut console, &mut |v| {
+        v[1].borrow().is_empty() && v[0].borrow().len() == 1
+    });
     // Alice follows into instance 5 and her car follows her.
     command(&a, "/instance 5");
     run(&mut console, &mut |v| {

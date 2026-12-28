@@ -166,7 +166,9 @@ function GetEntityScript() end
 function GetWaterHeight() return false, 0.0 end
 GetWaterHeightNoWaves = GetWaterHeight
 function IsThisModelACar() return true end
-function IsThisModelABike() return false end
+for _, kind in ipairs({ 'Bike', 'Bicycle', 'Boat', 'Heli', 'Plane', 'Quadbike', 'Train' }) do
+  _G['IsThisModelA' .. kind] = function() return false end
+end
 GetDisplayNameFromVehicleModel = tostring
 function GetEntityFromStateBagName(bag)
   local id = tonumber(bag:match('^entity:(%d+)$'))

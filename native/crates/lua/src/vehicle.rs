@@ -56,6 +56,8 @@ pub fn change(state: &mut Json, side: Side, field: &str, value: &Json) -> bool {
             json!(text.take(PLATE).collect::<String>())
         }),
         "driver" if side == Side::Server => value.as_u64().map(|id| json!(id)),
+        // It stands still, whoever drives it (`FreezeEntityPosition`).
+        "frozen" if side == Side::Server => value.as_bool().map(|on| json!(on)),
         "lock" => value.as_f64().map(|n| json!(n.clamp(0.0, 10.0) as i64)),
         "engine" => value.as_bool().map(|on| json!(on)),
         "fuel" => number(100.0),
@@ -95,6 +97,8 @@ mod tests {
         assert_eq!(car["plate"], "ABC 1234");
         assert!(!change(&mut car, Side::Driver, "plate", &json!("MINE")));
         assert!(!change(&mut car, Side::Driver, "driver", &json!(3)));
+        assert!(!change(&mut car, Side::Driver, "frozen", &json!(false)));
+        assert!(change(&mut car, Side::Server, "frozen", &json!(true)));
         assert!(!change(&mut car, Side::Server, "wings", &json!(2)));
         assert!(!change(&mut car, Side::Driver, "fuel", &json!("full")));
         assert!(change(&mut car, Side::Driver, "fuel", &json!(400)));

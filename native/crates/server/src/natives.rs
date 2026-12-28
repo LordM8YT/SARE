@@ -1610,6 +1610,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
                     .borrow_mut()
                     .entities
                     .set_position(e.state.handle, [x, y, z]);
+                crate::vehicles::moved(&shared, e.state.handle);
             } else if let Some(id) = player_id(&entity) {
                 let session = shared.borrow().session.clone();
                 if let Some(session) = session {
@@ -1721,8 +1722,34 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
                 .borrow_mut()
                 .entities
                 .set_heading(e.state.handle, value);
+            crate::vehicles::moved(&shared, e.state.handle);
         } else if let Some(id) = player_id(&entity) {
             send_client(&shared, Some(id), "__sare:setHeading", &[value.into()]);
+        }
+        Ok(())
+    });
+
+    func!(g, "FreezeEntityPosition", shared, name, |_lua,
+                                                    (
+        entity,
+        frozen,
+    ): (
+        Value,
+        Value
+    )| {
+        let frozen = !matches!(
+            frozen,
+            Value::Nil | Value::Boolean(false) | Value::Integer(0)
+        );
+        let id = player_id(&entity);
+        if server_entity(&shared, &entity).is_some() {
+            let fields = [("frozen".to_string(), frozen.into())]
+                .into_iter()
+                .collect();
+            let side = sa_lua::vehicle::Side::Server;
+            crate::vehicles::change(&shared, id.unwrap_or(0), side, &fields);
+        } else if id.is_some() {
+            send_client(&shared, id, "__sare:freeze", &[frozen.into()]);
         }
         Ok(())
     });

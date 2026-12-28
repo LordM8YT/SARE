@@ -113,6 +113,7 @@ impl State {
         self.script_view.wishes.frozen
             || self.script_view.wishes.frozen_vehicle.is_some()
                 && self.script_view.wishes.frozen_vehicle == self.pack.server_vehicle
+            || (self.pack.server_vehicle).is_some_and(|car| self.scripts.vehicle_frozen(car))
     }
     pub(super) fn script_game(&self) -> GameView {
         let (health, max_health) = self.health.unwrap_or((100.0, 100.0));
