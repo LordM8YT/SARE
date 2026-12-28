@@ -72,6 +72,8 @@ impl Renderer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Keys the player chose for scripts' commands: `resource:command` -> key.
+    pub script_keys: std::collections::BTreeMap<String, String>,
     pub fov: f32,
     pub sensitivity: f32,
     pub invert_y: bool,
@@ -135,6 +137,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            script_keys: Default::default(),
             fov: 70.0,
             sensitivity: 1.0,
             invert_y: false,

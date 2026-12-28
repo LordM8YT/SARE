@@ -182,6 +182,8 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
     if (color.a < 0.04) { discard; }
     return shade(color, input, light, normal);
 }
+// A script's marker has its own colour, day and night.
+@fragment fn fs_marker(input: VertexOut) -> @location(0) vec4<f32> { return input.color; }
 // A video screen gives its own light. The pictures come blue first.
 @fragment fn fs_screen(input: VertexOut) -> @location(0) vec4<f32> {
     let color = textureSample(image, image_sampler, input.uv).bgr;

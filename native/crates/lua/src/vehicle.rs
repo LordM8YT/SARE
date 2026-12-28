@@ -1,0 +1,105 @@
+//! What scripts keep on a server vehicle besides its place: plate, lock,
+//! engine, fuel and damage. The server has it as a replicated state bag, so
+//! every game knows it; the driver's game may change what [`Side::Driver`] may.
+use serde_json::{json, Value as Json};
+
+/// State bag key on `entity:<handle>`.
+pub const KEY: &str = "sare:vehicle";
+/// Client -> server: `[handle, { field = value }]`, from the driver.
+pub const CHANGE: &str = "__sare:changeVehicle";
+/// Letters on a plate, as in GTA.
+const PLATE: usize = 8;
+
+/// Who wants to change something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Side {
+    Server,
+    Driver,
+}
+/// The state of a new vehicle.
+pub fn new(model: i64, handle: u32) -> Json {
+    json!({
+        "model": model,
+        "driver": 0,
+        "plate": plate(handle),
+        "lock": 1,
+        "engine": false,
+        "fuel": 100.0,
+        "engineHealth": 1000.0,
+        "bodyHealth": 1000.0,
+        "dirt": 0.0,
+    })
+}
+/// A plate of its own until a script gives it another: `12ABC345`.
+fn plate(handle: u32) -> String {
+    // Neighbours get plates that look nothing alike.
+    let mut n = u64::from(handle.wrapping_mul(2_654_435_761));
+    let mut take = |of: u64| {
+        let digit = n % of;
+        n /= of;
+        digit
+    };
+    let letters: String = (0..3).map(|_| (b'A' + take(26) as u8) as char).collect();
+    format!("{:02}{letters}{:03}", take(100), handle % 1000)
+}
+/// Set one field. False when `side` may not or the value makes no sense.
+pub fn change(state: &mut Json, side: Side, field: &str, value: &Json) -> bool {
+    let number = |most: f64| {
+        let n = value.as_f64().filter(|n| n.is_finite())?;
+        Some(json!(n.clamp(0.0, most)))
+    };
+    let value = match field {
+        "plate" if side == Side::Server => value.as_str().map(|text| {
+            let text = text.trim().to_uppercase();
+            let text = text.chars().filter(|c| !c.is_control());
+            json!(text.take(PLATE).collect::<String>())
+        }),
+        "driver" if side == Side::Server => value.as_u64().map(|id| json!(id)),
+        "lock" => value.as_f64().map(|n| json!(n.clamp(0.0, 10.0) as i64)),
+        "engine" => value.as_bool().map(|on| json!(on)),
+        "fuel" => number(100.0),
+        "engineHealth" | "bodyHealth" => number(1000.0),
+        "dirt" => number(15.0),
+        _ => None,
+    };
+    let (Some(value), Some(fields)) = (value, state.as_object_mut()) else {
+        return false;
+    };
+    fields.insert(field.into(), value);
+    true
+}
+/// Whether nobody can get in (`SetVehicleDoorsLocked`: 0 and 1 are open).
+pub fn locked(state: &Json) -> bool {
+    state["lock"].as_i64().is_some_and(|lock| lock > 1)
+}
+
+/// FiveM's vehicle natives that the server and the game both have.
+pub const PRELUDE: &str = include_str!("vehicle.lua");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_are_checked_on_the_way_in() {
+        let mut car = new(5, 1_000_123);
+        assert_eq!(car["plate"].as_str().unwrap().len(), PLATE);
+        assert_ne!(car["plate"], new(5, 1_000_124)["plate"]);
+        assert!(change(
+            &mut car,
+            Side::Server,
+            "plate",
+            &json!(" abc 1234567 ")
+        ));
+        assert_eq!(car["plate"], "ABC 1234");
+        assert!(!change(&mut car, Side::Driver, "plate", &json!("MINE")));
+        assert!(!change(&mut car, Side::Driver, "driver", &json!(3)));
+        assert!(!change(&mut car, Side::Server, "wings", &json!(2)));
+        assert!(!change(&mut car, Side::Driver, "fuel", &json!("full")));
+        assert!(change(&mut car, Side::Driver, "fuel", &json!(400)));
+        assert_eq!(car["fuel"], 100.0);
+        assert!(!locked(&car));
+        assert!(change(&mut car, Side::Driver, "lock", &json!(2)));
+        assert!(locked(&car));
+    }
+}

@@ -1,0 +1,248 @@
+//! Server vehicles as this player's scripts see them: their state (plate,
+//! lock, engine, fuel, damage) and the ones being driven, which the server
+//! does not send as entities because they are their driver's own car.
+//!
+//! A script's change shows here at once. The server takes it only from the
+//! driver, and passes it on; anyone else's stays on their own machine.
+use super::{push, EntityView, Host, Output, Shared, SharedRef};
+use crate::vehicle::{change, locked, Side, CHANGE, KEY};
+use mlua::{Lua, LuaSerdeExt, Table, Value};
+use serde_json::{json, Map, Value as Json};
+
+/// Shortest time between two messages about the car, milliseconds.
+const TELL_EVERY_MS: i64 = 500;
+/// Damage smaller than this is not worth a message.
+const DAMAGE_STEP: f32 = 5.0;
+
+#[derive(Default)]
+pub(super) struct Vehicles {
+    /// What the server has not been told about the car this player drives.
+    untold: Map<String, Json>,
+    /// The car it is about, and when the server was last told.
+    about: u32,
+    told: i64,
+}
+
+fn bag(handle: u32) -> String {
+    format!("entity:{handle}")
+}
+impl Shared {
+    pub(super) fn vehicle(&self, handle: u32) -> Option<&Json> {
+        self.bags.get(&bag(handle))?.get(KEY)
+    }
+    /// The driven vehicles, where their drivers are, and news of the
+    /// player's own car for the server.
+    pub(super) fn follow_vehicles(&mut self) {
+        let driven = self.bags.iter().filter_map(|(name, bag)| {
+            let state = bag.get(KEY)?;
+            let driver = state["driver"].as_u64().filter(|id| *id != 0)? as u32;
+            let handle: u32 = name.strip_prefix("entity:")?.parse().ok()?;
+            let player = self.view.players.iter().find(|p| p.id == driver)?;
+            let (position, heading, speed) = player.car?;
+            let turn = heading.to_radians();
+            Some(EntityView {
+                handle,
+                kind: 2,
+                model: state["model"].as_i64().unwrap_or(0),
+                position,
+                heading,
+                velocity: [turn.sin() * speed, -turn.cos() * speed, 0.0],
+                owner: driver,
+                epoch: 0,
+            })
+        });
+        let known = |e: &EntityView| self.view.entities.iter().any(|k| k.handle == e.handle);
+        let driven: Vec<EntityView> = driven.filter(|e| !known(e)).collect();
+        self.view.entities.extend(driven);
+
+        let own = self.view.game.vehicle;
+        if self.vehicles.about != own {
+            self.vehicles = Vehicles {
+                about: own,
+                ..Vehicles::default()
+            };
+        }
+        let health = self.view.game.vehicle_health;
+        let before = self
+            .vehicle(own)
+            .map(|state| state["engineHealth"].as_f64());
+        if let Some(before) = before {
+            if (before.unwrap_or(0.0) as f32 - health).abs() >= DAMAGE_STEP {
+                self.set_vehicle(own, "engineHealth", &json!(health));
+            }
+        }
+        if !self.vehicles.untold.is_empty() && self.now_ms - self.vehicles.told >= TELL_EVERY_MS {
+            let news = std::mem::take(&mut self.vehicles.untold);
+            self.vehicles.told = self.now_ms;
+            self.outputs.push(Output::ServerEvent {
+                name: CHANGE.into(),
+                payload: json!([own, news]).to_string(),
+            });
+        }
+    }
+    fn set_vehicle(&mut self, handle: u32, field: &str, value: &Json) {
+        let state = self.bags.get_mut(&bag(handle));
+        let Some(state) = state.and_then(|bag| bag.get_mut(KEY)) else {
+            return;
+        };
+        let before = state[field].clone();
+        // What a script says of a car stays here unless its driver says it.
+        if !change(state, Side::Server, field, value) || state[field] == before {
+            return;
+        }
+        let value = state[field].clone();
+        if handle == self.view.game.vehicle && !matches!(field, "plate" | "driver") {
+            self.vehicles.untold.insert(field.into(), value);
+        }
+    }
+}
+impl Host {
+    /// Whether the doors of a server vehicle are locked, for all this game
+    /// knows; the server has the last word.
+    pub fn vehicle_locked(&self, handle: u32) -> bool {
+        self.shared.borrow().vehicle(handle).is_some_and(locked)
+    }
+    /// Whether its engine runs. One without a state (an older server) does.
+    pub fn vehicle_runs(&self, handle: u32) -> bool {
+        let state = self.shared.borrow();
+        let engine = state.vehicle(handle).map(|v| v["engine"] != json!(false));
+        engine.unwrap_or(true)
+    }
+    /// Its health, 0-1000.
+    pub fn vehicle_health(&self, handle: u32) -> Option<f32> {
+        let state = self.shared.borrow();
+        let health = state.vehicle(handle)?["engineHealth"].as_f64()?;
+        Some(health as f32)
+    }
+}
+
+pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Result<()> {
+    macro_rules! native {
+        ($name:expr, |$lua:ident, $shared:ident, $args:tt : $ty:ty| $body:expr) => {{
+            let $shared = shared.clone();
+            native.set($name, lua.create_function(move |$lua, $args: $ty| $body)?)?;
+        }};
+    }
+    native!(
+        "vehicle_get",
+        |lua, shared, (handle, field): (Option<u32>, String)| {
+            let state = shared.borrow();
+            let value = handle.and_then(|h| state.vehicle(h)).map(|v| &v[&field]);
+            value.map_or(Ok(Value::Nil), |value| lua.to_value(value))
+        }
+    );
+    native!("vehicle_set", |lua,
+                            shared,
+                            (handle, field, value): (
+        Option<u32>,
+        String,
+        Value
+    )| {
+        let value: Json = lua.from_value(value)?;
+        let Some(handle) = handle else { return Ok(()) };
+        shared.borrow_mut().set_vehicle(handle, &field, &value);
+        let own = shared.borrow().view.game.vehicle == handle;
+        if let (true, "engineHealth", Some(health)) = (own, &*field, value.as_f64()) {
+            let health = (health as f32).clamp(0.0, 1000.0);
+            shared.borrow_mut().view.game.vehicle_health = health;
+            push(&shared, Output::VehicleHealth(health));
+        }
+        Ok(())
+    });
+    native!("vehicle_of", |_lua, shared, player: u32| {
+        let state = shared.borrow();
+        let driven = state.bags.iter().find(|(_, bag)| {
+            let driver = bag.get(KEY).and_then(|v| v["driver"].as_u64());
+            player != 0 && driver == Some(player.into())
+        });
+        let handle = driven.and_then(|(name, _)| name.strip_prefix("entity:")?.parse().ok());
+        Ok(handle.unwrap_or(0u32))
+    });
+    native!("leave_vehicle", |_lua, shared, (): ()| {
+        push(&shared, Output::LeaveVehicle);
+        Ok(())
+    });
+    native!("enter_vehicle", |_lua, shared, handle: u32| {
+        let name = "__sare:enterVehicle".into();
+        let payload = json!([handle]).to_string();
+        push(&shared, Output::ServerEvent { name, payload });
+        Ok(())
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::{tests::*, GameView, PlayerView, View};
+
+    fn frame(host: &mut Host, driving: bool, health: f32) {
+        let mut view: View = view();
+        view.players[0].car = driving.then_some(([10.0, 20.0, 3.0], 90.0, 5.0));
+        view.players.push(PlayerView {
+            id: 9,
+            car: Some(([50.0, 20.0, 3.0], 0.0, 0.0)),
+            ..PlayerView::default()
+        });
+        view.game = GameView {
+            vehicle: if driving { 70 } else { 0 },
+            vehicle_health: health,
+            ..GameView::default()
+        };
+        host.tick(view);
+    }
+    fn state(driver: u32) -> Json {
+        let mut state = crate::vehicle::new(5, 70);
+        change(&mut state, Side::Server, "driver", &json!(driver));
+        state
+    }
+    fn news(host: &mut Host) -> Vec<Json> {
+        let all = host.take_outputs().into_iter();
+        all.filter_map(|o| match o {
+            Output::ServerEvent { name, payload } if name == CHANGE => {
+                serde_json::from_str(&payload).ok()
+            }
+            _ => None,
+        })
+        .collect()
+    }
+
+    #[test]
+    fn driven_cars_are_entities_with_a_state() {
+        let mut host = Host::new();
+        let bags = json!([["entity:70", KEY, state(3)], ["entity:71", KEY, state(9)]]);
+        host.handle_event("__sare:bags", &bags.to_string());
+        frame(&mut host, true, 1000.0);
+        start(
+            &mut host,
+            1,
+            "car",
+            &[(
+                "client.lua",
+                "local car = GetVehiclePedIsIn(PlayerPedId(), false)
+                 print(car, DoesEntityExist(car), GetEntityModel(car), #GetVehicleNumberPlateText(car))
+                 print(GetEntitySpeed(car), GetEntityCoords(car).x, GetVehiclePedIsIn(9, false))
+                 print(IsVehicleSeatFree(car, -1), GetPedInVehicleSeat(71, -1), GetClosestVehicle(vector3(49.0, 20.0, 3.0), 5.0, 0, 70))
+                 SetVehicleEngineOn(car, false, false, true)
+                 SetVehicleFuelLevel(car, 42.0)
+                 SetVehicleDoorsLocked(71, 2)
+                 print(GetIsVehicleEngineRunning(car), GetVehicleFuelLevel(car), GetVehicleDoorLockStatus(71))",
+            )],
+        );
+        let said = consoles(&mut host).join("\n").replace("[car] ", "");
+        assert!(said.contains("70\ttrue\t5\t8"), "{said}");
+        assert!(said.contains("5.0\t10.0\t71"), "{said}");
+        assert!(said.contains("false\t9\t71"), "{said}");
+        assert!(said.contains("false\t42.0\t2"), "{said}");
+        assert!(host.vehicle_locked(71) && !host.vehicle_runs(70));
+        // Only what the player drives reaches the server, in one message.
+        host.shared.borrow_mut().vehicles.told = -TELL_EVERY_MS;
+        frame(&mut host, true, 700.0);
+        let told = news(&mut host);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0][0], 70);
+        assert_eq!(told[0][1], json!({ "fuel": 42.0, "engineHealth": 700.0 }));
+        frame(&mut host, false, 0.0);
+        assert!(news(&mut host).is_empty());
+    }
+}

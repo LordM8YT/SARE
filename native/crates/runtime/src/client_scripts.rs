@@ -1,7 +1,7 @@
 //! The server's client scripts: downloads bundles, feeds the sandbox what
 //! scripts may read each frame and applies what they asked for.
 use super::{
-    menu::{blip_color, MapBlip, WAYPOINT},
+    menu::{blip_color, MapBlip, Page, WAYPOINT},
     State, ORIGIN,
 };
 use sa_lua::client::{EntityView, Output, PlayerView, View, INTERACT};
@@ -54,17 +54,27 @@ impl State {
                     position: world_position(pose.position),
                     heading: pose.yaw.to_degrees().rem_euclid(360.0),
                     in_vehicle: pose.driving,
+                    car: pose.vehicle.filter(|_| pose.driving).map(|car| {
+                        let heading = car.yaw.to_degrees().rem_euclid(360.0);
+                        (world_position(car.position), heading, pose.speed)
+                    }),
                 }
             })
             .collect();
         let keys = self.script_keys();
+        self.scripts.choose_keys(&self.menu.settings.script_keys);
+        if self.menu.page == Some(Page::Controls) {
+            self.menu.script_keys = self.scripts.key_mappings();
+        }
         self.scripts.tick(View {
             local_id: self.script_local_id,
             players,
             entities: self.entity_views(),
             network: self.script_network,
             keys,
+            game: self.script_game(),
         });
+        self.script_view.wishes = self.scripts.wishes();
         let controlled = self.scripts.controlled();
         if let Some(session) = &self.network_session {
             let moves: Vec<sa_net::EntityMove> = controlled
@@ -92,6 +102,16 @@ impl State {
                         if session.trigger(None, &name, &payload).is_err() {
                             self.chat.log(format!("Script event {name} dropped"));
                         }
+                    }
+                }
+                Output::LeaveVehicle if self.driving => self.toggle_car(),
+                Output::LeaveVehicle => {}
+                Output::VehicleHealth(health) => {
+                    if let Some((car, _)) = self.car.as_mut().filter(|_| self.driving) {
+                        if health >= 1000.0 {
+                            car.damage = Default::default();
+                        }
+                        car.damage.health = health;
                     }
                 }
                 Output::Teleport(position) => self.pending_coords = Some(position),
@@ -194,7 +214,13 @@ impl State {
         if !playing || self.menu.page.is_some() || self.chat.active() {
             self.held.clear();
         }
-        self.held.iter().filter_map(|c| control_name(*c)).collect()
+        let mouse = [
+            (self.fire_held, "MOUSE_LEFT"),
+            (self.aim_held, "MOUSE_RIGHT"),
+        ];
+        let mouse = mouse.into_iter().filter(|(down, _)| playing && *down);
+        let keys = self.held.iter().filter_map(|c| control_name(*c));
+        keys.chain(mouse.map(|(_, name)| name)).collect()
     }
     pub(super) fn release_script_cursor(&mut self) {
         if std::mem::take(&mut self.script_cursor)
@@ -206,6 +232,24 @@ impl State {
     }
 }
 
+/// Keys that move the player or their car.
+pub(super) fn moves(code: KeyCode) -> bool {
+    use KeyCode::*;
+    matches!(
+        code,
+        KeyW | KeyA
+            | KeyS
+            | KeyD
+            | Space
+            | ShiftLeft
+            | ControlLeft
+            | AltLeft
+            | ArrowUp
+            | ArrowDown
+            | ArrowLeft
+            | ArrowRight
+    )
+}
 /// FiveM key names for IsControlPressed: also keys the game uses itself.
 pub(super) fn control_name(code: KeyCode) -> Option<&'static str> {
     Some(match code {
@@ -244,8 +288,8 @@ pub(super) fn control_name(code: KeyCode) -> Option<&'static str> {
         _ => return key_name(code),
     })
 }
-/// FiveM key names for RegisterKeyMapping.
-pub(super) fn key_name(code: KeyCode) -> Option<&'static str> {
+/// The rest: keys the game does not use itself.
+fn key_name(code: KeyCode) -> Option<&'static str> {
     Some(match code {
         KeyCode::F1 => "F1",
         KeyCode::F2 => "F2",

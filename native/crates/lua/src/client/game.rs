@@ -1,0 +1,589 @@
+//! What scripts do to this player's own game: stop the player, take keys
+//! away, fade the screen, hide the HUD, place the camera and draw. Scripts
+//! ask through `game.lua`; the game reads the result each frame with
+//! [`Host::game`]. Nothing here leaves the player's machine.
+use super::{Host, Shared, SharedRef};
+use mlua::{Lua, Table};
+use std::collections::BTreeSet;
+
+/// Most shapes and texts one frame may have, all resources together.
+const MAX_DRAWS: usize = 512;
+const MAX_TEXT: usize = 400;
+
+/// What scripts read about this player's game.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GameView {
+    /// Hour and minute in the world.
+    pub clock: (u32, u32),
+    pub health: f32,
+    pub max_health: f32,
+    pub dead: bool,
+    /// The pause menu or another page of it is open.
+    pub paused: bool,
+    /// Pixels.
+    pub screen: [f32; 2],
+    /// San Andreas world coordinates.
+    pub camera: Camera,
+    /// World coordinates to clip space, column by column.
+    pub projection: [f32; 16],
+    /// The server vehicle this player drives; 0 = none.
+    pub vehicle: u32,
+    /// Its health, 0-1000.
+    pub vehicle_health: f32,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Camera {
+    pub position: [f32; 3],
+    /// Degrees, as GTA has them: pitch, roll, and yaw from north to west.
+    pub rotation: [f32; 3],
+    pub fov: f32,
+}
+impl Camera {
+    /// Which way it looks.
+    pub fn forward(&self) -> [f32; 3] {
+        let [pitch, _, yaw] = self.rotation.map(f32::to_radians);
+        [
+            -yaw.sin() * pitch.cos(),
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+        ]
+    }
+}
+/// A shape or text for this frame. Screen places and sizes are 0-1, and
+/// colours are red, green, blue and alpha.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Draw {
+    /// Around its middle.
+    Rect {
+        at: [f32; 2],
+        size: [f32; 2],
+        color: [u8; 4],
+    },
+    Line {
+        from: [f32; 3],
+        to: [f32; 3],
+        color: [u8; 4],
+    },
+    Marker {
+        /// FiveM's marker type.
+        kind: i64,
+        at: [f32; 3],
+        rotation: [f32; 3],
+        scale: [f32; 3],
+        color: [u8; 4],
+        bob: bool,
+        face_camera: bool,
+        spin: bool,
+    },
+    Text {
+        text: String,
+        at: [f32; 2],
+        scale: f32,
+        color: [u8; 4],
+        centred: bool,
+        shadow: bool,
+    },
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fade {
+    from: f32,
+    to: f32,
+    since: i64,
+    lasts: i64,
+}
+/// A setting that stays until it is changed or its resource stops.
+type Held<T> = Option<(String, T)>;
+#[derive(Default)]
+pub(super) struct Game {
+    /// This frame only.
+    disabled: BTreeSet<i64>,
+    all_disabled: bool,
+    enabled: BTreeSet<i64>,
+    hud_hidden: bool,
+    draws: Vec<Draw>,
+    /// Until changed.
+    frozen: Held<()>,
+    frozen_vehicle: Held<u32>,
+    no_radar: Held<()>,
+    no_hud: Held<()>,
+    fade: Held<Fade>,
+    camera: Held<(Camera, i64, i64)>,
+    /// The camera the game goes back from, and since when and how long.
+    leaving: Option<(Camera, i64, i64)>,
+    noted: BTreeSet<(String, String)>,
+}
+impl Game {
+    pub(super) fn next_frame(&mut self) {
+        self.disabled.clear();
+        self.enabled.clear();
+        self.all_disabled = false;
+        self.hud_hidden = false;
+        self.draws.clear();
+    }
+    /// What a stopped resource left behind goes with it.
+    pub(super) fn forget(&mut self, resource: &str) {
+        fn drop_of<T>(held: &mut Held<T>, resource: &str) {
+            if held.as_ref().is_some_and(|(owner, _)| owner == resource) {
+                *held = None;
+            }
+        }
+        drop_of(&mut self.frozen, resource);
+        drop_of(&mut self.frozen_vehicle, resource);
+        drop_of(&mut self.no_radar, resource);
+        drop_of(&mut self.no_hud, resource);
+        drop_of(&mut self.fade, resource);
+        drop_of(&mut self.camera, resource);
+        self.noted.retain(|(owner, _)| owner != resource);
+    }
+    pub(super) fn disabled(&self, control: i64) -> bool {
+        (self.all_disabled || self.disabled.contains(&control)) && !self.enabled.contains(&control)
+    }
+    fn darkness(&self, now: i64) -> f32 {
+        self.fade.as_ref().map_or(0.0, |(_, f)| {
+            f.from + (f.to - f.from) * share(now, f.since, f.lasts)
+        })
+    }
+}
+/// How far along something that lasts `lasts` milliseconds is, 0-1.
+fn share(now: i64, since: i64, lasts: i64) -> f32 {
+    if lasts <= 0 {
+        return 1.0;
+    }
+    ((now - since) as f32 / lasts as f32).clamp(0.0, 1.0)
+}
+/// What scripts want of the game this frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wishes {
+    /// The player stands still, in the air too.
+    pub frozen: bool,
+    /// This vehicle stands still.
+    pub frozen_vehicle: Option<u32>,
+    pub hide_hud: bool,
+    pub hide_radar: bool,
+    /// 0 = clear, 1 = black.
+    pub darkness: f32,
+    /// The script's camera, and how far the view has moved to it, 0-1.
+    pub camera: Option<(Camera, f32)>,
+    pub draws: Vec<Draw>,
+}
+impl Host {
+    pub fn wishes(&self) -> Wishes {
+        let state = self.shared.borrow();
+        let (game, now) = (&state.game, state.now_ms);
+        let camera = match (&game.camera, game.leaving) {
+            (Some((_, (camera, since, lasts))), _) => Some((*camera, share(now, *since, *lasts))),
+            (None, Some((camera, since, lasts))) => {
+                Some((camera, 1.0 - share(now, since, lasts))).filter(|(_, share)| *share > 0.0)
+            }
+            _ => None,
+        };
+        Wishes {
+            frozen: game.frozen.is_some(),
+            frozen_vehicle: game.frozen_vehicle.as_ref().map(|(_, handle)| *handle),
+            hide_hud: game.hud_hidden || game.no_hud.is_some(),
+            hide_radar: game.hud_hidden || game.no_radar.is_some(),
+            darkness: game.darkness(now),
+            camera,
+            draws: game.draws.clone(),
+        }
+    }
+    /// Whether a script took one of these controls away this frame.
+    pub fn control_disabled(&self, controls: &[i64]) -> bool {
+        let state = self.shared.borrow();
+        controls.iter().any(|c| state.game.disabled(*c))
+    }
+}
+
+/// Where a point in the world is on the screen, 0-1; `None` behind the camera.
+fn project(view: &GameView, at: [f32; 3]) -> Option<[f32; 2]> {
+    let row = |r: usize| {
+        let m = &view.projection;
+        m[r] * at[0] + m[4 + r] * at[1] + m[8 + r] * at[2] + m[12 + r]
+    };
+    let w = row(3);
+    (w > 0.01).then(|| [0.5 + 0.5 * row(0) / w, 0.5 - 0.5 * row(1) / w])
+}
+fn finite<const N: usize>(values: [f32; N]) -> bool {
+    values.iter().all(|v| v.is_finite() && v.abs() < 1.0e6)
+}
+fn hold<T>(slot: &mut Held<T>, resource: &str, value: Option<T>) {
+    *slot = value.map(|value| (resource.to_string(), value));
+}
+
+/// The functions `game.lua` builds FiveM's natives on.
+pub(super) fn natives(
+    lua: &Lua,
+    native: &Table,
+    shared: &SharedRef,
+    resource: &str,
+) -> mlua::Result<()> {
+    macro_rules! native {
+        ($name:expr, |$state:ident, $name_of:ident, $args:tt : $ty:ty| $body:expr) => {{
+            let shared = shared.clone();
+            let owner = resource.to_string();
+            native.set(
+                $name,
+                lua.create_function(move |_, $args: $ty| {
+                    let $state = &mut *shared.borrow_mut();
+                    let $name_of = owner.as_str();
+                    Ok($body)
+                })?,
+            )?;
+        }};
+    }
+    type Color = [u8; 4];
+    type Vector = [f32; 3];
+    fn draw(state: &mut Shared, shape: Draw) {
+        if state.game.draws.len() < MAX_DRAWS {
+            state.game.draws.push(shape);
+        }
+    }
+    native!("clock", |state, _name, (): ()| state.view.game.clock);
+    native!("life", |state, _name, (): ()| {
+        let game = &state.view.game;
+        (game.health, game.max_health, game.dead)
+    });
+    native!("paused", |state, _name, (): ()| state.view.game.paused);
+    native!("screen", |state, _name, (): ()| state.view.game.screen);
+    native!("vehicle", |state, _name, (): ()| state.view.game.vehicle);
+    native!("camera", |state, _name, (): ()| {
+        let Camera {
+            position: [x, y, z],
+            rotation: [pitch, roll, yaw],
+            fov,
+        } = state.view.game.camera;
+        (x, y, z, pitch, roll, yaw, fov)
+    });
+    native!("project", |state, _name, (x, y, z): (f32, f32, f32)| {
+        let at = project(&state.view.game, [x, y, z]);
+        (
+            at.is_some(),
+            at.map_or(0.0, |p| p[0]),
+            at.map_or(0.0, |p| p[1]),
+        )
+    });
+    native!("freeze", |state, name, frozen: bool| {
+        hold(&mut state.game.frozen, name, frozen.then_some(()))
+    });
+    native!(
+        "freeze_vehicle",
+        |state, name, (handle, frozen): (u32, bool)| {
+            hold(
+                &mut state.game.frozen_vehicle,
+                name,
+                frozen.then_some(handle),
+            )
+        }
+    );
+    native!("radar", |state, name, show: bool| {
+        hold(&mut state.game.no_radar, name, (!show).then_some(()))
+    });
+    native!("hud", |state, name, show: bool| {
+        hold(&mut state.game.no_hud, name, (!show).then_some(()))
+    });
+    native!("hide_hud", |state, _name, (): ()| state.game.hud_hidden =
+        true);
+    native!(
+        "disable",
+        |state, _name, (control, disable): (i64, bool)| {
+            if disable {
+                state.game.enabled.remove(&control);
+                state.game.disabled.insert(control);
+            } else {
+                state.game.disabled.remove(&control);
+                state.game.enabled.insert(control);
+            }
+        }
+    );
+    native!("disable_all", |state, _name, (): ()| state
+        .game
+        .all_disabled =
+        true);
+    native!("control_disabled", |state, _name, control: i64| state
+        .game
+        .disabled(control));
+    native!("fade", |state, name, (to, lasts): (f32, i64)| {
+        let now = state.now_ms;
+        let from = state.game.darkness(now);
+        let fade = Fade {
+            from,
+            to: to.clamp(0.0, 1.0),
+            since: now,
+            lasts: lasts.clamp(0, 60_000),
+        };
+        hold(&mut state.game.fade, name, Some(fade));
+    });
+    // How dark it is, and whether it gets darker.
+    native!("darkness", |state, _name, (): ()| {
+        let to = state.game.fade.as_ref().map_or(0.0, |(_, f)| f.to);
+        (state.game.darkness(state.now_ms), to)
+    });
+    // The view of a script's camera, eased in over some milliseconds the
+    // first time; later calls move it.
+    native!("show_camera", |state,
+                            name,
+                            (position, rotation, fov, ease): (
+        Vector,
+        Vector,
+        f32,
+        i64
+    )| {
+        if finite(position) && finite(rotation) && fov.is_finite() {
+            let camera = Camera {
+                position,
+                rotation,
+                fov: fov.clamp(1.0, 130.0),
+            };
+            let (since, lasts) = match &state.game.camera {
+                Some((_, (_, since, lasts))) => (*since, *lasts),
+                None => (state.now_ms, ease.clamp(0, 60_000)),
+            };
+            state.game.leaving = None;
+            hold(&mut state.game.camera, name, Some((camera, since, lasts)));
+        }
+    });
+    native!("leave_camera", |state, _name, ease: i64| {
+        if let Some((_, (camera, ..))) = state.game.camera.take() {
+            state.game.leaving = Some((camera, state.now_ms, ease.clamp(0, 60_000)));
+        }
+    });
+    native!("draw_rect", |state,
+                          _name,
+                          (at, size, color): (
+        [f32; 2],
+        [f32; 2],
+        Color
+    )| {
+        if finite(at) && finite(size) {
+            draw(state, Draw::Rect { at, size, color });
+        }
+    });
+    native!(
+        "draw_line",
+        |state, _name, (from, to, color): (Vector, Vector, Color)| {
+            if finite(from) && finite(to) {
+                draw(state, Draw::Line { from, to, color });
+            }
+        }
+    );
+    type Marker = (i64, Vector, Vector, Vector, Color, bool, bool, bool);
+    native!("draw_marker", |state,
+                            _name,
+                            (
+        kind,
+        at,
+        rotation,
+        scale,
+        color,
+        bob,
+        face_camera,
+        spin,
+    ): Marker| {
+        if finite(at) && finite(rotation) && finite(scale) {
+            draw(
+                state,
+                Draw::Marker {
+                    kind,
+                    at,
+                    rotation,
+                    scale,
+                    color,
+                    bob,
+                    face_camera,
+                    spin,
+                },
+            );
+        }
+    });
+    type Text = (String, [f32; 2], f32, Color, bool, bool);
+    native!(
+        "draw_text",
+        |state, _name, (text, at, scale, color, centred, shadow): Text| {
+            if finite(at) && scale.is_finite() {
+                let text = text.chars().take(MAX_TEXT).collect();
+                let scale = scale.clamp(0.0, 10.0);
+                draw(
+                    state,
+                    Draw::Text {
+                        text,
+                        at,
+                        scale,
+                        color,
+                        centred,
+                        shadow,
+                    },
+                );
+            }
+        }
+    );
+    // True the first time this resource uses something SARE does not have.
+    native!("first_use", |state, name, what: String| {
+        state.game.noted.insert((name.to_string(), what))
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::{tests::*, View};
+
+    /// A game looking north from the origin, one metre a unit.
+    fn frame(host: &mut Host) -> Wishes {
+        let mut view: View = view();
+        view.game = GameView {
+            clock: (21, 5),
+            health: 80.0,
+            max_health: 100.0,
+            screen: [1920.0, 1080.0],
+            camera: Camera {
+                position: [0.0, 0.0, 10.0],
+                rotation: [0.0, 0.0, 90.0],
+                fov: 60.0,
+            },
+            vehicle: 70,
+            // x stays x, up is z, depth is y.
+            projection: [
+                1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            ],
+            ..GameView::default()
+        };
+        view.keys = vec!["E"];
+        host.tick(view);
+        host.wishes()
+    }
+    fn run(host: &mut Host, script: &str) -> String {
+        start(host, 1, "game", &[("client.lua", script)]);
+        consoles(host).join("\n").replace("[game] ", "")
+    }
+
+    #[test]
+    fn scripts_read_the_game() {
+        let mut host = Host::new();
+        frame(&mut host);
+        let said = run(
+            &mut host,
+            "print(GetClockHours(), GetClockMinutes(), GetEntityHealth(PlayerPedId()), IsPauseMenuActive())
+             print(GetActiveScreenResolution())
+             print(GetVehiclePedIsIn(PlayerPedId(), false), IsPedInVehicle(PlayerPedId(), 70, false))
+             print(World3dToScreen2d(1.0, 2.0, 0.0), World3dToScreen2d(1.0, -2.0, 0.0))
+             local to = GetEntityForwardVector(PlayerPedId())
+             print(('%.2f %.2f'):format(to.x, to.y))
+             local at = GetOffsetFromEntityInWorldCoords(PlayerPedId(), 1.0, 2.0, 3.0)
+             print(('%.1f %.1f %.1f'):format(at.x, at.y, at.z))",
+        );
+        assert!(said.contains("21\t5\t80.0\tfalse"), "{said}");
+        assert!(said.contains("1920\t1080"), "{said}");
+        assert!(said.contains("70\ttrue"), "{said}");
+        assert!(said.contains("true\tfalse\t0.0\t0.0"), "{said}");
+        // The player at 2495, -1687 faces 90 degrees, which is east.
+        assert!(said.contains("1.00 -0.00"), "{said}");
+        assert!(said.contains("2497.0 -1688.0 16.5"), "{said}");
+    }
+    #[test]
+    fn what_a_resource_holds_ends_with_it() {
+        let mut host = Host::new();
+        frame(&mut host);
+        run(
+            &mut host,
+            "FreezeEntityPosition(PlayerPedId(), true)
+             FreezeEntityPosition(70, true)
+             DisplayRadar(false)
+             DoScreenFadeOut(0)
+             local cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
+             SetCamCoord(cam, 1.0, 2.0, 3.0)
+             PointCamAtCoord(cam, 1.0, 12.0, 3.0)
+             SetCamFov(cam, 40.0)
+             RenderScriptCams(true, false, 0, true, true)
+             CreateThread(function() Wait(0) print(IsScreenFadedOut(), IsScreenFadedIn()) end)",
+        );
+        let wishes = frame(&mut host);
+        assert!(wishes.frozen && wishes.hide_radar && !wishes.hide_hud);
+        assert_eq!(wishes.frozen_vehicle, Some(70));
+        assert_eq!(wishes.darkness, 1.0);
+        let (camera, share) = wishes.camera.unwrap();
+        assert_eq!(
+            (camera.position, camera.fov, share),
+            ([1.0, 2.0, 3.0], 40.0, 1.0)
+        );
+        let forward = camera.forward();
+        assert!((forward[1] - 1.0).abs() < 0.001, "{forward:?}");
+        assert!(consoles(&mut host).join("").contains("true\tfalse"));
+        host.stop("game");
+        assert_eq!(frame(&mut host), Wishes::default());
+    }
+    #[test]
+    fn a_control_is_off_for_one_frame() {
+        let mut host = Host::new();
+        frame(&mut host);
+        run(
+            &mut host,
+            "CreateThread(function()
+               Wait(0)
+               DisableControlAction(0, 38, true)
+               print(IsControlPressed(0, 38), IsDisabledControlPressed(0, 38))
+               DisableAllControlActions(0)
+               EnableControlAction(0, 30, true)
+             end)",
+        );
+        frame(&mut host);
+        assert!(consoles(&mut host).join("").contains("false\ttrue"));
+        assert!(host.control_disabled(&[24]));
+        assert!(!host.control_disabled(&[30]));
+        frame(&mut host);
+        assert!(!host.control_disabled(&[24, 38]));
+    }
+    #[test]
+    fn shapes_and_text_last_one_frame() {
+        let mut host = Host::new();
+        frame(&mut host);
+        run(
+            &mut host,
+            "CreateThread(function()
+               Wait(0)
+               DrawRect(0.5, 0.5, 0.2, 0.1, 10, 20, 30, 40)
+               DrawMarker(1, 1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 1.5, 0.5, 255, 0, 0, 100, false, true, 2, nil, nil, false)
+               SetTextScale(0.35, 0.35) SetTextCentre(true) SetTextColour(255, 255, 255, 215)
+               BeginTextCommandDisplayText('STRING')
+               AddTextComponentSubstringPlayerName('~g~Hello')
+               SetDrawOrigin(1.0, 2.0, 0.0, 0)
+               EndTextCommandDisplayText(0.0, 0.0)
+               ClearDrawOrigin()
+               DrawMarker(1)
+             end)",
+        );
+        let draws = frame(&mut host).draws;
+        assert_eq!(draws.len(), 3, "{draws:?}");
+        assert!(matches!(
+            draws[1],
+            Draw::Marker {
+                kind: 1,
+                face_camera: true,
+                ..
+            }
+        ));
+        let Draw::Text {
+            text, at, centred, ..
+        } = &draws[2]
+        else {
+            panic!("{draws:?}")
+        };
+        assert_eq!(
+            (text.as_str(), *at, *centred),
+            ("~g~Hello", [0.75, 0.5], true)
+        );
+        assert!(frame(&mut host).draws.is_empty());
+    }
+    #[test]
+    fn what_sare_lacks_is_said_once() {
+        let mut host = Host::new();
+        let said = run(
+            &mut host,
+            "PlaySoundFrontend(-1, 'SELECT', 'SET', true) PlaySoundFrontend(-1, 'SELECT', 'SET', true)
+             SetEntityAsMissionEntity(1, true, true)
+             print(CreateObject(1, 0.0, 0.0, 0.0, true, true, false))",
+        );
+        assert_eq!(said.matches("PlaySoundFrontend").count(), 1, "{said}");
+        assert!(!said.contains("MissionEntity"), "{said}");
+    }
+}

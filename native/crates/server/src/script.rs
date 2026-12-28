@@ -405,6 +405,7 @@ pub fn set_bag(shared: &Shared, bag: &str, key: &str, value: Json, replicated: b
     }
 }
 
+const BAGS_PER_EVENT: usize = 256;
 /// Every replicated bag value, for a game that just joined.
 pub fn send_bags(shared: &Shared, id: u32) {
     let entries: Vec<Json> = {
@@ -422,8 +423,9 @@ pub fn send_bags(shared: &Shared, id: u32) {
             })
             .collect()
     };
-    if !entries.is_empty() {
-        crate::natives::send_client(shared, Some(id), "__sare:bags", &entries);
+    // Every vehicle has one: more than one event has room for on a big server.
+    for part in entries.chunks(BAGS_PER_EVENT) {
+        crate::natives::send_client(shared, Some(id), "__sare:bags", part);
     }
 }
 

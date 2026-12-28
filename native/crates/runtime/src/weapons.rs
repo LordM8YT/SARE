@@ -268,6 +268,7 @@ impl State {
         }
         let on_foot = self.walking && !self.driving && self.menu.page.is_none();
         let trigger = on_foot && self.captured && self.fire_held && !self.dead;
+        let trigger = trigger && !self.scripts.control_disabled(&[24]);
         let was_reloading = self.arsenal.reloading();
         let shot = self.arsenal.update(trigger, dt);
         let muzzle_at = self

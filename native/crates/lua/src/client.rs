@@ -25,7 +25,12 @@ use std::{
 };
 
 mod entities;
+mod game;
+mod keys;
+mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
+pub use game::{Camera, Draw, GameView, Wishes};
+pub use keys::KeyMapping;
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
@@ -43,6 +48,8 @@ pub struct PlayerView {
     pub position: [f32; 3],
     pub heading: f32,
     pub in_vehicle: bool,
+    /// The car they drive: where, heading and metres a second.
+    pub car: Option<([f32; 3], f32, f32)>,
 }
 /// What scripts can read about the game this frame.
 #[derive(Clone, Debug, Default)]
@@ -55,6 +62,7 @@ pub struct View {
     pub network: NetworkView,
     /// Keys held down, by FiveM key name; empty while a menu or the chat is open.
     pub keys: Vec<&'static str>,
+    pub game: GameView,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +72,10 @@ pub enum Output {
         name: String,
         payload: String,
     },
+    /// Get out of the car they drive.
+    LeaveVehicle,
+    /// The health of the car they drive, 0-1000. A full one has no dents.
+    VehicleHealth(f32),
     /// Move the local player (SA world coordinates).
     Teleport([f32; 3]),
     Heading(f32),
@@ -106,8 +118,7 @@ struct Shared {
     resources: BTreeMap<String, Resource>,
     exports: BTreeSet<(String, String)>,
     commands: BTreeMap<String, String>,
-    /// Key -> (command, resource that mapped it).
-    keys: BTreeMap<String, (String, String)>,
+    keys: keys::Keys,
     refs: BTreeMap<String, usize>,
     next_ref: u64,
     entities: entities::Entities,
@@ -122,6 +133,8 @@ struct Shared {
     /// Replicated state bags from the server: bag -> key -> value.
     bags: BTreeMap<String, BTreeMap<String, Json>>,
     web_focus: web::Focus,
+    game: game::Game,
+    vehicles: vehicles::Vehicles,
 }
 type SharedRef = Rc<RefCell<Shared>>;
 
@@ -481,7 +494,7 @@ impl Host {
         state.resources.remove(name);
         state.exports.retain(|(r, _)| r != name);
         state.commands.retain(|_, r| r != name);
-        state.keys.retain(|_, (_, r)| r != name);
+        state.forget_keys(name);
         state
             .refs
             .retain(|key, _| key.rsplit_once(':').map(|(o, _)| o) != Some(name));
@@ -489,6 +502,7 @@ impl Host {
         state.ui.clear_owner(&Owner::Resource(name.to_string()));
         state.blips.retain(|_, (owner, _)| owner != name);
         state.web_focus.set(name, false, false);
+        state.game.forget(name);
     }
     /// Disconnecting: stop every client resource and clear the UI.
     pub fn stop_all(&mut self) {
@@ -505,6 +519,8 @@ impl Host {
         state.entities = Default::default();
         state.view = View::default();
         state.web_focus = Default::default();
+        state.game = Default::default();
+        state.vehicles = Default::default();
     }
     /// Which page has the mouse and keyboard.
     pub fn web_focus(&self) -> web::Focus {
@@ -600,7 +616,9 @@ impl Host {
             state.last_keys = std::mem::replace(&mut state.view, view).keys;
             let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
+            state.game.next_frame();
             state.follow_entities(seconds);
+            state.follow_vehicles();
             state.ui.expire(now);
         }
         let finished = self
@@ -693,31 +711,6 @@ impl Host {
         }
         true
     }
-    /// A key press, by FiveM key name (`F5`, `E`, ...): runs the command a
-    /// resource mapped to it with RegisterKeyMapping.
-    pub fn key_pressed(&mut self, key: &str) -> bool {
-        let command = self
-            .shared
-            .borrow()
-            .keys
-            .get(&key.to_ascii_uppercase())
-            .cloned();
-        let Some((command, _)) = command else {
-            return false;
-        };
-        // A command no client resource has goes to the server, as in FiveM.
-        if !self.command(&command) {
-            push(
-                &self.shared,
-                Output::ServerEvent {
-                    name: "__cfx_internal:commandFallback".into(),
-                    payload: json!([command]).to_string(),
-                },
-            );
-        }
-        true
-    }
-
     /// The player picked an option of the open context menu.
     pub fn select_context(&mut self, index: usize) {
         let Some(context) = self.shared.borrow_mut().ui.context.take() else {
@@ -1048,15 +1041,16 @@ fn create_state(
     func!(native, "key_mapping", shared, name, deadline, |_lua,
                                                           (
         command,
+        description,
         key,
     ): (
         String,
+        String,
         String
     )| {
-        shared.borrow_mut().keys.insert(
-            key.to_ascii_uppercase(),
-            (command.to_ascii_lowercase(), name.clone()),
-        );
+        shared
+            .borrow_mut()
+            .map_key(name, command.to_ascii_lowercase(), description, &key);
         Ok(())
     });
     func!(
@@ -1379,6 +1373,8 @@ fn create_state(
         }
         Ok(())
     });
+    game::natives(&lua, &native, shared, resource)?;
+    vehicles::natives(&lua, &native, shared)?;
     g.set("__sare", native)?;
 
     func!(
@@ -1804,7 +1800,13 @@ fn create_state(
         }
     );
 
-    let prelude = format!("{}\n{}", crate::COMMON_PRELUDE, include_str!("client.lua"));
+    let prelude = [
+        crate::COMMON_PRELUDE,
+        include_str!("client.lua"),
+        crate::vehicle::PRELUDE,
+        include_str!("client/game.lua"),
+    ]
+    .join("\n");
     lua.load(&prelude)
         .set_name("@citizen:/scripting/lua/scheduler.lua")
         .exec()?;
@@ -1863,7 +1865,7 @@ mod tests {
     fn sha(n: u8) -> String {
         format!("{n:064x}")
     }
-    fn start(host: &mut Host, n: u8, resource: &str, files: &[(&str, &str)]) {
+    pub(super) fn start(host: &mut Host, n: u8, resource: &str, files: &[(&str, &str)]) {
         assert!(host.handle_event("__sare:resource", &json!([resource, sha(n)]).to_string()));
         assert_eq!(host.take_requests(), vec![sha(n)]);
         let bundle = Bundle {
@@ -1885,7 +1887,7 @@ mod tests {
         };
         host.load(&sha(n), &bundle.to_bytes()).unwrap();
     }
-    fn view() -> View {
+    pub(super) fn view() -> View {
         View {
             local_id: 3,
             players: vec![PlayerView {
@@ -1894,6 +1896,7 @@ mod tests {
                 position: [2495.0, -1687.0, 13.5],
                 heading: 90.0,
                 in_vehicle: false,
+                car: None,
             }],
             ..View::default()
         }
@@ -2001,7 +2004,7 @@ mod tests {
         assert_eq!(frame(&[]), "released");
         assert_eq!(frame(&[]), "");
     }
-    fn consoles(host: &mut Host) -> Vec<String> {
+    pub(super) fn consoles(host: &mut Host) -> Vec<String> {
         host.take_outputs()
             .into_iter()
             .filter_map(|o| match o {
@@ -2199,7 +2202,7 @@ mod tests {
         );
         assert!(host.command("/hello CJ"));
         assert!(!host.command("/unknown"));
-        assert!(host.key_pressed("f5"));
+        assert!(host.key_pressed("F5"));
         let outputs = host.take_outputs();
         assert_eq!(outputs[0], Output::Console("[app] hi CJ\t20".into()));
         assert_eq!(outputs[1], Output::Teleport([1.0, 2.0, 3.0]));
@@ -2207,6 +2210,47 @@ mod tests {
         host.handle_event("__sare:resourceStop", "[\"app\"]");
         assert!(!host.command("/hello"));
         assert_eq!(host.resources(), vec!["lib".to_string()]);
+    }
+
+    #[test]
+    fn players_choose_the_keys_and_held_keys_are_let_go() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "phone",
+            &[(
+                "client.lua",
+                "for _, name in ipairs({ '+phone', '-phone', 'flash' }) do
+                   RegisterCommand(name, function() print(name) end) end
+                 RegisterKeyMapping('+phone', 'Open phone', 'keyboard', 'm')
+                 RegisterKeyMapping('flash', 'Flash light', 'keyboard', '')",
+            )],
+        );
+        let said = |host: &mut Host| -> Vec<String> {
+            let lines = host.take_outputs().into_iter().filter_map(|o| match o {
+                Output::Console(line) => line.strip_prefix("[phone] ").map(str::to_owned),
+                _ => None,
+            });
+            lines.collect()
+        };
+        said(&mut host);
+        assert!(host.key_pressed("M"));
+        assert_eq!(said(&mut host), ["+phone"]);
+        host.key_released("F1");
+        assert!(said(&mut host).is_empty());
+        host.key_released("M");
+        host.key_released("M");
+        assert_eq!(said(&mut host), ["-phone"]);
+        // The player's own key, also after the script starts again.
+        let own = BTreeMap::from([("phone:+phone".to_string(), "TAB".to_string())]);
+        host.choose_keys(&own);
+        assert!(!host.key_mapped("M") && host.key_pressed("TAB"));
+        assert_eq!(host.key_mappings()[0].default, "M");
+        host.choose_keys(&BTreeMap::new());
+        assert!(host.key_mapped("M") && !host.key_pressed("TAB"));
+        host.handle_event("__sare:resourceStop", "[\"phone\"]");
+        assert!(host.key_mappings().is_empty());
     }
 
     #[test]

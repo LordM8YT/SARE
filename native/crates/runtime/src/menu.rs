@@ -350,6 +350,8 @@ pub struct Menu {
     pub command: String,
     /// Hides the HUD without changing its setting: the concert view is on.
     pub clear_view: bool,
+    /// Whether a script hides the HUD, and the minimap.
+    pub script_hides: (bool, bool),
     pub player_name: String,
     pub host_address: String,
     pub join_address: String,
@@ -387,6 +389,9 @@ pub struct Menu {
     selected: usize,
     list_filter: String,
     pub message: String,
+    /// The keys the server's scripts use, and the one being changed.
+    pub script_keys: Vec<sa_lua::client::KeyMapping>,
+    pub choosing_key: Option<usize>,
     /// The world could not be loaded or drawn: shown on screen until it is.
     pub world_error: Option<String>,
     settings_tab: SettingsTab,
@@ -635,6 +640,7 @@ impl Menu {
             peds: Vec::new(),
             command: String::new(),
             clear_view: false,
+            script_hides: (false, false),
             player_name: "Player".into(),
             host_address: "0.0.0.0:7777".into(),
             join_address: "127.0.0.1:7777".into(),
@@ -664,6 +670,8 @@ impl Menu {
             selected: 0,
             list_filter: String::new(),
             message: String::new(),
+            script_keys: Vec::new(),
+            choosing_key: None,
             world_error: None,
             settings_tab: SettingsTab::Display,
             settings_scroll_to_selection: true,
@@ -700,6 +708,7 @@ impl Menu {
             self.map_view = None;
         }
         self.page = Some(page);
+        self.choosing_key = None;
         self.selected = 0;
         self.list_filter.clear();
         self.settings_scroll_to_selection = true;
@@ -929,10 +938,11 @@ impl Menu {
         let screen = ctx.content_rect();
         let scale = (screen.height() / 900.0).clamp(0.8, 1.5);
         if self.page.is_none() {
-            let hud = self.settings.show_hud && !self.clear_view;
+            let hud = self.settings.show_hud && !self.clear_view && !self.script_hides.0;
+            let minimap = self.settings.show_minimap && !self.script_hides.1;
             if hud {
                 self.status_hud(ctx, scale, fps);
-                let map = if self.settings.show_minimap {
+                let map = if minimap {
                     minimap_size(screen).y + 74.0
                 } else {
                     28.0
@@ -955,7 +965,7 @@ impl Menu {
                             });
                     });
             }
-            if hud && self.settings.show_minimap {
+            if hud && minimap {
                 egui::Area::new("freeroam-minimap".into())
                     .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -64.0))
                     .interactable(false)
@@ -977,7 +987,7 @@ impl Menu {
                 if self.zone != self.zone_announced.0 {
                     self.zone_announced = (self.zone.clone(), now);
                 }
-                let map = self.settings.show_minimap;
+                let map = minimap;
                 let age = now - self.zone_announced.1;
                 if let (Some(zone), true) = (&self.zone, map) {
                     // The area's name has its place under the minimap.
@@ -1373,6 +1383,27 @@ mod tests {
             menu.controller_input(false, false, false, false, true, false),
             Some(Action::Main)
         );
+    }
+    #[test]
+    fn a_script_key_can_be_changed_and_put_back() {
+        let ctx = egui::Context::default();
+        let mut menu = Menu::new(&ctx, Vec::new());
+        menu.script_keys = vec![sa_lua::client::KeyMapping {
+            resource: "inventory".into(),
+            command: "inv".into(),
+            description: "Open inventory".into(),
+            default: "F2".into(),
+            key: "F2".into(),
+        }];
+        menu.choosing_key = Some(0);
+        menu.choose_key(None);
+        assert!(menu.settings.script_keys.is_empty() && menu.choosing_key.is_none());
+        menu.choosing_key = Some(0);
+        menu.choose_key(Some("TAB"));
+        assert_eq!(menu.settings.script_keys["inventory:inv"], "TAB");
+        menu.choosing_key = Some(0);
+        menu.choose_key(Some("F2"));
+        assert!(menu.settings.script_keys.is_empty());
     }
     #[test]
     fn only_the_original_state_has_interiors() {

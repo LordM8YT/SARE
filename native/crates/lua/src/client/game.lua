@@ -1,0 +1,432 @@
+-- FiveM's natives for the player's own game, on the functions of game.rs:
+-- the screen, the camera, drawing, controls and small sums about entities.
+-- Loaded after client.lua, in the same chunk.
+local function whole(value) return math.floor(tonumber(value) or 0) end
+local function real(value) return (tonumber(value) or 0) + 0.0 end
+local function byte(value) return math.max(0, math.min(255, whole(value))) end
+local function rgba(r, g, b, a) return { byte(r), byte(g), byte(b), byte(a or 255) } end
+local function on(value) return value == true or (value ~= nil and value ~= false and value ~= 0) end
+-- A vector or three numbers, and what comes after them.
+local function xyz(a, b, c, ...)
+  if type(a) == 'number' or a == nil then return real(a), real(b), real(c), ... end
+  return a.x + 0.0, a.y + 0.0, a.z + 0.0, b, c, ...
+end
+
+-- The clock, the screen and the player's health.
+function GetClockHours() return (native.clock()) end
+function GetClockMinutes() return (select(2, native.clock())) end
+function GetClockSeconds() return 0 end
+function IsPauseMenuActive() return native.paused() end
+function GetActiveScreenResolution()
+  local size = native.screen()
+  return whole(size[1]), whole(size[2])
+end
+GetScreenResolution = GetActiveScreenResolution
+function GetAspectRatio()
+  local size = native.screen()
+  return size[2] > 0 and size[1] / size[2] or 16 / 9
+end
+GetScreenAspectRatio = GetAspectRatio
+local function me(ped) return ped == PlayerPedId() or ped == -1 end
+function GetEntityHealth(entity)
+  local health, most = native.life()
+  if me(entity) then return health end
+  return DoesEntityExist(entity) and most or 0
+end
+function GetEntityMaxHealth() return (select(2, native.life())) end
+function IsEntityDead(entity) return me(entity) and (select(3, native.life())) or false end
+IsPedDeadOrDying, IsPedFatallyInjured, IsPlayerDead = IsEntityDead, IsEntityDead, IsEntityDead
+
+-- Vehicles. The rest is in vehicle.lua.
+function GetVehiclePedIsIn(ped)
+  return me(ped) and native.vehicle() or native.vehicle_of(tonumber(ped) or 0)
+end
+function SetVehicleFixed(vehicle)
+  SetVehicleBodyHealth(vehicle, 1000.0)
+  SetVehicleEngineHealth(vehicle, 1000.0)
+end
+function TaskLeaveVehicle(ped) if me(ped) then native.leave_vehicle() end end
+TaskLeaveAnyVehicle = TaskLeaveVehicle
+-- The server decides, as when the player presses F.
+function TaskWarpPedIntoVehicle(ped, vehicle, seat)
+  if me(ped) and (seat == nil or seat == -1) then native.enter_vehicle(vehicle) end
+end
+SetPedIntoVehicle = TaskWarpPedIntoVehicle
+function TaskEnterVehicle(ped, vehicle, _ms, seat) TaskWarpPedIntoVehicle(ped, vehicle, seat) end
+function GetVehiclePedIsTryingToEnter() return 0 end
+GetVehiclePedIsEntering = GetVehiclePedIsTryingToEnter
+function GetClosestVehicle(...)
+  local x, y, z, reach = xyz(...)
+  local at, near, best = vector3(x, y, z), 0, tonumber(reach) or 5.0
+  for _, vehicle in ipairs(GetGamePool('CVehicle')) do
+    local away = #(GetEntityCoords(vehicle) - at)
+    if away <= best then near, best = vehicle, away end
+  end
+  return near
+end
+-- SARE has no classes or seats per model: a sedan with four seats.
+function GetVehicleClass() return 1 end
+GetVehicleClassFromName = GetVehicleClass
+function GetVehicleMaxNumberOfPassengers() return 3 end
+function GetVehicleModelNumberOfSeats() return 4 end
+GetVehiclePedIsUsing = GetVehiclePedIsIn
+function IsPedInVehicle(ped, vehicle) return vehicle ~= 0 and GetVehiclePedIsIn(ped) == vehicle end
+function IsPedSittingInAnyVehicle(ped) return IsPedInAnyVehicle(ped, false) end
+function IsPedSittingInVehicle(ped, vehicle) return IsPedInVehicle(ped, vehicle) end
+function IsPedOnFoot(ped) return not IsPedInAnyVehicle(ped, false) end
+
+-- Network IDs are the handles.
+function NetToVeh(id) return NetworkGetEntityFromNetworkId(id) end
+NetToPed, NetToObj, NetToEnt = NetToVeh, NetToVeh, NetToVeh
+function VehToNet(entity) return NetworkGetNetworkIdFromEntity(entity) end
+PedToNet, ObjToNet = VehToNet, VehToNet
+NetworkDoesEntityExistWithNetworkId = NetworkDoesNetworkIdExist
+function NetworkGetEntityIsNetworked(entity) return DoesEntityExist(entity) end
+local function is_type(kind) return function(entity) return GetEntityType(entity) == kind end end
+IsEntityAPed, IsEntityAVehicle, IsEntityAnObject = is_type(1), is_type(2), is_type(3)
+
+-- Ways and distances. A heading of 0 looks south in SARE.
+function GetEntityForwardVector(entity)
+  local turn = math.rad(GetEntityHeading(entity))
+  return vector3(math.sin(turn), -math.cos(turn), 0.0)
+end
+function GetEntityForwardX(entity) return GetEntityForwardVector(entity).x end
+function GetEntityForwardY(entity) return GetEntityForwardVector(entity).y end
+function GetEntityRotation(entity) return vector3(0.0, 0.0, GetEntityHeading(entity)) end
+function GetOffsetFromEntityInWorldCoords(entity, ...)
+  local right, ahead, up = xyz(...)
+  local at, way = GetEntityCoords(entity), GetEntityForwardVector(entity)
+  return vector3(at.x + way.x * ahead + way.y * right, at.y + way.y * ahead - way.x * right, at.z + up)
+end
+function GetOffsetFromEntityGivenWorldCoords(entity, ...)
+  local x, y, z = xyz(...)
+  local at, way = GetEntityCoords(entity), GetEntityForwardVector(entity)
+  x, y = x - at.x, y - at.y
+  return vector3(x * way.y - y * way.x, x * way.x + y * way.y, z - at.z)
+end
+function GetDistanceBetweenCoords(...)
+  local x, y, z, a, b, c, d = xyz(...)
+  local x2, y2, z2, with_height = xyz(a, b, c, d)
+  local up = on(with_height) and z2 - z or 0.0
+  return math.sqrt((x2 - x) ^ 2 + (y2 - y) ^ 2 + up ^ 2)
+end
+Vdist = function(x, y, z, x2, y2, z2) return GetDistanceBetweenCoords(x, y, z, x2, y2, z2, true) end
+Vdist2 = function(...) return Vdist(...) ^ 2 end
+function GetHeadingFromVector_2d(x, y) return math.deg(math.atan(x, -y)) % 360.0 end
+
+-- Standing still: the player, the car they drive, or an entity they control.
+function FreezeEntityPosition(entity, frozen)
+  if me(entity) then
+    native.freeze(on(frozen))
+  elseif entity ~= 0 and entity == native.vehicle() then
+    native.freeze_vehicle(entity, on(frozen))
+  elseif on(frozen) and entity ~= 0 then
+    SetEntityVelocity(entity, 0.0, 0.0, 0.0)
+  end
+end
+-- FiveM: not free to move; the flags are about details SARE does not have.
+function SetPlayerControl(_player, control) native.freeze(not on(control)) end
+
+-- Controls a script takes away, for this frame.
+local pressed, released = IsControlPressed, IsControlReleased
+local just_pressed, just_released = IsControlJustPressed, IsControlJustReleased
+IsDisabledControlPressed, IsDisabledControlReleased = pressed, released
+IsDisabledControlJustPressed, IsDisabledControlJustReleased = just_pressed, just_released
+function IsControlPressed(group, control)
+  return not native.control_disabled(control) and pressed(group, control)
+end
+function IsControlReleased(group, control) return not IsControlPressed(group, control) end
+function IsControlJustPressed(group, control)
+  return not native.control_disabled(control) and just_pressed(group, control)
+end
+function IsControlJustReleased(group, control)
+  return not native.control_disabled(control) and just_released(group, control)
+end
+function IsControlEnabled(_group, control) return not native.control_disabled(control) end
+function DisableControlAction(_group, control, disable)
+  if disable == nil then disable = true end
+  native.disable(whole(control), on(disable))
+end
+function EnableControlAction(_group, control) native.disable(whole(control), false) end
+function DisableAllControlActions() native.disable_all() end
+function DisablePlayerFiring() native.disable(24, true) end
+function IsUsingKeyboard() return true end
+IsInputDisabled = IsUsingKeyboard
+
+-- The HUD and a black screen.
+function DisplayRadar(show) native.radar(on(show)) end
+function DisplayHud(show) native.hud(on(show)) end
+function HideHudAndRadarThisFrame() native.hide_hud() end
+function DoScreenFadeOut(ms) native.fade(1.0, whole(ms)) end
+function DoScreenFadeIn(ms) native.fade(0.0, whole(ms)) end
+function IsScreenFadedOut() return (native.darkness()) >= 1.0 end
+function IsScreenFadedIn() return (native.darkness()) <= 0.0 end
+function IsScreenFadingOut()
+  local dark, to = native.darkness()
+  return to == 1.0 and dark < 1.0
+end
+function IsScreenFadingIn()
+  local dark, to = native.darkness()
+  return to == 0.0 and dark > 0.0
+end
+
+-- Drawing, for this frame: call it from a loop with Wait(0).
+local origin
+function DrawRect(x, y, width, height, r, g, b, a)
+  native.draw_rect({ real(x), real(y) }, { real(width), real(height) }, rgba(r, g, b, a))
+end
+function DrawLine(...)
+  local x, y, z, a, b, c, d, e, f, g = xyz(...)
+  local x2, y2, z2, red, green, blue, alpha = xyz(a, b, c, d, e, f, g)
+  native.draw_line({ x, y, z }, { x2, y2, z2 }, rgba(red, green, blue, alpha))
+end
+function DrawMarker(kind, ...)
+  local x, y, z, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t = xyz(...)
+  local _, _, _, a2, b2, c2, d2, e2, f2, g2, h2, i2, j2, k2, l2, m2, n2, o2, p2, q2 =
+    xyz(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t)
+  local pitch, roll, yaw, a3, b3, c3, d3, e3, f3, g3, h3, i3, j3, k3 =
+    xyz(a2, b2, c2, d2, e2, f2, g2, h2, i2, j2, k2, l2, m2, n2, o2, p2, q2)
+  local wide, deep, high, red, green, blue, alpha, bob, face, _, spin = xyz(a3, b3, c3, d3, e3, f3, g3, h3, i3, j3, k3)
+  if alpha == nil then return end
+  native.draw_marker(whole(kind), { x, y, z }, { pitch, roll, yaw }, { wide, deep, high },
+    rgba(red, green, blue, alpha), on(bob), on(face), on(spin))
+end
+local parts = {}
+local style
+local function plain() style = { scale = 1.0, color = { 255, 255, 255, 255 }, centred = false, shadow = false } end
+plain()
+function SetTextScale(_, size) style.scale = real(size) end
+function SetTextColour(r, g, b, a) style.color = rgba(r, g, b, a) end
+SetTextColor = SetTextColour
+function SetTextCentre(centre) style.centred = on(centre) end
+function SetTextJustification(side) style.centred = side == 0 end
+function SetTextOutline() style.shadow = true end
+function SetTextDropShadow() style.shadow = true end
+SetTextDropshadow = SetTextDropShadow
+function BeginTextCommandDisplayText() parts = {} end
+SetTextEntry = BeginTextCommandDisplayText
+function EndTextCommandDisplayText(x, y)
+  x, y = real(x), real(y)
+  if origin then
+    local seen, ox, oy = native.project(origin.x, origin.y, origin.z)
+    if not seen then parts = {} plain() return end
+    x, y = x + ox, y + oy
+  end
+  native.draw_text(table.concat(parts), { x, y }, style.scale, style.color, style.centred, style.shadow)
+  parts = {}
+  plain()
+end
+DrawText = EndTextCommandDisplayText
+-- Blip names use the same functions for their text (client.rs).
+local blip_text = AddTextComponentSubstringPlayerName
+local naming = false
+local begin_blip, end_blip = BeginTextCommandSetBlipName, EndTextCommandSetBlipName
+function BeginTextCommandSetBlipName(entry) naming = true begin_blip(entry) end
+function EndTextCommandSetBlipName(blip) naming = false end_blip(blip) end
+function AddTextComponentSubstringPlayerName(text)
+  if naming then blip_text(tostring(text)) elseif #parts < 32 then parts[#parts + 1] = tostring(text) end
+end
+AddTextComponentString = AddTextComponentSubstringPlayerName
+AddTextComponentSubstringKeyboardDisplay = AddTextComponentSubstringPlayerName
+AddTextComponentInteger = AddTextComponentSubstringPlayerName
+function World3dToScreen2d(...)
+  local x, y, z = xyz(...)
+  return native.project(x, y, z)
+end
+GetScreenCoordFromWorldCoord = World3dToScreen2d
+function SetDrawOrigin(...) local x, y, z = xyz(...) origin = vector3(x, y, z) end
+function ClearDrawOrigin() origin = nil end
+
+-- Cameras. Rotations are GTA's: a yaw of 0 looks north and grows to the west.
+local cams, next_cam, shown, ease = {}, 0, false, 0
+function GetGameplayCamCoord() local x, y, z = native.camera() return vector3(x, y, z) end
+function GetGameplayCamRot() local _, _, _, pitch, roll, yaw = native.camera() return vector3(pitch, roll, yaw) end
+function GetGameplayCamFov() return (select(7, native.camera())) end
+GetFinalRenderedCamCoord, GetFinalRenderedCamRot, GetFinalRenderedCamFov =
+  GetGameplayCamCoord, GetGameplayCamRot, GetGameplayCamFov
+local function look(from, to)
+  local x, y, z = to.x - from.x, to.y - from.y, to.z - from.z
+  return vector3(math.deg(math.atan(z, math.sqrt(x * x + y * y))), 0.0, math.deg(math.atan(-x, y)))
+end
+local function place(cam)
+  local at, turn = cam.at, cam.turn
+  if cam.on and DoesEntityExist(cam.on) then
+    at = cam.relative and GetOffsetFromEntityInWorldCoords(cam.on, cam.offset) or GetEntityCoords(cam.on) + cam.offset
+  end
+  local target = cam.target
+  if cam.follow and DoesEntityExist(cam.follow) then target = GetEntityCoords(cam.follow) + cam.aim end
+  if target then turn = look(at, target) end
+  return at, turn
+end
+local function active()
+  local newest
+  for id, cam in pairs(cams) do
+    if cam.active and (not newest or cam.active > newest.active) then newest = cam end
+  end
+  return newest
+end
+-- After the scripts of a frame have run.
+local tick = __sare_tick
+function __sare_tick(time)
+  tick(time)
+  local cam = shown and active()
+  if not cam then
+    if shown == 'drawn' then native.leave_camera(ease) shown = true end
+    return
+  end
+  local at, turn = place(cam)
+  shown = 'drawn'
+  local fov = cam.fov
+  if cam.from then
+    local part = math.min(1.0, (time - cam.since) / cam.lasts)
+    local from_at, from_turn = place(cam.from)
+    local smooth = part * part * (3.0 - 2.0 * part)
+    local yaw = (turn.z - from_turn.z + 180.0) % 360.0 - 180.0
+    at = from_at + (at - from_at) * smooth
+    turn = vector3(from_turn.x + (turn.x - from_turn.x) * smooth, from_turn.y + (turn.y - from_turn.y) * smooth, from_turn.z + yaw * smooth)
+    fov = cam.from.fov + (fov - cam.from.fov) * smooth
+    if part >= 1.0 then cam.from = nil end
+  end
+  native.show_camera({ at.x, at.y, at.z }, { turn.x, turn.y, turn.z }, fov, ease)
+end
+local order = 0
+function CreateCam(_name, start)
+  next_cam = next_cam + 1
+  cams[next_cam] = { at = vector3(0.0, 0.0, 0.0), turn = vector3(0.0, 0.0, 0.0), fov = 50.0 }
+  if on(start) then SetCamActive(next_cam, true) end
+  return next_cam
+end
+function CreateCamera(_hash, start) return CreateCam('', start) end
+function CreateCamWithParams(_name, ...)
+  local x, y, z, a, b, c, d, e = xyz(...)
+  local pitch, roll, yaw, fov, start = xyz(a, b, c, d, e)
+  local id = CreateCam('', start)
+  cams[id].at, cams[id].turn, cams[id].fov = vector3(x, y, z), vector3(pitch, roll, yaw), real(fov or 50.0)
+  return id
+end
+function CreateCameraWithParams(_hash, ...) return CreateCamWithParams('', ...) end
+function DoesCamExist(id) return cams[id] ~= nil end
+function DestroyCam(id) cams[id] = nil end
+function DestroyAllCams() cams = {} end
+function SetCamActive(id, start)
+  local cam = cams[id]
+  if not cam then return end
+  order = order + 1
+  cam.active = on(start) and order or nil
+end
+function IsCamActive(id) return cams[id] ~= nil and cams[id].active ~= nil end
+function IsCamRendering(id) return shown ~= false and cams[id] ~= nil and active() == cams[id] end
+function RenderScriptCams(render, easing, ms)
+  ease = on(easing) and whole(ms) or 0
+  if on(render) then
+    shown = shown or true
+  elseif shown then
+    if shown == 'drawn' then native.leave_camera(ease) end
+    shown = false
+  end
+end
+local function with(id, change) if cams[id] then return change(cams[id]) end end
+function SetCamCoord(id, ...)
+  local x, y, z = xyz(...)
+  with(id, function(cam) cam.at, cam.on = vector3(x, y, z), nil end)
+end
+function SetCamRot(id, ...)
+  local x, y, z = xyz(...)
+  with(id, function(cam) cam.turn, cam.target, cam.follow = vector3(x, y, z), nil, nil end)
+end
+function SetCamParams(id, ...)
+  local x, y, z, a, b, c, d = xyz(...)
+  local pitch, roll, yaw, fov = xyz(a, b, c, d)
+  SetCamCoord(id, x, y, z)
+  SetCamRot(id, pitch, roll, yaw)
+  SetCamFov(id, fov or 50.0)
+end
+function SetCamFov(id, fov) with(id, function(cam) cam.fov = real(fov) end) end
+function GetCamCoord(id) return with(id, function(cam) return (place(cam)) end) or vector3(0.0, 0.0, 0.0) end
+function GetCamRot(id) return with(id, function(cam) return (select(2, place(cam))) end) or vector3(0.0, 0.0, 0.0) end
+function GetCamFov(id) return with(id, function(cam) return cam.fov end) or 0.0 end
+function PointCamAtCoord(id, ...)
+  local x, y, z = xyz(...)
+  with(id, function(cam) cam.target, cam.follow = vector3(x, y, z), nil end)
+end
+function PointCamAtEntity(id, entity, ...)
+  local x, y, z = xyz(...)
+  with(id, function(cam) cam.follow, cam.aim, cam.target = entity, vector3(x, y, z), nil end)
+end
+function StopCamPointing(id) with(id, function(cam) cam.target, cam.follow = nil, nil end) end
+function AttachCamToEntity(id, entity, x, y, z, relative)
+  with(id, function(cam) cam.on, cam.offset, cam.relative = entity, vector3(real(x), real(y), real(z)), on(relative) end)
+end
+function AttachCamToPedBone(id, ped, _bone, x, y, z, relative) AttachCamToEntity(id, ped, x, y, z, relative) end
+function DetachCam(id) with(id, function(cam) cam.at, cam.turn = place(cam) cam.on = nil end) end
+function SetCamActiveWithInterp(id, from, ms)
+  if not cams[id] then return end
+  cams[id].from, cams[id].since, cams[id].lasts = cams[from], GetGameTimer(), math.max(1, whole(ms))
+  SetCamActive(id, true)
+end
+function IsCamInterpolating(id) return cams[id] ~= nil and cams[id].from ~= nil end
+
+-- Details of GTA V that make no difference here.
+local function nothing() end
+for _, name in ipairs({
+  'SetEntityAsMissionEntity', 'SetEntityAsNoLongerNeeded', 'SetVehicleAsNoLongerNeeded', 'SetPedAsNoLongerNeeded',
+  'SetObjectAsNoLongerNeeded', 'SetModelAsNoLongerNeeded', 'SetBlockingOfNonTemporaryEvents', 'SetPedConfigFlag',
+  'SetPedCanRagdoll', 'SetPedFleeAttributes', 'SetPedCombatAttributes', 'SetNetworkIdCanMigrate',
+  'SetNetworkIdExistsOnAllMachines', 'NetworkRegisterEntityAsNetworked', 'SetVehicleHasBeenOwnedByPlayer',
+  'SetVehicleNeedsToBeHotwired', 'SetVehicleKeepEngineOnWhenAbandoned', 'SetVehicleOnGroundProperly',
+  'SetVehicleDeformationFixed', 'SetVehicleDoorsLockedForAllPlayers', 'SetVehicleIsStolen', 'SetVehRadioStation', 'SetVehicleRadioEnabled', 'RemoveAnimDict', 'RemoveAnimSet',
+  'SetTextFont', 'SetTextProportional', 'SetTextEdge', 'SetTextWrap', 'HideHudComponentThisFrame',
+  'HideHelpTextThisFrame', 'SetFocusEntity', 'ClearFocus', 'SetFocusPosAndVel', 'ReleaseSoundId',
+  'ReleaseNamedScriptAudioBank', 'SetEveryoneIgnorePlayer', 'SetCamUseShallowDofMode', 'SetCamNearDof',
+  'SetCamFarDof', 'SetCamDofStrength', 'SetUseHiDof', 'ShutdownLoadingScreen', 'ShutdownLoadingScreenNui',
+}) do _G[name] = nothing end
+-- What a player would miss: it does nothing, and F8 says so once.
+local function missing(name, answer)
+  _G[name] = function()
+    if native.first_use(name) then print(('%s does nothing in SARE yet'):format(name)) end
+    return answer
+  end
+end
+for _, name in ipairs({
+  'PlaySound', 'PlaySoundFrontend', 'PlaySoundFromCoord', 'PlaySoundFromEntity', 'StopSound',
+  'SetEntityInvincible', 'SetPlayerInvincible', 'AttachEntityToEntity', 'DetachEntity', 'SetEntityCollision',
+  'SetEntityVisible', 'SetEntityAlpha', 'TaskStartScenarioInPlace', 'SetPedMovementClipset',
+  'ResetPedMovementClipset', 'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
+  'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
+  'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
+}) do missing(name) end
+for _, name in ipairs({
+  'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
+  'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
+}) do missing(name) end
+missing('CreateVehicle', 0)
+missing('CreateObject', 0)
+missing('CreateObjectNoOffset', 0)
+DeleteObject = DeleteEntity
+missing('GetClosestObjectOfType', 0)
+function GetSoundId() return 0 end
+
+-- Animations of GTA V are not in SARE. Scripts that wait for one see it play
+-- for as long as they asked, or until they stop it.
+local playing
+missing('TaskPlayAnim')
+local no_animation = TaskPlayAnim
+function RequestAnimDict() end
+function HasAnimDictLoaded() return true end
+function DoesAnimDictExist() return true end
+function GetAnimDuration() return 1.0 end
+function TaskPlayAnim(ped, dict, name, _in, _out, ms, flags)
+  no_animation()
+  if not me(ped) then return end
+  local lasts = whole(ms)
+  local loops = whole(flags) % 2 == 1
+  playing = { dict = dict, name = name, till = lasts > 0 and GetGameTimer() + lasts or not loops and GetGameTimer() + 1000 }
+end
+function IsEntityPlayingAnim(ped, dict, name)
+  if playing and playing.till and GetGameTimer() > playing.till then playing = nil end
+  return playing ~= nil and me(ped) and playing.dict == dict and playing.name == name
+end
+function StopAnimTask(ped, dict, name) if IsEntityPlayingAnim(ped, dict, name) then playing = nil end end
+StopEntityAnim = function(ped, name, dict) StopAnimTask(ped, dict, name) end
+function ClearPedTasks(ped) if me(ped) then playing = nil end end
+ClearPedTasksImmediately, ClearPedSecondaryTask = ClearPedTasks, ClearPedTasks

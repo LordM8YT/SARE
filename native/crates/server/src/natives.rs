@@ -68,12 +68,18 @@ fn create_entity(
             model = ModelRef::Hash(sa_lua::cfxlua::joaat(name).into());
         }
     }
-    let created = shared
-        .borrow_mut()
-        .entities
-        .create(resource, kind, model, position, heading);
+    let created =
+        shared
+            .borrow_mut()
+            .entities
+            .create(resource, kind, model.clone(), position, heading);
     match created {
-        Ok(handle) => Ok(handle),
+        Ok(handle) => {
+            if kind == EntityKind::Vehicle {
+                crate::vehicles::created(shared, handle, &model);
+            }
+            Ok(handle)
+        }
         Err(reason) => {
             out(
                 shared,
@@ -415,6 +421,34 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             Some(value) => lua.to_value_with(&value, script::serialize()),
             None => Ok(Value::Nil),
         }
+    });
+    // Plate, lock, engine and the like, see sa_lua's vehicle.lua.
+    func!(native, "vehicle_get", shared, name, |lua,
+                                                (vehicle, field): (
+        Value,
+        String
+    )| {
+        let state = player_id(&vehicle).and_then(|h| crate::vehicles::state(&shared, h));
+        match state.as_ref().map(|state| &state[&field]) {
+            Some(value) => lua.to_value_with(value, script::serialize()),
+            None => Ok(Value::Nil),
+        }
+    });
+    func!(native, "vehicle_set", shared, name, |lua,
+                                                (
+        vehicle,
+        field,
+        value,
+    ): (
+        Value,
+        String,
+        Value
+    )| {
+        if let Some(handle) = player_id(&vehicle) {
+            let fields = [(field, lua.from_value(value)?)].into_iter().collect();
+            crate::vehicles::change(&shared, handle, sa_lua::vehicle::Side::Server, &fields);
+        }
+        Ok(())
     });
     func!(native, "bag_set", shared, name, |lua,
                                             (
@@ -1298,20 +1332,6 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             .and_then(|id| shared.borrow().drivers.get(&id).map(|d| d.0))
             .unwrap_or(0))
     });
-    func!(
-        g,
-        "GetPedInVehicleSeat",
-        shared,
-        name,
-        |_lua, (vehicle, seat): (Value, Option<i64>)| {
-            if seat.unwrap_or(-1) != -1 {
-                return Ok(0);
-            }
-            Ok(server_entity(&shared, &vehicle)
-                .and_then(|e| e.driver)
-                .unwrap_or(0))
-        }
-    );
     func!(g, "TaskWarpPedIntoVehicle", shared, name, |_lua,
                                                       (
         ped,
@@ -1392,6 +1412,11 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             Ok(server_entity(&shared, &entity).map_or(0, |e| e.state.handle))
         });
     }
+    func!(g, "GetVehicleType", shared, name, |_lua, vehicle: Value| {
+        Ok(server_entity(&shared, &vehicle)
+            .filter(|e| e.state.kind == EntityKind::Vehicle)
+            .map(|_| "automobile"))
+    });
     func!(g, "GetEntitySpeed", shared, name, |_lua, entity: Value| {
         if let Some(e) = server_entity(&shared, &entity) {
             return Ok(e.velocity.iter().map(|v| v * v).sum::<f32>().sqrt());
@@ -1708,9 +1733,10 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     });
 
     lua.load(format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         sa_lua::COMMON_PRELUDE,
-        include_str!("prelude.lua")
+        include_str!("prelude.lua"),
+        sa_lua::vehicle::PRELUDE,
     ))
     .set_name("@citizen:/scripting/lua/scheduler.lua")
     .exec()?;

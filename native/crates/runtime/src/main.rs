@@ -36,6 +36,7 @@ mod rain;
 mod runtime_log;
 mod screens;
 mod script_ui;
+mod script_view;
 mod server_entities;
 mod server_events;
 mod session_resources;
@@ -415,6 +416,9 @@ struct State {
     network_reconnecting: bool,
     /// What scripts may know about the connection.
     script_network: sa_lua::client::NetworkView,
+    script_view: script_view::ScriptView,
+    marker_buffer: wgpu::Buffer,
+    marker: wgpu::RenderPipeline,
     /// Server entities this player moves, shown where scripts here put them.
     controlled: std::collections::HashMap<u32, sa_lua::client::EntityView>,
     /// The entity E would use, and what the prompt says.
@@ -904,6 +908,13 @@ impl State {
         let opaque = make_pipeline(false, "fs_main");
         let blended = make_pipeline(true, "fs_blended");
         let screen = make_pipeline(false, "fs_screen");
+        let marker = make_pipeline(true, "fs_marker");
+        let marker_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("script markers"),
+            size: (script_view::MARKER_VERTICES * std::mem::size_of::<sa_scene::Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let make_glow = |vertex_entry: &str, fragment_entry: &str| {
             let additive = wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -1357,6 +1368,9 @@ impl State {
             network_corrected: 0,
             network_reconnecting: false,
             script_network: Default::default(),
+            script_view: Default::default(),
+            marker_buffer,
+            marker,
             controlled: Default::default(),
             entity_prompt: None,
             network_last: Instant::now(),
@@ -1961,62 +1975,61 @@ impl State {
             self.yaw.cos() * self.pitch.cos(),
         );
         let right = Vec3::new(-self.yaw.cos(), 0.0, self.yaw.sin());
+        let (keys, pad) = self.allowed_input();
+        let car_frozen = self.car_frozen();
         let mut motion = Vec3::ZERO;
         let alive = if self.dead { 0.0 } else { 1.0 };
-        let forward_input = (self.gamepad.move_y + f32::from(self.keys.contains(&KeyCode::KeyW))
-            - f32::from(self.keys.contains(&KeyCode::KeyS)))
+        let forward_input = (pad.move_y + f32::from(keys.contains(&KeyCode::KeyW))
+            - f32::from(keys.contains(&KeyCode::KeyS)))
         .clamp(-1.0, 1.0)
             * alive;
-        let strafe_input = (self.gamepad.move_x + f32::from(self.keys.contains(&KeyCode::KeyD))
-            - f32::from(self.keys.contains(&KeyCode::KeyA)))
+        let strafe_input = (pad.move_x + f32::from(keys.contains(&KeyCode::KeyD))
+            - f32::from(keys.contains(&KeyCode::KeyA)))
         .clamp(-1.0, 1.0)
             * alive;
         motion += (forward * forward_input + right * strafe_input).clamp_length_max(1.0);
-        motion.y += f32::from(self.keys.contains(&KeyCode::KeyE))
-            - f32::from(self.keys.contains(&KeyCode::KeyQ));
+        motion.y +=
+            f32::from(keys.contains(&KeyCode::KeyE)) - f32::from(keys.contains(&KeyCode::KeyQ));
         motion = motion.clamp_length_max(1.0);
-        let speed = if self.keys.contains(&KeyCode::ShiftLeft)
-            || self.keys.contains(&KeyCode::ShiftRight)
-        {
+        let speed = if keys.contains(&KeyCode::ShiftLeft) || keys.contains(&KeyCode::ShiftRight) {
             self.menu.settings.fly_speed * 4.0
         } else {
             self.menu.settings.fly_speed
         };
-        let speed = if self.gamepad.sprint {
-            speed * 4.0
-        } else {
-            speed
-        };
+        let speed = if pad.sprint { speed * 4.0 } else { speed };
         if !self.walking || self.driving || self.passenger.is_some() {
             self.locomotion.stop();
         }
         let mut vehicle_changes = Vec::new();
         if self.passenger.is_some() {
             // The host grants the seat; the interpolated remote car drives its camera.
+        } else if self.driving && car_frozen {
+            if let Some((car, _)) = &mut self.car {
+                car.stop();
+            }
         } else if self.driving {
             if let (Some(world), Some((car, _))) = (&self.collision, &mut self.car) {
                 let previous = car.position;
-                let throttle = (f32::from(self.keys.contains(&KeyCode::KeyW))
-                    - f32::from(self.keys.contains(&KeyCode::KeyS))
-                    + self.gamepad.throttle)
+                let throttle = (f32::from(keys.contains(&KeyCode::KeyW))
+                    - f32::from(keys.contains(&KeyCode::KeyS))
+                    + pad.throttle)
                     .clamp(-1.0, 1.0);
                 let steer = controller::car_steering(
-                    self.keys.contains(&KeyCode::KeyA),
-                    self.keys.contains(&KeyCode::KeyD),
-                    self.gamepad.move_x,
+                    keys.contains(&KeyCode::KeyA),
+                    keys.contains(&KeyCode::KeyD),
+                    pad.move_x,
                 );
-                let handbrake = self.keys.contains(&KeyCode::Space) || self.gamepad.handbrake;
+                let handbrake = keys.contains(&KeyCode::Space) || pad.handbrake;
                 // The arrow keys, numpad 8/2 or the left stick tip the nose in
                 // mid-air, so holding the gas over a jump doesn't. Both pedals
                 // together at a standstill are a burnout.
-                let key = |codes: [KeyCode; 2]| codes.iter().any(|code| self.keys.contains(code));
+                let key = |codes: [KeyCode; 2]| codes.iter().any(|code| keys.contains(code));
                 let nose = f32::from(key([KeyCode::ArrowUp, KeyCode::Numpad8]))
                     - f32::from(key([KeyCode::ArrowDown, KeyCode::Numpad2]));
                 car.set_rigid(self.menu.settings.rigid_cars);
                 car.set_stunt_input(
-                    nose + self.gamepad.move_y,
-                    self.keys.contains(&KeyCode::KeyW) && self.keys.contains(&KeyCode::KeyS)
-                        || self.gamepad.burnout,
+                    nose + pad.move_y,
+                    keys.contains(&KeyCode::KeyW) && keys.contains(&KeyCode::KeyS) || pad.burnout,
                 );
                 car.step(
                     world,
@@ -2032,9 +2045,7 @@ impl State {
                     self.tyre_smoke.emit(car, tyre_smoke::intensity(car), dt);
                 }
                 // Nitro burns on fire or left Ctrl, as in SA.
-                let nitro = self.fire_held
-                    || self.keys.contains(&KeyCode::ControlLeft)
-                    || self.gamepad.fire;
+                let nitro = self.fire_held || keys.contains(&KeyCode::ControlLeft) || pad.fire;
                 self.pickups.boost(car, nitro, dt);
                 vehicle_changes = self.pickups.update(car, dt);
                 let center = [ORIGIN[0] + car.position.x, ORIGIN[1] - car.position.z];
@@ -2059,6 +2070,8 @@ impl State {
                 self.position =
                     world.clip_camera(car.position + Vec3::Y, car.position + Vec3::Y + offset);
             }
+        } else if self.walking && self.script_view.wishes.frozen {
+            self.locomotion.stop();
         } else if self.walking {
             if let Some(left) = &mut self.entering_car {
                 *left -= dt;
@@ -2077,12 +2090,12 @@ impl State {
                     motion
                 };
                 let direction = Vec3::new(motion.x, 0.0, motion.z).clamp_length_max(1.0);
-                let gait = if self.gamepad.sprint
-                    || self.keys.contains(&KeyCode::ShiftLeft)
-                    || self.keys.contains(&KeyCode::ShiftRight)
+                let gait = if pad.sprint
+                    || keys.contains(&KeyCode::ShiftLeft)
+                    || keys.contains(&KeyCode::ShiftRight)
                 {
                     locomotion::Gait::Sprint
-                } else if self.keys.contains(&KeyCode::AltLeft) {
+                } else if keys.contains(&KeyCode::AltLeft) {
                     locomotion::Gait::Walk
                 } else {
                     locomotion::Gait::Run
@@ -2094,21 +2107,21 @@ impl State {
                         water,
                         ORIGIN,
                         velocity,
-                        self.keys.contains(&KeyCode::Space) || self.gamepad.jump,
+                        keys.contains(&KeyCode::Space) || pad.jump,
                         dt,
                     );
                 } else if self.interior != 0 {
                     player.step_in_room(
                         world,
                         velocity,
-                        self.keys.contains(&KeyCode::Space) || self.gamepad.jump,
+                        keys.contains(&KeyCode::Space) || pad.jump,
                         dt,
                     );
                 } else {
                     player.step(
                         world,
                         velocity,
-                        self.keys.contains(&KeyCode::Space) || self.gamepad.jump,
+                        keys.contains(&KeyCode::Space) || pad.jump,
                         dt,
                     );
                 }
@@ -2127,7 +2140,9 @@ impl State {
                     let delta = self.position - previous_position;
                     let horizontal = Vec3::new(delta.x, 0.0, delta.z);
                     let speed = horizontal.length() / dt;
-                    let aiming = self.aim_held && self.arsenal.held().is_some();
+                    let aiming = self.aim_held
+                        && !self.scripts.control_disabled(&[25])
+                        && self.arsenal.held().is_some();
                     self.ped_animator.update(
                         animation::Input {
                             speed,
@@ -2400,9 +2415,10 @@ impl State {
             .or_else(|| self.animation.as_ref().map(|cut| cut.fov))
             .unwrap_or(self.menu.settings.fov);
         let (view_position, target, fov) = self.concert_camera(dt, view_position, target, fov);
+        let (view_position, target, up, fov) = self.scripted_camera(view_position, target, fov);
         self.ped_visible =
             view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
-        let view = Mat4::look_at_rh(view_position, target, Vec3::Y);
+        let view = Mat4::look_at_rh(view_position, target, up);
         let projection = Mat4::perspective_rh(
             fov.to_radians(),
             self.size.width.max(1) as f32 / self.size.height.max(1) as f32,
@@ -2411,6 +2427,7 @@ impl State {
             0.1,
         );
         let camera_matrix = projection * view;
+        self.follow_view(view_position, target, fov, camera_matrix);
         self.frustum = culling::Frustum::new(camera_matrix);
         let jittered = self.draw_settings().temporal_aa.then(|| {
             temporal::jittered(
@@ -3179,6 +3196,13 @@ impl State {
                 None => self.daycycle.clock(),
             };
             self.menu.pack_travel = self.standalone.then_some(self.network_session.is_none());
+            self.menu.script_hides = (
+                self.script_view.wishes.hide_hud || self.script_view.wishes.darkness > 0.9,
+                self.script_view.wishes.hide_radar,
+            );
+            if self.menu.page.is_none() {
+                self.draw_script_screen(ui.ctx());
+            }
             action = self.menu.draw(
                 ui.ctx(),
                 coordinates,
@@ -3335,6 +3359,15 @@ impl State {
                     pass.set_vertex_buffer(0, self.smoke_buffer.slice(..));
                     pass.draw(0..self.tyre_smoke.count, 0..1);
                 }
+            }
+            if !self.script_view.markers.is_empty() {
+                let markers = &self.script_view.markers;
+                self.queue
+                    .write_buffer(&self.marker_buffer, 0, bytemuck::cast_slice(markers));
+                pass.set_pipeline(&self.marker);
+                pass.set_bind_group(1, &self.white, &[]);
+                pass.set_vertex_buffer(0, self.marker_buffer.slice(..));
+                pass.draw(0..markers.len() as u32, 0..1);
             }
         }
         let night = self.lighting.daylight < 1.0 || self.interior != 0;
@@ -3763,11 +3796,11 @@ impl App {
                 state.capture(state.menu.page.is_none());
                 state.keys.clear();
             }
-        } else if input.enter_exit && !previous.enter_exit {
+        } else if input.enter_exit && !previous.enter_exit && !state.enter_exit_disabled() {
             state.toggle_car();
         }
         let look_speed = 2.2 * state.menu.settings.sensitivity;
-        if state.captured && state.menu.page.is_none() {
+        if state.captured && state.menu.page.is_none() && !state.look_disabled() {
             state.yaw -= input.look_x * look_speed * look_dt;
             state.pitch = (state.pitch
                 + input.look_y
@@ -4347,6 +4380,32 @@ impl ApplicationHandler for App {
         if to_page == web_ui::Heard::ByPage {
             return;
         }
+        let script_key = match &event {
+            WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
+                PhysicalKey::Code(code) => client_scripts::control_name(code),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let (WindowEvent::KeyboardInput { event, .. }, Some(name)) = (&event, script_key) {
+            // Whatever is open by now, a script's `+` command ends.
+            if event.state == ElementState::Released {
+                state.scripts.key_released(name);
+            }
+        }
+        if state.menu.page == Some(menu::Page::Controls) && state.menu.choosing_key.is_some() {
+            if let WindowEvent::KeyboardInput { event, .. } = &event {
+                if event.state == ElementState::Pressed && !event.repeat {
+                    let cancel = event.physical_key == PhysicalKey::Code(KeyCode::Escape);
+                    if cancel || script_key.is_some() {
+                        state.menu.choose_key(script_key);
+                    }
+                }
+                return;
+            }
+        }
+        // A key that a script uses is not also a shortcut to SARE's menus.
+        let scripted = script_key.is_some_and(|name| state.scripts.key_mapped(name));
         if let WindowEvent::KeyboardInput { event, .. } = &event {
             let shortcuts = to_page == web_ui::Heard::No;
             if event.state == ElementState::Pressed && !event.repeat && shortcuts {
@@ -4417,6 +4476,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if event.physical_key == PhysicalKey::Code(KeyCode::KeyI)
+                    && !scripted
                     && state.menu.page.is_none()
                     && state.streamer.is_some()
                 {
@@ -4426,6 +4486,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if event.physical_key == PhysicalKey::Code(KeyCode::KeyM)
+                    && !scripted
                     && state.menu.page.is_none()
                     && state.streamer.is_some()
                 {
@@ -5487,6 +5548,14 @@ impl ApplicationHandler for App {
                         state.held.remove(&code);
                     } else if !event.repeat {
                         state.held.insert(code);
+                        // The game keeps the keys that move the player, and
+                        // those to use things and get in cars.
+                        let shared = client_scripts::moves(code)
+                            || matches!(code, KeyCode::KeyE | KeyCode::KeyF);
+                        if script_key.is_some_and(|name| state.scripts.key_pressed(name)) && !shared
+                        {
+                            return;
+                        }
                     }
                     if event.state == ElementState::Pressed {
                         match code {
@@ -5532,7 +5601,9 @@ impl ApplicationHandler for App {
                                 state.keys.clear();
                                 state.capture(false);
                             }
-                            KeyCode::KeyV if !event.repeat => {
+                            KeyCode::KeyV
+                                if !event.repeat && !state.scripts.control_disabled(&[0]) =>
+                            {
                                 state.third_person = !state.third_person;
                             }
                             KeyCode::KeyC if !event.repeat => {
@@ -5556,7 +5627,7 @@ impl ApplicationHandler for App {
                             KeyCode::KeyE if !event.repeat && state.driving => {
                                 state.interact_play_logic();
                             }
-                            KeyCode::KeyF if !event.repeat => {
+                            KeyCode::KeyF if !event.repeat && !state.enter_exit_disabled() => {
                                 state.toggle_car();
                             }
                             KeyCode::KeyG if !event.repeat => {
@@ -5655,13 +5726,6 @@ impl ApplicationHandler for App {
                                 state.scripts.cancel_progress();
                             }
                             _ => {
-                                // Keys the game does not use can run a
-                                // script's RegisterKeyMapping command.
-                                if !event.repeat {
-                                    if let Some(name) = client_scripts::key_name(code) {
-                                        state.scripts.key_pressed(name);
-                                    }
-                                }
                                 state.keys.insert(code);
                             }
                         }
@@ -5707,7 +5771,7 @@ impl ApplicationHandler for App {
         event: DeviceEvent,
     ) {
         if let (Some(state), DeviceEvent::MouseMotion { delta }) = (self.state.as_mut(), event) {
-            if state.captured {
+            if state.captured && !state.look_disabled() {
                 state.car_look_idle = 0.0;
                 state.yaw -= delta.0 as f32 * 0.0025 * state.menu.settings.sensitivity;
                 state.pitch = (state.pitch

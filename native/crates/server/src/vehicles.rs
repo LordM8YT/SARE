@@ -8,8 +8,9 @@
 //! left where the car stopped and everyone gets it again.
 use crate::natives::{send_client, world_position};
 use crate::script::{self, Shared};
+use sa_lua::vehicle::{self, Side, CHANGE, KEY};
 use sa_net::entities::{EntityKind, ModelRef};
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 use std::time::{Duration, Instant};
 
 /// Client -> server: `[handle]`, the player wants to drive this vehicle.
@@ -61,7 +62,55 @@ pub fn handle_event(shared: &Shared, source: u32, name: &str, args: &[Json]) -> 
             }
             true
         }
+        CHANGE => {
+            let handle = handle_arg(args);
+            let driven = shared.borrow().drivers.get(&source).map(|d| d.0);
+            if let (Some(handle), Some(Json::Object(fields))) =
+                (handle.filter(|_| driven == handle), args.get(1))
+            {
+                change(shared, handle, Side::Driver, fields);
+            }
+            true
+        }
         _ => false,
+    }
+}
+
+/// What scripts keep on a vehicle (`sa_lua::vehicle`); `None` for anything
+/// that is not one.
+pub fn state(shared: &Shared, handle: u32) -> Option<Json> {
+    let state = shared.borrow();
+    state
+        .bags
+        .get(&format!("entity:{handle}"))?
+        .get(KEY)
+        .cloned()
+}
+/// A new vehicle gets its plate and a full tank.
+pub fn created(shared: &Shared, handle: u32, model: &ModelRef) {
+    let model = match model {
+        ModelRef::Name(name) => sa_lua::cfxlua::joaat(name).into(),
+        ModelRef::Hash(hash) => *hash,
+    };
+    let state = vehicle::new(model, handle);
+    script::set_bag(shared, &format!("entity:{handle}"), KEY, state, true);
+}
+/// Change some of it, and tell every game.
+pub fn change(shared: &Shared, handle: u32, side: Side, fields: &serde_json::Map<String, Json>) {
+    let Some(before) = state(shared, handle) else {
+        return;
+    };
+    let mut after = before.clone();
+    for (field, value) in fields {
+        vehicle::change(&mut after, side, field, value);
+    }
+    if after != before {
+        script::set_bag(shared, &format!("entity:{handle}"), KEY, after, true);
+    }
+}
+fn set(shared: &Shared, handle: u32, fields: Json) {
+    if let Json::Object(fields) = fields {
+        change(shared, handle, Side::Server, &fields);
     }
 }
 
@@ -99,6 +148,9 @@ pub fn enter(shared: &Shared, player: u32, handle: u32, checked: bool) -> Result
         return Err("Someone is driving it.");
     }
     if checked {
+        if state(shared, handle).is_some_and(|state| vehicle::locked(&state)) {
+            return Err("It is locked.");
+        }
         let at = world_position(&pose);
         let gap: f32 = at
             .iter()
@@ -146,6 +198,8 @@ pub fn enter(shared: &Shared, player: u32, handle: u32, checked: bool) -> Result
         state.entities.set_driver(handle, Some(player));
         state.drivers.insert(player, (handle, Instant::now()));
     }
+    // Before the car itself, so that the game knows its state in time.
+    set(shared, handle, json!({ "driver": player, "engine": true }));
     let [x, y, z] = entity.state.position;
     let color = entity
         .state
@@ -182,6 +236,7 @@ pub fn release(shared: &Shared, player: u32) {
         return;
     };
     let released = shared.borrow_mut().entities.set_driver(handle, None);
+    set(shared, handle, json!({ "driver": 0, "engine": false }));
     if released {
         script::dispatch(
             shared,

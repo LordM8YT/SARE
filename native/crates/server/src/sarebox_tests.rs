@@ -156,6 +156,7 @@ impl Sarebox {
                 position: natives::world_position(&p.pose),
                 heading: 0.0,
                 in_vehicle: p.pose.driving,
+                car: None,
             })
             .collect();
         pump(
@@ -217,7 +218,10 @@ impl Sarebox {
                     }
                     Output::Console(line) => console(&line),
                     Output::Teleport(position) => player.teleports.push(position),
-                    Output::Heading(_) | Output::Web(_) => {}
+                    Output::Heading(_)
+                    | Output::Web(_)
+                    | Output::LeaveVehicle
+                    | Output::VehicleHealth(_) => {}
                 }
             }
         }
