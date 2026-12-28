@@ -386,11 +386,18 @@ vector_meta.__tostring = function(a)
   local values = { a.x, a.y, a.z, a.w }
   return ('vector%d(%s)'):format(#values, table.concat(values, ', '))
 end
-local axes = { 'x', 'y', 'z', 'w' }
+local axes = { 'x', 'y', 'z', 'w', r = 'x', g = 'y', b = 'z', a = 'w' }
+-- v[1], v.r, v.xy, v.zyx, v.rgb
 vector_meta.__index = function(v, key)
-  if key == 'xy' then return make(v.x, v.y) end
-  if key == 'xyz' then return make(v.x, v.y, v.z) end
-  return rawget(v, axes[key])
+  if axes[key] then return rawget(v, axes[key]) end
+  if type(key) ~= 'string' or #key < 2 or #key > 4 then return nil end
+  local values = {}
+  for i = 1, #key do
+    local axis = key:sub(i, i)
+    values[i] = rawget(v, axes[axis] or axis)
+    if not values[i] then return nil end
+  end
+  return make(table.unpack(values))
 end
 -- vec3(1, 2, 3), vec3(2.0), vec3(vec2(1, 2), 3) and vec3(vec4(...))
 local function vector(size)

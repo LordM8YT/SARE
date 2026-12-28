@@ -2018,7 +2018,7 @@ mod tests {
                  AddEventHandler('go', function(v) print(type(v), v.xy, v[3]) end)
                  AddEventHandler('keys', function(t) print(t[70], t['70'], t.__sare_numbered) end) TriggerEvent('keys', { [70] = 'x' })
                  TriggerEvent('go', vec3(7, 8, 9))
-                 print(json.encode(vec2(1, 2)))",
+                 print(json.encode(vec2(1, 2)), vec4(1, 2, 3, 4).b, vec3(1, 2, 3).zx, vec2(1, 2).z, vec2(1, 2).xyz)",
             )],
         );
         let outputs = host.take_outputs();
@@ -2043,7 +2043,10 @@ mod tests {
         );
         assert_eq!(lines[1], "3.0\t4.0\tvector2(4.0, 3.0)");
         assert_eq!(lines[3], "table\tvector2(7.0, 8.0)\t9.0");
-        assert_eq!(lines[4], "{\"x\":1.0,\"y\":2.0}");
+        assert_eq!(
+            lines[4],
+            "{\"x\":1.0,\"y\":2.0}\t3.0\tvector2(3.0, 1.0)\tnil\tnil"
+        );
         assert_eq!(lines[2], "x\tnil\tnil");
     }
     #[test]
