@@ -138,7 +138,8 @@ pub fn enter(shared: &Shared, player: u32, handle: u32, checked: bool) -> Result
     }
     // A script may seat a player from across the street: not a teleport hack.
     if let Some(session) = session.filter(|_| !checked) {
-        session.approve_teleport(player);
+        let to = crate::natives::runtime_position(entity.state.position);
+        session.approve_teleport(player, Some(to));
     }
     {
         let mut state = shared.borrow_mut();

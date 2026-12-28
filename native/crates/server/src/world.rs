@@ -317,6 +317,14 @@ fn deliver(
     events: Vec<Happened>,
     names: &[(NodeId, String)],
 ) {
+    // A door or a pad: the movement check must not call it a teleport hack.
+    if let Some([x, y, z]) = teleport(effects) {
+        let anchor = sa_scene::content_pack::ANCHOR;
+        let to = crate::natives::runtime_position([x + anchor[0], y + anchor[1], z]);
+        if let Some(session) = shared.borrow().session.clone() {
+            session.approve_teleport(player, Some(to));
+        }
+    }
     let personal: Vec<wire::Personal> = effects.iter().filter_map(wire::Personal::of).collect();
     for chunk in personal.chunks(8) {
         send(

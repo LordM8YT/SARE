@@ -270,7 +270,7 @@ pub fn respawn(shared: &Shared, id: u32) -> bool {
         life.max
     };
     if let Some(session) = shared.borrow().session.clone() {
-        session.approve_teleport(id);
+        session.approve_teleport(id, None);
     }
     send_client(shared, Some(id), RESPAWN, &[]);
     send_client(shared, Some(id), HEALTH, &[max.into(), max.into()]);

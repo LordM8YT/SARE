@@ -347,7 +347,7 @@ fn enforced_movement_sends_cheaters_back_and_lets_the_server_move_them() {
     });
     assert!(!server.take_movement_strikes().is_empty());
     // Moved by the server, and walking to a spawn point, are fine.
-    server.approve_teleport(report(&a).local_id);
+    server.approve_teleport(report(&a).local_id, None);
     a.update(at(3000.0));
     until("server teleport", || {
         sees(&server, "A").unwrap().position[0] == 3000.0

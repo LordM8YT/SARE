@@ -573,3 +573,46 @@ fn parked_vehicles_become_server_vehicles() {
     assert_eq!(car.position, [3.0 + anchor[0], 4.0 + anchor[1], 0.5]);
     assert_eq!((car.heading, car.color), (90.0, Some([10, 20, 30])));
 }
+
+#[test]
+fn doors_are_not_teleport_hacks_even_when_the_far_side_loads_slowly() {
+    let mut server = server_with(|layout| {
+        let nodes = layout["nodes"].as_array_mut().unwrap();
+        nodes.push(serde_json::json!({
+            "id": 901, "name": "Far door", "asset": "builtin:marker-teleport",
+            "transform": { "position": [100.0, 40.0, 0.0] },
+            "gameplay": { "kind": "trigger", "size": [3.0, 3.0, 2.5],
+                          "on_enter": [ { "do": "teleport", "target": 902 } ] }
+        }));
+        nodes.push(serde_json::json!({
+            "id": 902, "name": "Far side", "asset": "builtin:marker-target",
+            "transform": { "position": [900.0, 40.0, 0.0] }
+        }));
+        layout["next_id"] = 903.into();
+    });
+    let mut anna = join(&mut server);
+    let wait = |server: &mut Sarebox, anna: &mut Player, seconds: u64| {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(seconds) {
+            server.idle(&mut [anna], 1);
+        }
+    };
+    // Joining players may be placed anywhere for 20 seconds.
+    stand(&mut anna, [95.0, 40.0, 0.0]);
+    wait(&mut server, &mut anna, 21);
+    stand(&mut anna, [100.0, 40.0, 0.0]);
+    server.until(&mut [&mut anna], "the door", |_, p| {
+        !personal(p[0]).is_empty()
+    });
+    // Longer than any jump is allowed after a server teleport.
+    wait(&mut server, &mut anna, 11);
+    server.output();
+    stand(&mut anna, [900.0, 40.0, 0.0]);
+    server.settle(&mut anna);
+    server.idle(&mut [&mut anna], 10);
+    let output = server.output();
+    assert!(!output.contains("Movement check"), "{output}");
+    // Without a door it still is one.
+    stand(&mut anna, [100.0, 40.0, 0.0]);
+    server.until_output(&mut [&mut anna], "without a server teleport");
+}
