@@ -99,6 +99,7 @@ impl Db {
                  );",
             )
             .context("Cannot set up the database")?;
+            schema_views(&conn)?;
             self.conn = Some(conn);
         }
         Ok(self.conn.as_ref().unwrap())
@@ -215,8 +216,34 @@ impl Db {
     }
 }
 
+/// What MySQL's `information_schema` says about tables, for scripts that look
+/// before they change one. `translate` points them here.
+fn schema_views(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TEMP VIEW information_schema_tables AS
+             SELECT 'sare' AS TABLE_SCHEMA, name AS TABLE_NAME, 'BASE TABLE' AS TABLE_TYPE
+             FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';
+         CREATE TEMP VIEW information_schema_columns AS
+             SELECT 'sare' AS TABLE_SCHEMA, t.TABLE_NAME, c.name AS COLUMN_NAME,
+                 c.cid + 1 AS ORDINAL_POSITION, c.dflt_value AS COLUMN_DEFAULT,
+                 iif(c.\"notnull\" OR c.pk, 'NO', 'YES') AS IS_NULLABLE,
+                 lower(c.type) AS DATA_TYPE, lower(c.type) AS COLUMN_TYPE,
+                 NULL AS CHARACTER_MAXIMUM_LENGTH, iif(c.pk, 'PRI', '') AS COLUMN_KEY
+             FROM information_schema_tables t, pragma_table_info(t.TABLE_NAME) c;
+         CREATE TEMP VIEW information_schema_key_column_usage AS
+             SELECT 'sare' AS TABLE_SCHEMA, t.TABLE_NAME, k.\"from\" AS COLUMN_NAME,
+                 'fk_' || t.TABLE_NAME || '_' || k.id AS CONSTRAINT_NAME,
+                 k.\"table\" AS REFERENCED_TABLE_NAME, k.\"to\" AS REFERENCED_COLUMN_NAME
+             FROM information_schema_tables t, pragma_foreign_key_list(t.TABLE_NAME) k;",
+    )
+    .context("Cannot set up the database")
+}
+
 fn run(conn: &Connection, sql: &str, params: &Json) -> Result<Outcome> {
-    let mut stmt = conn.prepare_cached(&translate(sql))?;
+    let sql = show(sql)
+        .or_else(|| create_table(sql))
+        .map_or(translate(sql), Cow::Owned);
+    let mut stmt = conn.prepare_cached(&sql)?;
     bind(&mut stmt, params)?;
     let columns = stmt.column_count();
     if columns == 0 {
@@ -276,6 +303,26 @@ fn translate(sql: &str) -> Cow<'_, str> {
             Some(time) if is("UNIX_TIMESTAMP") => {
                 (call, format!("unixepoch({}, 'utc')", translate(time)))
             }
+            Some(args) if (is("DATE_SUB") || is("DATE_ADD")) && interval(args).is_some() => {
+                let (time, count, unit) = interval(args).unwrap_or_default();
+                let sign = if is("DATE_SUB") { "-" } else { "" };
+                let (time, count) = (translate(time), translate(count));
+                let new = format!("datetime({time}, ({sign}({count})) || ' {unit}')");
+                (call, new)
+            }
+            Some("") if is("DATABASE") => (call, "'sare'".into()),
+            _ if is("information_schema") && rest[word..].starts_with('.') => {
+                let table = rest[word + 1..]
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .next();
+                let table = table.unwrap_or_default();
+                let view = format!("information_schema_{}", table.to_ascii_lowercase());
+                (word + 1 + table.len(), view)
+            }
+            // INSERT IGNORE and UPDATE IGNORE.
+            _ if is("IGNORE") && matches!(before(&sql[..at]).as_str(), "INSERT" | "UPDATE") => {
+                (word, "OR IGNORE".into())
+            }
             // json_extract gives plain text already.
             _ if is("JSON_VALUE") => (word, "json_extract".into()),
             _ if is("JSON_UNQUOTE") => (word, String::new()),
@@ -294,6 +341,208 @@ fn translate(sql: &str) -> Cow<'_, str> {
     }
     out.push_str(&sql[done..]);
     Cow::Owned(out)
+}
+
+/// `time, INTERVAL 31 DAY` in its three parts.
+fn interval(args: &str) -> Option<(&str, &str, &str)> {
+    let [time, span] = items(args)[..] else {
+        return None;
+    };
+    let (word, rest) = span.split_once(char::is_whitespace)?;
+    let (count, unit) = rest.trim().rsplit_once(char::is_whitespace)?;
+    let known = ["SECOND", "MINUTE", "HOUR", "DAY", "MONTH", "YEAR"];
+    let fits = known.iter().any(|name| name.eq_ignore_ascii_case(unit));
+    (fits && word.eq_ignore_ascii_case("INTERVAL")).then_some((time, count.trim(), unit))
+}
+
+/// The last word of `text`, in capitals.
+fn before(text: &str) -> String {
+    let word = text.split_whitespace().next_back();
+    word.unwrap_or_default().to_ascii_uppercase()
+}
+
+/// `SHOW TABLES` and `SHOW COLUMNS FROM t`, with or without `LIKE 'name'`.
+fn show(sql: &str) -> Option<String> {
+    let words: Vec<&str> = sql
+        .trim()
+        .trim_end_matches(';')
+        .split_whitespace()
+        .collect();
+    let is = |at: usize, name: &str| words.get(at).is_some_and(|w| w.eq_ignore_ascii_case(name));
+    if !is(0, "SHOW") {
+        return None;
+    }
+    let (query, name, next) = if is(1, "TABLES") {
+        let query = "SELECT TABLE_NAME FROM information_schema_tables WHERE TRUE".to_string();
+        (query, "TABLE_NAME", 2)
+    } else if is(1, "COLUMNS") && is(2, "FROM") {
+        let table = words.get(3)?.trim_matches('`').replace('\'', "''");
+        let query = format!(
+            "SELECT COLUMN_NAME AS Field, COLUMN_TYPE AS Type, IS_NULLABLE AS \"Null\", \
+             COLUMN_KEY AS \"Key\", COLUMN_DEFAULT AS \"Default\", '' AS Extra \
+             FROM information_schema_columns WHERE TABLE_NAME = '{table}'"
+        );
+        (query, "COLUMN_NAME", 4)
+    } else {
+        return None;
+    };
+    match words.len() - next {
+        0 => Some(query),
+        2 if is(next, "LIKE") => Some(format!("{query} AND {name} LIKE {}", words[next + 1])),
+        _ => None,
+    }
+}
+
+/// `text` cut at every comma outside quotes and brackets.
+fn items(text: &str) -> Vec<&str> {
+    let (mut depth, mut quote, mut start) = (0, None, 0);
+    let mut out = Vec::new();
+    for (at, c) in text.char_indices() {
+        match (quote, c) {
+            (Some(q), _) if q == c => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"' | '`') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => depth -= 1,
+            (None, ',') if depth == 0 => {
+                out.push(text[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(text[start..].trim());
+    out
+}
+
+/// `text` cut at spaces outside quotes and brackets; brackets stay with the
+/// word before them.
+fn words(text: &str) -> Vec<&str> {
+    let (mut depth, mut quote, mut start) = (0, None, None);
+    let mut out = Vec::new();
+    for (at, c) in text.char_indices() {
+        match (quote, c) {
+            (Some(q), _) if q == c => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"' | '`') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => depth -= 1,
+            _ => {}
+        }
+        if c.is_whitespace() && depth == 0 && quote.is_none() {
+            out.extend(start.take().map(|start: usize| &text[start..at]));
+        } else {
+            start.get_or_insert(at);
+        }
+    }
+    out.extend(start.map(|start| &text[start..]));
+    out
+}
+
+/// A `CREATE TABLE` in MySQL's words, as FiveM scripts ship them, in SQLite's:
+/// without engine, character sets, comments and plain indexes. `None` when it
+/// is not one, or already is SQLite's.
+fn create_table(sql: &str) -> Option<String> {
+    let sql = sql.trim();
+    if !starts_with(sql, "CREATE TABLE") {
+        return None;
+    }
+    let open = sql.find('(')?;
+    let body = arguments(&sql[open..])?;
+    let upper = sql.to_ascii_uppercase();
+    let mysql = [
+        "AUTO_INCREMENT",
+        "ENGINE",
+        "CHARSET",
+        " KEY `",
+        "INDEX ",
+        "UNSIGNED",
+        "ENUM",
+    ];
+    if !mysql.iter().any(|word| upper.contains(word)) || upper.contains("AUTOINCREMENT") {
+        return None;
+    }
+    let mut lines = Vec::new();
+    // The column that counts up is the primary key by itself in SQLite.
+    let mut counter = false;
+    let mut keys = Vec::new();
+    for item in items(body) {
+        let parts = words(item);
+        let is = |at: usize, name: &str| {
+            let word = parts.get(at).map(|w| w.split('(').next().unwrap_or(w));
+            word.is_some_and(|w| w.eq_ignore_ascii_case(name))
+        };
+        // The columns in the brackets, without lengths such as `name`(50).
+        let columns = || {
+            let list = item.find('(').and_then(|at| arguments(&item[at..]))?;
+            let name = |c: &&str| c.split(['(', ' ']).next().unwrap_or_default().to_string();
+            Some(items(list).iter().map(name).collect::<Vec<_>>().join(", "))
+        };
+        if is(0, "PRIMARY") {
+            keys.push(format!("PRIMARY KEY ({})", columns()?));
+        } else if is(0, "UNIQUE") {
+            lines.push(format!("UNIQUE ({})", columns()?));
+        } else if ["KEY", "INDEX", "FULLTEXT", "SPATIAL"]
+            .iter()
+            .any(|w| is(0, w))
+        {
+            // It only makes reading faster.
+        } else if is(0, "FOREIGN") || is(0, "CONSTRAINT") && is(2, "FOREIGN") {
+            let from = items(item).join(", ");
+            let to = from.to_ascii_uppercase().find("REFERENCES")?;
+            lines.push(format!("FOREIGN KEY ({}) {}", columns()?, &from[to..]));
+        } else if is(0, "CONSTRAINT") || is(0, "CHECK") {
+            lines.push(item.to_string());
+        } else {
+            let (line, counts) = column(&parts)?;
+            counter |= counts;
+            lines.push(line);
+        }
+    }
+    if !counter {
+        lines.append(&mut keys);
+    }
+    Some(format!("{}({})", &sql[..open], lines.join(", ")))
+}
+
+/// One column of `create_table`, and whether it counts up by itself.
+fn column(parts: &[&str]) -> Option<(String, bool)> {
+    let (name, kind) = (parts.first()?, parts.get(1)?);
+    let rest = &parts[2..];
+    if rest
+        .iter()
+        .any(|w| w.eq_ignore_ascii_case("AUTO_INCREMENT"))
+    {
+        return Some((format!("{name} INTEGER PRIMARY KEY AUTOINCREMENT"), true));
+    }
+    let kind = if starts_with(kind, "ENUM") {
+        "TEXT"
+    } else {
+        kind
+    };
+    let mut out = format!("{name} {kind}");
+    let mut at = 0;
+    while let Some(word) = rest.get(at) {
+        let next = rest.get(at + 1).copied().unwrap_or_default();
+        let upper = word.to_ascii_uppercase();
+        at += match upper.as_str() {
+            "UNSIGNED" | "ZEROFILL" => 1,
+            "COLLATE" | "COMMENT" | "CHARSET" => 2,
+            "CHARACTER" => 3,
+            "ON" if next.eq_ignore_ascii_case("UPDATE") => 3,
+            "CURRENT_TIMESTAMP" | "CURRENT_TIMESTAMP()" | "NOW()" => {
+                // As NOW() elsewhere: the server's own time zone.
+                out.push_str(" (datetime('now', 'localtime'))");
+                1
+            }
+            _ => {
+                out.push(' ');
+                out.push_str(word);
+                1
+            }
+        };
+    }
+    Some((out, false))
 }
 
 /// The text between `(` at the start of `text` and its closing `)`.
@@ -538,6 +787,59 @@ mod tests {
         for same in ["SELECT `NOW()`, 'å' æ", "SELECT 'NOW()", ""] {
             assert_eq!(translate(same), same);
         }
+    }
+
+    #[test]
+    fn mysql_tables_can_be_made_and_looked_up() {
+        let conn = db();
+        schema_views(&conn).unwrap();
+        let run = |mode, sql: &str| Db::execute(&conn, mode, sql, &Json::Null).unwrap();
+        run(
+            Mode::Query,
+            "CREATE TABLE IF NOT EXISTS `cars` (
+                `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+                `license` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+                `mods` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,
+                `kind` enum('car','boat, big') NOT NULL DEFAULT 'car' COMMENT 'what, it is',
+                `made` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+                `plate` varchar(15) NOT NULL,
+                PRIMARY KEY (`id`) USING BTREE,
+                UNIQUE KEY `plate` (`plate`(10)),
+                KEY `kind` (`kind`, `id` DESC),
+                CONSTRAINT `owner` FOREIGN KEY (`license`) REFERENCES `players` (`license`) ON DELETE CASCADE
+            ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4;",
+        );
+        for _ in 0..2 {
+            run(
+                Mode::Update,
+                "INSERT IGNORE INTO cars (plate) VALUES ('A1')",
+            );
+        }
+        let car = run(Mode::Single, "SELECT * FROM cars");
+        assert_eq!((&car["id"], &car["kind"]), (&json!(1), &json!("car")));
+        assert!(car["made"].as_str().unwrap().starts_with("20"));
+        assert_eq!(run(Mode::Scalar, "SELECT COUNT(*) FROM cars"), json!(1));
+        let column = "SHOW COLUMNS FROM `cars` LIKE 'plate'";
+        assert_eq!(run(Mode::Single, column)["Field"], "plate");
+        assert_eq!(
+            run(Mode::Query, "SHOW COLUMNS FROM `cars`")
+                .as_array()
+                .unwrap()
+                .len(),
+            6
+        );
+        assert_eq!(run(Mode::Single, "SHOW TABLES LIKE 'boats'"), Json::Null);
+        assert_eq!(
+            run(Mode::Single, "SHOW TABLES LIKE 'cars'")["TABLE_NAME"],
+            "cars"
+        );
+        let key = "SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
+                   WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'players'";
+        assert_eq!(run(Mode::Scalar, key), "license");
+        let minutes = "SELECT (UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 2 HOUR))) / 60";
+        assert_eq!(run(Mode::Scalar, minutes), json!(120));
+        // SQLite's own words stay as they are.
+        assert!(create_table("CREATE TABLE a (id INTEGER PRIMARY KEY, b TEXT)").is_none());
     }
 
     #[test]
