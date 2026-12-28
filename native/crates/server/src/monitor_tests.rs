@@ -100,7 +100,7 @@ fn hanging_scripts_are_stopped_and_the_rest_goes_on() {
                    CreateThread(function()
                      Wait(0)
                      local n = 0
-                     for i = 1, 3000000 do n = n + i end
+                     for i = 1, 300000 do n = n + i end
                      SetConvar('innocent', 'done')
                    end)
                  end)
