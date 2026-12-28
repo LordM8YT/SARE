@@ -26,7 +26,13 @@ impl State {
         for sha256 in self.scripts.take_requests() {
             session.request_script(&sha256);
         }
+        if let Some(sha256) = self.web.wanted_part() {
+            session.request_script(&sha256);
+        }
         for (sha256, bytes) in session.take_scripts() {
+            if self.web.received(&sha256, &bytes) {
+                continue;
+            }
             if let Err(error) = self.scripts.load(&sha256, &bytes) {
                 self.chat
                     .log(format!("Client script bundle rejected: {error}"));
@@ -91,17 +97,25 @@ impl State {
                 Output::Teleport(position) => self.pending_coords = Some(position),
                 Output::Heading(heading) => self.yaw = heading.to_radians(),
                 Output::Console(line) => self.chat.log(line),
+                Output::Web(order) => self.web.order(order),
             }
         }
         // Menus and dialogs need the mouse; give it back to the game after.
-        let wants = self.scripts.ui().wants_cursor();
+        self.update_web_ui();
+        let wants = self.scripts_want_cursor();
         if wants && self.captured {
             self.capture(false);
-            self.keys.clear();
+            if !self.scripts.web_focus().keep_input {
+                self.keys.clear();
+            }
             self.script_cursor = true;
         } else if !wants {
             self.release_script_cursor();
         }
+    }
+    /// A script's menu or web page needs the mouse.
+    pub(super) fn scripts_want_cursor(&self) -> bool {
+        self.scripts.ui().wants_cursor() || self.web.wants_cursor(&self.scripts.web_focus())
     }
     /// The server's entities as scripts may read them.
     fn entity_views(&self) -> Vec<EntityView> {
@@ -176,7 +190,8 @@ impl State {
     /// The keys scripts may see: what is held while the player plays, never
     /// what is typed in the chat or a menu.
     fn script_keys(&mut self) -> Vec<&'static str> {
-        if !self.captured || self.menu.page.is_some() || self.chat.active() {
+        let playing = self.captured || self.scripts.web_focus().keep_input;
+        if !playing || self.menu.page.is_some() || self.chat.active() {
             self.held.clear();
         }
         self.held.iter().filter_map(|c| control_name(*c)).collect()

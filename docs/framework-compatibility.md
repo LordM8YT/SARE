@@ -11,8 +11,8 @@ testet sammen på `sa-server`, og den testen er en del av CI.
 
 Oversikten gjelder mest serversiden. Klient-Lua kjører i en sandkasse med et
 lite sett klientnatives og et UI-API i ox_lib-stil som spillet tegner selv (se
-[klientskript](client-scripts.md)). NUI (nettsider) støttes ikke, med vilje, og
-GTA V-natives på klienten mangler.
+[klientskript](client-scripts.md)). NUI (nettsider)
+virker fra 0.70.0, men de fleste GTA V-natives på klienten mangler.
 
 ## Testet versjonssett (10. oktober 2026)
 
@@ -21,7 +21,7 @@ GTA V-natives på klienten mangler.
 | `qbx_core` | 1.24.0 (`1825a3c`) | – | Laster med oxmysql-stub, stopper i sin egen oppstartsjekk: krever `ox_inventory` ≥ 2.42.1 |
 | `ox_lib` | 3.40.0 (release-zip) | ≥ 3.20.0 | **Starter.** `@ox_lib/init.lua` i en annen ressurs fungerer for testede servermoduler |
 | `oxmysql` | `main` `bae715c` | påkrevd | **Erstattet:** originalen er en Node-ressurs og kan ikke kjøre; SARE har sin egen `oxmysql` med samme API mot SQLite (se [Serverdatabase](database.md)) |
-| `ox_inventory` | 2.48.0 | ≥ 2.42.1 | Ikke testet: trenger oxmysql, OneSync og NUI |
+| `ox_inventory` | 2.48.0 | ≥ 2.42.1 | Ikke testet: serverdelen er ikke prøvd; nettsiden virker |
 | `qbx_vehicles` | 1.4.2 | ≥ 1.4.1 | Ikke testet: trenger qbx_core og oxmysql |
 | FXServer | – | build ≥ 10731, OneSync | Versjonskrav ignoreres; OneSync finnes ikke |
 | Database | – | MySQL/MariaDB + `qbx_core.sql` | **Delvis** (nytt): innebygd SQLite; MySQL-spesifikk SQL i `qbx_core.sql` må skrives om (se [Serverdatabase](database.md#sql-dialect)) |
@@ -30,8 +30,8 @@ Prøvekjøringen av ox_lib brukte en testressurs med `shared_script
 '@ox_lib/init.lua'` som kalte `lib.table.contains`, `lib.math.round`,
 `lib.class`, `lib.locale`, `lib.addCommand`, `lib.timer`,
 `lib.callback.register` og `lib.string.random`; alle kjørte uten feil. Den ble
-gjort før `PerformHttpRequest` fantes, så ox_libs versjonssjekk er ikke prøvd. ox_libs klientdel og
-NUI kjører ikke.
+gjort før `PerformHttpRequest` fantes, så ox_libs versjonssjekk er ikke prøvd. ox_libs klientdel er
+ikke prøvd med sin egen NUI.
 
 ## Hva SARE støtter nå
 
@@ -59,8 +59,8 @@ NUI kjører ikke.
 | Serverentiteter (OneSync): `CreateVehicle`, `CreatePed`, `CreateObject`, `DeleteEntity`, `GetAllVehicles`, nettverks-ID-er | ox_lib, qbx_core | **Delvis** (nytt): serveren eier dem, de sendes til spillere i samme routing bucket, slettes når ressursen stopper; kjøretøy kan kjøres, objekter tegnes i verdener med egne modeller, `SetEntityVelocity`, `NetworkRequestControlOfEntity` og `GetGamePool` på klienten virker |
 | Routing buckets: `Set/GetPlayerRoutingBucket`, `Set/GetEntityRoutingBucket`, `SetRoutingBucketPopulationEnabled` | ox_lib, qbx_core | **Delvis** (nytt): spillere ser, deler trafikk og passasjerseter bare med spillere i samme bucket; entiteter er bare spillere, `SetRoutingBucketEntityLockdownMode` mangler |
 | Klient-Lua (`client_script`) | alle Qbox-ressurser | **Delvis** (nytt): kjører i sandkasse; spiller- og posisjonsnatives, events, kommandoer, tastebindinger |
-| UI: varsler, kontekstmeny, input-dialog, fremdriftslinje, tekst-UI | ox_lib (`lib.notify`, `lib.registerContext`, `lib.inputDialog` ...) | **Delvis** (nytt): eget `UI`-API med samme felter; ox_libs NUI-versjon kjører ikke |
-| NUI (`ui_page`, `SendNUIMessage`) | ox_lib, ox_inventory, qbx_core | Støttes ikke (sikkerhet); bruk skript-UI-et |
+| UI: varsler, kontekstmeny, input-dialog, fremdriftslinje, tekst-UI | ox_lib (`lib.notify`, `lib.registerContext`, `lib.inputDialog` ...) | **Delvis** (nytt): eget `UI`-API med samme felter; ox_libs NUI-versjon er ikke prøvd |
+| NUI (`ui_page`, `SendNUIMessage`) | ox_lib, ox_inventory, qbx_core | **Støttet** (0.70.0) i en egen nettleser, se [forskjellene](sarebox-for-fivem-developers.md#scripts-with-their-own-ui) |
 | GTA V-natives på klienten | alle Qbox-ressurser | Mangler |
 
 ## Trinnplan

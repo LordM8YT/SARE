@@ -12,24 +12,20 @@
 //! In a session everyone sees the same: the host keeps the list of what is on
 //! (`sa_net::screens`) and each game plays the nearest screen on it.
 use crate::{
+    browser::{installed, Browser, Installing},
     mipmaps,
     music::{self, Song},
     ui_theme, State,
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use glam::Vec3;
 use sa_net::screens::{self as rules, Answer, Video};
 use serde_json::{json, Value as Json};
-use sha2::{Digest, Sha256};
 use std::{
-    io::{Read, Write},
-    net::{Ipv4Addr, TcpListener, TcpStream},
-    path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc, Arc, Mutex,
-    },
+    io::Read,
+    net::TcpStream,
+    path::PathBuf,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -49,40 +45,9 @@ const RETRY: Duration = Duration::from_secs(30);
 /// How long the host may take to answer a request.
 const ANSWER: Duration = Duration::from_secs(5);
 
-const ELECTRON: &str = "45.8.2";
 const PLAYER: &str = include_str!("screens/player.js");
 const PRELOAD: &str = include_str!("screens/preload.js");
 const VISUALS: &str = include_str!("screens/visuals.html");
-/// The download for this computer: name and SHA-256.
-const DOWNLOAD: Option<(&str, &str)> = if cfg!(all(
-    windows,
-    any(target_arch = "x86_64", target_arch = "aarch64")
-)) {
-    Some((
-        "win32-x64",
-        "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3",
-    ))
-} else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-    Some((
-        "darwin-arm64",
-        "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e",
-    ))
-} else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-    Some((
-        "darwin-x64",
-        "5f24b6b10fdc4c40ca1ff4927cc4f7f29a3743f63230a4970d10c282f5b8ab2f",
-    ))
-} else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-    Some((
-        "linux-x64",
-        "fac4e412c83c71d4fe78c098aba46486db84e76e7511bce28dfe914ee2c737a3",
-    ))
-} else {
-    None
-};
-/// No Electron download is near this big.
-const MAX_DOWNLOAD: u64 = 400 << 20;
-
 struct Frame {
     width: u32,
     height: u32,
@@ -177,235 +142,62 @@ impl Surface {
     }
 }
 
-/// The running video player. Dropping it stops it.
+/// The running video player.
 struct Player {
-    child: Child,
-    orders: mpsc::Sender<String>,
+    browser: Browser,
     /// The newest picture, until the game takes it.
     frame: Arc<Mutex<Option<Frame>>>,
-    closed: Arc<AtomicBool>,
-    /// The game itself is stopping it, so the log need not say it stopped.
-    dropped: Arc<AtomicBool>,
 }
 impl Player {
-    fn start(program: &Path, app: &Path) -> Result<Self> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        // Only the player we start knows this, so no other program on the
-        // computer can take its place.
-        let token = sa_client::random_hex()?;
-        let mut child = Command::new(program)
-            .arg(app)
-            .env(
-                "SARE_SCREEN_PORT",
-                listener.local_addr()?.port().to_string(),
-            )
-            .env("SARE_SCREEN_TOKEN", &token)
-            .env_remove("ELECTRON_RUN_AS_NODE")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .with_context(|| format!("starting {}", program.display()))?;
-        let (orders, inbox) = mpsc::channel::<String>();
-        let frame = Arc::new(Mutex::new(None));
-        let closed = Arc::new(AtomicBool::new(false));
-        let dropped = Arc::new(AtomicBool::new(false));
-        let (latest, ended, expected) = (frame.clone(), closed.clone(), dropped.clone());
-        let thread = std::thread::Builder::new()
-            .name("video screen".into())
-            .spawn(move || {
-                if let Err(error) = receive(&listener, &token, inbox, &latest) {
-                    if !expected.load(Ordering::Acquire) {
-                        crate::runtime_log::line(format!(
-                            "Video player stopped by itself: {error:#}"
-                        ));
-                    }
-                }
-                ended.store(true, Ordering::Release);
-            });
-        if let Err(error) = thread {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error.into());
-        }
-        Ok(Self {
-            child,
-            orders,
-            frame,
-            closed,
-            dropped,
-        })
-    }
-    fn order(&self, order: serde_json::Value) {
-        let _ = self.orders.send(format!("{order}\n"));
+    fn order(&self, order: Json) {
+        self.browser.order(order);
     }
 }
-impl Drop for Player {
-    fn drop(&mut self) {
-        self.dropped.store(true, Ordering::Release);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// Waits for the player to connect, then passes orders to it and keeps its
-/// newest picture until it closes.
-fn receive(
-    listener: &TcpListener,
-    token: &str,
-    inbox: mpsc::Receiver<String>,
-    latest: &Mutex<Option<Frame>>,
-) -> Result<()> {
-    let mut stream = connected(listener, token)?;
-    let mut writer = stream.try_clone()?;
-    std::thread::Builder::new()
-        .name("video screen orders".into())
-        .spawn(move || {
-            for order in inbox {
-                if writer.write_all(order.as_bytes()).is_err() {
-                    break;
-                }
-            }
-            // The game let go of the player: closing makes it quit.
-            let _ = writer.shutdown(std::net::Shutdown::Both);
-        })?;
-    loop {
-        let mut head = [0; 8];
-        stream.read_exact(&mut head)?;
-        let width = u32::from_le_bytes([head[0], head[1], head[2], head[3]]);
-        let height = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
-        // No width: a line of text for the log.
-        if width == 0 {
-            ensure!(height <= 200, "a line of {height} bytes");
-            let mut text = vec![0; height as usize];
-            stream.read_exact(&mut text)?;
-            let text: String = String::from_utf8_lossy(&text)
-                .chars()
-                .filter(|c| !c.is_control())
-                .collect();
-            crate::runtime_log::line(format!("Video player: {text}"));
-            continue;
-        }
-        ensure!(
-            (1..=1920).contains(&width) && (1..=1080).contains(&height),
-            "a {width} x {height} picture"
-        );
-        let mut pixels = vec![0; (width * height * 4) as usize];
-        stream.read_exact(&mut pixels)?;
-        *latest.lock().unwrap() = Some(Frame {
-            width,
-            height,
-            pixels,
-        });
-    }
-}
-fn connected(listener: &TcpListener, token: &str) -> Result<TcpStream> {
-    listener.set_nonblocking(true)?;
-    let until = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < until {
-        match listener.accept() {
-            Ok((mut stream, _)) => {
-                stream.set_nonblocking(false)?;
-                stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-                let mut said = vec![0; token.len()];
-                if stream.read_exact(&mut said).is_ok() && said == token.as_bytes() {
-                    stream.set_read_timeout(None)?;
-                    return Ok(stream);
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    bail!("it did not answer in 30 seconds")
-}
-
-/// Where the player's files are kept, one folder per version.
-fn folder() -> PathBuf {
-    sa_client::config_dir().join(format!("video-player/{ELECTRON}"))
-}
-/// The player program, when it is installed. `SARE_SCREEN_PLAYER` names
-/// another one, for development.
-fn installed() -> Option<PathBuf> {
-    if let Some(program) = std::env::var_os("SARE_SCREEN_PLAYER") {
-        return Some(program.into());
-    }
-    let program = folder().join(if cfg!(windows) {
-        "electron.exe"
-    } else if cfg!(target_os = "macos") {
-        "Electron.app/Contents/MacOS/Electron"
-    } else {
-        "electron"
-    });
-    program.is_file().then_some(program)
-}
-/// Writes the page's script beside the player and starts it.
 fn start() -> Result<Player> {
-    let program = installed().context("the video player is not installed")?;
-    let app = sa_client::config_dir().join("video-player/app");
-    std::fs::create_dir_all(&app)?;
-    std::fs::write(app.join("main.js"), PLAYER)?;
-    std::fs::write(app.join("preload.js"), PRELOAD)?;
-    std::fs::write(app.join("visuals.html"), VISUALS)?;
-    std::fs::write(
-        app.join("package.json"),
-        r#"{"name":"sare-video-player","version":"1.0.0","main":"main.js"}"#,
-    )?;
-    Player::start(&program, &app)
+    let frame = Arc::new(Mutex::new(None));
+    let latest = frame.clone();
+    let files = [
+        ("main.js", PLAYER),
+        ("preload.js", PRELOAD),
+        ("visuals.html", VISUALS),
+    ];
+    let browser = Browser::start("Video player", "app", &files, None, move |stream| {
+        receive(stream, &latest)
+    })?;
+    Ok(Player { browser, frame })
 }
-/// Downloads Electron from its GitHub release, checks it and unpacks it.
-fn download(done: &AtomicU64) -> Result<()> {
-    let (system, sha256) = DOWNLOAD.context("there is no video player for this computer")?;
-    let target = folder();
-    let parent = target.parent().context("no folder")?.to_owned();
-    std::fs::create_dir_all(&parent)?;
-    let url = format!(
-        "https://github.com/electron/electron/releases/download/v{ELECTRON}/electron-v{ELECTRON}-{system}.zip"
-    );
-    let archive = parent.join("download.zip");
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_global(Some(Duration::from_secs(1800)))
-        .build()
-        .into();
-    let mut body = agent
-        .get(&url)
-        .call()?
-        .into_body()
-        .into_reader()
-        .take(MAX_DOWNLOAD);
-    let mut file = std::fs::File::create(&archive)?;
-    let mut hash = Sha256::new();
-    let mut part = vec![0; 256 << 10];
-    loop {
-        let read = body.read(&mut part)?;
-        if read == 0 {
-            break;
-        }
-        hash.update(&part[..read]);
-        file.write_all(&part[..read])?;
-        done.fetch_add(read as u64, Ordering::Relaxed);
+/// Reads a picture for `latest` or a line for the log.
+fn receive(stream: &mut TcpStream, latest: &Mutex<Option<Frame>>) -> Result<()> {
+    let mut head = [0; 8];
+    stream.read_exact(&mut head)?;
+    let width = u32::from_le_bytes([head[0], head[1], head[2], head[3]]);
+    let height = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+    // No width: a line of text for the log.
+    if width == 0 {
+        ensure!(height <= 200, "a line of {height} bytes");
+        let mut text = vec![0; height as usize];
+        stream.read_exact(&mut text)?;
+        let text: String = String::from_utf8_lossy(&text)
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        crate::runtime_log::line(format!("Video player: {text}"));
+        return Ok(());
     }
-    drop(file);
-    let hash: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    ensure!(hash == sha256, "the file is not the one SARE expects");
-    let partial = parent.join("unpacking");
-    let _ = std::fs::remove_dir_all(&partial);
-    zip::ZipArchive::new(std::fs::File::open(&archive)?)?.extract(&partial)?;
-    let _ = std::fs::remove_file(&archive);
-    let _ = std::fs::remove_dir_all(&target);
-    std::fs::rename(&partial, &target)?;
+    ensure!(
+        (1..=1920).contains(&width) && (1..=1080).contains(&height),
+        "a {width} x {height} picture"
+    );
+    let mut pixels = vec![0; (width * height * 4) as usize];
+    stream.read_exact(&mut pixels)?;
+    *latest.lock().unwrap() = Some(Frame {
+        width,
+        height,
+        pixels,
+    });
     Ok(())
 }
 
-/// A download that is running: bytes so far, and how it ended.
-struct Installing {
-    done: Arc<AtomicU64>,
-    result: mpsc::Receiver<Result<()>>,
-}
 struct Live {
     texture: wgpu::Texture,
     group: wgpu::BindGroup,
@@ -623,13 +415,7 @@ impl Screens {
     }
     fn install(&mut self) {
         self.error = None;
-        let done = Arc::new(AtomicU64::new(0));
-        let (tell, result) = mpsc::channel();
-        let count = done.clone();
-        std::thread::spawn(move || {
-            let _ = tell.send(download(&count));
-        });
-        self.installing = Some(Installing { done, result });
+        self.installing = Some(Installing::start());
     }
 }
 
@@ -682,20 +468,9 @@ impl State {
             screens.asked = None;
             screens.error = Some("The server did not answer. It may need an update.".into());
         }
-        if let Some(installing) = &screens.installing {
-            match installing.result.try_recv() {
-                Err(mpsc::TryRecvError::Empty) => {}
-                Ok(Ok(())) => screens.installing = None,
-                Ok(Err(error)) => {
-                    crate::runtime_log::line(format!("Video player download FAILED: {error:#}"));
-                    screens.error = Some(format!("The download failed: {error}"));
-                    screens.installing = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    screens.error = Some("The download failed.".into());
-                    screens.installing = None;
-                }
-            }
+        if let Some(result) = screens.installing.as_ref().and_then(Installing::finished) {
+            screens.installing = None;
+            screens.error = result.err();
         }
         let heard = (1.0 - (playing - LOUD) / (SILENT - LOUD))
             .clamp(0.0, 1.0)
@@ -711,7 +486,7 @@ impl State {
             }
             let picture = song.picture(now);
             screens.start_visuals(now);
-            let ended = |player: &mut Player| player.closed.load(Ordering::Acquire);
+            let ended = |player: &mut Player| player.browser.closed();
             screens.player.take_if(ended);
             let frame = if let Some(player) = &screens.player {
                 // The song is what is heard.
@@ -736,7 +511,7 @@ impl State {
         let Some(player) = &screens.player else {
             return;
         };
-        if player.closed.load(Ordering::Acquire) {
+        if player.browser.closed() {
             screens.stop();
             screens.retry = Some(now + RETRY);
             return;
@@ -1108,7 +883,7 @@ impl State {
                         ui.add_space(6.0 * scale);
                         ui.horizontal(|ui| stop_or_cancel(ui));
                         if let Some(installing) = &screens.installing {
-                            let mb = installing.done.load(Ordering::Relaxed) >> 20;
+                            let mb = installing.megabytes();
                             ui.add_space(8.0 * scale);
                             ui.label(text(format!("Downloading the video player: {mb} MB")));
                             ctx.request_repaint_after(Duration::from_millis(200));
@@ -1124,7 +899,7 @@ impl State {
                             install = look::button(ui, "Download", true, false, scale).clicked();
                         }
                     } else if let Some(installing) = &screens.installing {
-                        let mb = installing.done.load(Ordering::Relaxed) >> 20;
+                        let mb = installing.megabytes();
                         ui.label(text(format!("Downloading the video player: {mb} MB")));
                         ctx.request_repaint_after(Duration::from_millis(200));
                     } else if installed().is_none() {
@@ -1197,6 +972,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn the_concert_view_shows_the_whole_screen_over_the_crowd() {
@@ -1235,24 +1011,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_player_we_started_may_connect() {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let guest = std::thread::spawn(move || {
-            let mut wrong = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-            wrong.write_all(b"wrong").unwrap();
-            let mut right = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-            right.write_all(b"right").unwrap();
-            right.write_all(&[0, 0, 0, 0, 2, 0, 0, 0]).unwrap();
-            right.write_all(b"hi").unwrap();
-            right.write_all(&[2, 0, 0, 0, 1, 0, 0, 0]).unwrap();
-            right.write_all(&[7; 8]).unwrap();
-        });
+    fn the_player_sends_lines_and_pictures() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut player = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let mut stream = listener.accept().unwrap().0;
+        player.write_all(&[0, 0, 0, 0, 2, 0, 0, 0]).unwrap();
+        player.write_all(b"hi").unwrap();
+        player.write_all(&[2, 0, 0, 0, 1, 0, 0, 0]).unwrap();
+        player.write_all(&[7; 8]).unwrap();
+        drop(player);
         let latest = Mutex::new(None);
-        let (_keep, inbox) = mpsc::channel();
-        // Ends with an error when the player closes.
-        assert!(receive(&listener, "right", inbox, &latest).is_err());
-        guest.join().unwrap();
+        while receive(&mut stream, &latest).is_ok() {}
         let frame = latest.lock().unwrap().take().unwrap();
         assert_eq!((frame.width, frame.height), (2, 1));
         assert_eq!(frame.pixels, [7; 8]);

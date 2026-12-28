@@ -137,8 +137,6 @@ known to be harmful that the server checks at start.
 
 ### Not planned
 
-- NUI (web pages from resources in the game): SARE's script UI covers the same
-  needs without running a browser for every resource.
 - A separate administration program: the panel is in the server, so there is
   nothing extra to install. It cannot start a server that is down; the start
   script or systemd does that.

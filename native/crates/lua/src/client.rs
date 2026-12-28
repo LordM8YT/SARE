@@ -10,6 +10,7 @@ use crate::{
     bundle::{valid_resource_name, Bundle},
     cfxlua,
     ui::{Owner, Ui},
+    web,
 };
 use mlua::{
     serde::SerializeOptions, Function, HookTriggers, Lua, LuaOptions, LuaSerdeExt, StdLib, Table,
@@ -68,6 +69,8 @@ pub enum Output {
     Heading(f32),
     /// A line for the F8 console.
     Console(String),
+    /// For the web view that draws the pages of resources.
+    Web(web::Order),
 }
 
 /// A map marker a client script placed (`AddBlipForCoord`).
@@ -118,6 +121,7 @@ struct Shared {
     blip_text: String,
     /// Replicated state bags from the server: bag -> key -> value.
     bags: BTreeMap<String, BTreeMap<String, Json>>,
+    web_focus: web::Focus,
 }
 type SharedRef = Rc<RefCell<Shared>>;
 
@@ -287,8 +291,16 @@ impl Host {
                     self.requests.push(sha);
                 }
             }
+            // Before the resource itself: the page its scripts will talk to.
+            "__sare:web" => {
+                if let Some(page) = web::Page::parse(&args) {
+                    push(&self.shared, Output::Web(web::Order::Open(page)));
+                }
+            }
             "__sare:resourceStop" => {
                 if let Some(resource) = arg(0).as_str() {
+                    let close = web::Order::Close(resource.into());
+                    push(&self.shared, Output::Web(close));
                     self.wanted.retain(|_, r| r != resource);
                     self.ready.retain(|(_, b)| b.resource != resource);
                     self.stop(resource);
@@ -476,6 +488,7 @@ impl Host {
         // Menus, dialogs, progress bars, text and blips it left go with it.
         state.ui.clear_owner(&Owner::Resource(name.to_string()));
         state.blips.retain(|_, (owner, _)| owner != name);
+        state.web_focus.set(name, false, false);
     }
     /// Disconnecting: stop every client resource and clear the UI.
     pub fn stop_all(&mut self) {
@@ -491,6 +504,40 @@ impl Host {
         state.bags.clear();
         state.entities = Default::default();
         state.view = View::default();
+        state.web_focus = Default::default();
+    }
+    /// Which page has the mouse and keyboard.
+    pub fn web_focus(&self) -> web::Focus {
+        self.shared.borrow().web_focus.clone()
+    }
+    /// The player took the mouse back from a page that would not let go.
+    pub fn drop_web_focus(&mut self) {
+        self.shared.borrow_mut().web_focus = Default::default();
+    }
+    /// A page asked its resource for something (`RegisterNUICallback`). The
+    /// answer comes as `web::Order::Reply`, at once when nobody listens.
+    pub fn web_call(&mut self, resource: &str, name: &str, data: &Json, id: u64) {
+        let lua = {
+            let state = self.shared.borrow();
+            // Browsers write the names in addresses in lower case.
+            let mut all = state.resources.iter();
+            all.find(|(name, _)| name.eq_ignore_ascii_case(resource))
+                .map(|(_, r)| r.lua.clone())
+        };
+        let heard = lua.is_some_and(|lua| {
+            let result = self.guarded(|| {
+                let call: Function = lua.globals().get("__sare_web_call")?;
+                call.call::<bool>((name, lua.to_value_with(data, serialize())?, id))
+            });
+            result.unwrap_or_else(|error| {
+                console(&self.shared, format!("SCRIPT ERROR in {resource}: {error}"));
+                false
+            })
+        });
+        if !heard {
+            let json = "null".into();
+            push(&self.shared, Output::Web(web::Order::Reply { id, json }));
+        }
     }
     /// Store a replicated state bag value and tell every resource's
     /// change handlers, as FiveM does on the client.
@@ -1153,6 +1200,62 @@ fn create_state(
     );
     func!(
         native,
+        "web_message",
+        shared,
+        name,
+        deadline,
+        |_lua, json: String| {
+            let resource = name.clone();
+            push(shared, Output::Web(web::Order::Message { resource, json }));
+            Ok(())
+        }
+    );
+    func!(native, "web_focus", shared, name, deadline, |_lua,
+                                                        (
+        focus,
+        cursor,
+    ): (
+        bool,
+        bool
+    )| {
+        shared.borrow_mut().web_focus.set(name, focus, cursor);
+        Ok(())
+    });
+    func!(
+        native,
+        "web_keep_input",
+        shared,
+        name,
+        deadline,
+        |_lua, keep: bool| {
+            shared.borrow_mut().web_focus.keep_input = keep;
+            Ok(())
+        }
+    );
+    func!(
+        native,
+        "web_focused",
+        shared,
+        name,
+        deadline,
+        |_lua, (): ()| {
+            let focus = &shared.borrow().web_focus;
+            Ok((focus.page().is_some(), focus.keep_input))
+        }
+    );
+    func!(
+        native,
+        "web_reply",
+        shared,
+        name,
+        deadline,
+        |_lua, (id, json): (u64, String)| {
+            push(shared, Output::Web(web::Order::Reply { id, json }));
+            Ok(())
+        }
+    );
+    func!(
+        native,
         "ui_notify",
         shared,
         name,
@@ -1796,8 +1899,11 @@ mod tests {
         }
     }
     #[test]
-    fn nui_calls_warn_once_and_the_script_goes_on() {
+    fn a_page_gets_messages_and_its_requests_are_answered() {
         let mut host = Host::new();
+        let sha = "b".repeat(64);
+        let page = json!(["phone", "web/index.html", [sha]]);
+        host.handle_event("__sare:web", &page.to_string());
         start(
             &mut host,
             1,
@@ -1805,13 +1911,59 @@ mod tests {
             &[(
                 "client.lua",
                 "SendNUIMessage({ action = 'open' }) SetNuiFocus(true, true)
-                 RegisterNUICallback('close', function() end) print('went on')",
+                 RegisterNUICallback('close', function(data, cb)
+                   Wait(0) SetNuiFocus(false, false) cb({ was = data.app }) cb('twice') end)
+                 RegisterNuiCallbackType('old')
+                 AddEventHandler('__cfx_nui:old', function(data, cb) cb(data[1]) end)",
             )],
         );
+        let web = |host: &mut Host| -> Vec<web::Order> {
+            let outputs = host.take_outputs().into_iter();
+            outputs
+                .filter_map(|o| match o {
+                    Output::Web(order) => Some(order),
+                    _ => None,
+                })
+                .collect()
+        };
+        let orders = web(&mut host);
+        assert!(matches!(&orders[0], web::Order::Open(p) if p.page == "web/index.html"));
+        assert!(
+            matches!(&orders[1], web::Order::Message { resource, json }
+            if resource == "phone" && json == "{\"action\":\"open\"}"),
+            "{orders:?}"
+        );
+        assert_eq!(host.web_focus().page(), Some("phone"));
+        host.web_call("phone", "close", &json!({ "app": "maps" }), 7);
+        host.web_call("Phone", "old", &json!([5]), 8);
+        host.web_call("phone", "nobody", &json!(null), 9);
+        host.web_call("gone", "close", &json!(null), 10);
         host.tick(view());
-        let lines = consoles(&mut host).join("\n");
-        assert_eq!(lines.matches("does not support web UI").count(), 1);
-        assert!(lines.contains("went on"), "{lines}");
+        host.tick(view());
+        let reply = |id, json: &str| web::Order::Reply {
+            id,
+            json: json.into(),
+        };
+        let mut orders = web(&mut host);
+        orders.sort_by_key(|o| match o {
+            web::Order::Reply { id, .. } => *id,
+            _ => 0,
+        });
+        assert_eq!(
+            orders,
+            [
+                reply(7, "{\"was\":\"maps\"}"),
+                reply(8, "5"),
+                reply(9, "null"),
+                reply(10, "null")
+            ]
+        );
+        assert_eq!(host.web_focus().page(), None);
+        // A resource that stops lets go of the mouse.
+        host.shared.borrow_mut().web_focus.set("phone", true, true);
+        host.handle_event("__sare:resourceStop", "[\"phone\"]");
+        assert!(!host.web_focus().cursor());
+        assert_eq!(web(&mut host), [web::Order::Close("phone".into())]);
     }
     #[test]
     fn controls_follow_the_keys() {

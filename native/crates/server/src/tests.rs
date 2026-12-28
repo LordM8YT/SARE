@@ -375,6 +375,65 @@ fn a_player_joining_during_a_start_gets_client_scripts_in_order() {
 }
 
 #[test]
+fn a_resources_web_page_is_announced_before_its_scripts_and_can_be_fetched() {
+    let root = temp_root();
+    let folder = root.join("resources/phone");
+    std::fs::create_dir_all(folder.join("html/img")).unwrap();
+    for (file, text) in [
+        ("fxmanifest.lua", "ui_page 'html/index.html'\nclient_script 'c.lua'\nserver_script 's.lua'\nfiles { 'html/img/*.png' }"),
+        ("c.lua", ""),
+        ("s.lua", ""),
+        ("html/index.html", "<p>phone</p>"),
+        ("html/img/a.png", "picture"),
+        ("html/secret.txt", "not listed"),
+    ] {
+        std::fs::write(folder.join(file), text).unwrap();
+    }
+    let commands = ["endpoint_add_tcp 127.0.0.1:0", "ensure phone"]
+        .iter()
+        .map(|l| words(l))
+        .collect();
+    let Server {
+        shared,
+        mut console,
+        session,
+        publication: _,
+    } = boot(commands, root.join("resources")).unwrap();
+    let client = sa_net::Session::join(session.address, "Guest").unwrap();
+    let (begun, mut known) = (Instant::now(), BTreeMap::new());
+    let (mut announced, mut parts) = (Vec::new(), Vec::new());
+    let mut page = None;
+    while parts.is_empty() || announced.len() < 2 {
+        assert!(begun.elapsed() < Duration::from_secs(30), "timed out");
+        client.update(sa_net::Pose::default());
+        pump(&shared, &mut console, &session, &mut known).unwrap();
+        for event in client.events() {
+            if event.name == "__sare:web" {
+                let args: Vec<serde_json::Value> = serde_json::from_str(&event.payload).unwrap();
+                page = sa_lua::web::Page::parse(&args);
+                client.request_script(&page.as_ref().unwrap().parts[0]);
+            }
+            if event.name.starts_with("__sare:") {
+                announced.push(event.name);
+            }
+        }
+        parts.extend(client.take_scripts());
+        thread::sleep(Duration::from_millis(5));
+    }
+    announced.retain(|name| name == "__sare:web" || name == "__sare:resource");
+    assert_eq!(announced, ["__sare:web", "__sare:resource"]);
+    assert_eq!(page.unwrap().page, "html/index.html");
+    let text = String::from_utf8(parts.remove(0).1).unwrap();
+    assert_eq!(
+        text,
+        "[[\"html/index.html\",12],[\"html/img/a.png\",7]]\n<p>phone</p>picture"
+    );
+    script::stop(&shared, "phone").unwrap();
+    assert!(shared.borrow().web_pages.is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn framework_examples_use_includes_provide_function_refs_and_state_bags() {
     let root = temp_root();
     let commands = [
