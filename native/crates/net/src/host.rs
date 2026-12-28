@@ -287,12 +287,15 @@ fn accept_pose(
         let car = pose.vehicle.filter(|_| pose.driving);
         let at = car.map_or(pose.position, |c| c.position);
         let approved = || {
+            let near = |place: &[f32; 3]| {
+                let gap = place.iter().zip(at).map(|(a, b)| (a - b).powi(2));
+                gap.sum::<f32>() <= SAFE_RADIUS * SAFE_RADIUS
+            };
             let moved = mail.teleports.lock().unwrap().get(&id).copied();
-            moved.is_some_and(|at| at.elapsed() < TELEPORT_GRACE)
-                || mail.safe_places.lock().unwrap().iter().any(|p| {
-                    let gap = p.iter().zip(at).map(|(a, b)| (a - b).powi(2));
-                    gap.sum::<f32>() <= SAFE_RADIUS * SAFE_RADIUS
-                })
+            moved.is_some_and(|(at, to)| {
+                at.elapsed() < TELEPORT_GRACE
+                    || to.is_some_and(|to| at.elapsed() < ARRIVAL_GRACE && near(&to))
+            }) || mail.safe_places.lock().unwrap().iter().any(near)
         };
         let now = Instant::now();
         if let Some(strike) = guest.movement.observe(now, &pose, approved) {

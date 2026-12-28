@@ -170,20 +170,67 @@ fn member(owner: &Web, name: &str, role: &str) -> Web {
 }
 
 #[test]
-fn the_panel_is_off_without_a_good_password() {
+fn the_panel_is_off_when_told_so_or_unsafe() {
     let root = temp_root();
     let shared: Shared = std::rc::Rc::new(std::cell::RefCell::new(crate::script::State::new(
         root.join("resources"),
     )));
     let mut console = Console::new(shared.clone());
-    console.execute_line(0, "set adminpanel_endpoint 127.0.0.1:0");
+    console.execute_line(0, "set adminpanel_endpoint off");
     assert!(Panel::start(&shared).is_none());
+    console.execute_line(0, "set adminpanel_endpoint 0.0.0.0:0");
+    assert!(
+        Panel::start(&shared).is_none(),
+        "open to others: password first"
+    );
+    console.execute_line(0, "set adminpanel_endpoint 127.0.0.1:0");
     assert!(!root.join("panel").exists(), "nothing is written");
     console.execute_line(0, "set adminpanel_password short");
     assert!(Panel::start(&shared).is_none());
     console.execute_line(0, "set adminpanel_password \"correct horse\"");
     assert!(Panel::start(&shared).is_some());
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_link_in_the_console_makes_the_first_owner_once() {
+    let mut bench = Bench::new("set adminpanel_password \"\"\n");
+    let link = {
+        let state = bench.server.shared.borrow();
+        let mut lines = state.console_log.iter().map(|l| l.text.clone());
+        lines.find(|l| l.contains("#setup=")).expect("the link")
+    };
+    let code = link.split("#setup=").nth(1).unwrap();
+    let code = code.split(' ').next().unwrap().to_string();
+    bench.serve(|mut web| {
+        let set_up = |web: &Web, code: &str, name: &str, password: &str| {
+            web.post(
+                "/setup",
+                json!({ "code": code, "name": name, "password": password }),
+            )
+        };
+        let good = "a long password";
+        assert_eq!(set_up(&web, "", "patrick", good).0, 403);
+        assert_eq!(set_up(&web, "guess", "patrick", good).0, 403);
+        assert_eq!(web.sign_in("", ""), 401, "no server password");
+        // A mistake does not use the link up.
+        assert_eq!(set_up(&web, &code, "patrick", "short").0, 400);
+        assert_eq!(set_up(&web, &code, "Patrick", good).0, 200);
+        assert_eq!(set_up(&web, &code, "mallory", good).0, 403, "used");
+        assert_eq!(web.sign_in("patrick", good), 200);
+        let me = web.get("/api/me");
+        assert_eq!(
+            (&me["role"], &me["must_change"]),
+            (&json!("owner"), &json!(false))
+        );
+        assert!(web.get("/api/status")["invite"]["hidden"].is_boolean());
+    });
+    // With an owner there is no link the next time.
+    bench.panel = Panel::start(&bench.server.shared).unwrap();
+    let state = bench.server.shared.borrow();
+    let last = state.console_log.back().unwrap().text.clone();
+    assert!(!last.contains("setup"), "{last}");
+    drop(state);
 }
 
 #[test]

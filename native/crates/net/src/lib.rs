@@ -56,6 +56,11 @@ pub const DEFAULT_PORT: u16 = 7777;
 pub const VERSION: u32 = 9;
 /// How long after a server teleport a player's jump is allowed.
 const TELEPORT_GRACE: Duration = Duration::from_secs(10);
+/// When the server moved a player, and where to if it is known.
+type Approved = (Instant, Option<[f32; 3]>);
+/// How long a slow computer may load before the player turns up where the
+/// server sent them.
+const ARRIVAL_GRACE: Duration = Duration::from_secs(180);
 /// Script events: FiveM-style `TriggerServerEvent` / `TriggerClientEvent`.
 /// Names are ASCII identifiers; payloads are JSON arrays of arguments.
 pub const MAX_EVENT_NAME: usize = 64;
@@ -911,8 +916,9 @@ struct Mailbox {
     /// Hosts: events discarded per player because they sent too many, with
     /// the name of the last one.
     discarded: Mutex<HashMap<u32, (u32, String)>>,
-    /// Hosts: players the server just moved, and when (allowed jumps).
-    teleports: Mutex<HashMap<u32, Instant>>,
+    /// Hosts: players the server just moved, when and where to if it is
+    /// known (allowed jumps).
+    teleports: Mutex<HashMap<u32, Approved>>,
     /// Hosts: clients may not share their ambient traffic (`sv_entityLockdown`).
     lockdown: AtomicBool,
     /// Hosts: the server list card.
@@ -1249,11 +1255,12 @@ impl Session {
         self.mail.movement_checks.store(on, Ordering::Relaxed);
     }
     /// Hosts only: the server is moving this player (`SetEntityCoords`), so
-    /// the jump is not a teleport hack.
-    pub fn approve_teleport(&self, id: u32) {
+    /// the jump is not a teleport hack. With the place (as poses have it),
+    /// a game that loads for long may arrive late.
+    pub fn approve_teleport(&self, id: u32, to: Option<[f32; 3]>) {
         let mut teleports = self.mail.teleports.lock().unwrap();
-        teleports.retain(|_, at| at.elapsed() < TELEPORT_GRACE);
-        teleports.insert(id, Instant::now());
+        teleports.retain(|_, (at, _)| at.elapsed() < ARRIVAL_GRACE);
+        teleports.insert(id, (Instant::now(), to));
     }
     /// Hosts only: what the server list shows about this server (`None` or
     /// an empty card: nothing beyond the name).

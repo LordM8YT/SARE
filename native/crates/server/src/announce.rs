@@ -6,7 +6,39 @@
 //! `sv_master1 ""` (a hidden server) turns it off, and `sv_directory` points
 //! it at another directory (`""` also turns it off).
 use crate::script::{out, Shared};
-use std::time::Duration;
+use std::{
+    net::{IpAddr, SocketAddr, UdpSocket},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+/// Where players find this server, for the console and the admin panel.
+#[derive(Clone, Default)]
+pub struct Reach {
+    /// What players in the same network type, when the server listens there.
+    pub home: Option<String>,
+    /// The server is kept out of the directory, so nobody looks it up.
+    pub hidden: bool,
+    pub port: u16,
+    /// What the directory saw: the address, and whether it got in.
+    pub internet: Arc<Mutex<Option<(String, bool)>>>,
+}
+
+/// An address the way players type it: SARE Client adds the usual port.
+fn typed(address: SocketAddr) -> String {
+    match address {
+        SocketAddr::V4(a) if a.port() == sa_net::DEFAULT_PORT => a.ip().to_string(),
+        a => a.to_string(),
+    }
+}
+/// This computer's address in its own network. Nothing is sent: the system
+/// only picks the network card it would use.
+fn home_address() -> Option<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
 
 /// Where the announcements go: `None` when the owner turned them off.
 pub fn directory(shared: &Shared) -> Option<String> {
@@ -23,9 +55,32 @@ pub fn directory(shared: &Shared) -> Option<String> {
     (!hidden && allowed).then(|| url.to_string())
 }
 
-/// Start announcing `port` (the TCP port players join on) in the background.
-pub fn start(shared: &Shared, port: u16) {
-    let Some(url) = directory(shared) else {
+/// Say where players find the server, and start announcing its port (the TCP
+/// port players join on) in the background.
+pub fn start(shared: &Shared, address: SocketAddr) {
+    let port = address.port();
+    let ip = if address.ip().is_unspecified() {
+        home_address()
+    } else {
+        Some(address.ip()).filter(|ip| !ip.is_loopback())
+    };
+    let url = directory(shared);
+    let reach = Reach {
+        home: ip.map(|ip| typed(SocketAddr::new(ip, port))),
+        hidden: url.is_none(),
+        port,
+        internet: Arc::default(),
+    };
+    let internet = reach.internet.clone();
+    out(
+        shared,
+        match &reach.home {
+            Some(home) => format!("Players in your network join at {home}"),
+            None => format!("Only players on this computer can join, at {address}"),
+        },
+    );
+    shared.borrow_mut().reach = reach;
+    let Some(url) = url else {
         out(
             shared,
             "Not announced to the SARE directory (sv_master1 \"\" or sv_directory is off).",
@@ -46,7 +101,7 @@ pub fn start(shared: &Shared, port: u16) {
             .into();
         let mut last = String::new();
         loop {
-            let status = announce(&agent, &url, port);
+            let status = announce(&agent, &url, port, &internet);
             // Only say something when it changes, so the console stays quiet.
             if status != last {
                 println!("Directory: {status}");
@@ -57,7 +112,12 @@ pub fn start(shared: &Shared, port: u16) {
     });
 }
 
-fn announce(agent: &ureq::Agent, url: &str, port: u16) -> String {
+fn announce(
+    agent: &ureq::Agent,
+    url: &str,
+    port: u16,
+    internet: &Mutex<Option<(String, bool)>>,
+) -> String {
     let body = serde_json::to_string(&sa_net::directory::Announce { port }).unwrap_or_default();
     let response = agent
         .post(format!("{url}/v1/servers/announce"))
@@ -81,13 +141,19 @@ fn announce(agent: &ureq::Agent, url: &str, port: u16) -> String {
         let error = reply["error"].as_str().unwrap_or("no reason given");
         return format!("the directory refused the announcement ({status}: {error})");
     }
-    let address = reply["address"].as_str().unwrap_or("this server");
-    if reply["reachable"].as_bool() == Some(true) {
-        format!("listed; players on the internet can reach {address}")
+    let reachable = reply["reachable"].as_bool() == Some(true);
+    let address = reply["address"].as_str().and_then(|a| a.parse().ok());
+    let Some(address) = address.map(typed) else {
+        return "the directory did not say which address it saw".into();
+    };
+    *internet.lock().unwrap() = Some((address.clone(), reachable));
+    if reachable {
+        format!("checked from the internet: players everywhere can join at {address}")
     } else {
         format!(
-            "counted, but the directory could not reach {address}: players outside your \
-             network cannot join until TCP port {port} is forwarded to this PC"
+            "checked from the internet: nobody gets in at {address} yet. Players outside your \
+             network can join when TCP and UDP port {port} is open in your router and firewall \
+             and leads to this computer"
         )
     }
 }
@@ -107,6 +173,21 @@ mod tests {
                 .insert(k.to_string(), v.to_string());
         }
         shared
+    }
+
+    #[test]
+    fn players_get_an_address_they_can_type() {
+        let typed = |text: &str| typed(text.parse().unwrap());
+        assert_eq!(typed("192.168.1.20:7777"), "192.168.1.20");
+        assert_eq!(typed("192.168.1.20:7000"), "192.168.1.20:7000");
+        assert_eq!(typed("[2001:db8::1]:7777"), "[2001:db8::1]:7777");
+        let shared = shared(&[("sv_master1", "")]);
+        start(&shared, "127.0.0.1:7777".parse().unwrap());
+        assert_eq!(shared.borrow().reach.home, None, "only this computer");
+        start(&shared, "192.168.1.20:7777".parse().unwrap());
+        let reach = shared.borrow().reach.clone();
+        assert_eq!(reach.home.as_deref(), Some("192.168.1.20"));
+        assert!(reach.hidden && reach.internet.lock().unwrap().is_none());
     }
 
     #[test]

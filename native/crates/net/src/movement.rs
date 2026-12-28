@@ -5,7 +5,8 @@
 //! big jumps (teleports). A jump is fine when the server moved the player
 //! (`SetEntityCoords` approves it), on an interior change and in the first
 //! seconds after joining; any other jump is reported as a possible teleport
-//! hack. Falling is ignored because only horizontal movement counts.
+//! hack. A short jump that is fine does not count as speed either.
+//! Falling is ignored because only horizontal movement counts.
 use crate::Pose;
 use std::{
     collections::VecDeque,
@@ -19,6 +20,11 @@ pub const MAX_DRIVING: f32 = 110.0;
 /// A step longer than this (plus what a car covers in the time since the
 /// last update) is a teleport, not movement.
 const JUMP: f32 = 60.0;
+/// A step this much longer than the player can move in the time since the
+/// last update is a jump too: being placed, if the server knows about it.
+const SHORT_JUMP: f32 = 5.0;
+/// How many of those in one window are being placed; more is running.
+const PLACED: usize = 3;
 /// Joining players are placed by the world or spawn scripts at first.
 const JOIN_GRACE: Duration = Duration::from_secs(20);
 const WINDOW: Duration = Duration::from_secs(3);
@@ -28,7 +34,8 @@ const MIN_SPAN: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub struct Tracker {
-    samples: VecDeque<(Instant, [f32; 3], bool)>,
+    /// When, where, driving, and whether the player was placed there.
+    samples: VecDeque<(Instant, [f32; 3], bool, bool)>,
     interior: u8,
     joined: Option<Instant>,
 }
@@ -53,6 +60,10 @@ impl Tracker {
         pose: &Pose,
         approved: impl FnOnce() -> bool,
     ) -> Option<Strike> {
+        // Still loading: the clock starts when the game has a place for them.
+        if self.joined.is_none() && *pose == Pose::default() {
+            return None;
+        }
         let joined = *self.joined.get_or_insert(now);
         let driving = pose.driving && pose.vehicle.is_some();
         let point = match (driving, pose.vehicle) {
@@ -63,15 +74,20 @@ impl Tracker {
             self.interior = pose.interior;
             self.samples.clear();
         }
-        if let Some((at, last, _)) = self.samples.back() {
+        let mut placed = false;
+        if let Some((at, last, ..)) = self.samples.back() {
             let jump = distance(*last, point);
-            let allowed = JUMP + MAX_DRIVING * now.duration_since(*at).as_secs_f32();
+            let since = now.duration_since(*at).as_secs_f32();
+            let allowed = JUMP + MAX_DRIVING * since;
+            let pace = if driving { MAX_DRIVING } else { MAX_ON_FOOT };
+            placed = jump > SHORT_JUMP + pace * since
+                && (now.duration_since(joined) <= JOIN_GRACE || approved());
             let from = *last;
             if jump > JUMP {
                 self.samples.clear();
             }
-            if jump > allowed && now.duration_since(joined) > JOIN_GRACE && !approved() {
-                self.samples.push_back((now, point, driving));
+            if jump > allowed && !placed {
+                self.samples.push_back((now, point, driving, placed));
                 return Some(Strike {
                     speed: jump,
                     limit: allowed,
@@ -80,7 +96,7 @@ impl Tracker {
                 });
             }
         }
-        self.samples.push_back((now, point, driving));
+        self.samples.push_back((now, point, driving, placed));
         while self
             .samples
             .front()
@@ -93,10 +109,16 @@ impl Tracker {
         if span < MIN_SPAN {
             return None;
         }
+        let mut free = PLACED;
         let travelled: f32 = self
             .samples
             .iter()
             .zip(self.samples.iter().skip(1))
+            .filter(|(_, b)| {
+                let skip = b.3 && free > 0;
+                free -= usize::from(skip);
+                !skip
+            })
             .map(|(a, b)| distance(a.1, b.1))
             .sum();
         let speed = travelled / span.as_secs_f32();
@@ -121,7 +143,7 @@ impl Tracker {
     /// The server put the player back here: judge from this place on.
     pub fn back_to(&mut self, now: Instant, position: [f32; 3], driving: bool) {
         self.samples.clear();
-        self.samples.push_back((now, position, driving));
+        self.samples.push_back((now, position, driving, false));
     }
 }
 
@@ -188,6 +210,56 @@ mod tests {
             let at = now + Duration::from_millis(i * 50);
             assert_eq!(tracker.observe(at, &pose, || false), None);
         }
+        // Neither is a short one: put down 56 m away, then standing still.
+        let stand = |tracker: &mut Tracker, x: f32, from: f32, seconds: f32, approved: bool| {
+            (0..(seconds * 20.0) as u32).find_map(|i| {
+                let pose = Pose {
+                    position: [x, 0.0, 1.0],
+                    ..Pose::default()
+                };
+                let at = now + Duration::from_secs_f32(from + i as f32 / 20.0);
+                tracker.observe(at, &pose, || approved)
+            })
+        };
+        let mut tracker = Tracker::default();
+        assert_eq!(stand(&mut tracker, 0.0, 0.0, 1.0, false), None);
+        assert_eq!(stand(&mut tracker, 56.0, 1.0, 29.0, false), None);
+        // Later on the server has to have done it.
+        assert_eq!(stand(&mut tracker, 112.0, 30.0, 5.0, true), None);
+        // Nor does running at 100 m/s right after joining on a slow line,
+        // where every step looks like being placed.
+        let mut tracker = Tracker::default();
+        let run = |i: u32| {
+            let pose = Pose {
+                position: [i as f32 * 10.0, 0.0, 1.0],
+                ..Pose::default()
+            };
+            tracker.observe(now + Duration::from_millis(100) * i, &pose, || false)
+        };
+        let strike = (0..60).find_map(run).expect("a speed hack");
+        assert!(strike.speed > 80.0, "{strike:?}");
+        let mut tracker = Tracker::default();
+        assert_eq!(stand(&mut tracker, 112.0, 0.0, 35.0, false), None);
+        // Hopping 20 m twice a second is speed.
+        let hop = |i| {
+            stand(
+                &mut tracker,
+                112.0 + 20.0 * i as f32,
+                35.0 + i as f32 / 2.0,
+                0.5,
+                false,
+            )
+        };
+        let strike = (1..10).find_map(hop).unwrap();
+        assert!(!strike.teleport && strike.speed > MAX_ON_FOOT, "{strike:?}");
+        // A minute of loading does not use up the time to be placed.
+        let mut tracker = Tracker::default();
+        for i in 0..60 {
+            let at = now + Duration::from_secs(i);
+            assert_eq!(tracker.observe(at, &Pose::default(), || false), None);
+        }
+        assert_eq!(stand(&mut tracker, 10.0, 60.0, 1.0, false), None);
+        assert_eq!(stand(&mut tracker, 900.0, 61.0, 5.0, false), None);
         // Falling straight down fast counts for nothing.
         let mut tracker = Tracker::default();
         for i in 0..100 {
@@ -208,7 +280,7 @@ mod tests {
         let mut tracker = Tracker::default();
         let at = |s: f32| start + Duration::from_secs_f32(s);
         let pose = |x: f32, interior: u8| Pose {
-            position: [x, 0.0, 0.0],
+            position: [x, 1.0, 0.0],
             interior,
             ..Pose::default()
         };
