@@ -113,18 +113,68 @@ EndTextCommandSetBlipName(blip)
 - A resource can change and remove only its own blips. Its blips disappear
   when it stops, and all blips when the player leaves the server. At most 256.
 
-`RegisterKeyMapping('cmd', 'Label', 'keyboard', 'F2')` works for keys the game
-does not use itself: F1, F2, F11, F12, B, C, H, J, K, L, N, O, U, Y, Z, Tab,
-Home, End, Insert, Delete, Page Up and Page Down.
+### Keys
+
+`RegisterKeyMapping('cmd', 'Label', 'keyboard', 'F2')` runs a command when the
+player presses a key, and `+cmd` runs `-cmd` when they let go. Players see the
+label under Controls in the menu and can choose another key there; SARE
+remembers it. A script's key wins over what the game does with it, except for
+the keys that move the player, E and F, where both happen. A mapping for a
+mouse or a controller has no key until the player chooses one.
 
 `IsControlPressed(0, 38)`, `IsControlJustPressed`, `IsControlJustReleased` and
 `IsControlReleased` take FiveM's
 [control numbers](https://docs.fivem.net/docs/game-references/controls/) and
 also work for keys the game uses, such as E (38) and G (47). Ask every frame
-(`Wait(0)`), as in FiveM. They know the default QWERTY keyboard, not the mouse,
-a controller, Esc or the chat key, and nothing counts as pressed while the
-player types in the chat or has a menu open. A script cannot turn off what the
-game itself does with a key.
+(`Wait(0)`), as in FiveM. They know the default QWERTY keyboard and the left and
+right mouse buttons, not a controller, Esc or the chat key, and nothing counts
+as pressed while the player types in the chat or has a menu open.
+
+`DisableControlAction(0, control, true)` takes a control away for one frame, so
+call it from a loop. The game follows it for walking (30-35), sprint (21), jump
+(22), shooting (24), aiming (25), looking around (1), the camera key (0),
+getting in (23) and out (75), and driving (59, 63, 64, 71, 72, 76).
+`IsDisabledControlPressed` and its friends still see the key.
+`DisableAllControlActions`, `EnableControlAction` and `DisablePlayerFiring`
+work too.
+
+### The player's own game
+
+These have FiveM's names and arguments:
+
+- **Standing still**: `FreezeEntityPosition` for the player and the server
+  vehicle they drive, `SetPlayerControl`.
+- **Black screen**: `DoScreenFadeOut`, `DoScreenFadeIn`, `IsScreenFadedOut`,
+  `IsScreenFadedIn`, `IsScreenFadingOut`, `IsScreenFadingIn`. It covers the world
+  and the HUD, not the chat, menus and web pages.
+- **HUD**: `DisplayRadar`, `DisplayHud`, `HideHudAndRadarThisFrame`.
+- **Drawing**, each frame: `DrawMarker`, `DrawLine`, `DrawRect`, and text with
+  `SetTextScale`, `SetTextColour`, `SetTextCentre`, `SetTextOutline`,
+  `BeginTextCommandDisplayText('STRING')`,
+  `AddTextComponentSubstringPlayerName(text)`, `EndTextCommandDisplayText(x, y)`,
+  `SetDrawOrigin` and `World3dToScreen2d`. Colour codes such as `~g~` work, fonts
+  do not. Markers 1 (pillar), 23, 25-27 (circles), 6 (upright ring) and 28 (ball)
+  look as in FiveM; the others are an arrow that points down.
+- **Camera**: `CreateCam`, `CreateCamWithParams`, `SetCamCoord`, `SetCamRot`,
+  `SetCamFov`, `PointCamAtCoord`, `PointCamAtEntity`, `AttachCamToEntity`,
+  `SetCamActive`, `SetCamActiveWithInterp`, `RenderScriptCams`, `DestroyCam`,
+  `GetGameplayCamCoord` and `GetGameplayCamRot`.
+- **Reading**: `GetClockHours`, `GetClockMinutes`, `GetEntityHealth`,
+  `IsEntityDead`, `IsPauseMenuActive`, `GetActiveScreenResolution`,
+  `GetVehiclePedIsIn`, `GetEntityForwardVector`,
+  `GetOffsetFromEntityInWorldCoords`, `GetDistanceBetweenCoords`.
+
+Good to know:
+
+- When a resource stops, what it held ends with it: the player can move, the
+  screen is clear and the camera is their own again.
+- An entity heading of 0 looks south in SARE, not north. Use
+  `GetEntityForwardVector` or `GetOffsetFromEntityInWorldCoords` instead of your
+  own `math.sin` and `math.cos`. Camera rotations are FiveM's: 0 looks north.
+- Health is the server's: it goes from 0 to 100, and the client can only read it.
+- Sounds, animations, particles, props made by the client, invincibility and
+  screen effects are not there yet. Calling them does no harm: the F8 console
+  says once which one does nothing.
 
 ## Script UI
 

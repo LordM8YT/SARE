@@ -68,7 +68,9 @@ impl State {
             entities: self.entity_views(),
             network: self.script_network,
             keys,
+            game: self.script_game(),
         });
+        self.script_view.wishes = self.scripts.wishes();
         let controlled = self.scripts.controlled();
         if let Some(session) = &self.network_session {
             let moves: Vec<sa_net::EntityMove> = controlled
@@ -198,7 +200,13 @@ impl State {
         if !playing || self.menu.page.is_some() || self.chat.active() {
             self.held.clear();
         }
-        self.held.iter().filter_map(|c| control_name(*c)).collect()
+        let mouse = [
+            (self.fire_held, "MOUSE_LEFT"),
+            (self.aim_held, "MOUSE_RIGHT"),
+        ];
+        let mouse = mouse.into_iter().filter(|(down, _)| playing && *down);
+        let keys = self.held.iter().filter_map(|c| control_name(*c));
+        keys.chain(mouse.map(|(_, name)| name)).collect()
     }
     pub(super) fn release_script_cursor(&mut self) {
         if std::mem::take(&mut self.script_cursor)

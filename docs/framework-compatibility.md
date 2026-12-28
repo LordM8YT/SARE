@@ -12,7 +12,8 @@ testet sammen på `sa-server`, og den testen er en del av CI.
 Oversikten gjelder mest serversiden. Klient-Lua kjører i en sandkasse med et
 lite sett klientnatives og et UI-API i ox_lib-stil som spillet tegner selv (se
 [klientskript](client-scripts.md)). NUI (nettsider)
-virker fra 0.70.0, men de fleste GTA V-natives på klienten mangler.
+virker fra 0.70.0. Fra 0.71.0 er kamera, tegning, kontroller og HUD på plass
+på klienten, men kjøretøy, animasjoner, lyd og props mangler ennå.
 
 ## Testet versjonssett (10. oktober 2026)
 
@@ -61,7 +62,7 @@ ikke prøvd med sin egen NUI.
 | Klient-Lua (`client_script`) | alle Qbox-ressurser | **Delvis** (nytt): kjører i sandkasse; spiller- og posisjonsnatives, events, kommandoer, tastebindinger |
 | UI: varsler, kontekstmeny, input-dialog, fremdriftslinje, tekst-UI | ox_lib (`lib.notify`, `lib.registerContext`, `lib.inputDialog` ...) | **Delvis** (nytt): eget `UI`-API med samme felter; ox_libs NUI-versjon er ikke prøvd |
 | NUI (`ui_page`, `SendNUIMessage`) | ox_lib, ox_inventory, qbx_core | **Støttet** (0.70.0) i en egen nettleser, se [forskjellene](sarebox-for-fivem-developers.md#scripts-with-their-own-ui) |
-| GTA V-natives på klienten | alle Qbox-ressurser | Mangler |
+| GTA V-natives på klienten | alle Qbox-ressurser | **Delvis** fra 0.71.0: [lista](client-scripts.md#the-players-own-game) |
 
 ## Trinnplan
 

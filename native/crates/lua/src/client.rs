@@ -25,8 +25,10 @@ use std::{
 };
 
 mod entities;
+mod game;
 mod keys;
 pub use entities::{EntityView, NetworkView, INTERACT};
+pub use game::{Camera, Draw, GameView, Wishes};
 pub use keys::KeyMapping;
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
@@ -57,6 +59,7 @@ pub struct View {
     pub network: NetworkView,
     /// Keys held down, by FiveM key name; empty while a menu or the chat is open.
     pub keys: Vec<&'static str>,
+    pub game: GameView,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +126,7 @@ struct Shared {
     /// Replicated state bags from the server: bag -> key -> value.
     bags: BTreeMap<String, BTreeMap<String, Json>>,
     web_focus: web::Focus,
+    game: game::Game,
 }
 type SharedRef = Rc<RefCell<Shared>>;
 
@@ -490,6 +494,7 @@ impl Host {
         state.ui.clear_owner(&Owner::Resource(name.to_string()));
         state.blips.retain(|_, (owner, _)| owner != name);
         state.web_focus.set(name, false, false);
+        state.game.forget(name);
     }
     /// Disconnecting: stop every client resource and clear the UI.
     pub fn stop_all(&mut self) {
@@ -506,6 +511,7 @@ impl Host {
         state.entities = Default::default();
         state.view = View::default();
         state.web_focus = Default::default();
+        state.game = Default::default();
     }
     /// Which page has the mouse and keyboard.
     pub fn web_focus(&self) -> web::Focus {
@@ -601,6 +607,7 @@ impl Host {
             state.last_keys = std::mem::replace(&mut state.view, view).keys;
             let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
+            state.game.next_frame();
             state.follow_entities(seconds);
             state.ui.expire(now);
         }
@@ -1356,6 +1363,7 @@ fn create_state(
         }
         Ok(())
     });
+    game::natives(&lua, &native, shared, resource)?;
     g.set("__sare", native)?;
 
     func!(
@@ -1781,7 +1789,12 @@ fn create_state(
         }
     );
 
-    let prelude = format!("{}\n{}", crate::COMMON_PRELUDE, include_str!("client.lua"));
+    let prelude = [
+        crate::COMMON_PRELUDE,
+        include_str!("client.lua"),
+        include_str!("client/game.lua"),
+    ]
+    .join("\n");
     lua.load(&prelude)
         .set_name("@citizen:/scripting/lua/scheduler.lua")
         .exec()?;
@@ -1840,7 +1853,7 @@ mod tests {
     fn sha(n: u8) -> String {
         format!("{n:064x}")
     }
-    fn start(host: &mut Host, n: u8, resource: &str, files: &[(&str, &str)]) {
+    pub(super) fn start(host: &mut Host, n: u8, resource: &str, files: &[(&str, &str)]) {
         assert!(host.handle_event("__sare:resource", &json!([resource, sha(n)]).to_string()));
         assert_eq!(host.take_requests(), vec![sha(n)]);
         let bundle = Bundle {
@@ -1862,7 +1875,7 @@ mod tests {
         };
         host.load(&sha(n), &bundle.to_bytes()).unwrap();
     }
-    fn view() -> View {
+    pub(super) fn view() -> View {
         View {
             local_id: 3,
             players: vec![PlayerView {
@@ -1978,7 +1991,7 @@ mod tests {
         assert_eq!(frame(&[]), "released");
         assert_eq!(frame(&[]), "");
     }
-    fn consoles(host: &mut Host) -> Vec<String> {
+    pub(super) fn consoles(host: &mut Host) -> Vec<String> {
         host.take_outputs()
             .into_iter()
             .filter_map(|o| match o {

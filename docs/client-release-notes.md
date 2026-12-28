@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.71.0 — Choose your keys, and more FiveM scripts work:
+- Choose the keys of a server's scripts yourself: open Controls in the menu, click a key and press the new one. SARE remembers it, so your inventory can be on Tab on every server that uses the same script.
+- Script authors: over 100 more FiveM functions work in the game: cameras (`CreateCam`, `RenderScriptCams`), markers and text (`DrawMarker`, `DrawRect`, `DrawText`), black screen (`DoScreenFadeOut`), `FreezeEntityPosition`, `DisableControlAction`, `DisplayRadar`, the clock, health and small sums such as `GetOffsetFromEntityInWorldCoords`.
+- Script authors: sounds, animations and props made by the client are not there yet. Calls to them do no harm, and the F8 console says once which one does nothing. See `docs/client-scripts.md`.
+
 Version 0.70.0 — Web screens from FiveM scripts:
 - Servers can use scripts with their own web UI (`ui_page`, NUI), such as inventories, phones and HUDs made for FiveM. The first time you join such a server, SARE asks to download a small browser (Electron, about 120 MB, once). Say no and you still play, without those screens.
 - Your files stay yours: the pages run in a closed browser that reaches only the server's own scripts and a few sites for fonts and libraries. Hold Esc to leave any screen.

@@ -350,6 +350,8 @@ pub struct Menu {
     pub command: String,
     /// Hides the HUD without changing its setting: the concert view is on.
     pub clear_view: bool,
+    /// Whether a script hides the HUD, and the minimap.
+    pub script_hides: (bool, bool),
     pub player_name: String,
     pub host_address: String,
     pub join_address: String,
@@ -638,6 +640,7 @@ impl Menu {
             peds: Vec::new(),
             command: String::new(),
             clear_view: false,
+            script_hides: (false, false),
             player_name: "Player".into(),
             host_address: "0.0.0.0:7777".into(),
             join_address: "127.0.0.1:7777".into(),
@@ -935,10 +938,11 @@ impl Menu {
         let screen = ctx.content_rect();
         let scale = (screen.height() / 900.0).clamp(0.8, 1.5);
         if self.page.is_none() {
-            let hud = self.settings.show_hud && !self.clear_view;
+            let hud = self.settings.show_hud && !self.clear_view && !self.script_hides.0;
+            let minimap = self.settings.show_minimap && !self.script_hides.1;
             if hud {
                 self.status_hud(ctx, scale, fps);
-                let map = if self.settings.show_minimap {
+                let map = if minimap {
                     minimap_size(screen).y + 74.0
                 } else {
                     28.0
@@ -961,7 +965,7 @@ impl Menu {
                             });
                     });
             }
-            if hud && self.settings.show_minimap {
+            if hud && minimap {
                 egui::Area::new("freeroam-minimap".into())
                     .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -64.0))
                     .interactable(false)
@@ -983,7 +987,7 @@ impl Menu {
                 if self.zone != self.zone_announced.0 {
                     self.zone_announced = (self.zone.clone(), now);
                 }
-                let map = self.settings.show_minimap;
+                let map = minimap;
                 let age = now - self.zone_announced.1;
                 if let (Some(zone), true) = (&self.zone, map) {
                     // The area's name has its place under the minimap.

@@ -360,6 +360,7 @@ impl State {
         self.health = None;
         self.dead = false;
         self.scripts.stop_all();
+        self.script_view = Default::default();
         self.stop_web_ui();
         self.menu.script_keys.clear();
         self.script_peers.clear();
