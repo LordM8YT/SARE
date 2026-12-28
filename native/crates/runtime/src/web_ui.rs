@@ -273,7 +273,6 @@ impl WebUi {
         self.asking || self.focused(focus).is_some() && focus.cursor()
     }
     fn start(&mut self, size: [u32; 2], scale: f32) -> Result<()> {
-        // Never more than a few pictures behind: the browser waits instead.
         let (tell, inbox) = mpsc::sync_channel(8);
         let settings = json!({ "width": size[0], "height": size[1], "scale": scale, "fps": FPS });
         let files = [("main.js", WEB), ("preload.js", PRELOAD)];
@@ -458,6 +457,10 @@ impl State {
                 Said::Log(line) => self.chat.log(line),
                 call => calls.push(call),
             }
+        }
+        if !patches.is_empty() {
+            // The browser waits with the next picture until this one is shown.
+            browser.order(json!({ "shown": true }));
         }
         for order in std::mem::take(&mut self.web.replies) {
             browser.order(order);

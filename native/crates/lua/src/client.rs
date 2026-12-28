@@ -163,6 +163,7 @@ struct Shared {
     game: game::Game,
     locals: locals::Locals,
     vehicles: vehicles::Vehicles,
+    kvp: crate::kvp::Store,
 }
 type SharedRef = Rc<RefCell<Shared>>;
 
@@ -283,6 +284,20 @@ impl Host {
             requests: Vec::new(),
             deadline: Rc::default(),
             started: Instant::now(),
+        }
+    }
+    /// Where the scripts' `SetResourceKvp` values are kept, before they start.
+    pub fn keep_data_in(&mut self, folder: std::path::PathBuf) {
+        self.save_data(true);
+        self.shared.borrow_mut().kvp = crate::kvp::Store::new(folder);
+    }
+    fn save_data(&self, now: bool) {
+        let mut state = self.shared.borrow_mut();
+        let mut lines = state.kvp.take_warnings();
+        lines.extend(state.kvp.flush(now));
+        drop(state);
+        for line in lines {
+            console(&self.shared, line);
         }
     }
     pub fn resources(&self) -> Vec<String> {
@@ -605,6 +620,7 @@ impl Host {
         self.wanted.clear();
         self.ready.clear();
         self.requests.clear();
+        self.save_data(true);
         let mut state = self.shared.borrow_mut();
         state.ui = Ui::default();
         state.blips.clear();
@@ -616,6 +632,7 @@ impl Host {
         state.early_calls.clear();
         state.game = Default::default();
         state.vehicles = Default::default();
+        state.kvp = Default::default();
     }
     /// Which page has the mouse and keyboard.
     pub fn web_focus(&self) -> web::Focus {
@@ -724,6 +741,7 @@ impl Host {
             self.reply(owner, token, "sare:ui:progressResult", json!(true));
         }
         self.free_unclaimed_refs();
+        self.save_data(false);
         self.repeat_early_calls();
         let states = states(&self.shared);
         self.guarded(|| {

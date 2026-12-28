@@ -1,5 +1,7 @@
 //! FiveM's resource KVP: small key-value storage per resource, kept in
-//! `kvp/<resource>.json` next to server.cfg and written at most once a second.
+//! `<folder>/<resource>.json` and written at most once a second. The server's
+//! folder is `kvp` next to server.cfg; a game has one for each server. Without a
+//! folder the values last as long as the store.
 //!
 //! Writes are atomic: the new file is written and synced as `.json.tmp`, the
 //! previous file becomes `.json.bak`, then the new file is renamed into place.
@@ -51,7 +53,10 @@ impl Store {
     }
     fn values(&mut self, resource: &str) -> &mut BTreeMap<String, Json> {
         if !self.data.contains_key(resource) {
-            let loaded = load(&self.path(resource), resource, &mut self.warnings);
+            let loaded = match self.dir.as_os_str().is_empty() {
+                true => Values::new(),
+                false => load(&self.path(resource), resource, &mut self.warnings),
+            };
             self.data.insert(resource.to_string(), loaded);
         }
         self.data.get_mut(resource).unwrap()
@@ -116,6 +121,7 @@ impl Store {
     /// Write changed resources; `force` ignores the once-a-second limit.
     pub fn flush(&mut self, force: bool) -> Vec<String> {
         if self.dirty.is_empty()
+            || self.dir.as_os_str().is_empty()
             || (!force
                 && self
                     .flushed

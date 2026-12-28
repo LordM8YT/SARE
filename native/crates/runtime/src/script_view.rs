@@ -135,6 +135,9 @@ impl State {
                 .filter(|_| self.driving)
                 .unwrap_or(0),
             vehicle_health: self.car.as_ref().map_or(0.0, |(car, _)| car.damage.health),
+            swimming: !self.driving
+                && (self.player.as_ref().zip(self.water.as_ref()))
+                    .is_some_and(|(player, water)| player.swimming(water, ORIGIN)),
         }
     }
     /// Move the view to a script's camera. Returns the eye, what it looks

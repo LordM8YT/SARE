@@ -35,6 +35,12 @@ GlobalState = state_bag('global')
 function Player(id) return { state = state_bag(('player:%s'):format(tonumber(id) or id)) } end
 function Entity(handle) return { state = state_bag(('entity:%s'):format(handle)) } end
 
+-- Health.
+function GetEntityHealth(entity) return life_shown((native.life(entity))) end
+function GetEntityMaxHealth(entity) return life_shown((select(2, native.life(entity)))) end
+function SetEntityHealth(entity, health) native.set_life(entity, life_meant(health)) end
+function SetEntityMaxHealth(entity, health) native.set_max_life(entity, life_meant(health)) end
+
 -- Web requests (http.rs). The callback gets status, body, headers and, when
 -- something went wrong, why. Status 0: no answer at all.
 local http_callbacks = {}

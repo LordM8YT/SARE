@@ -443,23 +443,29 @@ vec2, vec3, vec4 = vector2, vector3, vector4
 -- written for GTA V (`game 'gta5'` in fxmanifest.lua) get FiveM's answer.
 local for_gta
 local function written_for_gta()
+  if for_gta ~= nil then return for_gta end
+  for_gta = false
   for _, key in ipairs({ 'game', 'games' }) do
     for i = 0, (GetNumResourceMetadata(resource_name, key) or 0) - 1 do
-      if GetResourceMetadata(resource_name, key, i) == 'gta5' then return true end
+      for_gta = for_gta or GetResourceMetadata(resource_name, key, i) == 'gta5'
     end
   end
-  return false
+  return for_gta
 end
 _G.type = function(...)
   local kind = type(...)
   if kind == 'table' and getmetatable((...)) == vector_meta then
-    if for_gta == nil then for_gta = written_for_gta() end
-    if not for_gta then return kind end
+    if not written_for_gta() then return kind end
     local v = ...
     return v.w and 'vector4' or v.z and 'vector3' or 'vector2'
   end
   return kind
 end
+
+-- The same resources count health as GTA V does: 100 on top, and 0 when dead.
+-- SARE's own go from 0 to 100.
+local function life_shown(life) return life > 0 and written_for_gta() and life + 100 or life end
+local function life_meant(shown) return written_for_gta() and math.max(0, shown - 100) or shown end
 
 json = {
   encode = function(value) return native.json_encode(value) end,

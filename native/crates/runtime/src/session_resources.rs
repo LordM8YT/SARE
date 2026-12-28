@@ -11,6 +11,14 @@ use std::{
     },
 };
 
+/// Where a server's scripts keep their small values (`SetResourceKvp`). Each
+/// server has its own, so that none reads what another one stored.
+fn script_data(server: &std::net::SocketAddr) -> std::path::PathBuf {
+    let folder = server
+        .to_string()
+        .replace(|c: char| !c.is_ascii_alphanumeric() && c != '.', "_");
+    sa_client::config_dir().join("script-data").join(folder)
+}
 #[derive(Clone)]
 enum Endpoint {
     Host(std::net::SocketAddr),
@@ -863,6 +871,9 @@ impl State {
                                 if joining { "joining" } else { "host listening" },
                                 session.address
                             ));
+                            if joining {
+                                self.scripts.keep_data_in(script_data(&session.address));
+                            }
                             self.network_session = Some(session);
                             self.network_host = !joining;
                             self.chat.reset_server_state();

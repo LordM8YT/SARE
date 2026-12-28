@@ -4,6 +4,7 @@
 //! [`Host::game`]. Nothing here leaves the player's machine.
 use super::{Host, Shared, SharedRef};
 use mlua::{Lua, Table};
+use serde_json::Value as Json;
 use std::collections::BTreeSet;
 
 /// Most shapes and texts one frame may have, all resources together.
@@ -30,6 +31,7 @@ pub struct GameView {
     pub vehicle: u32,
     /// Its health, 0-1000.
     pub vehicle_health: f32,
+    pub swimming: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Camera {
@@ -92,6 +94,8 @@ struct Fade {
     lasts: i64,
 }
 /// A setting that stays until it is changed or its resource stops.
+/// A name and the middle of the road, corner by corner.
+type Street = (String, Vec<[f32; 2]>);
 type Held<T> = Option<(String, T)>;
 #[derive(Default)]
 pub(super) struct Game {
@@ -106,8 +110,10 @@ pub(super) struct Game {
     frozen_vehicle: Held<u32>,
     no_radar: Held<()>,
     no_hud: Held<()>,
+    no_speedometer: Held<()>,
     fade: Held<Fade>,
     camera: Held<(Camera, i64, i64)>,
+    streets: Held<Vec<Street>>,
     /// The camera the game goes back from, and since when and how long.
     leaving: Option<(Camera, i64, i64)>,
     noted: BTreeSet<(String, String)>,
@@ -131,8 +137,10 @@ impl Game {
         drop_of(&mut self.frozen_vehicle, resource);
         drop_of(&mut self.no_radar, resource);
         drop_of(&mut self.no_hud, resource);
+        drop_of(&mut self.no_speedometer, resource);
         drop_of(&mut self.fade, resource);
         drop_of(&mut self.camera, resource);
+        drop_of(&mut self.streets, resource);
         self.noted.retain(|(owner, _)| owner != resource);
     }
     /// The player stands still for a resource; an empty name is the server.
@@ -164,6 +172,7 @@ pub struct Wishes {
     pub frozen_vehicle: Option<u32>,
     pub hide_hud: bool,
     pub hide_radar: bool,
+    pub hide_speedometer: bool,
     /// 0 = clear, 1 = black.
     pub darkness: f32,
     /// The script's camera, and how far the view has moved to it, 0-1.
@@ -188,6 +197,7 @@ impl Host {
             frozen_vehicle: game.frozen_vehicle.as_ref().map(|(_, handle)| *handle),
             hide_hud: game.hud_hidden || game.no_hud.is_some(),
             hide_radar: game.hud_hidden || game.no_radar.is_some(),
+            hide_speedometer: game.no_speedometer.is_some(),
             darkness: game.darkness(now),
             camera,
             draws: game.draws.clone(),
@@ -217,6 +227,29 @@ fn hold<T>(slot: &mut Held<T>, resource: &str, value: Option<T>) {
     *slot = value.map(|value| (resource.to_string(), value));
 }
 
+/// The street at a point, and the one that crosses it there.
+fn streets_at(streets: &[Street], at: [f32; 2]) -> (Option<String>, Option<String>) {
+    /// Metres from the middle of a street to where its crossing begins.
+    const CROSSING: f32 = 30.0;
+    let away = |line: &[[f32; 2]]| {
+        line.windows(2)
+            .map(|ends| {
+                let [a, b] = [ends[0], ends[1]];
+                let (along, from) = ([b[0] - a[0], b[1] - a[1]], [at[0] - a[0], at[1] - a[1]]);
+                let length = (along[0] * along[0] + along[1] * along[1]).max(0.01);
+                let share = ((from[0] * along[0] + from[1] * along[1]) / length).clamp(0.0, 1.0);
+                (from[0] - along[0] * share).hypot(from[1] - along[1] * share)
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    let mut near: Vec<_> = streets.iter().map(|(n, line)| (away(line), n)).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let street = near.first().map(|(_, name)| *name);
+    let crossing = near
+        .iter()
+        .find(|(m, n)| *m < CROSSING && Some(*n) != street);
+    (street.cloned(), crossing.map(|(_, name)| (*name).clone()))
+}
 /// The functions `game.lua` builds FiveM's natives on.
 pub(super) fn natives(
     lua: &Lua,
@@ -285,6 +318,9 @@ pub(super) fn natives(
     );
     native!("radar", |state, name, show: bool| {
         hold(&mut state.game.no_radar, name, (!show).then_some(()))
+    });
+    native!("speedometer", |state, name, show: bool| {
+        hold(&mut state.game.no_speedometer, name, (!show).then_some(()))
     });
     native!("hud", |state, name, show: bool| {
         hold(&mut state.game.no_hud, name, (!show).then_some(()))
@@ -429,6 +465,52 @@ pub(super) fn natives(
             }
         }
     );
+    native!("swimming", |state, _name, (): ()| state.view.game.swimming);
+    native!("set_streets", |state,
+                            name,
+                            (names, points): (
+        Vec<String>,
+        Vec<Vec<f32>>
+    )| {
+        let line = |points: Vec<f32>| points.as_chunks().0.to_vec();
+        let streets = names.into_iter().zip(points).take(1024);
+        let streets = streets.map(|(name, points)| (name, line(points))).collect();
+        hold(&mut state.game.streets, name, Some(streets))
+    });
+    native!("streets_at", |state, _name, (x, y): (f32, f32)| {
+        let streets = state.game.streets.as_ref();
+        streets.map_or((None, None), |(_, all)| streets_at(all, [x, y]))
+    });
+    native!("kvp_get", |state, name, key: String| {
+        match state.kvp.get(name, &key) {
+            Some(Json::String(text)) => (Some(text), None),
+            Some(value) => (None, value.as_f64()),
+            None => (None, None),
+        }
+    });
+    native!("kvp_set", |state,
+                        name,
+                        (key, text, number): (
+        String,
+        Option<String>,
+        Option<f64>
+    )| {
+        let value = text.map_or_else(|| Json::from(number), Json::String);
+        let done = state.kvp.set(name, &key, value);
+        done.map_err(mlua::Error::runtime)?
+    });
+    native!("kvp_delete", |state, name, key: String| state
+        .kvp
+        .delete(name, &key));
+    native!("kvp_start", |state, name, prefix: String| state
+        .kvp
+        .start_find(name, &prefix));
+    native!("kvp_find", |state, _name, handle: i64| state
+        .kvp
+        .find(handle));
+    native!("kvp_end", |state, _name, handle: i64| state
+        .kvp
+        .end_find(handle));
     // True the first time this resource uses something SARE does not have.
     native!("first_use", |state, name, what: String| {
         state.game.noted.insert((name.to_string(), what))
@@ -502,6 +584,7 @@ mod tests {
             "FreezeEntityPosition(PlayerPedId(), true)
              FreezeEntityPosition(70, true)
              DisplayRadar(false)
+             DisplaySpeedometer(false)
              DoScreenFadeOut(0)
              local cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
              SetCamCoord(cam, 1.0, 2.0, 3.0)
@@ -512,6 +595,7 @@ mod tests {
         );
         let wishes = frame(&mut host);
         assert!(wishes.frozen && wishes.hide_radar && !wishes.hide_hud);
+        assert!(wishes.hide_speedometer);
         assert_eq!(wishes.frozen_vehicle, Some(70));
         assert_eq!(wishes.darkness, 1.0);
         let (camera, share) = wishes.camera.unwrap();
@@ -606,5 +690,44 @@ mod tests {
         );
         assert_eq!(said.matches("PlaySoundFrontend").count(), 1, "{said}");
         assert!(!said.contains("MissionEntity"), "{said}");
+    }
+
+    #[test]
+    fn a_script_names_the_streets_and_keeps_values_for_the_next_visit() {
+        let folder = std::env::temp_dir().join(format!("sare-client-kvp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let run = |script: &str| {
+            let mut host = Host::new();
+            host.keep_data_in(folder.clone());
+            start(&mut host, 1, "hud", &[("client.lua", script)]);
+            host.tick(View::default());
+            let text = format!("{:?}", host.take_outputs());
+            host.stop_all();
+            text
+        };
+        let text = run("SetResourceKvp('look', '{}') SetResourceKvpInt('visits', 3) SetResourceKvpFloat('size', 1.5)
+             SetResourceKvp('gone', 'x') DeleteResourceKvp('gone')
+             print(pcall(SetResourceKvpFloat, 'size', 'big'))
+             SetStreetNames({ { 'Main Street', { 0, 0, 100, 0 } }, { 'Hill Road', { 100, -50, 100, 0, 100, 50 } } })
+             local function at(x, y)
+               local street, crossing = GetStreetNameAtCoord(x, y, 0.0)
+               return GetStreetNameFromHashKey(street) .. '/' .. GetStreetNameFromHashKey(crossing)
+             end
+             print('streets', at(20, 5), at(95, 2), at(120, 45))");
+        assert!(
+            text.contains("streets\\tMain Street/\\tMain Street/Hill Road\\tHill Road/"),
+            "{text}"
+        );
+        assert!(text.contains("expected a number"), "{text}");
+        let text = run(
+            "print('kept', GetResourceKvpString('look'), GetResourceKvpInt('visits'),
+               GetResourceKvpFloat('size'), GetResourceKvpString('gone'), GetResourceKvpInt('none'),
+               GetStreetNameFromHashKey(GetStreetNameAtCoord(0.0, 0.0, 0.0)) == '', IsPedSwimming(PlayerPedId()))",
+        );
+        assert!(
+            text.contains("kept\\t{}\\t3\\t1.5\\tnil\\t0\\ttrue\\tfalse"),
+            "{text}"
+        );
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

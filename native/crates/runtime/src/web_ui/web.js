@@ -174,11 +174,13 @@ app.whenReady().then(() => {
   })
   page.on('render-process-gone', (_event, why) => tell({ log: `The web pages stopped: ${why.reason}` }))
 
-  // Only what changed since the last picture, when the game has read that one.
+  // Only what changed since the last picture, when the game has shown that one:
+  // a slow game would otherwise fall further and further behind.
   let newest = null
   let changed = null
+  let sent = false
   const show = () => {
-    if (!newest || game.writableLength > 0) return
+    if (!newest || sent) return
     const { width, height } = newest.getSize()
     const x = Math.max(0, Math.min(changed.left, width))
     const y = Math.max(0, Math.min(changed.top, height))
@@ -186,6 +188,7 @@ app.whenReady().then(() => {
     const picture = newest
     newest = changed = null
     if (area.width <= 0 || area.height <= 0) return
+    sent = true
     const head = Buffer.alloc(25)
     head.writeUInt8(1, 0)
     ;[width, height, area.x, area.y, area.width, area.height].forEach((n, i) => head.writeUInt32LE(n, 1 + i * 4))
@@ -206,7 +209,6 @@ app.whenReady().then(() => {
     }
     show()
   })
-  game.on('drain', show)
 
   const layers = page.loadURL(ROOT)
   // `name` is one of the functions in LAYERS.
@@ -246,6 +248,10 @@ app.whenReady().then(() => {
       if (resource === null) page.sendInputEvent({ type: 'mouseMove', x: -1, y: -1 })
       else page.focus()
       run('focus_page', resource && resource.toLowerCase())
+    },
+    shown() {
+      sent = false
+      show()
     },
     size: ({ width, height }) => window.setSize(width, height),
     muted: muted => page.setAudioMuted(muted),

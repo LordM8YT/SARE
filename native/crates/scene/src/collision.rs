@@ -630,6 +630,11 @@ impl Player {
             }
         }
     }
+    /// Afloat, too deep to stand.
+    pub fn swimming(&self, water: &crate::water::WaterMap, origin: [f32; 2]) -> bool {
+        let level = water.level_at([origin[0] + self.feet.x, origin[1] - self.feet.z]);
+        level.is_some_and(|y| self.feet.y <= y - 1.1) && !self.grounded
+    }
     pub fn step_in_water(
         &mut self,
         world: &CollisionWorld,
@@ -642,8 +647,7 @@ impl Player {
         if dt <= 0.0 {
             return;
         }
-        let level = water.level_at([origin[0] + self.feet.x, origin[1] - self.feet.z]);
-        let swimming = level.is_some_and(|y| self.feet.y <= y - 1.1) && !self.grounded;
+        let swimming = self.swimming(water, origin);
         if swimming && jump {
             self.vertical_speed = 6.5;
         }

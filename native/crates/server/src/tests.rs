@@ -1089,6 +1089,17 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         .eval()
         .unwrap();
     assert_eq!(kind, "vector2(1.0, 2.0)");
+    // Scripts for GTA V count health from 100 to 200.
+    let health: Vec<i64> = lua
+        .load(format!(
+            "GetNumResourceMetadata = function() return 1 end GetResourceMetadata = function() return 'gta5' end
+             SetEntityMaxHealth({alice}, 200) SetEntityHealth({alice}, 150)
+             return {{ GetEntityHealth({alice}), GetEntityMaxHealth({alice}) }}"
+        ))
+        .eval()
+        .unwrap();
+    assert_eq!(health, [150, 200]);
+    assert_eq!(shared.borrow().lives[&alice].health, 50.0);
     crate::vehicles::release(&shared, alice);
     // The last driver speaks for the empty car, nobody else does.
     let state = say(alice, json!({ "fuel": 99.0 }));

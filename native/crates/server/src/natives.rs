@@ -540,6 +540,37 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             Err(_) => Ok(Value::Nil),
         }
     });
+    // Health and the most of it; prelude.lua shows it as FiveM does.
+    func!(native, "life", shared, name, |_lua, entity: Value| {
+        let id = player_id(&entity).unwrap_or(0);
+        let state = shared.borrow();
+        if !state.peers.iter().any(|p| p.id == id) {
+            return Ok((0, 0));
+        }
+        let full = crate::combat::MAX_HEALTH as i64;
+        let life = state.lives.get(&id);
+        Ok(life.map_or((full, full), |l| (l.health as i64, l.max as i64)))
+    });
+    func!(native, "set_life", shared, name, |_lua,
+                                             (entity, health): (
+        Value,
+        f32
+    )| {
+        if let Some(id) = player_id(&entity) {
+            crate::combat::set_health(&shared, id, health);
+        }
+        Ok(())
+    });
+    func!(native, "set_max_life", shared, name, |_lua,
+                                                 (entity, max): (
+        Value,
+        f32
+    )| {
+        if let Some(id) = player_id(&entity) {
+            crate::combat::set_max_health(&shared, id, max);
+        }
+        Ok(())
+    });
     g.set("__sare", native)?;
 
     g.set(
@@ -1627,58 +1658,6 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         });
     }
     // Players' health is server-owned (combat.rs); a ped is its player id.
-    func!(g, "GetEntityHealth", shared, name, |_lua, entity: Value| {
-        let id = player_id(&entity).unwrap_or(0);
-        let state = shared.borrow();
-        let known = state.peers.iter().any(|p| p.id == id);
-        Ok(if known {
-            state
-                .lives
-                .get(&id)
-                .map_or(crate::combat::MAX_HEALTH, |l| l.health) as i64
-        } else {
-            0
-        })
-    });
-    func!(
-        g,
-        "GetEntityMaxHealth",
-        shared,
-        name,
-        |_lua, entity: Value| {
-            let id = player_id(&entity).unwrap_or(0);
-            let state = shared.borrow();
-            let known = state.peers.iter().any(|p| p.id == id);
-            Ok(if known {
-                state
-                    .lives
-                    .get(&id)
-                    .map_or(crate::combat::MAX_HEALTH, |l| l.max) as i64
-            } else {
-                0
-            })
-        }
-    );
-    func!(g, "SetEntityHealth", shared, name, |_lua,
-                                               (entity, health): (
-        Value,
-        f32
-    )| {
-        if let Some(id) = player_id(&entity) {
-            crate::combat::set_health(&shared, id, health);
-        }
-        Ok(())
-    });
-    func!(g, "SetEntityMaxHealth", shared, name, |_lua,
-                                                  (entity, max): (
-        Value,
-        f32
-    )| {
-        if let Some(id) = player_id(&entity) {
-            crate::combat::set_max_health(&shared, id, max);
-        }
-        Ok(())
-    });
     func!(g, "ApplyDamageToPed", shared, name, |_lua,
                                                 (
         entity,

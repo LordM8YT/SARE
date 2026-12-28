@@ -3211,6 +3211,7 @@ impl State {
                 self.script_view.wishes.hide_hud || self.script_view.wishes.darkness > 0.9,
                 self.script_view.wishes.hide_radar,
             );
+            self.menu.script_hides_speedometer = self.script_view.wishes.hide_speedometer;
             if self.menu.page.is_none() {
                 self.draw_script_screen(ui.ctx());
             }
@@ -4488,6 +4489,8 @@ impl ApplicationHandler for App {
                 }
                 if event.physical_key == PhysicalKey::Code(KeyCode::KeyI)
                     && !scripted
+                    // They are San Andreas' own.
+                    && !state.standalone
                     && state.menu.page.is_none()
                     && state.streamer.is_some()
                 {

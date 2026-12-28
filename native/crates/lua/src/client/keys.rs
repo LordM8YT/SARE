@@ -58,7 +58,8 @@ impl Shared {
         let mut mapping = KeyMapping {
             resource: resource.into(),
             command,
-            description: description.chars().take(80).collect(),
+            // A `~` at the end keeps FiveM from showing it with other kinds of key.
+            description: (description.trim_end_matches('~').chars().take(80)).collect(),
             key: default.clone(),
             default,
         };

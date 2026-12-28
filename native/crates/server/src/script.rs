@@ -72,7 +72,7 @@ pub struct State {
     /// Web pages (`ui_page`) of running resources, sent before their scripts.
     pub web_pages: BTreeMap<String, sa_lua::web::Page>,
     /// Resource KVP, saved in `kvp/` next to server.cfg.
-    pub kvp: crate::kvp::Store,
+    pub kvp: sa_lua::kvp::Store,
     /// The SQLite database in `db/` next to server.cfg, opened on first use.
     pub db: crate::db::Db,
     /// Server-owned vehicles, peds and objects.
@@ -152,7 +152,7 @@ impl State {
             .parent()
             .unwrap_or(Path::new("."))
             .to_path_buf();
-        let kvp = crate::kvp::Store::new(root.join("kvp"));
+        let kvp = sa_lua::kvp::Store::new(root.join("kvp"));
         let bans = crate::bans::BanList::empty(root.join("bans.json"));
         let whitelist = crate::bans::BanList::empty(root.join("whitelist.json"));
         Self {
