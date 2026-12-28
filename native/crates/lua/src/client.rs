@@ -1510,6 +1510,23 @@ fn create_state(
         }
         Ok(())
     });
+    func!(
+        native,
+        "ui_cancel_progress",
+        shared,
+        name,
+        deadline,
+        |_lua, (): ()| {
+            let own = |p: &mut crate::ui::Progress| p.owner == Owner::Resource(name.clone());
+            let progress = shared.borrow_mut().ui.progress.take_if(own);
+            let stopped = progress.is_some();
+            if let Some(p) = progress {
+                let event = "sare:ui:progressResult";
+                reply(shared, deadline, p.owner, p.token, event, json!(false));
+            }
+            Ok(stopped)
+        }
+    );
     func!(native, "ui_progress", shared, name, deadline, |lua,
                                                           (
         data,
@@ -2200,13 +2217,15 @@ mod tests {
             &[(
                 "client.lua",
                 "AddStateBagChangeHandler('spot', '', function(bag, _, v) print(bag, v.z and 3, v) end)
-                 LocalPlayer.state:set('spot', vec3(vec2(1, 2), 3), true)
-                 LocalPlayer.state:set('here', { at = vec4(1, 2, 3, 4) }, false)
+                 LocalPlayer.state:set('spot', vector(vec2(1, 2), 3), true)
+                 LocalPlayer.state:set('here', { at = vec(1, 2, 3, 4) }, false)
                  print(#(LocalPlayer.state.spot - vec3(1, 2, 0)), LocalPlayer.state.here.at.w, 5 - vec2(1, 2))
                  LocalPlayer.state['sare:vehicle'] = 1
                  AddEventHandler('go', function(v) print(type(v), v.xy, v[3]) end)
                  AddEventHandler('keys', function(t) print(t[70], t['70'], t.__sare_numbered) end) TriggerEvent('keys', { [70] = 'x' })
                  TriggerEvent('go', vec3(7, 8, 9))
+                 local sin, cos = require 'glm'.sincos(require 'glm'.rad(vec3(0, 90, 180))) assert(sin.y == 1.0 and cos.z == -1.0)
+                 assert(glm.cross(vec3(1, 0, 0), vec3(0, 1, 0)) == vec3(0, 0, 1) and glm.clamp(3.0, 0.0, 2.0) == 2.0)
                  print(json.encode(vec2(1, 2)), vec4(1, 2, 3, 4).b, vec3(1, 2, 3).zx, vec2(1, 2).z, vec2(1, 2).xyz)",
             )],
         );
@@ -2320,7 +2339,7 @@ mod tests {
             "probe",
             &[(
                 "client.lua",
-                "print(io, debug.sethook, debug.getupvalue, require, dofile, os.execute, os.getenv, package)\n\
+                "print(io, debug.sethook, debug.getupvalue, pcall(require, 'io') and 1 or nil, dofile, os.execute, os.getenv, package)\n\
                  print(load(string.dump(function() end)))\n\
                  print(type(os.time()), CfxLuaCheck?.x, `prop` ~= 0)",
             )],
@@ -2735,6 +2754,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_script_stops_its_own_progress_bar() {
+        let mut host = Host::new();
+        let script = "CreateThread(function() print('done', UI.progressBar({ duration = 9000 })) end)
+            RegisterCommand('stop', function() print('stopped', UI.cancelProgress(), UI.cancelProgress()) end)";
+        start(&mut host, 1, "bar", &[("client.lua", script)]);
+        start(
+            &mut host,
+            2,
+            "other",
+            &[("client.lua", "print(UI.cancelProgress())")],
+        );
+        host.tick(view());
+        assert!(host.ui().progress.is_some());
+        assert!(host.command("stop"));
+        assert!(host.ui().progress.is_none());
+        host.tick(view());
+        let said = consoles(&mut host).join("\n");
+        assert!(said.contains("done\tfalse"), "{said}");
+        assert!(said.contains("stopped\ttrue\tfalse"), "{said}");
+    }
     #[test]
     fn text_ui_is_per_resource_and_stopping_clears_its_ui() {
         let mut host = Host::new();

@@ -1,6 +1,6 @@
 //! Lua values to JSON the way FiveM's `json.encode` and msgpack treat them:
 //! sequences become arrays, other tables objects with integer keys as
-//! strings (`{ [0] = 'a' }` becomes `{"0":"a"}`), functions are left out.
+//! strings, an empty one a list (`{ [0] = 'a' }` becomes `{"0":"a"}`), functions are left out.
 use mlua::{Table, Value};
 use serde_json::{Map, Value as Json};
 
@@ -50,7 +50,9 @@ fn table_to_json(table: &Table, depth: usize, message: bool) -> mlua::Result<Jso
         count += 1;
         sequence &= matches!(key, Value::Integer(i) if i >= 1 && i as usize <= length);
     }
-    if sequence && count > 0 && count == length {
+    // An empty table is a list for `json.encode`: pages loop over it. Between
+    // scripts it makes no difference.
+    if sequence && count == length && !(message && count == 0) {
         let mut list = Vec::with_capacity(length);
         for i in 1..=length {
             list.push(convert(&table.raw_get::<Value>(i)?, depth, message)?.unwrap_or(Json::Null));
@@ -103,7 +105,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             to_json(&value).unwrap(),
-            json!({ "list": [1, 2.5, "x"], "grades": { "0": "a", "1": "b" }, "empty": {}, "nested": [{ "n": 1 }] })
+            json!({ "list": [1, 2.5, "x"], "grades": { "0": "a", "1": "b" }, "empty": [], "nested": [{ "n": 1 }] })
         );
         let cyclic: Value = lua.load("local t = {} t.self = t return t").eval().unwrap();
         assert!(to_json(&cyclic).is_err());

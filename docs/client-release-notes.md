@@ -1,5 +1,15 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.80.0 — Fuel, the car wash and ox_target:
+- Script authors: `ox_target` runs on SARE: hold Left Alt, look at a place, a car or a person, and click what you want to do.
+- Script authors: `ox_fuel`, `qbx_carwash` and `qbx_storerobbery` run on SARE: fill up and pay at the pump, wash the car, and pick the lock of a shop's till.
+- Script authors: cars use fuel when a script calls `SetFuelConsumptionState(true)`, the engine stops when the tank is empty, and cars get dirty as they drive (`GetVehicleDirtLevel`).
+- Script authors: rays through the world with `StartShapeTestLosProbe`, `GetShapeTestResultIncludingMaterial` and `HasEntityClearLosToEntity`. They meet the ground, buildings, cars and people.
+- Script authors: GTA's help texts and notifications are shown (`BeginTextCommandDisplayHelp`, `BeginTextCommandThefeedPost` and their relatives), with the names of the player's own keys.
+- Script authors: `require 'glm'` with the most used functions, `vector(...)`, `/* */` comments in Lua, `SetCursorLocation`, `UI.cancelProgress()`, and rectangles that follow `SetDrawOrigin`.
+- Script authors: an empty table reaches a web page as `[]`, as in FiveM.
+- Fixed: a script's `+` command ends when its key is let go, also when a web page has taken the keyboard in the meantime.
+
 Version 0.79.0 — Qbox's admin menu:
 - Script authors: Qbox's `qbx_adminmenu` runs on SARE: fly through walls, see names and places of all players, help or kick them, bring out a car, and change the weather and the clock.
 - Script authors: a script's camera can follow the mouse (`GetDisabledControlNormal` with controls 1 and 2) and tell which way it looks (`GetCamMatrix`).

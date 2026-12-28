@@ -426,7 +426,7 @@ vector_meta.__index = function(v, key)
   return make(table.unpack(values))
 end
 -- vec3(1, 2, 3), vec3(2.0), vec3(vec2(1, 2), 3) and vec3(vec4(...))
-local function vector(size)
+local function sized(size)
   return function(...)
     local x, y, z, w = ...
     if select('#', ...) == size and type(x) == 'number' and type(y) == 'number' then
@@ -446,8 +446,49 @@ local function vector(size)
     return make(table.unpack(values, 1, size))
   end
 end
-vector2, vector3, vector4 = vector(2), vector(3), vector(4)
+vector2, vector3, vector4 = sized(2), sized(3), sized(4)
 vec2, vec3, vec4 = vector2, vector3, vector4
+-- As long as what it is made of.
+function vector(...)
+  local size = 0
+  for i = 1, select('#', ...) do
+    local value = select(i, ...)
+    size = size + (getmetatable(value) == vector_meta and #{ value.x, value.y, value.z, value.w } or 1)
+  end
+  if size == 1 then return (...) + 0.0 end
+  return (size == 2 and vector2 or size == 3 and vector3 or vector4)(...)
+end
+vec = vector
+-- What scripts take from the `glm` library FiveM's Lua comes with: numbers and
+-- vectors alike, each part by itself.
+glm = { pi = math.pi, huge = math.huge }
+do
+  local function each(fn)
+    return function(v, ...)
+      if getmetatable(v) ~= vector_meta then return fn(v, ...) end
+      return make(fn(v.x, ...), fn(v.y, ...), v.z and fn(v.z, ...), v.w and fn(v.w, ...))
+    end
+  end
+  for _, name in ipairs({ 'rad', 'deg', 'sin', 'cos', 'tan', 'asin', 'acos', 'sqrt', 'abs', 'floor', 'ceil' }) do
+    glm[name] = each(math[name])
+  end
+  function glm.sincos(v) return glm.sin(v), glm.cos(v) end
+  glm.clamp = each(function(v, low, high) return math.max(low or 0.0, math.min(high or 1.0, v)) end)
+  function glm.lerp(a, b, share) return a + (b - a) * share end
+  function glm.length(v) return #v end
+  function glm.distance(a, b) return #(a - b) end
+  function glm.normalize(v) return v / #v end
+  function glm.dot(a, b) return a.x * b.x + a.y * b.y + (a.z or 0) * (b.z or 0) + (a.w or 0) * (b.w or 0) end
+  function glm.cross(a, b) return make(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) end
+end
+if package then
+  package.loaded.glm = glm
+else
+  function require(name)
+    if name == 'glm' then return glm end
+    error(("module '%s' not found"):format(tostring(name)), 2)
+  end
+end
 -- FiveM's `type` says 'vector3'. SARE's always said 'table', so only resources
 -- written for GTA V (`game 'gta5'` in fxmanifest.lua) get FiveM's answer.
 local for_gta

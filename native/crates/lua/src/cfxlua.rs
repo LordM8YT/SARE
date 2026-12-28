@@ -11,6 +11,7 @@ enum Kind {
     Str,
     Hash,
     Op,
+    Comment,
 }
 #[derive(Clone, Copy, Debug)]
 struct Token {
@@ -66,6 +67,16 @@ fn long_end(src: &[u8], from: usize, level: usize) -> Result<usize, String> {
         .ok_or_else(|| "unfinished long string or comment".to_string())
 }
 
+/// Blanks `/* comments */`, which plain Lua does not have.
+fn block_comments(source: &str) -> Result<String, String> {
+    let comments = tokenize(source)?.into_iter();
+    let comments = comments.filter(|t| t.kind == Kind::Comment);
+    let blank = comments.map(|t| {
+        let lines = source[t.start..t.end].matches('\n').count();
+        (t.start, t.end - t.start, "\n".repeat(lines) + " ")
+    });
+    Ok(apply(source, blank.collect()))
+}
 fn tokenize(source: &str) -> Result<Vec<Token>, String> {
     let src = source.as_bytes();
     let mut tokens = Vec::new();
@@ -90,7 +101,11 @@ fn tokenize(source: &str) -> Result<Vec<Token>, String> {
             }
             continue;
         }
-        let kind = if c.is_ascii_alphabetic() || c == b'_' {
+        let kind = if src[i..].starts_with(b"/*") {
+            let end = source[i + 2..].find("*/").ok_or("unfinished comment")?;
+            i += end + 4;
+            Kind::Comment
+        } else if c.is_ascii_alphabetic() || c == b'_' {
             while i < src.len() && (src[i].is_ascii_alphanumeric() || src[i] == b'_') {
                 i += 1;
             }
@@ -392,6 +407,13 @@ fn compound(source: &str) -> Result<String, String> {
 
 /// Translate CfxLua to Lua 5.4. Plain Lua comes back unchanged.
 pub fn translate(source: &str) -> Result<String, String> {
+    let without;
+    let source = if source.contains("/*") {
+        without = block_comments(source)?;
+        without.as_str()
+    } else {
+        source
+    };
     if !source.contains('`')
         && !source.contains('?')
         && !COMPOUND.iter().any(|op| source.contains(op))
@@ -444,6 +466,13 @@ return ('%d %d %d %s %d %d %s %s'):format(t.n, t.list[1], count, tostring(a), b,
         assert_eq!(value, "7 1 11 nil 5 5 true x += 1 and a?.b");
     }
 
+    #[test]
+    fn block_comments_are_left_out_but_not_in_strings() {
+        let value =
+            run("/* one\n two */ local a = '/* text */' -- /* open\nreturn a .. /* 'x */ 1");
+        assert_eq!(value, "/* text */1");
+        assert_eq!(translate("/*\n*/x()").unwrap(), "\n x()");
+    }
     #[test]
     fn line_numbers_are_preserved() {
         let source = "local x = 1\nx +=\n  2\nlocal y = {}\nlocal z = y?.a\nerror('here')";

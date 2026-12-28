@@ -374,8 +374,17 @@ end
 
 -- Drawing, for this frame: call it from a loop with Wait(0).
 local origin
+-- Where on the screen, counted from `SetDrawOrigin`; nil behind the camera.
+local function from_origin(x, y)
+  x, y = real(x), real(y)
+  if not origin then return x, y end
+  local seen, ox, oy = native.project(origin.x, origin.y, origin.z)
+  if seen then return x + ox, y + oy end
+end
 function DrawRect(x, y, width, height, r, g, b, a)
-  native.draw_rect({ real(x), real(y) }, { real(width), real(height) }, rgba(r, g, b, a))
+  x, y = from_origin(x, y)
+  if not x then return end
+  native.draw_rect({ x, y }, { real(width), real(height) }, rgba(r, g, b, a))
 end
 function DrawLine(...)
   local x, y, z, a, b, c, d, e, f, g = xyz(...)
@@ -415,13 +424,10 @@ local function begins(entry) return ((entries[tostring(entry)] or ''):gsub('~[a1
 function BeginTextCommandDisplayText(entry) parts = { begins(entry) } end
 SetTextEntry = BeginTextCommandDisplayText
 function EndTextCommandDisplayText(x, y)
-  x, y = real(x), real(y)
-  if origin then
-    local seen, ox, oy = native.project(origin.x, origin.y, origin.z)
-    if not seen then parts = {} plain() return end
-    x, y = x + ox, y + oy
+  x, y = from_origin(x, y)
+  if x then
+    native.draw_text(table.concat(parts), { x, y }, style.scale, style.color, style.centred, style.shadow)
   end
-  native.draw_text(table.concat(parts), { x, y }, style.scale, style.color, style.centred, style.shadow)
   parts = {}
   plain()
 end

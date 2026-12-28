@@ -156,7 +156,7 @@ pub(super) struct Game {
     /// The camera the game goes back from, and since when and how long.
     leaving: Option<(Camera, i64, i64)>,
     noted: BTreeSet<(String, String)>,
-    /// Rays to follow through the world after this frame.
+    /// Rays to follow through the world, until their answer is here.
     rays: Vec<Ray>,
     last_ray: u32,
     /// Answers no script has fetched yet, the oldest first.
@@ -164,6 +164,8 @@ pub(super) struct Game {
 }
 impl Game {
     pub(super) fn land(&mut self, rays: Vec<(u32, Option<RayHit>)>) {
+        self.rays
+            .retain(|(id, ..)| !rays.iter().any(|(landed, _)| landed == id));
         self.landed.extend(rays);
         while self.landed.len() > 4 * MAX_RAYS {
             self.landed.pop_first();
@@ -175,7 +177,6 @@ impl Game {
         self.all_disabled = false;
         self.hud_hidden = false;
         self.draws.clear();
-        self.rays.clear();
     }
     /// What a stopped resource left behind goes with it.
     pub(super) fn forget(&mut self, resource: &str) {
@@ -809,11 +810,14 @@ mod tests {
                print(ready, hit, at.z, side.z, entity)
              end)",
         );
+        // Asked between two frames, as when a key is pressed.
+        host.tick(view());
         let asked = host.wishes().rays;
         assert_eq!(asked, [(1, [0.0, 0.0, 10.0], [0.0, 0.0, -10.0])]);
         let mut next = view();
         next.rays = vec![(1, Some((0.25, [0.0, 0.0, 1.0])))];
         host.tick(next);
+        assert!(host.wishes().rays.is_empty());
         host.tick(view());
         let said = consoles(&mut host).join("");
         assert!(said.contains("2\ttrue\t5.0\t1.0\t0"), "{said}");
@@ -974,12 +978,22 @@ mod tests {
                AddTextComponentSubstringPlayerName('~g~Hello')
                SetDrawOrigin(1.0, 2.0, 0.0, 0)
                EndTextCommandDisplayText(0.0, 0.0)
+               DrawRect(0.0, 0.25, 0.2, 0.1, 0, 0, 0, 75)
+               SetDrawOrigin(1.0, -2.0, 0.0, 0) -- behind the camera
+               DrawRect(0.0, 0.0, 0.2, 0.1, 0, 0, 0, 75)
                ClearDrawOrigin()
                DrawMarker(1)
              end)",
         );
         let draws = frame(&mut host).draws;
-        assert_eq!(draws.len(), 3, "{draws:?}");
+        assert_eq!(draws.len(), 4, "{draws:?}");
+        assert!(matches!(
+            draws[3],
+            Draw::Rect {
+                at: [0.75, 0.75],
+                ..
+            }
+        ));
         assert!(matches!(
             draws[1],
             Draw::Marker {

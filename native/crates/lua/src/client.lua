@@ -78,6 +78,8 @@ end
 function UI.progressBar(data)
   return await_reply(function(token) native.ui_progress(data, token) end)
 end
+-- Ends this resource's bar, whose UI.progressBar answers false.
+function UI.cancelProgress() return native.ui_cancel_progress() end
 function UI.showTextUI(text) native.ui_text(tostring(text)) end
 function UI.hideTextUI() native.ui_text(nil) end
 
