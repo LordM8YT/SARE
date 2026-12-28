@@ -1098,12 +1098,12 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
     );
     assert_eq!(say(alice + 1, json!({ "fuel": 1.0 }))["fuel"], 99.0);
     // Moving it is replicated; Bob changing instance removes it for him only.
-    lua.load(format!("SetEntityCoords({car}, 1.0, 2.0, 3.0)"))
+    lua.load(format!("SetEntityCoords({car}, 2401.0, -1652.0, 3.0)"))
         .exec()
         .unwrap();
     assert_eq!(
         shared.borrow().entities.get(car).unwrap().state.position,
-        [1.0, 2.0, 3.0]
+        [2401.0, -1652.0, 3.0]
     );
     command(&b, "/instance 5");
     run(&mut console, &mut |v| {
@@ -1112,9 +1112,9 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
     // Alice follows into instance 5 and her car follows her.
     command(&a, "/instance 5");
     run(&mut console, &mut |v| {
-        v[1].borrow().len() == 1 && v[0].borrow().len() == 1
+        let moved = shared.borrow().entities.get(car).unwrap().bucket == 5;
+        moved && v[1].borrow().len() == 1 && v[0].borrow().len() == 1
     });
-    assert_eq!(shared.borrow().entities.get(car).unwrap().bucket, 5);
     // /dv deletes it for both.
     command(&a, "/dv");
     run(&mut console, &mut |v| {
