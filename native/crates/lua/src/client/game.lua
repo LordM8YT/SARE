@@ -388,6 +388,36 @@ function EndTextCommandDisplayText(x, y)
   plain()
 end
 DrawText = EndTextCommandDisplayText
+-- Names above players' heads. Only the name (0) is drawn.
+do
+  local tags, drawing = {}, false
+  local function draw()
+    while next(tags) do
+      for ped, tag in pairs(tags) do
+        if tag.shown and DoesEntityExist(ped) then
+          local at = GetEntityCoords(ped)
+          local seen, x, y = native.project(at.x, at.y, at.z + 2.1)
+          if seen then native.draw_text(tag.name, { x, y }, 0.35, { 255, 255, 255, 255 }, true, true) end
+        end
+      end
+      Wait(0)
+    end
+    drawing = false
+  end
+  function CreateFakeMpGamerTag(ped, name)
+    local tag = tags[ped] or {}
+    tag.name, tags[ped] = tostring(name), tag
+    if not drawing then
+      drawing = true
+      CreateThread(draw)
+    end
+    return ped
+  end
+  function SetMpGamerTagVisibility(id, part, yes) if part == 0 and tags[id] then tags[id].shown = on(yes) end end
+  function SetMpGamerTagName(id, name) if tags[id] then tags[id].name = tostring(name) end end
+  function IsMpGamerTagActive(id) return tags[id] ~= nil end
+  function RemoveMpGamerTag(id) tags[id] = nil end
+end
 -- Blip names use the same functions for their text (client.rs).
 local blip_text = AddTextComponentSubstringPlayerName
 local naming = false
@@ -519,6 +549,14 @@ end
 function SetCamFov(id, fov) with(id, function(cam) cam.fov = real(fov) end) end
 function GetCamCoord(id) return with(id, function(cam) return (place(cam)) end) or vector3(0.0, 0.0, 0.0) end
 function GetCamRot(id) return with(id, function(cam) return (select(2, place(cam))) end) or vector3(0.0, 0.0, 0.0) end
+-- To the right, ahead and up, and where it is.
+function GetCamMatrix(id)
+  local turn = GetCamRot(id)
+  local pitch, roll, yaw = math.rad(turn.x), math.rad(turn.y), math.rad(turn.z)
+  local sp, cp, sr, cr, sy, cy = math.sin(pitch), math.cos(pitch), math.sin(roll), math.cos(roll), math.sin(yaw), math.cos(yaw)
+  return vector3(cy * cr - sy * sp * sr, sy * cr + cy * sp * sr, -cp * sr), vector3(-sy * cp, cy * cp, sp),
+    vector3(cy * sr + sy * sp * cr, sy * sr - cy * sp * cr, cp * cr), GetCamCoord(id)
+end
 function GetCamFov(id) return with(id, function(cam) return cam.fov end) or 0.0 end
 function PointCamAtCoord(id, ...)
   local x, y, z = xyz(...)
@@ -567,7 +605,8 @@ for _, name in ipairs({
   'ScaleformMovieMethodAddParamPlayerNameString', 'ScaleformMovieMethodAddParamTextureNameString',
   'BeginTextCommandScaleformString', 'EndTextCommandScaleformString', 'AddTextComponentScaleform',
   'SetScaleformMovieAsNoLongerNeeded', 'SetFocusArea', 'SetBlipRotation', 'ShowHeadingIndicatorOnBlip',
-  'SetVehicleSearchlight',
+  'SetVehicleSearchlight', 'ResetEntityAlpha', 'SetEntityCanBeDamaged', 'SetVehicleIsWanted', 'ShowNumberOnBlip',
+  'HideNumberOnBlip', 'SetMpGamerTagAlpha', 'SetMpGamerTagHealthBarColour', 'SetPedRandomComponentVariation',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
@@ -587,7 +626,7 @@ for _, name in ipairs({
   'PlayEntityAnim', 'TaskRappelFromHeli', 'SetVehicleTyreBurst', 'SmashVehicleWindow',
   'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
   'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
-  'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
+  'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop', 'SetPlayerModel',
 }) do missing(name) end
 for _, name in ipairs({
   'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
@@ -625,20 +664,38 @@ for _, name in ipairs({
   'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
   'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
   'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn', 'IsVehicleTyreBurst',
+  'GetPlayerInvincible',
 }) do _G[name] = function() return false end end
+-- What SARE's cars do not tell.
+for _, name in ipairs({
+  'GetVehicleClutch', 'GetVehicleCurrentRpm', 'GetVehicleEngineTemperature', 'GetVehicleEstimatedMaxSpeed',
+  'GetVehicleOilLevel', 'GetVehicleSteeringAngle',
+}) do _G[name] = function() return 0.0 end end
+function GetVehicleCurrentGear() return 1 end
 function IsEntityVisible(entity) return DoesEntityExist(entity) end
 -- Scaleform is GTA V's: scripts that wait for one go on, and nothing is drawn.
 function RequestScaleformMovie() return 1 end
 RequestScaleformMovieInstance = RequestScaleformMovie
 function HasScaleformMovieLoaded() return true end
+-- The mouse (1 to the right, 2 down) turns the view by ten times this in
+-- degrees, with the player's own sensitivity already in it.
 function GetDisabledControlNormal(group, control)
+  if control == 1 or control == 2 then return native.look()[control] / 10.0 end
   return IsDisabledControlPressed(group, control) and 1.0 or 0.0
 end
 GetControlNormal = GetDisabledControlNormal
 function GetEntityHeightAboveGround(entity) return 0.0 end
+-- 14 is the mouse sensitivity, 15 says that the view is not turned around.
+function GetProfileSetting(id) return id == 14 and 5 or 0 end
 local blip_at, blip_to = AddBlipForCoord, SetBlipCoords
 function AddBlipForCoord(...) return blip_at(xyz(...)) end
 function SetBlipCoords(blip, ...) return blip_to(blip, xyz(...)) end
+local sprites, sprite_to = {}, SetBlipSprite
+function SetBlipSprite(blip, sprite)
+  sprites[blip] = sprite
+  sprite_to(blip, sprite)
+end
+function GetBlipSprite(blip) return sprites[blip] or 1 end
 -- A blip that follows somebody or something until it is removed.
 local blip_of = {}
 function AddBlipForEntity(entity)

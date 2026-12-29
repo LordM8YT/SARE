@@ -20,6 +20,9 @@ const SIDES: usize = 32;
 pub(super) struct ScriptView {
     pub wishes: Wishes,
     pub markers: Vec<Vertex>,
+    /// How far the mouse turned the view since scripts last ran, in degrees
+    /// to the right and down.
+    pub look: [f32; 2],
     camera: Camera,
     projection: Mat4,
 }
@@ -141,6 +144,7 @@ impl State {
             armour: self.armour,
             hit: self.hit,
             paused: self.menu.page.is_some(),
+            look: self.script_view.look,
             screen: [self.size.width as f32, self.size.height as f32],
             camera: self.script_view.camera,
             projection: self.script_view.projection.to_cols_array(),

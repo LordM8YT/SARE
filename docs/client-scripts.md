@@ -200,7 +200,9 @@ These have FiveM's names and arguments:
 - **Camera**: `CreateCam`, `CreateCamWithParams`, `SetCamCoord`, `SetCamRot`,
   `SetCamFov`, `PointCamAtCoord`, `PointCamAtEntity`, `AttachCamToEntity`,
   `SetCamActive`, `SetCamActiveWithInterp`, `RenderScriptCams`, `DestroyCam`,
-  `GetGameplayCamCoord` and `GetGameplayCamRot`.
+  `GetGameplayCamCoord`, `GetGameplayCamRot` and `GetCamMatrix`.
+  `GetDisabledControlNormal(0, 1)` and `(0, 2)` say how the mouse moved, times ten
+  in degrees to the right and down.
 - **Reading**: `GetClockHours`, `GetClockMinutes`, `GetEntityHealth`,
   `IsEntityDead`, `IsPauseMenuActive`, `GetActiveScreenResolution`,
   `GetVehiclePedIsIn`, `GetEntityForwardVector`,
