@@ -31,7 +31,7 @@ mod locals;
 mod vehicles;
 mod voice;
 pub use entities::{EntityView, NetworkView, INTERACT};
-pub use game::{weapon_hash, Camera, Draw, GameView, Ray, RayHit, Wishes};
+pub use game::{weapon_hash, Camera, Draw, GameView, Minimap, Ray, RayHit, Wishes};
 pub use keys::KeyMapping;
 pub use locals::LocalActor;
 pub use voice::{VoiceView, VoiceWish};

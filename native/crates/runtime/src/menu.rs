@@ -140,6 +140,28 @@ fn clip_line_circle(points: &[Pos2], centre: Pos2, radius: f32) -> Vec<[Pos2; 2]
 fn minimap_size(screen: Rect) -> Vec2 {
     Vec2::splat((screen.height() * 0.22).clamp(140.0, 230.0))
 }
+/// Where the minimap is, and whether it is round.
+fn minimap_place(screen: Rect, script: Option<sa_lua::client::Minimap>) -> (Rect, bool) {
+    let Some([x, y, wide, high]) = script.and_then(|s| s.place) else {
+        let at = screen.left_bottom() + Vec2::new(28.0, -64.0);
+        let size = minimap_size(screen);
+        let rect = Rect::from_min_size(at - Vec2::new(0.0, size.y), size);
+        return (rect, script.is_none_or(|s| s.round));
+    };
+    // A wider screen has room at both sides of the 16:9 that is measured in,
+    // and a margin all around.
+    let width = screen.width().min(screen.height() * 16.0 / 9.0);
+    let left = screen.center().x - width / 2.0 + (x + 0.013) * width;
+    let bottom = screen.bottom() + (y - 0.016) * screen.height();
+    let size = Vec2::new(wide * width, high * screen.height()).min(screen.size());
+    let mut rect = Rect::from_min_size(Pos2::new(left, bottom - size.y), size);
+    let round = script.is_some_and(|s| s.round);
+    if round {
+        rect = Rect::from_center_size(rect.center(), Vec2::splat(size.min_elem() * 0.89));
+    }
+    let low = rect.min.min(screen.max - rect.size()).max(screen.min);
+    (Rect::from_min_size(low, rect.size()), round)
+}
 /// An outlined line: a dark outline under the colour.
 fn route_line(painter: &egui::Painter, pieces: &[[Pos2; 2]], color: Color32, width: f32) {
     for (width, color) in [
@@ -380,6 +402,8 @@ pub struct Menu {
     /// Whether a script hides the HUD, and the minimap.
     pub script_hides: (bool, bool),
     pub script_hides_speedometer: bool,
+    pub script_hides_status: bool,
+    pub script_minimap: Option<sa_lua::client::Minimap>,
     pub player_name: String,
     pub host_address: String,
     pub join_address: String,
@@ -704,6 +728,8 @@ impl Menu {
             clear_view: false,
             script_hides: (false, false),
             script_hides_speedometer: false,
+            script_hides_status: false,
+            script_minimap: None,
             player_name: "Player".into(),
             host_address: "0.0.0.0:7777".into(),
             join_address: "127.0.0.1:7777".into(),
@@ -907,6 +933,7 @@ impl Menu {
         &mut self,
         ui: &mut egui::Ui,
         size: Vec2,
+        round: bool,
         coordinates: [f32; 3],
         car_speed: Option<f32>,
         yaw: f32,
@@ -915,7 +942,7 @@ impl Menu {
     ) {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect.expand(2.0));
-        // Round San Andreas-style radar centred on the player.
+        // Centred on the player.
         let origin = rect.center();
         let radius = rect.width().min(rect.height()) * 0.5 - 3.0;
         let range = radar_range(car_speed, self.settings.minimap_zoom);
@@ -929,34 +956,57 @@ impl Menu {
         let to_radar = |xy: [f32; 2]| {
             origin + radar_offset(xy[0] - center[0], xy[1] - center[1], yaw, map_scale)
         };
-        painter.circle_filled(origin, radius, Color32::from_rgb(52, 76, 94));
-        let circle: Vec<Pos2> = (0..64)
-            .map(|index| {
-                origin + Vec2::angled(index as f32 * std::f32::consts::TAU / 64.0) * radius
-            })
-            .collect();
+        let outline: Vec<Pos2> = if round {
+            (0..64)
+                .map(|index| {
+                    origin + Vec2::angled(index as f32 * std::f32::consts::TAU / 64.0) * radius
+                })
+                .collect()
+        } else {
+            let [a, b] = [rect.right_top(), rect.left_bottom()];
+            vec![rect.min, a, rect.max, b]
+        };
+        let sea = Color32::from_rgb(52, 76, 94);
+        painter.add(egui::Shape::convex_polygon(
+            outline.clone(),
+            sea,
+            egui::Stroke::NONE,
+        ));
         for tile in radar_tiles {
-            add_radar_tile(&painter, *tile, rect, center, yaw, map_scale, &circle);
+            add_radar_tile(&painter, *tile, rect, center, yaw, map_scale, &outline);
         }
         let route: Vec<Pos2> = self.overlay.route.iter().map(|xy| to_radar(*xy)).collect();
         route_line(
             &painter,
-            &clip_line_circle(&route, origin, radius - 1.0),
+            // The painter itself stops at the sides of a square one.
+            &clip_line_circle(
+                &route,
+                origin,
+                if round { radius - 1.0 } else { size.length() },
+            ),
             self.overlay.route_color,
             3.5,
         );
         let edge = radius - 7.0;
         let place = |point: Pos2| {
             let offset = point - origin;
-            if offset.length() <= edge {
-                (point, false)
+            let inside = if round {
+                offset.normalized() * offset.length().min(edge)
             } else {
-                (origin + offset.normalized() * edge, true)
-            }
+                let most = size / 2.0 - Vec2::splat(7.0);
+                offset.clamp(-most, most)
+            };
+            (origin + inside, (offset - inside).length() > 0.01)
         };
         for area in self.overlay.blips.iter().filter(|b| b.radius > 0.0) {
             let size = area.radius * map_scale;
-            blip_area(&painter, to_radar(area.position), size, area.color, &circle);
+            blip_area(
+                &painter,
+                to_radar(area.position),
+                size,
+                area.color,
+                &outline,
+            );
         }
         for blip in self.overlay.blips.iter().filter(|b| b.radius == 0.0) {
             let (at, outside) = place(to_radar(blip.position));
@@ -976,6 +1026,11 @@ impl Menu {
             waypoint_pin(&painter, at, 8.0);
         }
         player_arrow(&painter, origin, Vec2::new(0.0, -1.0), 8.0);
+        if !round {
+            let edge = egui::Stroke::new(3.0, ui_theme::BACKGROUND);
+            painter.rect_stroke(rect, 3.0, edge, egui::StrokeKind::Inside);
+            return;
+        }
         painter.circle_stroke(
             origin,
             radius + 0.5,
@@ -1013,8 +1068,12 @@ impl Menu {
             if hud {
                 self.status_hud(ctx, scale, fps);
                 self.voice_hud(ctx, scale);
+            }
+            let (place, round) = minimap_place(screen, self.script_minimap);
+            let hints_wanted = !self.script_hides_status;
+            if hud && (hints_wanted || loading) {
                 let map = if minimap {
-                    minimap_size(screen).y + 74.0
+                    screen.bottom() - place.top() + 10.0
                 } else {
                     28.0
                 };
@@ -1026,25 +1085,30 @@ impl Menu {
                             .inner_margin(egui::Margin::same((8.0 * scale) as i8))
                             .show(ui, |ui| {
                                 if loading {
-                                    ui.label(RichText::new("Loading the area…").size(13.0 * scale));
+                                    let text =
+                                        RichText::new("Loading the area…").size(13.0 * scale);
+                                    ui.add(egui::Label::new(text).extend());
                                 }
                                 let mut hints = vec![("Esc", "Menu"), ("M", "Map")];
                                 if car_speed.is_some() {
                                     hints.push(("F", "Leave"));
                                 }
-                                look::hints(ui, &hints, scale);
+                                if hints_wanted {
+                                    look::hints(ui, &hints, scale);
+                                }
                             });
                     });
             }
             if hud && minimap {
                 egui::Area::new("freeroam-minimap".into())
-                    .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(28.0, -64.0))
+                    .fixed_pos(place.min)
                     .interactable(false)
                     .show(ctx, |ui| {
                         let dt = ui.input(|input| input.stable_dt).min(0.1);
                         self.draw_minimap(
                             ui,
-                            minimap_size(screen),
+                            place.size(),
+                            round,
                             coordinates,
                             car_speed,
                             yaw,
@@ -1053,7 +1117,8 @@ impl Menu {
                         );
                     });
             }
-            if hud {
+            // A script that places the minimap has its own text around it.
+            if hud && self.script_minimap.is_none_or(|map| map.place.is_none()) {
                 let now = ctx.input(|input| input.time);
                 if self.zone != self.zone_announced.0 {
                     self.zone_announced = (self.zone.clone(), now);
@@ -1677,6 +1742,28 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn a_script_places_the_minimap() {
+        let map = |round, place| Some(sa_lua::client::Minimap { round, place });
+        let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 1080.0));
+        // Qbox's square one: 1.3% from the left, 6.3% from the bottom.
+        let place = Some([0.0, -0.047, 0.1638, 0.183]);
+        let (rect, round) = minimap_place(full, map(false, place));
+        assert!(!round && (rect.left() - 0.013 * 1920.0).abs() < 1.0);
+        assert!((full.bottom() - rect.bottom() - 0.063 * 1080.0).abs() < 1.0);
+        assert!((rect.width() - 314.5).abs() < 1.0);
+        let (rect, round) = minimap_place(full, map(true, place));
+        assert!(round && (rect.width() - rect.height()).abs() < 0.01);
+        // Measured in the middle 16:9 of a wide screen, and never outside it.
+        let wide = Rect::from_min_size(Pos2::ZERO, Vec2::new(2560.0, 1080.0));
+        let (rect, _) = minimap_place(wide, map(false, Some([-0.1654, -0.047, 0.1638, 0.183])));
+        assert!(rect.left() >= 0.0 && rect.left() < 60.0, "{rect:?}");
+        let (rect, _) = minimap_place(full, map(false, Some([3.0, 3.0, 0.2, 0.2])));
+        assert!(full.expand(0.01).contains_rect(rect));
+        // Without a place it is SARE's own.
+        let own = minimap_place(full, None);
+        assert!(own.1 && own.0 == minimap_place(full, map(true, None)).0);
     }
     #[test]
     fn controller_navigation_toggles_selected_clothing() {

@@ -214,7 +214,10 @@ These have FiveM's names and arguments:
   `IsScreenFadedIn`, `IsScreenFadingOut`, `IsScreenFadingIn`. It covers the world
   and the HUD, not the chat, menus and web pages.
 - **HUD**: `DisplayRadar`, `DisplayHud`, `HideHudAndRadarThisFrame`, and SARE's
-  `DisplaySpeedometer(false)` for a HUD that has a speedometer of its own.
+  `DisplaySpeedometer(false)` for a HUD that has a speedometer of its own,
+  `DisplayStatus(false)` for one that shows health (ammunition and wanted stars stay).
+  `SetMinimapComponentPosition('minimap', ...)` and `SetMinimapClipType` (0 square,
+  1 round) place the minimap, until the resource stops.
 - **Drawing**, each frame: `DrawMarker`, `DrawLine`, `DrawRect`, and text with
   `SetTextScale`, `SetTextColour`, `SetTextCentre`, `SetTextOutline`,
   `BeginTextCommandDisplayText('STRING')`,

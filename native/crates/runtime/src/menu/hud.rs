@@ -7,6 +7,12 @@ const HEALTH: Color32 = Color32::from_rgb(226, 88, 82);
 impl Menu {
     /// Everything about you and your session in one card at the top right.
     pub(super) fn status_hud(&self, ctx: &egui::Context, scale: f32, fps: f32) {
+        // A script shows the rest.
+        let little = self.script_hides_status;
+        let armed = (self.weapon_hud.as_ref()).filter(|w| !little || w.1 > 0 || w.2 > 0 || w.4);
+        if little && armed.is_none() && self.wanted.0 == 0 && self.ride_status.is_empty() {
+            return;
+        }
         egui::Area::new("sare-status".into())
             .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-28.0, 26.0))
             .interactable(false)
@@ -34,15 +40,12 @@ impl Menu {
                     } else {
                         small(String::new())
                     };
-                    let clock = format!("{:02}:{:02}", self.clock.0, self.clock.1);
-                    line(
-                        ui,
-                        RichText::new(clock)
-                            .font(semibold(20.0 * scale))
-                            .color(WHITE),
-                        session,
-                    );
-                    if self.network_active {
+                    if !little {
+                        let clock = format!("{:02}:{:02}", self.clock.0, self.clock.1);
+                        let clock = RichText::new(clock).font(semibold(20.0 * scale));
+                        line(ui, clock.color(WHITE), session);
+                    }
+                    if self.network_active && !little {
                         let mut status = self.network_status.clone();
                         if self.settings.show_fps {
                             status += &format!(" | {fps:.0} FPS");
@@ -56,7 +59,7 @@ impl Menu {
                             ctx.request_repaint();
                         }
                     }
-                    match self.health_hud {
+                    match self.health_hud.filter(|_| !little) {
                         Some((_, _, true)) => {
                             ui.label(
                                 RichText::new("WASTED")
@@ -82,7 +85,7 @@ impl Menu {
                         }
                         None => {}
                     }
-                    if let Some((name, loaded, spare, _, reloading)) = &self.weapon_hud {
+                    if let Some((name, loaded, spare, _, reloading)) = armed {
                         // Fists and melee weapons have no ammunition to count.
                         let ammo = if *reloading {
                             small("Reloading…".into()).color(GOLD)

@@ -3234,6 +3234,8 @@ impl State {
                 self.script_view.wishes.hide_radar,
             );
             self.menu.script_hides_speedometer = self.script_view.wishes.hide_speedometer;
+            self.menu.script_hides_status = self.script_view.wishes.hide_status;
+            self.menu.script_minimap = self.script_view.wishes.minimap;
             if self.menu.page.is_none() {
                 self.draw_script_screen(ui.ctx());
             }

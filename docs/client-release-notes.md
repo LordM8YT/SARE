@@ -3,6 +3,7 @@ SARE free-roam test client, built and tested from the linked commit.
 Version 0.86.0 — Clicks that land, and interiors from FiveM:
 - Fixed on Windows: clicks in a server's screens (phones, inventories, menus) landed beside what you pointed at in full screen.
 - Fixed on Windows: joining a server with a world of its own left a second, dead SARE window open.
+- Script authors: `SetMinimapComponentPosition` and `SetMinimapClipType` move SARE's minimap and make it square or round, so HUDs made for FiveM (Qbox's) get theirs where they expect it. SARE's own `DisplayStatus(false)` hides its status box and key hints for a HUD that shows health itself.
 - World creators: `tools/import-mlo.py` turns a FiveM interior (MLO) that you made, or may use, into an interior for SARE Studio: solid walls and stairs, doors that open with E, and lamps. GTA V's own props and textures are left out. See docs/blender-interiors.md.
 
 Version 0.85.0 — Bigger scripts with their own screens:
