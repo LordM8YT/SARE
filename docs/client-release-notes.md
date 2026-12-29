@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.93.1 — Less memory for shiny worlds:
+- Worlds with bumps and gloss need less memory, on the PC and on the graphics card: about 90 MB less of each in the new Port Meridian. They look the same.
+- Discover offers a world's update only when your SARE is new enough to run it. World creators: see `newer` in community/README.md.
+
 Version 0.93.0 — Lights on at night:
 - When it gets dark in Port Meridian, people turn on their lights: windows in homes and offices, shops, and the signs above them. Towers have a different pattern of lit rooms on every floor. Comes with version 0.2.0 of the town.
 - World creators: an *Emission* image makes a surface shine from dusk to dawn, on meshes exported without normals. See docs/content-packs.md.
