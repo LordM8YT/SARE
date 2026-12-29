@@ -1,4 +1,4 @@
--- FiveM's natives for the peds and props a script makes in this game only, on
+-- FiveM's natives for the peds, cars and props a script makes in this game only, on
 -- the functions of locals.rs. Handles below zero are theirs; every other
 -- entity goes to the functions there were before. Loaded after game.lua, in
 -- the same chunk.
@@ -13,11 +13,18 @@ do
     return native.local_new(1, hash(model), { x, y, z }, real(heading))
   end
   function CreateObject(model, ...)
-    if native.first_use('local props') then print('props made by a client script are not shown in SARE yet') end
     local x, y, z = xyz(...)
     return native.local_new(3, hash(model), { x, y, z }, 0.0)
   end
   CreateObjectNoOffset = CreateObject
+  function CreateVehicle(model, ...)
+    local x, y, z, heading, network = xyz(...)
+    if on(network) then
+      if native.first_use('network cars') then print('CreateVehicle in a client script makes cars that only this player sees; the server makes those for everybody') end
+      return 0
+    end
+    return native.local_new(2, hash(model), { x, y, z }, real(heading))
+  end
 
   local function own(entity)
     return type(entity) == 'number' and entity < -1 and native.local_about(entity) or nil
@@ -64,6 +71,10 @@ do
   end
 
   extend('PlaceObjectOnGroundProperly', function(entity) native.local_ground(entity) end)
+  extend('SetVehicleCustomPrimaryColour', function(entity, _, r, g, b)
+    native.vehicle_set(entity, 'color', { table.unpack(rgba(r, g, b, 255), 1, 3) })
+  end)
+  extend('ClearVehicleCustomPrimaryColour', function(entity) native.vehicle_set(entity, 'color') end)
 
   -- Hanging on something, and sitting in a car.
   -- The server's own hang for everyone, if this player drives one of them.
@@ -103,6 +114,13 @@ do
   local function sit(entity, _, vehicle, seat)
     if DoesEntityExist(vehicle) then native.local_hang(entity, vehicle, { 0.0, 0.0, 0.0 }, whole(seat or -1)) end
   end
+  -- Nobody can drive a car that the server does not know.
+  local board = TaskWarpPedIntoVehicle
+  function TaskWarpPedIntoVehicle(ped, vehicle, seat)
+    if not own(vehicle) then board(ped, vehicle, seat)
+    elseif native.first_use('board local') then print('players can only sit in cars that the server made') end
+  end
+  SetPedIntoVehicle = TaskWarpPedIntoVehicle
   extend('TaskWarpPedIntoVehicle', sit)
   extend('SetPedIntoVehicle', sit)
   extend('TaskEnterVehicle', function(entity, about, vehicle, _ms, seat) sit(entity, about, vehicle, seat) end)
@@ -138,7 +156,7 @@ do
 
   local pool = GetGamePool
   function GetGamePool(name)
-    local all, kind = pool(name), name == 'CPed' and 1 or name == 'CObject' and 3
+    local all, kind = pool(name), ({ CPed = 1, CVehicle = 2, CObject = 3 })[name]
     for _, entity in ipairs(kind and native.local_all(kind) or {}) do all[#all + 1] = entity end
     return all
   end

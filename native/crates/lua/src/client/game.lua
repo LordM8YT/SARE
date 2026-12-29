@@ -547,6 +547,24 @@ function World3dToScreen2d(...)
   return native.project(x, y, z)
 end
 GetScreenCoordFromWorldCoord = World3dToScreen2d
+-- The player's mark on the map is a blip with a handle of its own (GTA's
+-- sprite 8). A map has no heights: it is as high as the player.
+do
+  local mark = -8
+  local exists, coords = DoesBlipExist, GetBlipCoords
+  function SetNewWaypoint(x, y) native.set_waypoint({ real(x), real(y) }) end
+  function SetWaypointOff() native.set_waypoint() end
+  DeleteWaypoint = SetWaypointOff
+  function IsWaypointActive() return native.waypoint() ~= nil end
+  function GetFirstBlipInfoId(sprite) return sprite == 8 and IsWaypointActive() and mark or 0 end
+  function GetNextBlipInfoId() return 0 end
+  function DoesBlipExist(blip) return blip == mark and IsWaypointActive() or exists(blip) end
+  function GetBlipCoords(blip)
+    local at = blip == mark and native.waypoint()
+    return at and vector3(at[1], at[2], GetEntityCoords(PlayerPedId()).z) or coords(blip)
+  end
+  GetBlipInfoIdCoord = GetBlipCoords
+end
 function SetDrawOrigin(...) local x, y, z = xyz(...) origin = vector3(x, y, z) end
 function ClearDrawOrigin() origin = nil end
 -- GTA V's textures are not here. Its dots are, as the text they look like.
@@ -749,7 +767,6 @@ for _, name in ipairs({
   'SetVehicleHandbrake', 'SetVehicleSteeringScale', 'WashDecalsFromVehicle',
   'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
 }) do missing(name) end
-missing('CreateVehicle', 0)
 missing('GetEntityAttachedTo', 0)
 -- Scripts can not put a weapon in the player's hands yet: everyone is unarmed.
 local unarmed = GetHashKey('WEAPON_UNARMED')

@@ -133,6 +133,7 @@ impl State {
                 }
                 Output::Teleport(position) => self.pending_coords = Some(position),
                 Output::Cursor(at) => self.web.cursor_to = Some(at),
+                Output::Waypoint(at) => self.menu.waypoint = at,
                 Output::Heading(heading) => self.face(heading),
                 Output::Console(line) => {
                     // Each script error once, for who runs the server.

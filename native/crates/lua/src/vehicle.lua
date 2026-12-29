@@ -26,6 +26,11 @@ do
   SetVehicleEngineHealth = number('engineHealth')
   GetVehicleDirtLevel = reader('dirt', 0.0)
   SetVehicleDirtLevel = number('dirt')
+  function GetVehicleCustomPrimaryColour(vehicle)
+    local paint = get(vehicle, 'color') or { 0, 0, 0 }
+    return paint[1], paint[2], paint[3]
+  end
+  function GetIsVehiclePrimaryColourCustom(vehicle) return get(vehicle, 'color') ~= nil end
   function GetVehiclePetrolTankHealth(vehicle) return get(vehicle, 'model') and 1000.0 or 0.0 end
   function GetPedInVehicleSeat(vehicle, seat)
     if seat == nil or seat == -1 then return get(vehicle, 'driver') or 0 end

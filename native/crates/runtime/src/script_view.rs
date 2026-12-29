@@ -155,6 +155,7 @@ impl State {
                 .server_vehicle
                 .filter(|_| self.driving)
                 .unwrap_or(0),
+            waypoint: self.menu.waypoint,
             vehicle_health: self.car.as_ref().map_or(0.0, |(car, _)| car.damage.health),
             swimming: !self.driving
                 && (self.player.as_ref().zip(self.water.as_ref()))

@@ -1,5 +1,5 @@
 use super::{GpuBatch, State, ORIGIN};
-use crate::server_entities::{entity_peer, resolve_model, stranger, LOCAL_PEDS};
+use crate::server_entities::{entity_peer, resolve_model, stranger, LOCAL_ACTORS};
 use glam::{Quat, Vec3};
 use sa_net::{Peer, Pose, VehiclePose};
 use std::time::{Duration, Instant};
@@ -486,7 +486,10 @@ impl State {
             id: peer.id,
             entity: match self.server_entities.entities.get(&peer.id) {
                 Some(entity) => Some(entity.kind),
-                None => (peer.id >= LOCAL_PEDS).then_some(sa_net::entities::EntityKind::Ped),
+                None => (peer.id >= LOCAL_ACTORS).then_some(match peer.pose.vehicle {
+                    Some(_) => sa_net::entities::EntityKind::Vehicle,
+                    None => sa_net::entities::EntityKind::Ped,
+                }),
             },
             current: peer.pose,
             target: peer.pose,
@@ -577,35 +580,49 @@ impl State {
         })
         .collect()
     }
-    /// Remote-actor poses of the peds client scripts made. A model this game
-    /// lacks (FiveM scripts name GTA V's) becomes one it has, always the same.
+    /// Remote-actor poses of the peds and cars client scripts made. A ped this
+    /// game lacks (FiveM scripts name GTA V's) becomes one it has, always the
+    /// same; a car it lacks is not there.
     fn local_peers(&self) -> Vec<Peer> {
         use sa_net::entities::{EntityKind, EntityState, ModelRef};
         let known = self.menu.peds.len();
-        let peds = self.script_view.wishes.peds.iter();
-        let peer = |ped: &sa_lua::client::LocalPed| {
+        let actors = self.script_view.wishes.actors.iter();
+        let actors = actors.filter(|a| a.kind != 3);
+        let peer = |ped: &sa_lua::client::LocalActor| {
             let entity = EntityState {
-                handle: LOCAL_PEDS + ped.id,
-                kind: EntityKind::Ped,
+                handle: LOCAL_ACTORS + ped.id,
+                kind: match ped.kind {
+                    2 => EntityKind::Vehicle,
+                    _ => EntityKind::Ped,
+                },
                 model: ModelRef::Hash(ped.model),
                 position: ped.position,
                 heading: ped.heading,
-                color: None,
+                color: ped.color,
             };
             let no_ids = std::collections::HashMap::new();
-            let models = &self.original_ped_models;
-            let index = resolve_model(&entity.model, &self.menu.peds, models, &no_ids)
-                .or_else(|| (ped.model as u32 as usize).checked_rem(known));
-            let mut peer = entity_peer(&entity, index.unwrap_or(self.active_ped), self.active_car)?;
+            let mut peer = if ped.kind == 2 {
+                let models = &self.original_car_models;
+                let car = resolve_model(&entity.model, &self.menu.cars, models, &self.car_ids)?;
+                entity_peer(&entity, self.active_ped, car)?
+            } else {
+                let models = &self.original_ped_models;
+                let index = resolve_model(&entity.model, &self.menu.peds, models, &no_ids)
+                    .or_else(|| (ped.model as u32 as usize).checked_rem(known));
+                entity_peer(&entity, index.unwrap_or(self.active_ped), self.active_car)?
+            };
             peer.pose.moving = ped.moving;
             if let Some(collision) = self.collision.as_ref().filter(|_| ped.grounded) {
                 let [x, y, z] = peer.pose.position;
                 let ground = collision.ground_below(Vec3::new(x, y, z), y + 1.0);
                 peer.pose.position[1] = ground.filter(|g| y - g < 3.0).unwrap_or(y);
+                if let Some(car) = &mut peer.pose.vehicle {
+                    car.position = peer.pose.position;
+                }
             }
             Some(peer)
         };
-        peds.filter_map(peer).collect()
+        actors.filter_map(peer).collect()
     }
     fn appearance_indices(&self, pose: Pose) -> Option<(usize, usize)> {
         let ped = usize::from(pose.ped_model);
@@ -814,7 +831,8 @@ impl State {
             self.server_entities.take(&report);
             self.refresh_entity_peers();
             let local_peers = self.local_peers();
-            let local_moved = self.script_view.wishes.peds != self.local_peds_seen;
+            let locals: Vec<_> = local_peers.iter().map(|p| (p.id, p.pose)).collect();
+            let local_moved = locals != self.locals_seen;
             let mut actor_peers: std::collections::HashMap<u32, Peer> = report
                 .peers
                 .iter()
@@ -828,7 +846,7 @@ impl State {
                 || local_moved
             {
                 self.server_entities_seen = self.server_entities.revision;
-                self.local_peds_seen = self.script_view.wishes.peds.clone();
+                self.locals_seen = locals;
                 self.network_revision = report.revision;
                 self.remote_actors
                     .retain(|actor| actor_peers.contains_key(&actor.id));
@@ -980,8 +998,8 @@ impl State {
                 (actor.character.as_mut(), self.pack.characters.as_ref())
             {
                 let look = self.pack.looks.get(&actor.id).copied().or_else(|| {
-                    let mut peds = self.script_view.wishes.peds.iter();
-                    let ped = peds.find(|p| LOCAL_PEDS + p.id == actor.id)?;
+                    let mut peds = self.script_view.wishes.actors.iter();
+                    let ped = peds.find(|p| LOCAL_ACTORS + p.id == actor.id)?;
                     Some(stranger(ped.model))
                 });
                 let look = look.unwrap_or_default();

@@ -298,6 +298,8 @@ impl State {
             .remote_actors
             .iter()
             .filter(|a| a.entity == Some(sa_net::entities::EntityKind::Vehicle))
+            // Nobody can drive what only a script here made.
+            .filter(|a| a.id < crate::server_entities::LOCAL_ACTORS)
             .filter_map(|a| {
                 let car = a.current.vehicle?;
                 Some((a.id, Vec3::from_array(car.position).distance(feet)))
@@ -376,6 +378,11 @@ impl State {
         // A wreck would be no use: scripts repair or delete it.
         if let Some(health) = self.scripts.vehicle_health(handle) {
             car.damage.health = health.max(1.0);
+        }
+        // A server moves a driven car far away: the map loads around the
+        // view, which cannot leave the loaded area by itself.
+        if crate::streaming::distance([x, y], self.region) > crate::streaming::RADIUS - 60.0 {
+            self.position = car.position;
         }
         self.car_render_pose = None;
         self.leave_passenger();

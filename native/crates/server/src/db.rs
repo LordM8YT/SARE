@@ -314,6 +314,10 @@ fn translate(sql: &str) -> Cow<'_, str> {
                 let new = format!("datetime({time}, ({sign}({count})) || ' {unit}')");
                 (call, new)
             }
+            Some(args) if is("LEFT") && items(args).len() == 2 => {
+                let (text, length) = (translate(items(args)[0]), translate(items(args)[1]));
+                (call, format!("substr({text}, 1, {length})"))
+            }
             Some("") if is("DATABASE") => (call, "'sare'".into()),
             _ if is("information_schema") && rest[word..].starts_with('.') => {
                 let table = rest[word + 1..]
@@ -792,6 +796,10 @@ mod tests {
         assert_eq!(
             scalar("SELECT cash FROM players WHERE license = 'NOW()'"),
             json!(20)
+        );
+        assert_eq!(
+            scalar("SELECT LEFT('Hello, you', 5) FROM (SELECT 1) a LEFT JOIN (SELECT 2) b"),
+            json!("Hello")
         );
         assert_eq!(
             scalar("SELECT JSON_VALUE('{\"a\":{\"b\":\"x\"}}', '$.a.b')"),

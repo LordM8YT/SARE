@@ -58,6 +58,10 @@ pub fn change(state: &mut Json, side: Side, field: &str, value: &Json) -> bool {
         "driver" if side == Side::Server => value.as_u64().map(|id| json!(id)),
         // It stands still, whoever drives it (`FreezeEntityPosition`).
         "frozen" if side == Side::Server => value.as_bool().map(|on| json!(on)),
+        // The paint a script gave it, or null for the model's own.
+        "color" if side == Side::Server => serde_json::from_value::<Option<[u8; 3]>>(value.clone())
+            .ok()
+            .map(|paint| json!(paint)),
         "lock" => value.as_f64().map(|n| json!(n.clamp(0.0, 10.0) as i64)),
         "engine" => value.as_bool().map(|on| json!(on)),
         "fuel" => number(100.0),
@@ -103,6 +107,14 @@ mod tests {
         assert!(!change(&mut car, Side::Driver, "fuel", &json!("full")));
         assert!(change(&mut car, Side::Driver, "fuel", &json!(400)));
         assert_eq!(car["fuel"], 100.0);
+        assert!(change(&mut car, Side::Server, "color", &json!([1, 2, 3])));
+        assert!(!change(
+            &mut car,
+            Side::Server,
+            "color",
+            &json!([1, 2, 999])
+        ));
+        assert_eq!(car["color"], json!([1, 2, 3]));
         assert!(!locked(&car));
         assert!(change(&mut car, Side::Driver, "lock", &json!(2)));
         assert!(locked(&car));

@@ -1394,24 +1394,9 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         |_lua, (vehicle, r, g, b): (Value, f64, f64, f64)| {
             if let Some(e) = server_entity(&shared, &vehicle) {
                 let c = |v: f64| v.clamp(0.0, 255.0) as u8;
-                shared
-                    .borrow_mut()
-                    .entities
-                    .set_color(e.state.handle, Some([c(r), c(g), c(b)]));
+                crate::vehicles::paint(&shared, e.state.handle, Some([c(r), c(g), c(b)]));
             }
             Ok(())
-        }
-    );
-    func!(
-        g,
-        "GetVehicleCustomPrimaryColour",
-        shared,
-        name,
-        |_lua, vehicle: Value| {
-            let [r, g, b] = server_entity(&shared, &vehicle)
-                .and_then(|e| e.state.color)
-                .unwrap_or([0, 0, 0]);
-            Ok((r, g, b))
         }
     );
     func!(
@@ -1421,7 +1406,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         name,
         |_lua, vehicle: Value| {
             if let Some(e) = server_entity(&shared, &vehicle) {
-                shared.borrow_mut().entities.set_color(e.state.handle, None);
+                crate::vehicles::paint(&shared, e.state.handle, None);
             }
             Ok(())
         }

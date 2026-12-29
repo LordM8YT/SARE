@@ -234,21 +234,29 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
     }
     native!(
         "vehicle_get",
-        |lua, shared, (handle, field): (Option<u32>, String)| {
+        |lua, shared, (handle, field): (Option<i64>, String)| {
             let state = shared.borrow();
-            let value = handle.and_then(|h| state.vehicle(h)).map(|v| &v[&field]);
+            let vehicle = handle.and_then(|h| match u32::try_from(h) {
+                Ok(h) => state.vehicle(h),
+                Err(_) => state.locals.car(h),
+            });
+            let value = vehicle.map(|v| &v[&field]).filter(|v| !v.is_null());
             value.map_or(Ok(Value::Nil), |value| lua.to_value(value))
         }
     );
     native!("vehicle_set", |lua,
                             shared,
                             (handle, field, value): (
-        Option<u32>,
+        Option<i64>,
         String,
         Value
     )| {
         let value: Json = lua.from_value(value)?;
         let Some(handle) = handle else { return Ok(()) };
+        let Ok(handle) = u32::try_from(handle) else {
+            shared.borrow_mut().locals.set_car(handle, &field, &value);
+            return Ok(());
+        };
         shared.borrow_mut().set_vehicle(handle, &field, &value);
         let own = shared.borrow().view.game.vehicle == handle;
         if let (true, "engineHealth", Some(health)) = (own, &*field, value.as_f64()) {
@@ -265,7 +273,8 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
     native!("vehicle_of", |_lua, shared, player: u32| {
         Ok(shared.borrow().vehicle_of(player))
     });
-    native!("passenger", |_lua, shared, (vehicle, seat): (u32, u8)| {
+    native!("passenger", |_lua, shared, (vehicle, seat): (i64, u8)| {
+        let vehicle = u32::try_from(vehicle).unwrap_or(0);
         Ok(shared.borrow().passenger(vehicle, seat))
     });
     native!("leave_vehicle", |_lua, shared, (): ()| {

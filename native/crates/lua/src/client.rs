@@ -32,7 +32,7 @@ mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
 pub use game::{weapon_hash, Camera, Draw, GameView, Ray, RayHit, Wishes};
 pub use keys::KeyMapping;
-pub use locals::LocalPed;
+pub use locals::LocalActor;
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
@@ -93,6 +93,8 @@ pub enum Output {
     Heading(f32),
     /// Put the cursor there, 0-1 across and down, once it shows.
     Cursor([f32; 2]),
+    /// The player's mark on the map; `None` takes it away.
+    Waypoint(Option<[f32; 2]>),
     /// A line for the F8 console.
     Console(String),
     /// A script's own `chat:addMessage` and the like (`payload` is a JSON array).

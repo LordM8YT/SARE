@@ -39,6 +39,8 @@ pub struct GameView {
     /// Its health, 0-1000.
     pub vehicle_health: f32,
     pub swimming: bool,
+    /// The player's own mark on the map, in world coordinates.
+    pub waypoint: Option<[f32; 2]>,
 }
 /// FiveM's hash of a weapon of San Andreas, or the nearest thing GTA V has.
 pub fn weapon_hash(name: &str) -> i32 {
@@ -248,8 +250,8 @@ pub struct Wishes {
     /// The script's camera, and how far the view has moved to it, 0-1.
     pub camera: Option<(Camera, f32)>,
     pub draws: Vec<Draw>,
-    /// Peds scripts made in this game only.
-    pub peds: Vec<super::LocalPed>,
+    /// Peds, cars and props scripts made in this game only.
+    pub actors: Vec<super::LocalActor>,
     /// Rays to answer in the next [`super::View::rays`].
     pub rays: Vec<Ray>,
 }
@@ -299,7 +301,7 @@ impl Host {
             darkness: game.darkness(now),
             camera,
             draws: game.draws.clone(),
-            peds: state.locals.peds(now),
+            actors: state.locals.actors(now),
             rays: game.rays.clone(),
         }
     }
@@ -623,6 +625,13 @@ pub(super) fn natives(
         let hit = state.game.landed.remove(&ray);
         let (at, normal) = hit.flatten().unzip();
         (hit.is_some(), at, normal)
+    });
+    native!("waypoint", |state, _name, (): ()| state.view.game.waypoint);
+    // Scripts read back at once what they set, as in FiveM.
+    native!("set_waypoint", |state, _name, at: Option<[f32; 2]>| {
+        let at = at.filter(|at| finite(*at));
+        state.view.game.waypoint = at;
+        state.outputs.push(super::Output::Waypoint(at))
     });
     native!("cursor", |state, _name, at: [f32; 2]| {
         let at = at.map(|v| {
@@ -1074,5 +1083,19 @@ mod tests {
             "{text}"
         );
         let _ = std::fs::remove_dir_all(folder);
+    }
+    #[test]
+    fn scripts_read_and_place_the_mark_on_the_map() {
+        let mut host = Host::new();
+        frame(&mut host);
+        let said = run(
+            &mut host,
+            "print(GetFirstBlipInfoId(8), DoesBlipExist(GetFirstBlipInfoId(8)))
+             SetNewWaypoint(10.0, 20)
+             local mark = GetFirstBlipInfoId(8)
+             print(DoesBlipExist(mark), GetBlipInfoIdCoord(mark).x, GetBlipInfoIdCoord(mark).y)",
+        );
+        assert!(said.contains("0\tfalse"), "{said}");
+        assert!(said.contains("true\t10.0\t20.0"), "{said}");
     }
 }

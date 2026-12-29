@@ -1,5 +1,14 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.81.0 — Cars and props that scripts put in the world:
+- Script authors: `CreateVehicle` in a client script makes a car that only that player sees, for showrooms and car lots, with a plate, a lock and paint (`SetVehicleCustomPrimaryColour`). Cars that everybody sees are still made by the server.
+- Script authors: `CreateObject` in a client script shows a prop, if it has the name of one of the map's own.
+- Script authors: the player's mark on the map: `SetNewWaypoint`, `SetWaypointOff`, `IsWaypointActive` and `GetFirstBlipInfoId(8)`.
+- Script authors: client scripts can read a car's paint (`GetVehicleCustomPrimaryColour`).
+- Script authors: Qbox's `qbx_vehiclesales` and `qbx_streetraces` run on SARE: sell your car to other players on a lot, and race for money.
+- Script authors: `LEFT(text, 50)` works in SQL.
+- Fixed: when the server moved a car with its driver far away, the map there never loaded and the car could not drive on.
+
 Version 0.80.0 — Fuel, the car wash and ox_target:
 - Script authors: `ox_target` runs on SARE: hold Left Alt, look at a place, a car or a person, and click what you want to do.
 - Script authors: `ox_fuel`, `qbx_carwash` and `qbx_storerobbery` run on SARE: fill up and pay at the pump, wash the car, and pick the lock of a shop's till.
