@@ -9,11 +9,18 @@ struct Controls {
     sky: vec4<f32>,
     // rgb: the world look's colour temperature, w: its contrast.
     tone: vec4<f32>,
+    // xy: where on the screen the sun is, z: how much of its rays reach the
+    // view, w: 1 when the light effects are on.
+    sun: vec4<f32>,
+    rays: vec4<f32>,
 };
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
 @group(0) @binding(2) var<uniform> controls: Controls;
 @group(0) @binding(3) var scene_depth: texture_depth_2d;
+// Light effects at half size (fs_effects). x: what corners leave of the sky's
+// light, y: sun rays, z: distance.
+@group(0) @binding(4) var effects: texture_2d<f32>;
 struct Screen { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex fn vs_main(@builtin(vertex_index) index: u32) -> Screen {
     let p = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
@@ -24,13 +31,20 @@ struct Screen { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
 }
 fn read(uv: vec2<f32>) -> vec3<f32> { return textureSampleLevel(scene, linear_sampler, uv, 0.0).rgb; }
 fn luma(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.299, 0.587, 0.114)); }
-fn bright(c: vec3<f32>) -> vec3<f32> { return c * smoothstep(0.65, 1.0, luma(c)); }
+// The sun is far brighter than anything else: capped, or its few samples would
+// show as eight more suns.
+fn bright(c: vec3<f32>) -> vec3<f32> { return min(c, vec3<f32>(2.0)) * smoothstep(0.65, 1.0, luma(c)); }
 // Enhanced lighting: wet ground reflects the finished scene by marching the
 // reflected view ray through the depth buffer.
 fn depth_at(uv: vec2<f32>) -> f32 {
     let size = vec2<i32>(textureDimensions(scene_depth));
     let texel = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
     return textureLoad(scene_depth, texel, 0);
+}
+// Where the depth at `uv` was measured: the middle of its pixel.
+fn pixel_middle(uv: vec2<f32>) -> vec2<f32> {
+    let size = vec2<f32>(textureDimensions(scene_depth));
+    return (floor(uv * size) + 0.5) / size;
 }
 fn world_at(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
@@ -113,6 +127,94 @@ fn reflection(uv: vec2<f32>, color: vec3<f32>) -> vec3<f32> {
     }
     return mix(color, found, clamp(fresnel * wet, 0.0, 0.85));
 }
+// Soft shade where surfaces meet, and the sun's rays: both only need the depth.
+@fragment fn fs_effects(input: Screen) -> @location(0) vec4<f32> {
+    let uv = pixel_middle(input.uv);
+    // A pattern of four by four pixels that the reader blurs away again.
+    let cell = vec2<u32>(input.position.xy) % 4u;
+    let turn = f32((cell.x * 5u + cell.y * 11u + cell.x * cell.y * 3u) % 16u) / 16.0;
+    var rays = 0.0;
+    if (controls.sun.z > 0.0) {
+        let way = (controls.sun.xy - uv) / 20.0;
+        var weight = 1.0;
+        var total = 0.0;
+        for (var i = 0; i < 20; i += 1) {
+            let at = uv + way * (f32(i) + turn);
+            if (all(at > vec2<f32>(0.0)) && all(at < vec2<f32>(1.0))) {
+                rays += f32(depth_at(at) <= 0.0) * weight;
+            }
+            total += weight;
+            weight *= 0.96;
+        }
+        rays /= total;
+    }
+    let depth = depth_at(uv);
+    if (depth <= 0.0) { return vec4<f32>(1.0, rays, 5000.0, 1.0); }
+    let world = world_at(uv, depth);
+    let away = distance(world, controls.eye.xyz);
+    if (away > 90.0) { return vec4<f32>(1.0, rays, away, 1.0); }
+    // The flatter of the two neighbours each way, so edges keep their side.
+    let px = controls.pixel.xy;
+    let east = world_at(uv + vec2<f32>(px.x, 0.0), depth_at(uv + vec2<f32>(px.x, 0.0))) - world;
+    let west = world - world_at(uv - vec2<f32>(px.x, 0.0), depth_at(uv - vec2<f32>(px.x, 0.0)));
+    let south = world_at(uv + vec2<f32>(0.0, px.y), depth_at(uv + vec2<f32>(0.0, px.y))) - world;
+    let north = world - world_at(uv - vec2<f32>(0.0, px.y), depth_at(uv - vec2<f32>(0.0, px.y)));
+    let across = select(west, east, dot(east, east) < dot(west, west));
+    let down = select(north, south, dot(south, south) < dot(north, north));
+    var normal = normalize(cross(down, across));
+    if (dot(normal, controls.eye.xyz - world) < 0.0) { normal = -normal; }
+    // How much of the screen a metre covers here.
+    let clip = controls.view_projection * vec4<f32>(world, 1.0);
+    let metre = length(vec3<f32>(controls.view_projection[0].y, controls.view_projection[1].y, controls.view_projection[2].y)) * 0.5 / clip.w;
+    let aspect = controls.pixel.x / controls.pixel.y;
+    var hidden = 0.0;
+    for (var i = 0; i < 10; i += 1) {
+        // Closer samples count for small gaps, wider ones for large.
+        let part = (f32(i) + turn) / 10.0;
+        let reach = min((0.06 + 1.3 * part * part) * metre, 0.25);
+        let angle = f32(i) * 2.399963 + turn * 6.2831853;
+        let at = pixel_middle(uv + vec2<f32>(cos(angle) * aspect, sin(angle)) * reach);
+        let other = depth_at(at);
+        if (other <= 0.0) { continue; }
+        let to = world_at(at, other) - world;
+        let far = dot(to, to);
+        let above = dot(to, normal) - 0.015 - away * 0.002;
+        hidden += max(above, 0.0) / (far + 0.02) * sqrt(far) * (1.0 - smoothstep(1.0, 4.0, far));
+    }
+    let open = clamp(1.0 - hidden / 10.0 * 2.2, 0.0, 1.0);
+    return vec4<f32>(mix(open, 1.0, smoothstep(50.0, 90.0, away)), rays, away, 1.0);
+}
+// The effects at a full-size pixel: four soft reads that cover the pattern,
+// without mixing in what lies in front of or behind it.
+fn light_effects(uv: vec2<f32>, color: vec3<f32>) -> vec3<f32> {
+    let depth = depth_at(uv);
+    var away = 5000.0;
+    if (depth > 0.0) { away = distance(world_at(uv, depth), controls.eye.xyz); }
+    // Read between four effect pixels each time: together the whole pattern.
+    let texel = 1.0 / vec2<f32>(textureDimensions(effects));
+    let corner = round(uv / texel) * texel;
+    var sum = vec2<f32>(0.0);
+    var total = 0.0;
+    for (var i = 0; i < 4; i += 1) {
+        let side = vec2<f32>(f32(i & 1), f32(i >> 1)) * 2.0 - 1.0;
+        let read = textureSampleLevel(effects, linear_sampler, corner + side * texel, 0.0);
+        let weight = 1.0 / (0.02 + abs(read.z - away) / away);
+        sum += read.xy * weight;
+        total += weight;
+    }
+    let found = sum / total;
+    // Corners lose the sky's light, not the sun's: bright surfaces keep more.
+    let sunlit = smoothstep(0.35, 1.1, luma(color)) * 0.6;
+    var out = color * mix(found.x, 1.0, sunlit);
+    if (controls.sun.z > 0.0) {
+        let from_sun = (uv - controls.sun.xy) * vec2<f32>(controls.pixel.y / controls.pixel.x, 1.0);
+        let near = exp(-dot(from_sun, from_sun) * 3.0);
+        // What stands close has less lit air in front of it.
+        let air = mix(0.4, 1.0, smoothstep(5.0, 160.0, away));
+        out += controls.rays.rgb * found.y * near * air * controls.sun.z * 0.22;
+    }
+    return out;
+}
 @fragment fn fs_main(input: Screen) -> @location(0) vec4<f32> {
     let uv = input.uv;
     let px = controls.pixel.xy;
@@ -145,6 +247,9 @@ fn reflection(uv: vec2<f32>, color: vec3<f32>) -> vec3<f32> {
     let local_max = max(center, max(max(north, south), max(east, west)));
     let sharpness = select(controls.pixel.z, 0.0, controls.display.z > 0.5);
     color = clamp(color + detail * sharpness, local_min, local_max);
+    if (controls.sun.w > 0.5) {
+        color = light_effects(uv, color);
+    }
     if (controls.eye.w > 0.0) {
         color = reflection(uv, color);
     }

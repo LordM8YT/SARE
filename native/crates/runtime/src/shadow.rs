@@ -4,7 +4,14 @@ use glam::{Mat4, Vec3, Vec4Swizzles};
 
 pub const SIZE: u32 = 2048;
 /// Half-width of the shadowed square around the player, in metres.
-const RADIUS: f32 = 90.0;
+pub const RADIUS: f32 = 90.0;
+/// With natural light there are two squares, side by side in the same map:
+/// a sharp one close by and a coarse one that reaches down the street.
+pub const NEAR_RADIUS: f32 = 45.0;
+pub const FAR_RADIUS: f32 = 280.0;
+/// The far square is drawn again every so many frames: it holds most of the
+/// scenery, and at that distance nobody sees a car's shadow lag.
+pub const FAR_EVERY: u32 = 3;
 const DEPTH: f32 = 1000.0;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -14,6 +21,9 @@ pub struct Shadows {
     pub group: wgpu::BindGroup,
     pub layout: wgpu::BindGroupLayout,
     pub pipeline: wgpu::RenderPipeline,
+    pub far_pipeline: wgpu::RenderPipeline,
+    /// Empties the part of the map in the viewport.
+    pub wipe: wgpu::RenderPipeline,
 }
 
 impl Shadows {
@@ -27,7 +37,7 @@ impl Shadows {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sun shadow map"),
             size: wgpu::Extent3d {
-                width: SIZE,
+                width: SIZE * 2,
                 height: SIZE,
                 depth_or_array_layers: 1,
             },
@@ -88,36 +98,62 @@ impl Shadows {
             bind_group_layouts: &[Some(camera_layout), Some(image_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sun shadow"),
+        let make_pipeline = |entry: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sun shadow"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(vertex.clone())],
+                },
+                // Alpha-tested so palm leaves and fences cast shaped shadows.
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("fs_shadow"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make_pipeline("vs_shadow");
+        let far_pipeline = make_pipeline("vs_shadow_far");
+        let wipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow wipe"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: shader,
-                entry_point: Some("vs_shadow"),
+                entry_point: Some("vs_wipe"),
                 compilation_options: Default::default(),
-                buffers: &[Some(vertex)],
+                buffers: &[],
             },
-            // Alpha-tested so palm leaves and fences cast shaped shadows.
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_shadow"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: wgpu::PrimitiveState {
-                cull_mode: None,
-                ..Default::default()
-            },
+            fragment: None,
+            primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: FORMAT,
                 depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
+                depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: Default::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
-                },
+                bias: Default::default(),
             }),
             multisample: Default::default(),
             multiview_mask: None,
@@ -128,20 +164,22 @@ impl Shadows {
             group,
             layout,
             pipeline,
+            far_pipeline,
+            wipe,
         }
     }
 }
 
 /// Light view-projection looking along `sun` and centred on `focus`, snapped to whole shadow texels so
 /// shadow edges do not crawl as the player moves.
-pub fn light_matrix(focus: Vec3, sun: Vec3) -> Mat4 {
+pub fn light_matrix(focus: Vec3, sun: Vec3, radius: f32) -> Mat4 {
     let sun = sun.normalize();
     let view = Mat4::look_at_rh(focus + sun * (DEPTH * 0.5), focus, Vec3::Y);
-    let projection = Mat4::orthographic_rh(-RADIUS, RADIUS, -RADIUS, RADIUS, 1.0, DEPTH);
-    let texel = 2.0 * RADIUS / SIZE as f32;
+    let projection = Mat4::orthographic_rh(-radius, radius, -radius, radius, 1.0, DEPTH);
+    let texel = 2.0 * radius / SIZE as f32;
     let centre = view * focus.extend(1.0);
     let snap = centre.xy() - (centre.xy() / texel).round() * texel;
-    Mat4::from_translation(Vec3::new(-snap.x / RADIUS, -snap.y / RADIUS, 0.0)) * projection * view
+    Mat4::from_translation(Vec3::new(-snap.x / radius, -snap.y / radius, 0.0)) * projection * view
 }
 
 /// Renders an owned scene (a ground square under a floating roof) through the
@@ -283,11 +321,14 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
     let mut uniforms = camera_matrix.to_cols_array().to_vec();
     let sun = Vec3::new(-0.42, 0.80, 0.43).normalize();
     uniforms.extend([eye.x, eye.y, eye.z, 0.0, 0.0, 1.0, 1.0, 0.0]);
-    uniforms.extend(light_matrix(Vec3::ZERO, sun).to_cols_array());
+    uniforms.extend(light_matrix(Vec3::ZERO, sun, RADIUS).to_cols_array());
     uniforms.extend([sun.x, sun.y, sun.z, 1.0]);
     uniforms.extend([1.0, 0.95, 0.86, 0.0, 1.0, 1.0, 1.0, 0.0, 0.5, 0.6, 0.7, 0.0]);
     // No object lights and no music.
-    uniforms.resize(uniforms.len() + 4 + crate::MAX_POINT_LIGHTS * 8 + 4, 0.0);
+    uniforms.resize(
+        uniforms.len() + 4 + crate::MAX_POINT_LIGHTS * 8 + 4 + crate::natural::FLOATS,
+        0.0,
+    );
     let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: bytemuck::cast_slice(&uniforms),
@@ -345,6 +386,7 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        pass.set_viewport(0.0, 0.0, SIZE as f32, SIZE as f32, 0.0, 1.0);
         pass.set_pipeline(&shadows.pipeline);
         pass.set_bind_group(0, &camera_group, &[]);
         pass.set_bind_group(1, &image, &[]);
@@ -425,12 +467,12 @@ mod tests {
     #[test]
     fn focus_lands_near_the_centre_of_the_map() {
         let focus = Vec3::new(2495.3, 13.7, -1668.9);
-        let clip = light_matrix(focus, SUN) * focus.extend(1.0);
+        let clip = light_matrix(focus, SUN, RADIUS) * focus.extend(1.0);
         assert!(clip.x.abs() < 2.0 / SIZE as f32 * 1.01);
         assert!(clip.y.abs() < 2.0 / SIZE as f32 * 1.01);
         assert!((0.0..1.0).contains(&clip.z));
-        let edge =
-            light_matrix(focus, SUN) * (focus + Vec3::new(RADIUS * 0.9, 0.0, 0.0)).extend(1.0);
+        let edge = light_matrix(focus, SUN, RADIUS)
+            * (focus + Vec3::new(RADIUS * 0.9, 0.0, 0.0)).extend(1.0);
         assert!(edge.x.abs() <= 1.0 && edge.y.abs() <= 1.0);
     }
     #[test]

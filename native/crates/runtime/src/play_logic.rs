@@ -1290,10 +1290,10 @@ impl State {
             .iter()
             .filter_map(|node| {
                 let light = node.light.as_ref()?;
-                if !visible(node.id) || light.radius <= 0.1 || !night && light.music.is_none() {
+                if !visible(node.id) || light.radius <= 0.1 || !night && light.follows().is_none() {
                     return None;
                 }
-                if light.music.is_none()
+                if light.follows().is_none()
                     && pack.is_some_and(|objects| objects.layout.node(node.id).is_none())
                 {
                     return None;
@@ -1317,7 +1317,7 @@ impl State {
                 let height = (light.offset[2] * transform.scale[2].abs()).max(0.0);
                 let radius = pool * scale * 1.6 + height;
                 let colour = Vec3::from_array(light.color);
-                Some((node.id, position, radius, colour, light.music))
+                Some((node.id, position, radius, colour, light.follows()))
             })
             .filter(|(_, position, radius, ..)| position.distance(self.position) < 250.0 + radius)
             .collect();
@@ -1351,9 +1351,11 @@ impl State {
         }
         if let Some(sky) = settings.sky {
             lighting.sky = Vec3::from_array(sky).clamp(Vec3::ZERO, Vec3::ONE);
+            lighting.own_sky = Some(lighting.sky);
         }
         if let Some(brightness) = settings.brightness {
-            lighting.ambient *= brightness.clamp(0.3, 1.5);
+            lighting.brightness = brightness.clamp(0.3, 1.5);
+            lighting.ambient *= lighting.brightness;
         }
     }
 

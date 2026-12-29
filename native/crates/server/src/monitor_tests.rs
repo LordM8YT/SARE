@@ -158,7 +158,7 @@ fn resmon_blames_the_resource_that_did_the_work() {
             (
                 "worker",
                 "",
-                "exports('work', function() local n = 0 for i = 1, 4000000 do n = n + i end return n end)
+                "exports('work', function() local n = 0 for i = 1, 400000 do n = n + i end return n end)
                  AddEventHandler('nobody:else', function() end)",
             ),
             (

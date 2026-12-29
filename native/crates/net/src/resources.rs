@@ -15,7 +15,8 @@ pub use admin::{cleanup_cache, inspect_cache, CachePack, CachePlan};
 #[path = "world_transfer.rs"]
 mod world;
 pub use world::{
-    cached_worlds, clear_worlds, download_world, worlds_dir, CachedWorld, WorldInventory,
+    cached_worlds, clear_worlds, download_world, world_matches, worlds_dir, CachedWorld,
+    WorldInventory,
 };
 
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
