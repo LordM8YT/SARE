@@ -492,10 +492,9 @@ def vending_machine():
         cylinder(drinks[k], (middle + (k - 2) * 0.105, y - 0.012, high - 0.13), tall / 2, 0.008, 'y', 0.002, 20)
 
 
-@piece()
-def waiting_chair():
+def waiting(colour, bare):
     frame, dark = chrome(), plastic('#1c1d1f', rough=0.7)
-    seat = material('#5a1f1d', rough=0.42, wear=0.35, bare='#8c7a62', bump=0.6, fine=700, grime=0.5)
+    seat = material(colour, rough=0.42, wear=0.35, bare=bare, bump=0.6, fine=700, grime=0.5)
     for s in (-1, 1):
         x = s * 0.225
         tube(frame, [(x, -0.24, 0.02), (x, -0.24, 0.43), (x, 0.17, 0.43), (x, 0.27, 0.86)], 0.0125, 8, 0.05)
@@ -507,6 +506,21 @@ def waiting_chair():
     box(dark, (0, -0.04, 0.445), (0.43, 0.42, 0.012), 0.004)
     box(seat, (0, -0.04, 0.476), (0.45, 0.45, 0.055), 0.024, 4)
     box(seat, (0, 0.225, 0.725), (0.45, 0.050, 0.27), 0.022, 4, (-13, 0, 0))
+
+
+@piece()
+def waiting_chair():
+    waiting('#5a1f1d', '#8c7a62')
+
+
+@piece()
+def waiting_chair_blue():
+    waiting('#24405f', '#7f8c98')
+
+
+@piece()
+def waiting_chair_teal():
+    waiting('#1f6b66', '#8fa39c')
 
 
 @piece()
