@@ -1,5 +1,8 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.88.1 — Furniture for Port Meridian:
+- World creators: `tools/studio/meridian` builds Port Meridian with about 570 detailed chairs, desks, sofas, tables, plants and more in its public buildings, and with photographed surfaces (Poly Haven, CC0) on streets, walls and roofs. The town in Discover gets them in a later update.
+
 Version 0.88.0 — Furnished interiors from FiveM:
 - World creators: `tools/import-mlo.py` puts SARE's own furniture where a FiveM interior (MLO) had GTA V's props: chairs, things for a desk, cabinets, shelves, vending machines, boxes, plants and more. Walls, floors and wood get real pictures instead of plain colours. `--no-furniture` leaves the rooms empty. See docs/blender-interiors.md.
 - World creators: 42 realistic pieces of furniture in tools/furniture/models, free to use in your worlds. Drop them on SARE Studio, or change them with the Blender scripts beside them. Some, and the wall and floor pictures, come from Poly Haven (CC0).
