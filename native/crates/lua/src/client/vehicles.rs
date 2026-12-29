@@ -21,6 +21,14 @@ const ATTACHED: &str = "sare:attached";
 const DELETE: &str = "__sare:deleteEntity";
 /// Damage smaller than this is not worth a message.
 const DAMAGE_STEP: f32 = 5.0;
+/// Fuel (0-100) a car takes, times the scripts' multiplier: a tank lasts
+/// 200 km, or 20 with the multiplier of 10 that fuel scripts like.
+const FUEL_PER_METRE: f32 = 0.0005;
+const FUEL_PER_SECOND: f32 = 0.0005;
+/// As dirty as it gets (15) after 20 km.
+const DIRT_PER_METRE: f32 = 0.00075;
+/// Fuel and dirt change in steps of this.
+const WEAR_STEP: f32 = 0.05;
 
 #[derive(Default)]
 pub(super) struct Vehicles {
@@ -29,6 +37,10 @@ pub(super) struct Vehicles {
     /// The car it is about, and when the server was last told.
     about: u32,
     told: i64,
+    /// `SetFuelConsumptionRateMultiplier`, while scripts want fuel used.
+    thirst: Option<f32>,
+    /// Fuel and dirt since the last [`WEAR_STEP`].
+    used: [f32; 2],
 }
 
 fn bag(handle: u32) -> String {
@@ -40,7 +52,7 @@ impl Shared {
     }
     /// The driven vehicles, where their drivers are, and news of the
     /// player's own car for the server.
-    pub(super) fn follow_vehicles(&mut self) {
+    pub(super) fn follow_vehicles(&mut self, seconds: f32) {
         let driven = self.bags.iter().filter_map(|(name, bag)| {
             let state = bag.get(KEY)?;
             let driver = state["driver"].as_u64().filter(|id| *id != 0)? as u32;
@@ -67,6 +79,7 @@ impl Shared {
         if self.vehicles.about != own {
             self.vehicles = Vehicles {
                 about: own,
+                thirst: self.vehicles.thirst,
                 ..Vehicles::default()
             };
         }
@@ -79,6 +92,7 @@ impl Shared {
                 self.set_vehicle(own, "engineHealth", &json!(health));
             }
         }
+        self.wear(self.view.game.vehicle, seconds);
         if !self.vehicles.untold.is_empty() && self.now_ms - self.vehicles.told >= TELL_EVERY_MS {
             let news = std::mem::take(&mut self.vehicles.untold);
             self.vehicles.told = self.now_ms;
@@ -86,6 +100,31 @@ impl Shared {
                 name: CHANGE.into(),
                 payload: json!([own, news]).to_string(),
             });
+        }
+    }
+    /// Driving takes fuel, if a script asked for that, and leaves dirt.
+    fn wear(&mut self, vehicle: u32, seconds: f32) {
+        let mut entities = self.view.entities.iter();
+        let speed = entities.find(|e| e.handle == vehicle).map(|e| {
+            let [x, y, _] = e.velocity;
+            x.hypot(y)
+        });
+        let runs = |state: &Json| state["engine"] != json!(false);
+        let (Some(speed), true) = (speed, self.vehicle(vehicle).is_some_and(runs)) else {
+            return;
+        };
+        let metres = speed * seconds;
+        let rate = self.vehicles.thirst.unwrap_or(0.0);
+        self.vehicles.used[0] -= (metres * FUEL_PER_METRE + seconds * FUEL_PER_SECOND) * rate;
+        self.vehicles.used[1] += metres * DIRT_PER_METRE;
+        for (i, field) in ["fuel", "dirt"].into_iter().enumerate() {
+            if self.vehicles.used[i].abs() < WEAR_STEP {
+                continue;
+            }
+            let used = std::mem::take(&mut self.vehicles.used[i]);
+            let before = self.vehicle(vehicle).and_then(|v| v[field].as_f64());
+            let after = (before.unwrap_or(0.0) as f32 + used).max(0.0);
+            self.set_vehicle(vehicle, field, &json!(after));
         }
     }
     /// The vehicle this player drives, or drove last.
@@ -170,11 +209,13 @@ impl Host {
         let driver = state.vehicle(handle)?["driver"].as_u64()?;
         u32::try_from(driver).ok().filter(|id| *id != 0)
     }
-    /// Whether its engine runs. One without a state (an older server) does.
+    /// Whether its engine runs. One without a state (an older server) does,
+    /// and where cars use fuel one with an empty tank does not.
     pub fn vehicle_runs(&self, handle: u32) -> bool {
         let state = self.shared.borrow();
-        let engine = state.vehicle(handle).map(|v| v["engine"] != json!(false));
-        engine.unwrap_or(true)
+        let empty = |v: &Json| state.vehicles.thirst.is_some() && v["fuel"] == json!(0.0);
+        let runs = |v: &Json| v["engine"] != json!(false) && !empty(v);
+        state.vehicle(handle).is_none_or(runs)
     }
     /// Its health, 0-1000.
     pub fn vehicle_health(&self, handle: u32) -> Option<f32> {
@@ -215,6 +256,10 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
             shared.borrow_mut().view.game.vehicle_health = health;
             push(&shared, Output::VehicleHealth(health));
         }
+        Ok(())
+    });
+    native!("thirst", |_lua, shared, rate: Option<f32>| {
+        shared.borrow_mut().vehicles.thirst = rate.map(|r| r.clamp(0.0, 1000.0));
         Ok(())
     });
     native!("vehicle_of", |_lua, shared, player: u32| {
@@ -323,6 +368,37 @@ mod tests {
                 left |= host.take_outputs().contains(&Output::LeaveVehicle);
             }
             assert_eq!(left, thrown, "{belt}");
+        }
+    }
+    #[test]
+    fn driving_takes_fuel_where_scripts_ask_for_it_and_an_empty_car_stops() {
+        for (script, uses) in [
+            ("SetFuelConsumptionRateMultiplier(1000.0)", false),
+            (
+                "SetFuelConsumptionRateMultiplier(1000.0) SetFuelConsumptionState(true)",
+                true,
+            ),
+        ] {
+            let mut host = Host::new();
+            let mut car = state(3);
+            change(&mut car, Side::Server, "fuel", &json!(3.0));
+            change(&mut car, Side::Server, "engine", &json!(true));
+            let bags = json!([["entity:70", KEY, car]]);
+            assert!(host.handle_event("__sare:bags", &bags.to_string()));
+            start(&mut host, 1, "fuel", &[("client.lua", script)]);
+            for _ in 0..4 {
+                drive(&mut host, true, 1000.0, 50.0);
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            }
+            let (fuel, dirt) = {
+                let shared = host.shared.borrow();
+                let car = shared.vehicle(70).unwrap();
+                (car["fuel"].as_f64(), car["dirt"].as_f64())
+            };
+            assert_eq!(fuel, Some(if uses { 0.0 } else { 3.0 }));
+            assert_eq!(host.vehicle_runs(70), !uses);
+            // Not far enough to show.
+            assert_eq!(dirt, Some(0.0));
         }
     }
     #[test]

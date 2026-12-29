@@ -4399,11 +4399,6 @@ impl ApplicationHandler for App {
                 return;
             }
         }
-        // A server's web page that has the mouse and keyboard.
-        let to_page = state.web_input(&event);
-        if to_page == web_ui::Heard::ByPage {
-            return;
-        }
         let script_key = match &event {
             WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
                 PhysicalKey::Code(code) => client_scripts::control_name(code),
@@ -4412,10 +4407,16 @@ impl ApplicationHandler for App {
             _ => None,
         };
         if let (WindowEvent::KeyboardInput { event, .. }, Some(name)) = (&event, script_key) {
-            // Whatever is open by now, a script's `+` command ends.
+            // Whatever is open or has the keyboard by now, a script's `+`
+            // command ends.
             if event.state == ElementState::Released {
                 state.scripts.key_released(name);
             }
+        }
+        // A server's web page that has the mouse and keyboard.
+        let to_page = state.web_input(&event);
+        if to_page == web_ui::Heard::ByPage {
+            return;
         }
         if state.menu.page == Some(menu::Page::Controls) && state.menu.choosing_key.is_some() {
             if let WindowEvent::KeyboardInput { event, .. } = &event {

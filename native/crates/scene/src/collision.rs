@@ -18,6 +18,25 @@ struct Triangle {
     owner: u32,
 }
 
+impl Triangle {
+    /// How far along a segment it crosses this triangle, 0-1.
+    fn crossed(&self, origin: Vec3, segment: Vec3) -> Option<f32> {
+        let ab = self.b - self.a;
+        let ac = self.c - self.a;
+        let p = segment.cross(ac);
+        let determinant = ab.dot(p);
+        if determinant.abs() < 1e-7 {
+            return None;
+        }
+        let inverse = determinant.recip();
+        let relative = origin - self.a;
+        let u = relative.dot(p) * inverse;
+        let q = relative.cross(ab);
+        let v = segment.dot(q) * inverse;
+        let hit = ac.dot(q) * inverse;
+        (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..=1.0).contains(&hit)).then_some(hit)
+    }
+}
 /// The grid cells a triangle touches (None when it spans too many to index).
 fn cells_of(a: Vec3, b: Vec3, c: Vec3) -> Option<Vec<(i32, i32)>> {
     let min = a.min(b).min(c);
@@ -335,37 +354,41 @@ impl CollisionWorld {
         if length < 0.001 {
             return desired;
         }
-        let steps = (length / (CELL * 0.5)).ceil() as usize;
-        let mut candidates = HashSet::new();
-        for step in 0..=steps {
-            candidates.extend(self.nearby(target + segment * (step as f32 / steps as f32), 0.3));
-        }
+        let candidates = self.along(target, segment, 0.3);
         let right = segment.cross(Vec3::Y).normalize_or_zero() * 0.2;
         let up = right.cross(segment.normalize()).normalize_or_zero() * 0.2;
         let mut fraction = 1.0f32;
         for offset in [Vec3::ZERO, right, -right, up, -up] {
-            let origin = target + offset;
             for &index in &candidates {
-                let t = self.triangles[index];
-                let ab = t.b - t.a;
-                let ac = t.c - t.a;
-                let p = segment.cross(ac);
-                let determinant = ab.dot(p);
-                if determinant.abs() < 1e-7 {
-                    continue;
-                }
-                let inverse = determinant.recip();
-                let relative = origin - t.a;
-                let u = relative.dot(p) * inverse;
-                let q = relative.cross(ab);
-                let v = segment.dot(q) * inverse;
-                let hit = ac.dot(q) * inverse;
-                if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..=1.0).contains(&hit) {
+                if let Some(hit) = self.triangles[index].crossed(target + offset, segment) {
                     fraction = fraction.min((hit - 0.25 / length).max(0.0));
                 }
             }
         }
         target + segment * fraction
+    }
+    /// Where a thin ray first meets the world: how far along `segment`, 0-1,
+    /// and which way that surface faces.
+    pub fn ray(&self, origin: Vec3, segment: Vec3) -> Option<(f32, Vec3)> {
+        let hits = self.along(origin, segment, 0.01).into_iter();
+        let hits = hits.filter_map(|index| {
+            let triangle = self.triangles[index];
+            let normal = triangle.normal;
+            let towards = if normal.dot(segment) > 0.0 {
+                -normal
+            } else {
+                normal
+            };
+            Some((triangle.crossed(origin, segment)?, towards))
+        });
+        hits.min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    /// The triangles near a line.
+    fn along(&self, origin: Vec3, segment: Vec3, r: f32) -> HashSet<usize> {
+        let steps = (segment.length() / (CELL * 0.5)).ceil().max(1.0) as usize;
+        let at = |step| origin + segment * (step as f32 / steps as f32);
+        let near = (0..=steps).flat_map(|step| self.nearby(at(step), r));
+        near.collect()
     }
     /// A grounded player placement with full body and head clearance.
     pub fn standing_at(&self, position: Vec3, max_ground: f32) -> Option<Player> {
@@ -925,6 +948,21 @@ mod tests {
             "hidden where it moved"
         );
         assert!(!world.move_switchable(8, Mat4::IDENTITY));
+    }
+    #[test]
+    fn a_ray_meets_the_nearest_surface_from_either_side() {
+        let world = CollisionWorld::from_batches(&[
+            floor_patch(-50.0, 50.0, 0.0),
+            floor_patch(-50.0, 50.0, -3.0),
+        ]);
+        let down = Vec3::new(20.0, -40.0, 0.0);
+        let (at, side) = world.ray(Vec3::new(0.0, 10.0, 0.0), down).unwrap();
+        assert!((at - 0.25).abs() < 1e-4);
+        assert!(side.y > 0.99);
+        let (at, side) = world.ray(Vec3::new(0.0, -2.0, 0.0), Vec3::Y * 8.0).unwrap();
+        assert!((at - 0.25).abs() < 1e-4);
+        assert!(side.y < -0.99);
+        assert!(world.ray(Vec3::Y, Vec3::Y * 8.0).is_none());
     }
     #[test]
     fn floor_and_wall() {

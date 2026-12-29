@@ -197,6 +197,9 @@ These have FiveM's names and arguments:
   `SetDrawOrigin` and `World3dToScreen2d`. Colour codes such as `~g~` work, fonts
   do not. Markers 1 (pillar), 23, 25-27 (circles), 6 (upright ring) and 28 (ball)
   look as in FiveM; the others are an arrow that points down.
+- **Help and notifications**: `BeginTextCommandDisplayHelp` and
+  `BeginTextCommandThefeedPost` with their relatives, and the older
+  `SetNotificationTextEntry`. `~INPUT_CONTEXT~` is written as the player's own key.
 - **Camera**: `CreateCam`, `CreateCamWithParams`, `SetCamCoord`, `SetCamRot`,
   `SetCamFov`, `PointCamAtCoord`, `PointCamAtEntity`, `AttachCamToEntity`,
   `SetCamActive`, `SetCamActiveWithInterp`, `RenderScriptCams`, `DestroyCam`,
@@ -270,6 +273,11 @@ Good to know:
 - Rays (`StartShapeTestRay`, `StartShapeTestCapsule`, `CastRayPointToPoint`,
   then `GetShapeTestResult`) meet vehicles (flag 2) and people (4, 8), and pass
   through the world. The answer is ready at once.
+- `StartShapeTestLosProbe` meets the ground and buildings (flag 1) too. Its answer
+  comes a frame or two later: `GetShapeTestResult` says 1 until then, 2 after.
+- `SetFuelConsumptionState(true)` lets cars use fuel as they drive. Without it the
+  tank only changes when a script calls `SetVehicleFuelLevel`. A car with an empty
+  tank does not start.
 - A wide ray (`StartShapeTestCapsule`) that starts against a vehicle or a person
   hits the nearest one.
 - Scripts can not give a player a weapon or clothes yet:
@@ -308,7 +316,8 @@ UI.registerContext({
 UI.showContext('shop')
 
 if UI.progressBar({ label = 'Repairing', duration = 5000 }) then
-  -- finished; false when the player pressed X
+  -- finished; false when the player pressed X or the script called
+  -- UI.cancelProgress()
 end
 UI.showTextUI('[E] Open door')
 UI.hideTextUI()

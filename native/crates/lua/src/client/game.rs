@@ -5,7 +5,7 @@
 use super::{Host, Shared, SharedRef};
 use mlua::{Lua, Table};
 use serde_json::Value as Json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Most shapes and texts one frame may have, all resources together.
 const MAX_DRAWS: usize = 512;
@@ -156,8 +156,21 @@ pub(super) struct Game {
     /// The camera the game goes back from, and since when and how long.
     leaving: Option<(Camera, i64, i64)>,
     noted: BTreeSet<(String, String)>,
+    /// Rays to follow through the world, until their answer is here.
+    rays: Vec<Ray>,
+    last_ray: u32,
+    /// Answers no script has fetched yet, the oldest first.
+    landed: BTreeMap<u32, Option<RayHit>>,
 }
 impl Game {
+    pub(super) fn land(&mut self, rays: Vec<(u32, Option<RayHit>)>) {
+        self.rays
+            .retain(|(id, ..)| !rays.iter().any(|(landed, _)| landed == id));
+        self.landed.extend(rays);
+        while self.landed.len() > 4 * MAX_RAYS {
+            self.landed.pop_first();
+        }
+    }
     pub(super) fn next_frame(&mut self) {
         self.disabled.clear();
         self.enabled.clear();
@@ -237,7 +250,17 @@ pub struct Wishes {
     pub draws: Vec<Draw>,
     /// Peds scripts made in this game only.
     pub peds: Vec<super::LocalPed>,
+    /// Rays to answer in the next [`super::View::rays`].
+    pub rays: Vec<Ray>,
 }
+/// A ray's number, where it starts and where it ends.
+pub type Ray = (u32, [f32; 3], [f32; 3]);
+/// How far along a ray something is, 0-1, and which way its surface faces.
+pub type RayHit = (f32, [f32; 3]);
+/// Rays through the world in a frame.
+const MAX_RAYS: usize = 64;
+/// Rays end after this many metres.
+const RAY_RANGE: f32 = 300.0;
 impl Host {
     pub fn wishes(&self) -> Wishes {
         let state = self.shared.borrow();
@@ -277,6 +300,7 @@ impl Host {
             camera,
             draws: game.draws.clone(),
             peds: state.locals.peds(now),
+            rays: game.rays.clone(),
         }
     }
     /// Whether a script took one of these controls away this frame.
@@ -581,6 +605,35 @@ pub(super) fn natives(
             }
         }
     );
+    // The answer is there in the next frame.
+    native!("cast", |state, _name, (from, to): (Vector, Vector)| {
+        let length = (0..3)
+            .map(|i| (to[i] - from[i]).powi(2))
+            .sum::<f32>()
+            .sqrt();
+        let fits = length <= RAY_RANGE && finite(from) && finite(to);
+        (fits && state.game.rays.len() < MAX_RAYS).then(|| {
+            state.game.last_ray = state.game.last_ray.wrapping_add(1);
+            state.game.rays.push((state.game.last_ray, from, to));
+            state.game.last_ray
+        })
+    });
+    // Whether it is there, how far along the ray and which way that faces.
+    native!("landed", |state, _name, ray: u32| {
+        let hit = state.game.landed.remove(&ray);
+        let (at, normal) = hit.flatten().unzip();
+        (hit.is_some(), at, normal)
+    });
+    native!("cursor", |state, _name, at: [f32; 2]| {
+        let at = at.map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.5
+            }
+        });
+        state.outputs.push(super::Output::Cursor(at))
+    });
     native!("look", |state, _name, (): ()| state.view.game.look);
     native!("swimming", |state, _name, (): ()| state.view.game.swimming);
     native!("set_streets", |state,
@@ -745,6 +798,48 @@ mod tests {
         assert!(said.contains("3.0\t-1.0"), "{said}");
     }
     #[test]
+    fn a_ray_meets_the_world_a_frame_later() {
+        let mut host = Host::new();
+        host.tick(view());
+        run(
+            &mut host,
+            "local ray = StartShapeTestLosProbe(0.0, 0.0, 10.0, 0.0, 0.0, -10.0, 511, PlayerPedId(), 4)
+             CreateThread(function()
+               local ready, hit, at, side, _, entity
+               repeat Wait(0) ready, hit, at, side, _, entity = GetShapeTestResultIncludingMaterial(ray) until ready ~= 1
+               print(ready, hit, at.z, side.z, entity)
+             end)",
+        );
+        // Asked between two frames, as when a key is pressed.
+        host.tick(view());
+        let asked = host.wishes().rays;
+        assert_eq!(asked, [(1, [0.0, 0.0, 10.0], [0.0, 0.0, -10.0])]);
+        let mut next = view();
+        next.rays = vec![(1, Some((0.25, [0.0, 0.0, 1.0])))];
+        host.tick(next);
+        assert!(host.wishes().rays.is_empty());
+        host.tick(view());
+        let said = consoles(&mut host).join("");
+        assert!(said.contains("2\ttrue\t5.0\t1.0\t0"), "{said}");
+    }
+    #[test]
+    fn help_says_which_key_and_goes_when_the_script_stops_saying_it() {
+        let mut host = Host::new();
+        host.tick(view());
+        run(
+            &mut host,
+            "RegisterKeyMapping('startfueling', 'Fuel', 'keyboard', 'g')
+             AddTextEntry('fuel', 'Press ~INPUT_C2939D45~ or ~INPUT_CONTEXT~ to ~r~fuel~s~')
+             DisplayHelpTextThisFrame('fuel')
+             SetNotificationTextEntry('STRING') AddTextComponentString('~g~Paid') DrawNotification(false, false)",
+        );
+        assert_eq!(host.ui().text.as_deref(), Some("Press [G] or [E] to fuel"));
+        assert_eq!(host.ui().notifications[0].description, "Paid");
+        std::thread::sleep(std::time::Duration::from_millis(270));
+        host.tick(view());
+        assert_eq!(host.ui().text, None);
+    }
+    #[test]
     fn a_player_is_led_by_another_until_let_go() {
         let mut host = Host::new();
         let mut near = view();
@@ -883,12 +978,22 @@ mod tests {
                AddTextComponentSubstringPlayerName('~g~Hello')
                SetDrawOrigin(1.0, 2.0, 0.0, 0)
                EndTextCommandDisplayText(0.0, 0.0)
+               DrawRect(0.0, 0.25, 0.2, 0.1, 0, 0, 0, 75)
+               SetDrawOrigin(1.0, -2.0, 0.0, 0) -- behind the camera
+               DrawRect(0.0, 0.0, 0.2, 0.1, 0, 0, 0, 75)
                ClearDrawOrigin()
                DrawMarker(1)
              end)",
         );
         let draws = frame(&mut host).draws;
-        assert_eq!(draws.len(), 3, "{draws:?}");
+        assert_eq!(draws.len(), 4, "{draws:?}");
+        assert!(matches!(
+            draws[3],
+            Draw::Rect {
+                at: [0.75, 0.75],
+                ..
+            }
+        ));
         assert!(matches!(
             draws[1],
             Draw::Marker {

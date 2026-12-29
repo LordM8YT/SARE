@@ -81,8 +81,10 @@ impl State {
             network: self.script_network,
             keys,
             game,
+            rays: std::mem::take(&mut self.script_view.rays),
         });
         self.script_view.wishes = self.scripts.wishes();
+        self.cast_script_rays();
         if let Some(driver) = self.script_view.wishes.ride {
             if self.passenger.is_none() && self.ride_request.is_none() && !self.driving {
                 self.request_ride(Some(driver));
@@ -130,6 +132,7 @@ impl State {
                     }
                 }
                 Output::Teleport(position) => self.pending_coords = Some(position),
+                Output::Cursor(at) => self.web.cursor_to = Some(at),
                 Output::Heading(heading) => self.face(heading),
                 Output::Console(line) => {
                     // Each script error once, for who runs the server.
@@ -158,7 +161,13 @@ impl State {
             }
             self.script_cursor = true;
         } else if !wants {
+            self.web.cursor_to = None;
             self.release_script_cursor();
+        }
+        if let Some([x, y]) = self.web.cursor_to.take_if(|_| wants) {
+            let (wide, high) = (self.size.width as f32, self.size.height as f32);
+            let place = winit::dpi::PhysicalPosition::new(x * wide, y * high);
+            let _ = self.window.set_cursor_position(place);
         }
     }
     /// A script's menu or web page needs the mouse.

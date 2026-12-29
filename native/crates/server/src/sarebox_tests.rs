@@ -221,6 +221,7 @@ impl Sarebox {
                     Output::Teleport(position) => player.teleports.push(position),
                     Output::Chat { .. }
                     | Output::Heading(_)
+                    | Output::Cursor(_)
                     | Output::Web(_)
                     | Output::LeaveVehicle
                     | Output::VehicleHealth(_) => {}

@@ -4,7 +4,7 @@
 use super::{controller, State, ORIGIN};
 use egui::{Color32, Pos2, Rect, Vec2};
 use glam::{Mat4, Quat, Vec3, Vec4};
-use sa_lua::client::{Camera, Draw, GameView, Wishes};
+use sa_lua::client::{Camera, Draw, GameView, RayHit, Wishes};
 use sa_scene::Vertex;
 use std::{collections::HashSet, f32::consts::TAU};
 use winit::keyboard::KeyCode;
@@ -23,6 +23,8 @@ pub(super) struct ScriptView {
     /// How far the mouse turned the view since scripts last ran, in degrees
     /// to the right and down.
     pub look: [f32; 2],
+    /// Answers to scripts' rays.
+    pub rays: Vec<(u32, Option<RayHit>)>,
     camera: Camera,
     projection: Mat4,
 }
@@ -158,6 +160,17 @@ impl State {
                 && (self.player.as_ref().zip(self.water.as_ref()))
                     .is_some_and(|(player, water)| player.swimming(water, ORIGIN)),
         }
+    }
+    /// Follow scripts' rays through the world.
+    pub(super) fn cast_script_rays(&mut self) {
+        let world = self.collision.as_ref();
+        let rays = self.script_view.wishes.rays.iter();
+        let rays = rays.map(|(id, from, to)| {
+            let from = place(*from);
+            let hit = world.and_then(|world| world.ray(from, place(*to) - from));
+            (*id, hit.map(|(at, n)| (at, [n.x, -n.z, n.y])))
+        });
+        self.script_view.rays = rays.collect();
     }
     /// Move the view to a script's camera. Returns the eye, what it looks
     /// at, which way is up and the field of view.
