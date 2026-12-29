@@ -3234,6 +3234,8 @@ impl State {
                 self.script_view.wishes.hide_radar,
             );
             self.menu.script_hides_speedometer = self.script_view.wishes.hide_speedometer;
+            self.menu.script_hides_status = self.script_view.wishes.hide_status;
+            self.menu.script_minimap = self.script_view.wishes.minimap;
             if self.menu.page.is_none() {
                 self.draw_script_screen(ui.ctx());
             }
@@ -7221,6 +7223,11 @@ fn run() -> Result<()> {
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.failure {
         anyhow::bail!(error);
+    }
+    if let Some(state) = &app.state {
+        // Windows would show the old window beside the new one: it is only
+        // destroyed by the event loop, which has ended.
+        state.window.set_visible(false);
     }
     let restart = app.state.as_mut().and_then(|s| s.build_restart.take());
     let pack_restart = app.state.as_mut().and_then(|s| s.pack_restart.take());

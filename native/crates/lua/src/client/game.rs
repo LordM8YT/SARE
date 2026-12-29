@@ -143,6 +143,8 @@ pub(super) struct Game {
     no_radar: Held<()>,
     no_hud: Held<()>,
     no_speedometer: Held<()>,
+    no_status: Held<()>,
+    minimap: Held<Minimap>,
     no_sprint: Held<()>,
     faster: Held<f32>,
     /// Until this moment, in the game's milliseconds.
@@ -193,6 +195,8 @@ impl Game {
         drop_of(&mut self.no_radar, resource);
         drop_of(&mut self.no_hud, resource);
         drop_of(&mut self.no_speedometer, resource);
+        drop_of(&mut self.no_status, resource);
+        drop_of(&mut self.minimap, resource);
         drop_of(&mut self.no_sprint, resource);
         drop_of(&mut self.faster, resource);
         drop_of(&mut self.lying, resource);
@@ -249,6 +253,9 @@ pub struct Wishes {
     pub hide_hud: bool,
     pub hide_radar: bool,
     pub hide_speedometer: bool,
+    /// Only what no script knows: ammunition and wanted stars.
+    pub hide_status: bool,
+    pub minimap: Option<Minimap>,
     /// 0 = clear, 1 = black.
     pub darkness: f32,
     /// The script's camera, and how far the view has moved to it, 0-1.
@@ -259,6 +266,14 @@ pub struct Wishes {
     /// Rays to answer in the next [`super::View::rays`].
     pub rays: Vec<Ray>,
     pub voice: super::VoiceWish,
+}
+/// The minimap as a script wants it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Minimap {
+    pub round: bool,
+    /// From the bottom left corner to the right and down, and its size: shares
+    /// of a 16:9 screen. SARE's own place when `None`.
+    pub place: Option<[f32; 4]>,
 }
 /// A ray's number, where it starts and where it ends.
 pub type Ray = (u32, [f32; 3], [f32; 3]);
@@ -304,6 +319,8 @@ impl Host {
             hide_hud: game.hud_hidden || game.no_hud.is_some(),
             hide_radar: game.hud_hidden || game.no_radar.is_some(),
             hide_speedometer: game.no_speedometer.is_some(),
+            hide_status: game.no_status.is_some(),
+            minimap: game.minimap.as_ref().map(|(_, map)| *map),
             darkness: game.darkness(now),
             camera,
             draws: game.draws.clone(),
@@ -475,6 +492,35 @@ pub(super) fn natives(
     });
     native!("speedometer", |state, name, show: bool| {
         hold(&mut state.game.no_speedometer, name, (!show).then_some(()))
+    });
+    native!("status", |state, name, show: bool| {
+        hold(&mut state.game.no_status, name, (!show).then_some(()))
+    });
+    native!("minimap_round", |state, name, round: bool| {
+        let old = state.game.minimap.as_ref().map(|(_, map)| *map);
+        let map = Minimap {
+            round,
+            ..old.unwrap_or_default()
+        };
+        hold(&mut state.game.minimap, name, Some(map))
+    });
+    native!("minimap_place", |state,
+                              name,
+                              (x, y, wide, high): (
+        f32,
+        f32,
+        f32,
+        f32
+    )| {
+        let old = state.game.minimap.as_ref().map(|(_, map)| *map);
+        let fits = wide > 0.0 && high > 0.0 && [x, y, wide, high].iter().all(|n| n.abs() < 4.0);
+        if fits {
+            let map = Minimap {
+                place: Some([x, y, wide, high]),
+                ..old.unwrap_or_default()
+            };
+            hold(&mut state.game.minimap, name, Some(map))
+        }
     });
     native!("hud", |state, name, show: bool| {
         hold(&mut state.game.no_hud, name, (!show).then_some(()))
@@ -952,6 +998,10 @@ mod tests {
              FreezeEntityPosition(70, true)
              DisplayRadar(false)
              DisplaySpeedometer(false)
+             DisplayStatus(false)
+             SetMinimapComponentPosition('minimap', 'L', 'B', 0.0, -0.047, 0.1638, 0.183)
+             SetMinimapComponentPosition('minimap_blur', 'L', 'B', 0.0, 0.0, 0.3, 0.3)
+             SetMinimapClipType(1)
              DoScreenFadeOut(0)
              local cam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
              SetCamCoord(cam, 1.0, 2.0, 3.0)
@@ -962,7 +1012,12 @@ mod tests {
         );
         let wishes = frame(&mut host);
         assert!(wishes.frozen && wishes.hide_radar && !wishes.hide_hud);
-        assert!(wishes.hide_speedometer);
+        assert!(wishes.hide_speedometer && wishes.hide_status);
+        let map = Minimap {
+            round: true,
+            place: Some([0.0, -0.047, 0.1638, 0.183]),
+        };
+        assert_eq!(wishes.minimap, Some(map));
         assert_eq!(wishes.frozen_vehicle, Some(70));
         assert_eq!(wishes.darkness, 1.0);
         let (camera, share) = wishes.camera.unwrap();

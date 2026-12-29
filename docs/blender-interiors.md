@@ -52,6 +52,37 @@ SARE tab. Do not scale them with **S**: change the numbers instead.
   beside the old one with a number, so finished worlds are not touched.
 - The licence is a text for buyers. The ZIP has no copy protection.
 
+## Bring in a FiveM interior (MLO)
+
+If you made an MLO, or its maker lets you use it outside FiveM, `import-mlo.py`
+turns the unpacked resource into the same kind of ZIP:
+
+```powershell
+python -m pip install Pillow
+python tools/import-mlo.py C:/MyMlos/my-shop --out my-shop.zip --name "My shop" --author Me --own "t_myshop_*"
+```
+
+It reads YDR, YTYP, YBN and YTD files, raw (needs the .NET 9 SDK) or as
+CodeWalker XML. Escrow-locked files cannot be read. Then drop the ZIP on SARE
+Studio, like one from Blender.
+
+**A maker can only give away what the maker made.** Most MLOs also use GTA V's
+own textures and props, and permission from the maker does not cover those. So:
+
+- Props that are not in the folder are GTA V's and are left out. Furnish the
+  rooms again in Studio.
+- A picture is kept only when its name fits an `--own` pattern. Name only what
+  the maker made; the report lists the others.
+- Walls, floors, wood, metal and glass without a picture get a plain colour.
+  Signs, posters and the rest are left out.
+- Leave out folders and models in the resource that are changed copies of GTA
+  V's own (often called `vanilla`).
+
+Doors open with **E**, walls and stairs are solid, and the 16 strongest lamps
+are kept. Rooms and portals are not used: the whole interior is drawn. If the
+floor ends up at the wrong height, set it with `--ground`. It was tried with
+one MLO with an open licence (137,000 triangles) in the game.
+
 ## For scripts and AI assistants
 
 Every button is an operator, so a script (or an AI that can run Python in

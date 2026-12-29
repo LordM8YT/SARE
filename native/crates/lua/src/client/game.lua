@@ -375,6 +375,14 @@ function DisplayRadar(show) native.radar(on(show)) end
 function DisplayHud(show) native.hud(on(show)) end
 -- SARE's own, for a HUD script that has a speedometer.
 function DisplaySpeedometer(show) native.speedometer(on(show)) end
+-- SARE's own, for a HUD script that shows health and the like: SARE's box in the
+-- corner then only shows ammunition and wanted stars, and the key hints go.
+function DisplayStatus(show) native.status(on(show)) end
+function SetMinimapClipType(kind) native.minimap_round(whole(kind) == 1) end
+function SetMinimapComponentPosition(name, _alignX, _alignY, x, y, wide, high)
+  -- Its mask and glow follow the map itself.
+  if name == 'minimap' then native.minimap_place(x, y, wide, high) end
+end
 function HideHudAndRadarThisFrame() native.hide_hud() end
 function DoScreenFadeOut(ms) native.fade(1.0, whole(ms)) end
 function DoScreenFadeIn(ms) native.fade(0.0, whole(ms)) end
@@ -751,7 +759,7 @@ for _, name in ipairs({
   'SetBlipDisplay', 'SetBlipScale', 'SetBlipCategory', 'DisablePlayerVehicleRewards', 'HudWeaponWheelIgnoreSelection',
   'SetWeaponsNoAutoreload', 'SetWeaponsNoAutoswap', 'SetPedUsingActionMode', 'SetPedPreloadPropData',
   'SetCinematicModeActive', 'SetPlayerMaxArmour', 'TriggerScreenblurFadeIn', 'TriggerScreenblurFadeOut',
-  'SetBigmapActive', 'SetMinimapClipType', 'SetMinimapComponentPosition', 'AddReplaceTexture', 'RemoveReplaceTexture',
+  'SetBigmapActive', 'AddReplaceTexture', 'RemoveReplaceTexture',
   'SetPlayerHealthRechargeMultiplier', 'SetPlayerHealthRechargeLimit', 'ClearPedBloodDamage', 'SetFlash',
   'SetPedMovementClipset', 'ResetPedMovementClipset', 'SetPedMoveRateOverride', 'PulseBlip',
   'PushScaleformMovieFunction', 'BeginScaleformMovieMethod', 'PopScaleformMovieFunctionVoid', 'EndScaleformMovieMethod',
