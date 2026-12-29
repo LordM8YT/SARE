@@ -153,6 +153,7 @@ impl InteriorPortal {
         })
     }
 }
+#[derive(Clone)]
 pub struct Batch {
     pub key: String,
     pub vertices: Vec<Vertex>,
@@ -167,6 +168,8 @@ pub struct Batch {
 pub struct Scene {
     pub vehicle_handling: vehicle::Handling,
     pub water: Option<std::sync::Arc<water::WaterMap>>,
+    /// The lamps near the player, for lighting per pixel.
+    pub lamps: Vec<lights::Lamp>,
     pub batches: Vec<Batch>,
     pub textures: HashMap<String, Texture>,
     pub placements: usize,
@@ -836,6 +839,7 @@ fn car_scene(
     Ok(Scene {
         vehicle_handling: crate::vehicle::Handling::default(),
         water: None,
+        lamps: Vec::new(),
         batches,
         textures,
         placements: 1,
@@ -1378,6 +1382,7 @@ impl WorldLoader {
         Ok(Scene {
             vehicle_handling: crate::vehicle::Handling::default(),
             water: (interior == 0).then(|| self.water.clone()),
+            lamps: Vec::new(),
             batches,
             textures,
             placements: count,
@@ -1424,6 +1429,7 @@ pub fn load_first_model(game: &Path) -> Result<Scene> {
     Ok(Scene {
         vehicle_handling: crate::vehicle::Handling::default(),
         water: None,
+        lamps: Vec::new(),
         batches,
         textures,
         placements: 1,
@@ -1477,6 +1483,7 @@ pub fn load_weapon_model(game: &Path, model: &str, txd: &str) -> Result<Scene> {
     Ok(Scene {
         vehicle_handling: crate::vehicle::Handling::default(),
         water: None,
+        lamps: Vec::new(),
         batches,
         textures,
         placements: 1,
@@ -1525,6 +1532,7 @@ pub fn load_cuttest(game: &Path) -> Result<Scene> {
     Ok(Scene {
         vehicle_handling: crate::vehicle::Handling::default(),
         water: None,
+        lamps: Vec::new(),
         batches,
         textures,
         placements: 1,

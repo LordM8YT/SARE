@@ -770,6 +770,7 @@ impl CharacterModel {
         Scene {
             vehicle_handling: Default::default(),
             water: None,
+            lamps: Vec::new(),
             triangles: self.vertex_count / 3,
             batches: vec![Batch {
                 key: KEY.to_string(),

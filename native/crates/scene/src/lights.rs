@@ -56,6 +56,41 @@ impl MusicBand {
     }
 }
 
+/// A lamp of the world that lights what is around it per pixel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    /// In glTF space (x east, y up, z south), metres.
+    pub position: glam::Vec3,
+    /// How far its light gets.
+    pub reach: f32,
+    pub color: [f32; 3],
+    /// What it follows; `None` for one that is lit from dusk to dawn.
+    pub follows: Option<MusicBand>,
+}
+impl Lamp {
+    /// `light` on an object that `matrix` places. `None` if it lights nothing.
+    pub fn of(light: &crate::world_layout::PointLight, matrix: glam::Mat4) -> Option<Self> {
+        if light.radius <= 0.1 {
+            return None;
+        }
+        let scale = [matrix.x_axis, matrix.y_axis, matrix.z_axis].map(|a| a.truncate().length());
+        let widest = scale.into_iter().fold(0.01, f32::max);
+        let pool = light
+            .radius
+            .min(crate::world_layout::PointLight::MAX_RADIUS);
+        // A little past the painted pool (scaled with the object, as the pool
+        // is), plus the lamp's height, so a lamp up a pole still lights the
+        // ground under it.
+        let height = (light.offset[2] * scale[1]).max(0.0);
+        Some(Self {
+            position: matrix.transform_point3(crate::world_layout::blender_to_gltf(light.offset)),
+            reach: pool * widest * 1.6 + height,
+            color: light.color,
+            follows: light.follows(),
+        })
+    }
+}
+
 pub const CORONA_KEY: &str = "runtime:corona";
 pub const POOL_KEY: &str = "runtime:lightpool";
 const CORNERS: [[f32; 2]; 6] = [
@@ -161,6 +196,7 @@ pub fn point_light_model(light: &crate::world_layout::PointLight) -> crate::gltf
         drawn,
         reach: Vec::new(),
         water: Vec::new(),
+        lamps: Vec::new(),
         collision: Vec::new(),
         triangles: 0,
         animation: None,

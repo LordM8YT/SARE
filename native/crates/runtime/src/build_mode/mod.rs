@@ -1442,7 +1442,7 @@ impl State {
                 assert!(play.message().is_some(), "no message from the night zone");
                 // Lamps light the night per pixel (the default setting).
                 assert!(
-                    !self.lit_lamps.is_empty() && !self.point_lights(32, true).is_empty(),
+                    !self.point_lights(self.position, true).0.is_empty(),
                     "the sample's lamps do not light the night per pixel"
                 );
                 capture(self, "playtest-night-zone.png");

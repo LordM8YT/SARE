@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.95.0 — Street lights that light the street:
+- Lamps in SARE worlds light the road, the walls, the cars and the people around them. Before, most only painted a circle on the ground. Those far away still do, so it costs little.
+- In Port Meridian every street lamp works, on the freeway, the pier and in the hills too, and shops have lanterns that light the pavement. Comes with version 0.2.0 of the town.
+- Headlights light what is in front of the car, and you see the lights of other players' cars. They are on when someone drives.
+- Lamps have a small bright bulb in a soft halo instead of a white ball.
+- Turn it off with Graphics → Lamp lighting if you want more speed at night.
+- World creators: props can have `lights`. See docs/content-packs.md.
+
 Version 0.93.1 — Less memory for shiny worlds:
 - Worlds with bumps and gloss need less memory, on the PC and on the graphics card: about 90 MB less of each in the new Port Meridian. They look the same.
 - Discover offers a world's update only when your SARE is new enough to run it. World creators: see `newer` in community/README.md.

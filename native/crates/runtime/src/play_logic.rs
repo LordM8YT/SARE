@@ -15,6 +15,7 @@ use sa_lua::client::LocalActor;
 use sa_net::entities::EntityState;
 use sa_scene::collision::Player;
 use sa_scene::content_pack::AssetResolver;
+use sa_scene::lights::Lamp;
 use sa_scene::world_layout::{blender_to_gltf, gltf_to_blender, Layout, NodeId, Transform};
 use sa_scene::world_logic::{self, Effect, Logic, Pose, Weather};
 use std::collections::{btree_map::Entry, HashMap};
@@ -75,8 +76,8 @@ struct ServerObject {
     now: Transform,
     track: sa_net::smooth::Track,
 }
-/// A lamp near the camera (see [`State::point_lights`]).
-type NearLight = (NodeId, Vec3, f32, Vec3, Option<sa_scene::lights::MusicBand>);
+/// Lamps farther off than this never light per pixel (metres).
+const LAMP_RANGE: f32 = 250.0;
 /// Drawn ids of the objects of the server and of client scripts: far above any world or script copy id.
 const SERVER_OBJECTS: NodeId = 1 << 48;
 /// Ids of a pack's props as objects to copy (see [`State::sync_server_objects`]).
@@ -1260,73 +1261,47 @@ impl State {
         build.chain(self.play_logic.iter().flat_map(PlayLogic::glows))
     }
 
-    /// The object lights nearest the camera, for lighting per pixel:
-    /// (object, render-space position, reach, colour, the part of the music it
-    /// follows). By day only those that follow music shine. Lights of hidden
-    /// objects are off; moved objects take theirs along. A pack played from
-    /// the launcher offers only the lamps it draws one by one (the others
-    /// are merged into its scene with their painted pools) and those that
-    /// follow music, which have no pool.
-    pub(crate) fn point_lights(&self, most: usize, night: bool) -> Vec<NearLight> {
-        let (layout, visible): (&Layout, &dyn Fn(NodeId) -> bool) =
+    /// The lamps nearest the camera, for lighting per pixel, and how far out
+    /// they do so: they fade there, and painted pools of light take over. By
+    /// day only those that follow music shine. Lights of hidden objects are
+    /// off; moved objects take theirs along. The lamps that are part of the
+    /// loaded world (`State::lamps`) come on top of the objects drawn one by
+    /// one: all of them in Build Mode, else those gameplay can switch.
+    pub(crate) fn point_lights(&self, eye: Vec3, night: bool) -> (Vec<Lamp>, f32) {
+        let objects: Option<(&Layout, &dyn Fn(NodeId) -> bool)> =
             match (&self.build, &self.play_logic) {
-                (Some(build), _) if !build.playtesting => (&build.doc.layout, &|id| {
+                (Some(build), _) if !build.playtesting => Some((&build.doc.layout, &|id| {
                     build.doc.layout.effective_visible(id)
-                }),
-                (Some(build), Some(play)) => (&build.doc.layout, &|id| {
+                })),
+                (Some(build), Some(play)) => Some((&build.doc.layout, &|id| {
                     play.logic.visible(id) && build.doc.layout.effective_visible(id)
-                }),
-                (None, Some(play)) => (&play.layout, &|id| play.logic.visible(id)),
-                _ => return Vec::new(),
+                })),
+                (None, Some(play)) => match &play.objects {
+                    Some(objects) => Some((&objects.layout, &|id| play.logic.visible(id))),
+                    None => None,
+                },
+                _ => None,
             };
         let placed = self.play_logic.as_ref().map(|p| &p.placed);
-        let pack = self
-            .play_logic
-            .as_ref()
-            .filter(|_| self.build.is_none())
-            .and_then(|p| p.objects.as_ref());
-        let mut lights: Vec<NearLight> = layout
-            .nodes
-            .iter()
-            .filter_map(|node| {
-                let light = node.light.as_ref()?;
-                if !visible(node.id) || light.radius <= 0.1 || !night && light.follows().is_none() {
-                    return None;
-                }
-                if light.follows().is_none()
-                    && pack.is_some_and(|objects| objects.layout.node(node.id).is_none())
-                {
-                    return None;
-                }
+        let objects = objects.into_iter().flat_map(|(layout, visible)| {
+            layout.nodes.iter().filter_map(move |node| {
+                let light = node.light.as_ref().filter(|_| visible(node.id))?;
                 let transform = placed
                     .and_then(|p| p.get(&node.id))
                     .copied()
                     .unwrap_or(node.transform);
-                let position =
-                    render_matrix(&transform).transform_point3(blender_to_gltf(light.offset));
-                // Reach a little past the painted pool (scaled with the
-                // object, as the pool was), plus the lamp's height, so a
-                // lamp up a pole still lights the ground under it.
-                let scale = Vec3::from_array(transform.scale)
-                    .abs()
-                    .max_element()
-                    .max(0.01);
-                let pool = light
-                    .radius
-                    .min(sa_scene::world_layout::PointLight::MAX_RADIUS);
-                let height = (light.offset[2] * transform.scale[2].abs()).max(0.0);
-                let radius = pool * scale * 1.6 + height;
-                let colour = Vec3::from_array(light.color);
-                Some((node.id, position, radius, colour, light.follows()))
+                Lamp::of(light, render_matrix(&transform))
             })
-            .filter(|(_, position, radius, ..)| position.distance(self.position) < 250.0 + radius)
-            .collect();
-        lights.sort_by(|a, b| {
-            a.1.distance_squared(self.position)
-                .total_cmp(&b.1.distance_squared(self.position))
         });
-        lights.truncate(most);
-        lights
+        let far = |lamp: &Lamp| lamp.position.distance(eye);
+        let mut lamps: Vec<Lamp> = objects
+            .chain(self.lamps.iter().copied())
+            .filter(|lamp| (night || lamp.follows.is_some()) && far(lamp) < LAMP_RANGE)
+            .collect();
+        lamps.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        let range = lamps.get(crate::MAX_POINT_LIGHTS).map_or(LAMP_RANGE, far);
+        lamps.truncate(crate::MAX_POINT_LIGHTS);
+        (lamps, range)
     }
 
     /// The colour look of the world being built or played.

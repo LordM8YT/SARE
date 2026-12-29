@@ -373,6 +373,12 @@ of times go in a **props file** instead of the world model. Set
 - `models`: each prop's levels of detail, one `.glb` per level, most
   detailed first. Collision comes from the first level: name its detailed
   mesh `NOCOL_…` and add a simple `COL_…` box or cylinder.
+- `lights`, on a model that needs it: the lamps on every copy, as in
+  `"lights": [{"color": [1, 0.75, 0.45], "size": 1, "radius": 12, "offset": [2.2, 0, 8.5]}]`:
+  linear colour, size of the glow, radius of the light on the ground (at most
+  12 m) and where the lamp is on the prop, in Blender's axes. They shine from
+  dusk to dawn, or always with `"always": true`. The prop's origin must be at
+  the ground, where the light falls.
 - `instances`: `[model, east, north, up, heading, scale]` in Blender
   coordinates (metres; heading in radians, counter-clockwise from above).
 - `lod_distances`: where each next level starts, in metres from the player.

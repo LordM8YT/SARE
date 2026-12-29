@@ -487,6 +487,7 @@ pub fn model(name: &str) -> Option<Model> {
         drawn: vec![batch(s.vertices)],
         reach: Vec::new(),
         water: Vec::new(),
+        lamps: Vec::new(),
         textures: HashMap::from([(KEY.into(), white())]),
         triangles,
         animation: None,

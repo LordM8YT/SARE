@@ -31,6 +31,10 @@ pub(super) struct RemoteTraffic {
 }
 
 impl RemoteTraffic {
+    pub fn beam(&self) -> crate::Beam {
+        let (at, size) = (self.position, self.size);
+        crate::Beam::new(at, self.yaw, self.pitch, size, self.clearance)
+    }
     pub fn footprint(&self) -> Footprint {
         Footprint::car(self.position, self.yaw, self.size)
     }

@@ -1314,9 +1314,12 @@ def small_props(world):
     def two(name, make):
         world.prop_model(name, make(True), make(False))
 
-    two('street_lamp', street_lamp)
-    two('street_lamp_double', lambda full: street_lamp(full, True))
-    two('globe_lamp', globe_lamp)
+    # As the ones in `lamps`, but not objects of their own in Studio.
+    lamp = lambda *at: world.light('#ffe0b8', 1.0, 12.0, at)
+    for name, make, lights in (('street_lamp', street_lamp, [lamp(2.2, 0, 8.5)]),
+                               ('street_lamp_double', lambda full: street_lamp(full, True), [lamp(2.2, 0, 8.5), lamp(-2.2, 0, 8.5)]),
+                               ('globe_lamp', globe_lamp, [lamp(0, 0, 3.6)])):
+        world.prop_model(name, make(True), make(False), lights=lights)
     two('signal_go', lambda full: signal(full, 'go', 'stop'))
     two('signal_stop', lambda full: signal(full, 'stop', 'go'))
     two('bench', bench)
@@ -2233,8 +2236,8 @@ def street_trees(t):
                 plant(t, kinds[n % len(kinds)], x, y, size * 0.9, size * 1.08)
 
 
-# Lamps that really shine: (road, metres along it). The engine lights the
-# nearest 32, so these are the places where people meet at night.
+# Lamps that are objects of their own, to move or switch in Studio: (road,
+# metres along it), where people meet at night. The others are props.
 LIT = {'Meridian Boulevard': 78, 'Third Street': 90, 'Plaza Street': 90, 'Ocean Drive': 105, 'Commerce Avenue': 130,
        'Arcade Street': 80, 'Kestrel Street': 110, 'Willow Street': 120, 'Quay Road': 120, 'Vista Lane': 120}
 

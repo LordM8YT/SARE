@@ -1870,8 +1870,8 @@ def picnic_table(detail):
 
 
 def make_props(world):
-    def add(name, make, levels):
-        world.prop_model(name, *(faded(make(q), .75) for q in range(levels)))
+    def add(name, make, levels, **more):
+        world.prop_model(name, *(faded(make(q), .75) for q in range(levels)), **more)
     for k, h in enumerate((8.5, 11.0, 6.2)):
         add(f'sh_palm{k}', lambda q: palm(40 + k, h, q), 3)
     for k in range(3):
@@ -1880,7 +1880,7 @@ def make_props(world):
     add('sh_pole', pole, 3)
     add('sh_bins', bins, 2)
     add('sh_bench', bench, 2)
-    add('sh_lamp', pier_lamp, 3)
+    add('sh_lamp', pier_lamp, 3, lights=[world.light('#ffe2b4', 1.0, 10.0, (0, 0, 4.1))])
     add('sh_flowers', lambda q: bush('flowers', 2.0, 1.7, 3 - q), 2)
     add('sh_agave', lambda q: bush('agave', 1.7, 1.3, 3 - q), 2)
     for k in range(2):

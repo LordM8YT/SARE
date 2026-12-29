@@ -2441,7 +2441,7 @@ def lamp_props(world, f):
             m.quad('plain', (0, side * 3.2, 9.85), (0, 0, 9.4), (0, 0, 9.6), (0, side * 3.2, 10.0), colour=grey, role=NOCOL)
     mid.box('plain', (0, 0, 0.8), (0.17, 0.17, 8.8), colour=grey, role=NOCOL, faces='nsew')
     far.box('plain', (0, 0, 0.8), (0.17, 0.17, 8.8), colour=grey, role=NOCOL, faces='ns')
-    world.prop_model('gr_freeway_lamp', full, mid, far)
+    world.prop_model('gr_freeway_lamp', full, mid, far, lights=[world.light('#ffd8a0', 1.1, 12.0, (0, side * 2.8, 9.7)) for side in (-1, 1)])
     for s in np.arange(TUNNEL_EAST + 40, TUNNEL_WEST - 10, 48):
         t = f.heading(s)
         world.prop('gr_freeway_lamp', *f.point(s, 0)[0], math.degrees(math.atan2(t[1], t[0])))

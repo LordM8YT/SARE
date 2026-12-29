@@ -104,13 +104,39 @@ impl From<sa_scene::MapDoor> for MapDoorState {
     }
 }
 const HEADLIGHT_VERTICES: usize = 18;
-/// Object lights that light surfaces per pixel at once (nearest first).
+/// Lamps that light surfaces per pixel at once (nearest first).
 const MAX_POINT_LIGHTS: usize = 32;
+/// Cars whose headlights shine at once (nearest first).
+const MAX_BEAMS: usize = 6;
+/// How far headlights reach, in metres.
+const BEAM_REACH: f32 = 45.0;
+/// A car with its lights on.
+struct Beam {
+    position: Vec3,
+    forward: Vec3,
+    /// From its middle to the lamps and to the ground.
+    nose: f32,
+    clearance: f32,
+}
+impl Beam {
+    fn new(position: Vec3, yaw: f32, pitch: f32, size: [f32; 3], clearance: f32) -> Self {
+        Self {
+            position,
+            forward: sa_scene::vehicle::model_rotation(yaw, pitch, 0.0) * Vec3::NEG_Z,
+            nose: (size[1] - 0.05).clamp(0.5, 6.0),
+            clearance,
+        }
+    }
+    fn lamps(&self) -> Vec3 {
+        self.position + self.forward * self.nose
+    }
+}
 /// A light pool on the road ahead of the car and two coronas at its nose,
-/// in the corona/pool vertex encoding of `sa_scene::lights`.
-fn headlight_vertices(car: &sa_scene::vehicle::Car) -> [sa_scene::Vertex; HEADLIGHT_VERTICES] {
-    let forward = car.forward();
-    let side = Vec3::new(forward.z, 0.0, -forward.x);
+/// in the corona/pool vertex encoding of `sa_scene::lights`. The pool is only
+/// seen where lamps do not light per pixel.
+fn headlight_vertices(car: &Beam) -> [sa_scene::Vertex; HEADLIGHT_VERTICES] {
+    let forward = car.forward;
+    let side = Vec3::new(forward.z, 0.0, -forward.x).normalize_or_zero();
     let ground = car.position - Vec3::Y * (car.clearance - 0.05);
     let warm = [1.0, 0.92, 0.75, 1.0];
     let corners = [
@@ -133,7 +159,7 @@ fn headlight_vertices(car: &sa_scene::vehicle::Car) -> [sa_scene::Vertex; HEADLI
         };
     }
     for (lamp, offset) in [-0.65, 0.65].into_iter().enumerate() {
-        let centre = car.position + forward * 2.2 + side * offset;
+        let centre = car.lamps() + side * offset;
         for (i, [x, y]) in corners.into_iter().enumerate() {
             out[6 + lamp * 6 + i] = sa_scene::Vertex {
                 position: centre.to_array(),
@@ -253,6 +279,8 @@ struct State {
     web: web_ui::WebUi,
     light_pool: wgpu::RenderPipeline,
     headlights: wgpu::Buffer,
+    /// The nearest cars with their lights on this frame.
+    beams: Vec<Beam>,
     skids: skids::Skids,
     locomotion: locomotion::Locomotion,
     skid_buffer: wgpu::Buffer,
@@ -448,9 +476,8 @@ struct State {
     wreck_fire_seconds: f32,
     fire_glows: wgpu::Buffer,
     fire_glow_count: u32,
-    /// Object lights lighting the scene per pixel this frame (their painted
-    /// pools are skipped; every other lamp keeps its pool).
-    lit_lamps: std::collections::HashSet<sa_scene::world_layout::NodeId>,
+    /// Lamps of the loaded world, in render space.
+    lamps: Vec<sa_scene::lights::Lamp>,
     /// Some of those near the camera follow the music.
     music_lamps: bool,
     /// The parts look the player's car was last drawn with.
@@ -869,7 +896,11 @@ impl State {
             label: Some("camera"),
             // The camera and lighting (224 bytes), then the object lights
             // and the music, then the natural light.
-            size: 224 + 16 + (MAX_POINT_LIGHTS * 32) as u64 + 16 + (natural::FLOATS * 4) as u64,
+            size: 224
+                + 16
+                + ((MAX_POINT_LIGHTS + MAX_BEAMS) * 32) as u64
+                + 16
+                + (natural::FLOATS * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1052,7 +1083,7 @@ impl State {
             .create_view(&Default::default());
         let headlights = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("headlights"),
-            size: (HEADLIGHT_VERTICES * std::mem::size_of::<sa_scene::Vertex>()) as u64,
+            size: (MAX_BEAMS * HEADLIGHT_VERTICES * std::mem::size_of::<sa_scene::Vertex>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1120,6 +1151,7 @@ impl State {
         let animation = scene.animation.take();
         let collision = scene.collision.take();
         let water = scene.water.take();
+        let lamps = std::mem::take(&mut scene.lamps);
         let (batches, initial_upload) = if streamer.is_some() && !first_model && animation.is_none()
         {
             (Vec::new(), Some(upload::Upload::new(scene).batches_only()))
@@ -1228,6 +1260,7 @@ impl State {
             web: Default::default(),
             light_pool,
             headlights,
+            beams: Vec::new(),
             skids: skids::Skids::default(),
             locomotion: locomotion::Locomotion::default(),
             skid_buffer,
@@ -1396,7 +1429,7 @@ impl State {
             wreck_fire_seconds: 0.0,
             fire_glows,
             fire_glow_count: 0,
-            lit_lamps: Default::default(),
+            lamps,
             music_lamps: false,
             car_render_look: Default::default(),
             weapon_models: None,
@@ -1595,6 +1628,7 @@ impl State {
         if installs_world {
             self.collision = scene.collision.take();
             self.water = scene.water.take();
+            self.lamps = std::mem::take(&mut scene.lamps);
         }
         Ok(())
     }
@@ -1704,6 +1738,7 @@ impl State {
                         let installs_world = upload.installs_world();
                         let (batches, mut scene) = upload.finish();
                         let (collision, water) = if installs_world {
+                            self.lamps = std::mem::take(&mut scene.lamps);
                             (
                                 std::mem::replace(&mut self.collision, scene.collision.take()),
                                 std::mem::replace(&mut self.water, scene.water.take()),
@@ -2623,26 +2658,47 @@ impl State {
         let night = 1.0 - lighting.daylight.clamp(0.0, 1.0);
         let lamps = self.draw_settings().lamp_lighting;
         let lights = if lamps && self.interior == 0 {
-            self.point_lights(MAX_POINT_LIGHTS, night > 0.02)
+            self.point_lights(view_position, night > 0.02)
+        } else {
+            (Vec::new(), 0.0)
+        };
+        let (lights, range) = lights;
+        self.music_lamps = lights.iter().any(|lamp| lamp.follows.is_some());
+        self.beams = if night > 0.02 && self.interior == 0 {
+            self.cars_with_lights(view_position)
         } else {
             Vec::new()
         };
-        self.lit_lamps = lights.iter().map(|(id, ..)| *id).collect();
-        self.music_lamps = lights.iter().any(|(.., band)| band.is_some());
-        let mut data = vec![lights.len() as f32, 0.0, 0.0, 0.0];
+        let mut data = vec![0.0, range, 0.0, 0.0];
         let music = self.screens.music();
-        for (_, position, radius, colour, band) in &lights {
+        let seen = |position: Vec3, reach: f32| {
+            let around = culling::Bounds::around(position, reach);
+            !self.culling_enabled || self.frustum.visible(Some(around))
+        };
+        for lamp in lights.iter().filter(|lamp| seen(lamp.position, lamp.reach)) {
             // One that follows the music shines day and night, and so does a
             // steady one (softer by day, when everything is brighter).
-            let strength = match band {
-                None => night * 0.9,
+            let strength = match lamp.follows {
+                None => night * 1.8,
                 Some(sa_scene::lights::MusicBand::Steady) => 0.45 + night * 0.45,
-                Some(band) => music[*band as usize] * 2.5,
+                Some(band) => music[band as usize] * 2.5,
             };
-            data.extend(position.extend(*radius).to_array());
-            data.extend(colour.extend(strength).to_array());
+            // The farthest fade out, so that none pops up or goes away.
+            let far = lamp.position.distance(view_position) / range.max(0.001);
+            let strength = strength * ((1.0 - far) * 4.0).clamp(0.0, 1.0);
+            data.extend(lamp.position.extend(lamp.reach).to_array());
+            data.extend(Vec3::from_array(lamp.color).extend(strength).to_array());
         }
-        data.resize(4 + MAX_POINT_LIGHTS * 8, 0.0);
+        // Headlights have a reach below zero, and where they point for colour.
+        for beam in self.beams.iter().filter(|_| lamps) {
+            let ahead = beam.lamps() + beam.forward * (BEAM_REACH * 0.5);
+            if seen(ahead, BEAM_REACH * 0.6) {
+                data.extend(beam.lamps().extend(-BEAM_REACH).to_array());
+                data.extend(beam.forward.extend(night).to_array());
+            }
+        }
+        data[0] = ((data.len() - 4) / 8) as f32;
+        data.resize(4 + (MAX_POINT_LIGHTS + MAX_BEAMS) * 8, 0.0);
         data.extend(music);
         data.extend(natural.map_or([0.0; natural::FLOATS], |natural| {
             natural.uniform(shadows.then_some(self.far_shadow.matrix), self.cloud_time)
@@ -2690,6 +2746,30 @@ impl State {
             None => &self.placeholder_player,
         };
         self.drawn_batches(frustum).chain(body)
+    }
+    /// The nearest cars that shine ahead of them: those with a driver.
+    fn cars_with_lights(&self, eye: Vec3) -> Vec<Beam> {
+        let own = self
+            .car
+            .iter()
+            .filter(|_| self.driving && !self.pack.car_stowed && !self.build_mode_editing())
+            .map(|(c, _)| Beam::new(c.position, c.yaw, c.pitch, c.size, c.clearance));
+        let traffic = self.traffic.cars.iter().filter(|c| c.burnt_for == 0.0);
+        let traffic = traffic.map(|c| Beam::new(c.position, c.yaw, c.pitch, c.size, 0.6));
+        let theirs = self.remote_traffic.iter().map(|c| c.beam());
+        let players = self.remote_actors.iter().filter_map(|a| a.beam());
+        let mut cars: Vec<Beam> = own
+            .chain(traffic)
+            .chain(theirs)
+            .chain(players)
+            .filter(|c| c.position.distance(eye) < 200.0)
+            .collect();
+        cars.sort_by(|a, b| {
+            let far = |c: &Beam| c.position.distance_squared(eye);
+            far(a).total_cmp(&far(b))
+        });
+        cars.truncate(MAX_BEAMS);
+        cars
     }
     fn drawn_batches<'a>(
         &'a self,
@@ -3573,20 +3653,18 @@ impl State {
             });
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(2, &self.shadows.group, &[]);
-            if let Some((car, batches)) = self.car.as_ref().filter(|_| night && self.interior == 0)
-            {
-                if let Some(texture) = batches.first().map(|b| &b.texture) {
-                    self.queue.write_buffer(
-                        &self.headlights,
-                        0,
-                        bytemuck::cast_slice(&headlight_vertices(car)),
-                    );
-                    pass.set_bind_group(1, texture, &[]);
-                    pass.set_vertex_buffer(0, self.headlights.slice(..));
+            if !self.beams.is_empty() {
+                let vertices: Vec<_> = self.beams.iter().flat_map(headlight_vertices).collect();
+                self.queue
+                    .write_buffer(&self.headlights, 0, bytemuck::cast_slice(&vertices));
+                pass.set_bind_group(1, &self.white, &[]);
+                pass.set_vertex_buffer(0, self.headlights.slice(..));
+                for car in 0..self.beams.len() as u32 {
+                    let first = car * HEADLIGHT_VERTICES as u32;
                     pass.set_pipeline(&self.light_pool);
-                    pass.draw(0..6, 0..1);
+                    pass.draw(first..first + 6, 0..1);
                     pass.set_pipeline(&self.corona);
-                    pass.draw(6..HEADLIGHT_VERTICES as u32, 0..1);
+                    pass.draw(first + 6..first + HEADLIGHT_VERTICES as u32, 0..1);
                 }
             }
             let any_texture = self
@@ -3601,16 +3679,7 @@ impl State {
                 pass.set_pipeline(&self.corona);
                 pass.draw(0..self.fire_glow_count, 0..1);
             }
-            // A lamp lit per pixel needs no painted pool of light; the
-            // map's own lights and every other lamp keep theirs.
-            let creator_glows = self
-                .creator_glows()
-                .filter(|(id, b)| {
-                    glows
-                        && !(b.texture_key == sa_scene::lights::POOL_KEY
-                            && self.lit_lamps.contains(id))
-                })
-                .map(|(_, b)| b);
+            let creator_glows = self.creator_glows().filter(|_| glows).map(|(_, b)| b);
             for b in self
                 .batches
                 .iter()

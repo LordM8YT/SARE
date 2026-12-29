@@ -488,6 +488,7 @@ class World:
     def __init__(self):
         self.nodes, self.groups, self.models, self.far = [], {}, {}, {}
         self.prop_models, self.instances = {}, []
+        self.prop_lights = {}
         self.footprints = []            # (shapely polygon, sRGB hex): buildings on the radar map
         self.markers = {}               # 'duty.police': (x, y, z, heading) for the RP scripts
         self.cameras = {}               # name: (eye, target, hour)
@@ -525,6 +526,7 @@ class World:
         self.far.update(other.far)
         for name, (_, files, triangles) in other.prop_models.items():
             self.prop_models[name] = (len(self.prop_models), files, triangles)
+        self.prop_lights.update(other.prop_lights)
         self.instances += other.instances
         self.footprints += other.footprints
         self.markers.update(other.markers)
@@ -552,11 +554,12 @@ class World:
 
     @staticmethod
     def light(colour='#ffd9a0', size=1.0, radius=9.0, offset=(0, 0, 3)):
-        """A lamp from dusk to dawn. At most 32 near the camera light surfaces."""
+        """A lamp from dusk to dawn. The 32 nearest the camera light surfaces, the others paint a pool."""
         return {'color': [round(float(v), 3) for v in rgb(colour)], 'size': size, 'radius': radius, 'offset': list(offset)}
 
-    def prop_model(self, name, *levels):
-        """A small thing placed many times: 1-4 meshes, most detailed first."""
+    def prop_model(self, name, *levels, lights=()):
+        """A small thing placed many times: 1-4 meshes, most detailed first.
+        lights: the lamps on every copy, see `light`."""
         if name in self.prop_models:
             raise ValueError(f'prop {name} is already there')
         files = []
@@ -564,6 +567,8 @@ class World:
             files.append(f'models/prop_{name}-{k}.glb')
             mesh.save(os.path.join(OUT, files[-1]))
         self.prop_models[name] = (len(self.prop_models), files, [m.triangles() for m in levels])
+        if lights:
+            self.prop_lights[name] = list(lights)
         return name
 
     def furniture(self, name, simple):
@@ -589,7 +594,8 @@ class World:
         used = [n for n in self.prop_models if any(i[0] == n for i in self.instances)]
         index = {n: k for k, n in enumerate(used)}
         with open(os.path.join(OUT, 'props.json'), 'w', encoding='utf-8') as f:
-            json.dump({'lod_distances': list(lod), 'models': [{'name': n, 'lods': self.prop_models[n][1]} for n in used],
+            json.dump({'lod_distances': list(lod), 'models': [{'name': n, 'lods': self.prop_models[n][1],
+                                                                              **({'lights': self.prop_lights[n]} if n in self.prop_lights else {})} for n in used],
                        'instances': [[index[n], *(round(v, 3) for v in rest)] for n, *rest in self.instances
                                      if n in index]}, f, separators=(',', ':'))
         with open(os.path.join(OUT, 'layout.json'), 'w', encoding='utf-8') as f:

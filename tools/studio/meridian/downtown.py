@@ -1054,6 +1054,7 @@ class Deck:
 
 
 DECK = Deck()
+SHOP_LAMPS = []                                                          # (side, metres along it): the piers beside open shops
 FRAMES = ['#262c30', '#f0eadc', '#2f5a50', '#6b4a30', '#8c2f28', '#2d4a66', '#b08a44']
 
 
@@ -1121,6 +1122,8 @@ def street_floor(F, S, zt, rng, uses=None, entrance=None, terrace=True):
             pocket = shopfront(F, a, b, top, kind, frame, riser, k == gate, rng, back=back)
             if pocket:
                 pockets.append(pocket)
+            if sign is not None:
+                SHOP_LAMPS.append((F, max(grid[k][0], 0.3)))
             if cover == 'awning':
                 awning(F, a - 0.1, b + 0.1, top - 0.02, cloth)
             if terrace and eats and (k != gate or n == 1) and b - a > 2.6 and rng.random() < 0.8:
@@ -2843,6 +2846,24 @@ def paving(spot_shapes, block):
     return m, free.difference(shapely.union_all([houses, FOUNTAIN, TOWER_PLAZA, *lots]))
 
 
+def shop_lamps(world):
+    """Lanterns on the piers between the shops: they light the pavement."""
+    iron = '#2b2f31'
+    full, far = Mesh(), Mesh()                          # out of the wall is -y
+    full.box('plain', (0, -0.03, 2.45), (0.12, 0.06, 0.34), colour=iron, role=NOCOL)
+    full.box('plain', (0, -0.17, 2.74), (0.03, 0.28, 0.03), colour=iron, role=NOCOL)
+    for m in (full, far):
+        m.box('plain', (0, -0.29, 2.40), (0.16, 0.16, 0.28), colour='#ffe9bd', role=NOCOL)
+        m.box('plain', (0, -0.29, 2.68), (0.22, 0.22, 0.05), colour=iron, role=NOCOL)
+    world.prop_model('dt_shop_lamp', full, far, lights=[World.light('#ffc988', 0.45, 5.5, (0, -0.5, 2.55))])
+    hung = []
+    for F, s in SHOP_LAMPS:
+        x, y = F.xy(s, 0.0)
+        if all(math.hypot(x - a, y - b) > 7 for a, b in hung):
+            hung.append((x, y))
+            world.prop('dt_shop_lamp', x, y, F.ground(s, 0.3), F.turn)
+
+
 def build(world):
     groups = blocks()
     everyone = [b for houses in groups.values() for b in houses]
@@ -2863,6 +2884,7 @@ def build(world):
                 light = World.light(colour, 1.2, radius, [p[k] - at[k] for k in range(3)])
             world.place(world.model(slug, Mesh().add(m, [-v for v in at])), at, group=group, name=b.name, light=light)
             world.footprints.append((b.shape, '#c9bda8' if b.roof - b.zb < 45 else '#a9b4c0'))
+    shop_lamps(world)
     zone = plan.DISTRICTS['Downtown'].union(plan.DISTRICTS['Midtown'])
     shapes = [b.shape for b in everyone]
     houses = shapely.union_all(shapes)

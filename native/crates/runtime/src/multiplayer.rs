@@ -150,6 +150,23 @@ pub(super) struct RemoteActor {
     pub seated_visible: bool,
     paint_rendered: Option<[u8; 3]>,
 }
+impl RemoteActor {
+    /// Its car's headlights, on while someone drives it.
+    pub fn beam(&self) -> Option<crate::Beam> {
+        let car = self.current.vehicle.filter(|_| {
+            self.visible && self.car_visible && self.current.driving && !self.car.is_empty()
+        })?;
+        let at = Vec3::from_array(car.position) + Vec3::Y * self.clearance;
+        let (yaw, pitch) = (car.yaw, car.pitch);
+        Some(crate::Beam::new(
+            at,
+            yaw,
+            pitch,
+            self.car_size,
+            self.clearance,
+        ))
+    }
+}
 pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuBatch> {
     batches
         .iter()

@@ -93,6 +93,7 @@ pub fn model(part: &Part) -> Model {
         collision: vec![batch(vertices.clone(), false)],
         reach: Vec::new(),
         water: Vec::new(),
+        lamps: Vec::new(),
         drawn: if alpha > 0.0 {
             vec![batch(vertices, alpha < 1.0)]
         } else {
@@ -134,6 +135,7 @@ fn water(part: &Part) -> Model {
         collision: Vec::new(),
         reach: Vec::new(),
         water: triangles.iter().map(|t| t.map(|p| p.to_array())).collect(),
+        lamps: Vec::new(),
         drawn: if alpha > 0.0 {
             vec![Batch {
                 key: key.clone(),
@@ -199,6 +201,7 @@ fn building(part: &Part, facade: &crate::facade::Facade) -> Model {
         }],
         reach: Vec::new(),
         water: Vec::new(),
+        lamps: Vec::new(),
         drawn: if alpha > 0.0 { drawn } else { Vec::new() },
         textures,
         triangles: if alpha > 0.0 { count } else { 0 },

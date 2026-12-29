@@ -214,6 +214,7 @@ fn flat_scene(vertices: Vec<Vertex>, posed: bool) -> Scene {
     Scene {
         vehicle_handling: vehicle::Handling::default(),
         water: None,
+        lamps: Vec::new(),
         batches,
         textures,
         placements: 1,

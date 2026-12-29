@@ -326,6 +326,7 @@ pub fn parse(
     Ok(Scene {
         vehicle_handling: handling,
         water: None,
+        lamps: Vec::new(),
         triangles,
         batches,
         textures,

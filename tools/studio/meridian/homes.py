@@ -1235,8 +1235,8 @@ def simple(build, *levels):
 
 
 def make_props(world):
-    def add(name, *levels):
-        world.prop_model(name, *map(soften, levels))
+    def add(name, *levels, **more):
+        world.prop_model(name, *map(soften, levels), **more)
 
     def hoop(m, level):
         """A basketball hoop on a pole, facing -y."""
@@ -1475,7 +1475,7 @@ def make_props(world):
         m.tube('plain', [(0, 0, 0), (0, 0, 2.7)], [0.07, 0.045], 5 if level == 0 else 3, '#3b4144', caps=False)
         m.box('plain', (0, 0, 2.7), (0.26, 0.26, 0.36), colour='#fff0cc', role=NOCOL)
         m.box('plain', (0, 0, 3.06), (0.36, 0.36, 0.07), colour='#3b4144', role=NOCOL)
-    add('ho_lamp', *simple(lamp, 0, 1))
+    add('ho_lamp', *simple(lamp, 0, 1), lights=[world.light('#ffdca8', 0.8, 9.0, (0, 0, 2.85))])
 
     def mailbox(m, level):
         m.box('plain', (0, 0, 0), (0.09, 0.09, 1.0), colour='#e9e4d6', faces='nsew', role=NOCOL)

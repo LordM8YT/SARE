@@ -326,7 +326,11 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
     uniforms.extend([1.0, 0.95, 0.86, 0.0, 1.0, 1.0, 1.0, 0.0, 0.5, 0.6, 0.7, 0.0]);
     // No object lights and no music.
     uniforms.resize(
-        uniforms.len() + 4 + crate::MAX_POINT_LIGHTS * 8 + 4 + crate::natural::FLOATS,
+        uniforms.len()
+            + 4
+            + (crate::MAX_POINT_LIGHTS + crate::MAX_BEAMS) * 8
+            + 4
+            + crate::natural::FLOATS,
         0.0,
     );
     let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

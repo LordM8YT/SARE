@@ -17,6 +17,14 @@ impl Default for Bounds {
     }
 }
 impl Bounds {
+    /// The box round a ball.
+    pub fn around(centre: Vec3, radius: f32) -> Self {
+        Self {
+            min: centre - radius,
+            max: centre + radius,
+            invalid: false,
+        }
+    }
     pub fn include(&mut self, vertices: &[sa_scene::Vertex]) {
         for vertex in vertices {
             let point = Vec3::from_array(vertex.position);

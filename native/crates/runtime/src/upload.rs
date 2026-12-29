@@ -480,6 +480,7 @@ mod tests {
         let scene = Scene {
             vehicle_handling: Default::default(),
             water: None,
+            lamps: Vec::new(),
             triangles: 2,
             batches: vec![batch(false), batch(true)],
             textures: HashMap::from([("pack:town:white".into(), image(1, 1, false, &[255; 4]))]),

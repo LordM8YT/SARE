@@ -9,11 +9,12 @@ struct Camera {
     // Multiplier for the day-baked prelit colours (night darkening).
     ambient: vec4<f32>,
     sky: vec4<f32>,
-    // x: how many object lights light surfaces per pixel (the Lamp lighting
-    // setting, at night), then two vec4s each: position and reach, colour
-    // and strength.
+    // x: how many lamps light surfaces per pixel (the Lamp lighting setting,
+    // at night), y: how far from the camera they do; then two vec4s each:
+    // position and reach, colour and strength. A reach below zero is a car's
+    // headlights, with the way they point for a colour.
     point: vec4<f32>,
-    lights: array<vec4<f32>, 64>,
+    lights: array<vec4<f32>, 76>,
     // How strong the bass, low mids, high mids and treble of the song that
     // plays are, 0 to 1.
     music: vec4<f32>,
@@ -183,22 +184,37 @@ fn sun_light(normal: vec3<f32>, shadow: f32) -> vec3<f32> {
     return mix(vec3<f32>(1.0), lit, camera.environment.y) * shade * camera.ambient.rgb;
 }
 // Object lights (lamps placed in Build Mode) lighting what is near them.
+fn lamp_count() -> u32 { return min(u32(camera.point.x), 38u); }
+// The light of lamp i at a spot `to_light` from it, `d` metres.
+fn lamp_light(i: u32, to_light: vec3<f32>, d: f32) -> vec3<f32> {
+    let reach = camera.lights[i * 2u].w;
+    let colour = camera.lights[i * 2u + 1u];
+    // Bright under the lamp, fading softly to nothing at its reach.
+    let near = smoothstep(0.0, 1.0, 1.0 - d / abs(reach));
+    if (reach > 0.0) { return colour.rgb * (near * near * colour.w); }
+    // Headlights: a wide, flat beam that hardly rises.
+    let ray = to_light / -max(d, 0.001);
+    let ahead = dot(ray, colour.xyz);
+    let rise = ray.y - colour.y * ahead;
+    let beam = smoothstep(0.80, 0.97, ahead) * (1.0 - 0.85 * smoothstep(0.0, 0.06, rise));
+    return vec3<f32>(1.0, 0.92, 0.75) * (beam * near * near * colour.w * 5.0);
+}
 fn point_lights(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    let count = min(u32(camera.point.x), 32u);
+    let count = lamp_count();
     for (var i = 0u; i < count; i += 1u) {
         let place = camera.lights[i * 2u];
         let to_light = place.xyz - world_position;
         let d = length(to_light);
-        if (d >= place.w) { continue; }
-        let colour = camera.lights[i * 2u + 1u];
-        // Bright under the lamp, fading softly to nothing at its reach.
-        let near = smoothstep(0.0, 1.0, 1.0 - d / place.w);
-        // Mostly the side facing the lamp, a little all round.
-        let facing = max(dot(normal, to_light / max(d, 0.001)), 0.0) * 0.8 + 0.2;
-        sum += colour.rgb * (near * near * facing * colour.w);
+        if (d >= abs(place.w)) { continue; }
+        // Mostly the side facing the lamp, a little all round; headlights
+        // skim the road, so there its slant and bumps count for less.
+        let slant = dot(normal, to_light / max(d, 0.001));
+        let facing = select(max(slant * 0.5 + 0.45, 0.0), max(slant, 0.0) * 0.8 + 0.2, place.w > 0.0);
+        sum += lamp_light(i, to_light, d) * facing;
     }
-    return sum;
+    // Eyes get used to the light where there are many lamps.
+    return sum / (1.0 + 0.4 * max(sum.r, max(sum.g, sum.b)));
 }
 // Surfaces that follow the music say so in their colour's alpha: 2.25 and up
 // for bass, 4.25 for low mids and so on (MusicBand::alpha); 10.25 is steady.
@@ -337,15 +353,12 @@ fn material(picture: vec4<f32>, input: VertexOut, normal: vec3<f32>, surface: ve
     }
     var gloss = around * shown;
     gloss += gleam(normal, view, camera.sun.xyz, base, rough) * camera.sun_color.rgb * shadow * key_strength() * 1.2;
-    let count = min(u32(camera.point.x), 32u);
+    let count = lamp_count();
     for (var i = 0u; i < count; i += 1u) {
         let to_light = camera.lights[i * 2u].xyz - input.world_position;
         let d = length(to_light);
-        let reach = camera.lights[i * 2u].w;
-        if (d >= reach) { continue; }
-        let colour = camera.lights[i * 2u + 1u];
-        let near = smoothstep(0.0, 1.0, 1.0 - d / reach);
-        gloss += gleam(normal, view, to_light / max(d, 0.001), base, rough) * colour.rgb * (near * near * colour.w);
+        if (d >= abs(camera.lights[i * 2u].w)) { continue; }
+        gloss += gleam(normal, view, to_light / max(d, 0.001), base, rough) * lamp_light(i, to_light, d);
     }
     if (painted) { gloss += night_glow(texel.rgb, input, surface); }
     // Gloss is as bright on glass as on anything else.
@@ -590,10 +603,14 @@ fn glow_visibility(alpha: f32) -> f32 {
 }
 @fragment fn fs_corona(input: VertexOut) -> @location(0) vec4<f32> {
     let r2 = dot(input.uv, input.uv);
-    let falloff = max(exp(-r2 * 4.0) - exp(-4.0), 0.0);
+    // A small bright lamp in a faint halo.
+    let falloff = max(exp(-r2 * 30.0) + 0.3 * exp(-r2 * 4.0) - 0.3 * exp(-4.0), 0.0);
     return vec4<f32>(input.color.rgb * falloff * glow_visibility(input.color.a) * 1.6, 1.0);
 }
 @fragment fn fs_pool(input: VertexOut) -> @location(0) vec4<f32> {
     let edge = max(1.0 - dot(input.uv, input.uv), 0.0);
-    return vec4<f32>(input.color.rgb * edge * edge * glow_visibility(input.color.a) * 0.45, 1.0);
+    // Where the lamp itself lights the ground per pixel, no pool is painted.
+    let far = distance(input.world_position, camera.eye.xyz) / max(camera.point.y, 0.001);
+    let painted = clamp(far * 4.0 - 3.0, 0.0, 1.0);
+    return vec4<f32>(input.color.rgb * edge * edge * glow_visibility(input.color.a) * 0.45 * painted, 1.0);
 }
