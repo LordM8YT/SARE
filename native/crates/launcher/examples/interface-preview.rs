@@ -291,6 +291,7 @@ fn main() -> anyhow::Result<()> {
                 label: Some("Police station".into()),
                 route: false,
                 short_range: false,
+                radius: 0.0,
             }];
             if scenario == "drive" {
                 menu.network_active = true;

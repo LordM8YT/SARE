@@ -838,6 +838,11 @@ function GetEntityHeightAboveGround(entity) return 0.0 end
 function GetProfileSetting(id) return id == 14 and 5 or 0 end
 local blip_at, blip_to = AddBlipForCoord, SetBlipCoords
 function AddBlipForCoord(...) return blip_at(xyz(...)) end
+-- A circle on the map.
+function AddBlipForRadius(...)
+  local x, y, z, radius = xyz(...)
+  return blip_at(x, y, z, real(radius))
+end
 function SetBlipCoords(blip, ...) return blip_to(blip, xyz(...)) end
 local sprites, sprite_to = {}, SetBlipSprite
 function SetBlipSprite(blip, sprite)

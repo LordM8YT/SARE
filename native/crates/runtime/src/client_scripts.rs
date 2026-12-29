@@ -249,6 +249,7 @@ impl State {
                 label: blip.label.clone(),
                 route: blip.route,
                 short_range: blip.short_range,
+                radius: blip.radius,
             })
             .collect();
     }

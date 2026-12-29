@@ -120,6 +120,8 @@ pub struct Blip {
     pub route: bool,
     /// Only on the radar when it is in range (no arrow at the edge).
     pub short_range: bool,
+    /// An area in metres around it (`AddBlipForRadius`); 0 for a plain mark.
+    pub radius: f32,
 }
 const MAX_BLIPS: usize = 256;
 
@@ -1824,33 +1826,39 @@ fn create_state(
             }
         }
     }
-    func!(
-        g,
-        "AddBlipForCoord",
-        shared,
-        name,
-        deadline,
-        |_lua, (x, y, z): (f32, f32, Option<f32>)| {
-            let z = z.unwrap_or(0.0);
-            let mut state = shared.borrow_mut();
-            if ![x, y, z].iter().all(|v| v.is_finite()) || state.blips.len() >= MAX_BLIPS {
-                return Ok(0);
-            }
-            state.next_blip += 1;
-            let handle = state.next_blip;
-            let blip = Blip {
-                handle,
-                position: [x, y, z],
-                colour: 0,
-                sprite: 1,
-                label: None,
-                route: false,
-                short_range: false,
-            };
-            state.blips.insert(handle, (name.clone(), blip));
-            Ok(handle)
+    func!(g, "AddBlipForCoord", shared, name, deadline, |_lua,
+                                                         (
+        x,
+        y,
+        z,
+        radius,
+    ): (
+        f32,
+        f32,
+        Option<f32>,
+        Option<f32>
+    )| {
+        let z = z.unwrap_or(0.0);
+        let radius = radius.unwrap_or(0.0).clamp(0.0, 10_000.0);
+        let mut state = shared.borrow_mut();
+        if ![x, y, z].iter().all(|v| v.is_finite()) || state.blips.len() >= MAX_BLIPS {
+            return Ok(0);
         }
-    );
+        state.next_blip += 1;
+        let handle = state.next_blip;
+        let blip = Blip {
+            handle,
+            position: [x, y, z],
+            colour: 0,
+            sprite: 1,
+            label: None,
+            route: false,
+            short_range: false,
+            radius,
+        };
+        state.blips.insert(handle, (name.clone(), blip));
+        Ok(handle)
+    });
     func!(
         g,
         "RemoveBlip",
@@ -2961,6 +2969,7 @@ mod tests {
                 label: Some("Dispatch".into()),
                 route: true,
                 short_range: false,
+                radius: 0.0,
             }
         );
         assert_eq!(blips[1].position, [5.0, 6.0, 0.0]);

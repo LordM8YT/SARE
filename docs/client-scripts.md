@@ -109,6 +109,8 @@ AddTextComponentString('Pick-up')
 EndTextCommandSetBlipName(blip)
 ```
 
+- `AddBlipForRadius(x, y, z, metres)` draws a see-through circle, for an area
+  instead of a place.
 - A blip out of range sits on the edge of the radar, pointing the way, unless
   it is short-range.
 - `SetBlipRoute` draws a GPS line in the blip's colour along the game's car
