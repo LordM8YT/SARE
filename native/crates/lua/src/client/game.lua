@@ -742,6 +742,7 @@ for _, name in ipairs({
   'SetVehicleSearchlight', 'ResetEntityAlpha', 'SetEntityCanBeDamaged', 'SetVehicleIsWanted', 'ShowNumberOnBlip',
   'HideNumberOnBlip', 'SetMpGamerTagAlpha', 'SetMpGamerTagHealthBarColour', 'SetPedRandomComponentVariation',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
+  'SetMouseCursorActiveThisFrame', 'SetMouseCursorSprite', 'SetCamViewModeForContext',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -765,8 +766,23 @@ for _, name in ipairs({
 for _, name in ipairs({
   'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
   'SetVehicleHandbrake', 'SetVehicleSteeringScale', 'WashDecalsFromVehicle',
-  'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
+  'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
+  'SetVehicleExtraColours', 'SetVehicleInteriorColor', 'SetVehicleInteriorColour', 'SetVehicleDashboardColour',
+  'SetVehicleNeonLightEnabled', 'SetVehicleNeonLightsColour', 'SetVehicleNumberPlateTextIndex', 'SetVehicleWheelType',
+  'SetVehicleTyreSmokeColor', 'SetVehicleWindowTint', 'SetVehicleXenonLightsColor', 'SetVehicleXenonLightsColour',
 }) do missing(name) end
+function GetVehicleExtraColours() return 0, 0 end
+function GetVehicleNeonLightsColour() return 255, 255, 255 end
+GetVehicleTyreSmokeColor = GetVehicleNeonLightsColour
+function IsVehicleNeonLightEnabled() return false end
+function GetVehicleLivery() return -1 end
+function GetVehicleWindowTint() return -1 end
+function GetNumberOfVehicleDoors() return 6 end
+for _, name in ipairs({
+  'GetVehicleInteriorColor', 'GetVehicleInteriorColour', 'GetVehicleDashboardColour', 'GetVehicleLiveryCount',
+  'GetVehicleModVariation', 'GetVehicleNumberPlateTextIndex', 'GetVehicleWheelType', 'GetVehicleXenonLightsColor',
+  'GetVehicleXenonLightsColour',
+}) do _G[name] = function() return 0 end end
 missing('GetEntityAttachedTo', 0)
 -- Scripts can not put a weapon in the player's hands yet: everyone is unarmed.
 local unarmed = GetHashKey('WEAPON_UNARMED')

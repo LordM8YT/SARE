@@ -1,5 +1,5 @@
 //! FiveM's control numbers as keys, for `IsControlJustPressed(0, 38)`. Only the
-//! default QWERTY keyboard and two mouse buttons: controller, Esc and the chat
+//! default QWERTY keyboard, two mouse buttons and the wheel: controller, Esc and the chat
 //! key T are not there. Several numbers share a key because GTA V names controls by use.
 
 const KEYS: &[(&str, &[u16])] = &[
@@ -13,6 +13,8 @@ const KEYS: &[(&str, &[u16])] = &[
         "MOUSE_RIGHT",
         &[25, 68, 70, 91, 114, 177, 222, 238, 330, 347],
     ),
+    ("MOUSEWHEEL_UP", &[15, 17, 96, 181, 241, 261]),
+    ("MOUSEWHEEL_DOWN", &[14, 16, 97, 180, 242, 262]),
     ("A", &[34, 63, 89, 133, 147, 234, 338]),
     ("B", &[29, 305]),
     ("C", &[26, 79, 253, 319, 324]),

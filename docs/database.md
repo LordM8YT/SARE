@@ -118,6 +118,8 @@ MySQL forms are translated for you:
 | `UNIX_TIMESTAMP()`, `UNIX_TIMESTAMP(col)` | seconds; `col` is read as local time |
 | `JSON_VALUE(col, '$.a')`, `JSON_UNQUOTE(...)` | `json_extract`, which gives plain text already |
 | `LEFT(col, 50)` | `substr(col, 1, 50)` |
+| `CHAR_LENGTH(x)`, `GREATEST(a, b)`, `LEAST(a, b)`, `IF(x, a, b)` | `length`, `max`, `min`, `iif` |
+| `RAND()`, `CURDATE()` | a number from 0 to 1, today's date as text |
 | `INSERT IGNORE`, `UPDATE IGNORE` | `INSERT OR IGNORE`, `UPDATE OR IGNORE` |
 | `DATE_SUB(time, INTERVAL 7 DAY)`, `DATE_ADD(...)` | `datetime(time, '-7 DAY')` |
 | `CREATE TABLE` with `AUTO_INCREMENT`, `ENGINE=`, `KEY` or `ENUM` | SQLite's `CREATE TABLE`; plain indexes are left out |

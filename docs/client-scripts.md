@@ -290,7 +290,7 @@ Good to know:
 - Scripts can not give a player a weapon or clothes yet:
   `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`
   and `SetPedComponentVariation` do nothing.
-- Sounds, animations, particles, opening doors, tuning and screen effects are
+- Sounds, animations, particles, opening doors, wheels, neon and screen effects are
   not there yet. Calling them does no harm: the F8 console says once which one does nothing.
 
 ## Script UI

@@ -71,10 +71,6 @@ do
   end
 
   extend('PlaceObjectOnGroundProperly', function(entity) native.local_ground(entity) end)
-  extend('SetVehicleCustomPrimaryColour', function(entity, _, r, g, b)
-    native.vehicle_set(entity, 'color', { table.unpack(rgba(r, g, b, 255), 1, 3) })
-  end)
-  extend('ClearVehicleCustomPrimaryColour', function(entity) native.vehicle_set(entity, 'color') end)
 
   -- Hanging on something, and sitting in a car.
   -- The server's own hang for everyone, if this player drives one of them.

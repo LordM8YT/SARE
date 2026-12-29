@@ -138,13 +138,12 @@ pub fn change(shared: &Shared, handle: u32, side: Side, fields: &serde_json::Map
         vehicle::change(&mut after, side, field, value);
     }
     if after != before {
+        if after["color"] != before["color"] {
+            let color = serde_json::from_value(after["color"].clone()).unwrap_or(None);
+            shared.borrow_mut().entities.set_color(handle, color);
+        }
         script::set_bag(shared, &format!("entity:{handle}"), KEY, after, true);
     }
-}
-/// Paint it, or give it back the paint of its model.
-pub fn paint(shared: &Shared, handle: u32, color: Option<[u8; 3]>) {
-    shared.borrow_mut().entities.set_color(handle, color);
-    set(shared, handle, json!({ "color": color }));
 }
 fn set(shared: &Shared, handle: u32, fields: Json) {
     if let Json::Object(fields) = fields {

@@ -242,7 +242,8 @@ pub fn parse(
             let mut factor = material.pbr_metallic_roughness().base_color_factor();
             if painted {
                 for i in 0..3 {
-                    factor[i] *= srgb_to_linear(paint[i]);
+                    // Never 0, so that another paint can replace it.
+                    factor[i] *= srgb_to_linear(paint[i].max(1));
                 }
             }
             let batch_key = match (&wheel_of, painted, alpha) {

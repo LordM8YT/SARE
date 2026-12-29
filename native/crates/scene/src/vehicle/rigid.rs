@@ -159,7 +159,7 @@ impl Car {
     ) {
         let Some(mut body) = self.rigid else { return };
         body.adopt(self);
-        let tuning = self.handling;
+        let tuning = self.tuning();
         let handling = handling.clamp(0.5, 1.5);
         let throttle = throttle.clamp(-1.0, 1.0);
         let steer = steer.clamp(-1.0, 1.0);

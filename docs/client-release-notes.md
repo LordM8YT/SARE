@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.82.0 — Paint and engine upgrades:
+- Script authors: cars can be painted (`SetVehicleColours` with GTA's paint numbers, or any colour with `SetVehicleCustomPrimaryColour`) and read again. One paint for the whole car: the second colour is only remembered.
+- Script authors: better engine, brakes, gearbox and turbo (`SetVehicleMod` 11 to 13, `ToggleVehicleMod` 18) make a car faster and stop it sooner, for everybody who drives it.
+- Script authors: Qbox's `qbx_customs` runs on SARE: drive into the workshop, turn the camera with the mouse, and pay for paint and upgrades.
+- Script authors: natives for neon, tinted windows, wheels, tyre smoke and doors no longer stop a script. They do nothing yet, and F8 says so once.
+- Script authors: scripts hear the mouse wheel (`IsControlJustReleased(0, 14)` down, 15 up).
+- Script authors: `CHAR_LENGTH`, `GREATEST`, `LEAST`, `IF`, `RAND` and `CURDATE` work in SQL.
+
 Version 0.81.0 — Cars and props that scripts put in the world:
 - Script authors: `CreateVehicle` in a client script makes a car that only that player sees, for showrooms and car lots, with a plate, a lock and paint (`SetVehicleCustomPrimaryColour`). Cars that everybody sees are still made by the server.
 - Script authors: `CreateObject` in a client script shows a prop, if it has the name of one of the map's own.

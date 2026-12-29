@@ -84,6 +84,13 @@ impl State {
             rays: std::mem::take(&mut self.script_view.rays),
         });
         self.script_view.wishes = self.scripts.wishes();
+        let own = self.pack.server_vehicle;
+        if let Some((car, _)) = &mut self.car {
+            car.upgrades = own.map_or([1.0; 3], |own| self.scripts.vehicle_upgrades(own));
+        }
+        if let Some(paint) = own.and_then(|own| self.scripts.vehicle_paint(own)) {
+            self.pack.paint = paint;
+        }
         self.cast_script_rays();
         if let Some(driver) = self.script_view.wishes.ride {
             if self.passenger.is_none() && self.ride_request.is_none() && !self.driving {
@@ -251,14 +258,18 @@ impl State {
         let playing = self.captured || self.scripts.web_focus().keep_input;
         if !playing || self.menu.page.is_some() || self.chat.active() {
             self.held.clear();
+            self.wheel = Wheel::default();
         }
+        let wheel = self.wheel.key();
         let mouse = [
             (self.fire_held, "MOUSE_LEFT"),
             (self.aim_held, "MOUSE_RIGHT"),
         ];
         let mouse = mouse.into_iter().filter(|(down, _)| playing && *down);
         let keys = self.held.iter().filter_map(|c| control_name(*c));
-        keys.chain(mouse.map(|(_, name)| name)).collect()
+        keys.chain(mouse.map(|(_, name)| name))
+            .chain(wheel)
+            .collect()
     }
     pub(super) fn release_script_cursor(&mut self) {
         if std::mem::take(&mut self.script_cursor)
@@ -267,6 +278,33 @@ impl State {
         {
             self.capture(true);
         }
+    }
+}
+
+/// The mouse wheel as a key to scripts: each step is down for a frame and up
+/// for the next.
+#[derive(Default)]
+pub(super) struct Wheel {
+    steps: f32,
+    down: bool,
+}
+
+impl Wheel {
+    pub(super) fn turn(&mut self, lines: f32) {
+        self.steps = (self.steps + lines).clamp(-5.0, 5.0);
+    }
+    fn key(&mut self) -> Option<&'static str> {
+        self.down = !self.down && self.steps.abs() >= 1.0;
+        if !self.down {
+            return None;
+        }
+        let up = self.steps > 0.0;
+        self.steps -= self.steps.signum();
+        Some(if up {
+            "MOUSEWHEEL_UP"
+        } else {
+            "MOUSEWHEEL_DOWN"
+        })
     }
 }
 
@@ -381,4 +419,19 @@ fn key_name(code: KeyCode) -> Option<&'static str> {
         KeyCode::PageDown => "PAGEDOWN",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Wheel;
+
+    #[test]
+    fn each_step_of_the_wheel_is_a_press_of_its_own() {
+        let mut wheel = Wheel::default();
+        wheel.turn(-2.0);
+        let seen: Vec<_> = (0..5).map(|_| wheel.key().is_some()).collect();
+        assert_eq!(seen, [true, false, true, false, false]);
+        wheel.turn(1.0);
+        assert_eq!(wheel.key(), Some("MOUSEWHEEL_UP"));
+    }
 }

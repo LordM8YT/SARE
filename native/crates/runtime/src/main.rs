@@ -401,6 +401,7 @@ struct State {
     gun_drawn: Option<i32>,
     /// Left and right mouse buttons: fire and aim.
     fire_held: bool,
+    wheel: client_scripts::Wheel,
     /// Seconds since the mouse last moved the camera around a driven car.
     car_look_idle: f32,
     aim_held: bool,
@@ -1365,6 +1366,7 @@ impl State {
             gun_meshes: std::collections::HashMap::new(),
             gun_drawn: None,
             fire_held: false,
+            wheel: client_scripts::Wheel::default(),
             car_look_idle: 0.0,
             aim_held: false,
             crowd: crowd::Crowd::default(),
@@ -5556,6 +5558,7 @@ impl ApplicationHandler for App {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                     winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
                 };
+                state.wheel.turn(lines);
                 if lines.abs() >= 0.5 && state.walking && !state.driving {
                     state.arsenal.cycle(lines < 0.0);
                 }
