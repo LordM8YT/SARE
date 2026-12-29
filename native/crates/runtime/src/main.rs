@@ -5595,7 +5595,19 @@ impl ApplicationHandler for App {
                             return;
                         }
                     }
-                    if event.state == ElementState::Pressed {
+                    // A page that lets the game play on hears its own keys: "?"
+                    // in a message opens no menu, and R moves nobody.
+                    let plays = to_page == web_ui::Heard::No
+                        || client_scripts::moves(code)
+                        || matches!(
+                            code,
+                            KeyCode::KeyE
+                                | KeyCode::KeyF
+                                | KeyCode::KeyG
+                                | KeyCode::KeyQ
+                                | KeyCode::KeyV
+                        );
+                    if event.state == ElementState::Pressed && plays {
                         match code {
                             KeyCode::Escape => state.capture(false),
                             KeyCode::F3 if !event.repeat => {

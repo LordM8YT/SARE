@@ -715,9 +715,11 @@ impl State {
                 "Getting the browser for this server's screens: {} MB",
                 installing.megabytes()
             ))
+        } else if web.escape.is_some_and(|at| at.elapsed() > LET_GO / 4) {
+            Some("Keep holding Esc to leave this screen".to_string())
         } else {
-            let held = web.escape.is_some_and(|at| at.elapsed() > LET_GO / 4);
-            held.then(|| "Keep holding Esc to leave this screen".to_string())
+            let getting = web.fetching.is_some();
+            getting.then(|| "Getting this server's screens...".to_string())
         };
         if let Some(status) = status {
             egui::Area::new("web-status".into())
