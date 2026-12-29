@@ -258,6 +258,7 @@ pub struct Wishes {
     pub actors: Vec<super::LocalActor>,
     /// Rays to answer in the next [`super::View::rays`].
     pub rays: Vec<Ray>,
+    pub voice: super::VoiceWish,
 }
 /// A ray's number, where it starts and where it ends.
 pub type Ray = (u32, [f32; 3], [f32; 3]);
@@ -308,6 +309,7 @@ impl Host {
             draws: game.draws.clone(),
             actors: state.locals.actors(now),
             rays: game.rays.clone(),
+            voice: state.voice.wish(),
         }
     }
     /// Whether a script took one of these controls away this frame.

@@ -11,6 +11,8 @@ pub const INPUT: u8 = 1;
 pub const PROBE: u8 = 2;
 pub const SNAPSHOT: u8 = 3;
 pub const PROBE_REPLY: u8 = 4;
+pub const VOICE: u8 = 5;
+pub const VOICE_FROM: u8 = 6;
 /// Entities one game may move at a time.
 pub const MAX_MOVES: usize = 24;
 
@@ -20,6 +22,9 @@ pub struct Offer {
     /// Coming back to a session after losing the connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<Resume>,
+    /// The game understands voice chat (voice.rs).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Resume {
@@ -35,6 +40,9 @@ pub struct Accept {
     pub udp: bool,
     /// Seconds a lost player's place is kept; 0 = not at all.
     pub grace: u32,
+    /// How far voices carry, in half metres; 0 = no voice chat.
+    #[serde(default, skip_serializing_if = "crate::is_zero")]
+    pub voice: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resumed: Option<Resumed>,
 }

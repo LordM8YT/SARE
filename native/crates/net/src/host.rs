@@ -110,6 +110,7 @@ struct Guest {
     traffic: Vec<TrafficPose>,
     /// Script events on their way to this player.
     outbox: delivery::Outbox,
+    voice: voice::Speaker,
     link: Option<Link>,
     /// Opened UDP packets, to be handled with the TCP messages.
     packets: Vec<Vec<u8>>,
@@ -143,6 +144,7 @@ impl Guest {
             traffic_ok: false,
             traffic: Vec::new(),
             outbox: Default::default(),
+            voice: Default::default(),
             link: None,
             packets: Vec::new(),
             offline: None,
@@ -217,6 +219,7 @@ impl Guest {
             pose.driving,
         );
         self.outbox.resume(resume.received);
+        self.voice.told = 0;
         // Without `Lost` first: the game noticed the break before we did.
         if self.offline.take().is_some() {
             mail.link_change(self.peer.id, LinkChange::Back);
@@ -237,6 +240,20 @@ impl Guest {
         }
         self.wire.keys = Some(keys);
         self.wire.queue(&secret).is_ok()
+    }
+    /// One frame of somebody's voice; lost when the line is busy.
+    fn send_voice(&mut self, frame: &[u8], socket: Option<&UdpSocket>) {
+        let Some(link) = &mut self.link else { return };
+        let udp = socket
+            .zip(link.address)
+            .filter(|_| link.hears_udp && link.input_at.elapsed() < QUIET);
+        if let Some((socket, address)) = udp {
+            let packet = link.datagrams.seal(self.peer.id, frame);
+            self.wire.traffic.1 += packet.len() as u64;
+            let _ = socket.send_to(&packet, address);
+        } else if !voice::too_late(&self.wire) {
+            let _ = self.wire.queue_bytes(frame);
+        }
     }
     /// Hand waiting events to the connection, as far as there is room.
     fn send_events(&mut self) -> io::Result<()> {
@@ -270,6 +287,7 @@ fn accept(mail: &Mailbox) -> Accept {
     Accept {
         udp: mail.socket.lock().unwrap().is_some(),
         grace: mail.grace.load(Ordering::Relaxed),
+        voice: mail.voice.range.load(Ordering::Relaxed),
         resumed: None,
     }
 }
@@ -413,7 +431,9 @@ fn receive_packets(socket: &UdpSocket, guests: &mut [Guest], mail: &Mailbox, buf
                 reply.extend(nonce);
                 let _ = socket.send_to(&link.datagrams.seal(id, &reply), from);
             }
-            Some((&packets::INPUT, _)) if guest.packets.len() < 64 => guest.packets.push(data),
+            Some((&(packets::INPUT | packets::VOICE), _)) if guest.packets.len() < 64 => {
+                guest.packets.push(data)
+            }
             _ => {}
         }
     }
@@ -581,6 +601,9 @@ pub(super) fn worker(
     let mut linked = started;
     let mut world = World::default();
     let mut buffer = vec![0_u8; 2048];
+    // The host player's own frames so far, and who is in which channel.
+    let mut spoken = 0_u16;
+    let mut channels = (1_u64, HashMap::new());
     while !stop.load(Ordering::Relaxed) {
         for _ in 0..MAX_PLAYERS {
             let Ok((stream, _)) = listener.accept() else {
@@ -614,6 +637,11 @@ pub(super) fn worker(
             .lock()
             .unwrap()
             .retain(|id, _| guests.iter().any(|g| g.peer.id == *id));
+        mail.voice
+            .muted
+            .lock()
+            .unwrap()
+            .retain(|id| *id == 0 || guests.iter().any(|g| g.peer.id == *id));
         let buckets = mail.buckets.lock().unwrap().clone();
         let bucket = |id: u32| buckets.get(&id).copied().unwrap_or(0);
         seats.reconcile(&source);
@@ -633,6 +661,7 @@ pub(super) fn worker(
         let queue_limit = mail.queue_limit.load(Ordering::Relaxed);
         let guests_waiting = std::cell::Cell::new(queue_ids.len());
         let grace = Duration::from_secs(mail.grace.load(Ordering::Relaxed).into());
+        let mut speech: Vec<(u32, Vec<u8>)> = Vec::new();
         guests.retain_mut(|guest| {
             if let Some(since) = guest.offline {
                 return since.elapsed() < grace;
@@ -733,7 +762,7 @@ pub(super) fn worker(
                             let _ = guest.wire.flush();
                             return false;
                         }
-                        if let Some(Offer { resume: Some(resume) }) = net2 {
+                        if let Some(Offer { resume: Some(resume), .. }) = net2 {
                             guest.resume = Some((resume, kx));
                             return true;
                         }
@@ -805,6 +834,7 @@ pub(super) fn worker(
                         {
                             return false;
                         }
+                        guest.voice.able = net2.as_ref().is_some_and(|n| n.voice);
                         let link = net2.map(|_| Link::new(keys.datagrams.take().expect("fresh keys")));
                         guest.wire.keys = Some(keys);
                         if let Some(link) = link {
@@ -856,8 +886,17 @@ pub(super) fn worker(
                     Message::Binary(data) if guest.link.is_some() => {
                         // UDP can overtake `Auth`, which was sent before it.
                         if strict && guest.identity.is_none() { continue; }
+                        if let Some((&packets::VOICE, frame)) = data.split_first() {
+                            if guest.voice.may_speak(Instant::now()) {
+                                speech.push((guest.peer.id, frame.to_vec()));
+                            }
+                            continue;
+                        }
                         let now_ms = started.elapsed().as_millis() as u32;
                         if !accept_input(guest, &data, &source, &bucket, &mut seats, &mail, now_ms) { return false; }
+                    }
+                    Message::Speak(targets) if guest.voice.able && (!strict || guest.identity.is_some()) && targets.valid() => {
+                        guest.voice.targets = targets;
                     }
                     Message::Received(number) if guest.link.is_some() => guest.outbox.confirm(number),
                     Message::Leave if guest.hello => return false,
@@ -910,6 +949,20 @@ pub(super) fn worker(
             if guest.hello && guest.send_events().is_err() { return false; }
             guest.wire.flush().is_ok() || guest.lost(&mail)
         });
+        if host_player {
+            for (range, opus) in mail.voice.said() {
+                spoken = spoken.wrapping_add(1);
+                speech.push((0, voice::write(spoken, range, &opus)[1..].to_vec()));
+            }
+        }
+        pass_speech(
+            speech,
+            &mut guests,
+            &source,
+            socket.as_deref(),
+            &mail,
+            &bucket,
+        );
         resume_guests(&mut guests, &mail);
         for outbound in mail.take() {
             match outbound {
@@ -1004,6 +1057,27 @@ pub(super) fn worker(
                 };
                 guest.wire.queue(snapshot).is_ok() && guest.wire.flush().is_ok()
             });
+            let now: HashMap<u32, u32> = guests
+                .iter()
+                .map(|g| (g.peer.id, g.voice.targets.channel))
+                .filter(|(_, channel)| *channel != 0)
+                .collect();
+            if now != channels.1 {
+                channels = (channels.0 + 1, now);
+            }
+            for guest in guests.iter_mut().filter(|g| {
+                g.voice.able
+                    && g.ready
+                    && g.offline.is_none()
+                    && g.voice.told != channels.0
+                    && g.wire.backlog() < EVENT_ROOM
+            }) {
+                // Without room now, it is told at a later tick.
+                let told = Message::Channels(channels.1.clone());
+                if guest.wire.queue(&told).is_ok() {
+                    guest.voice.told = channels.0;
+                }
+            }
             if linked.elapsed() >= Duration::from_secs(1) {
                 linked = Instant::now();
                 for guest in &mut guests {
@@ -1030,6 +1104,61 @@ pub(super) fn worker(
         .filter(|g| g.link.is_some() && g.offline.is_none());
     say_goodbye(modern.map(|g| &mut g.wire).collect());
     publish(&report, "Disconnected", false, 0, Vec::new());
+}
+/// Pass on what players said since the last round.
+fn pass_speech(
+    speech: Vec<(u32, Vec<u8>)>,
+    guests: &mut [Guest],
+    source: &[Peer],
+    socket: Option<&UdpSocket>,
+    mail: &Mailbox,
+    bucket: &dyn Fn(u32) -> u32,
+) {
+    let most = mail.voice.range.load(Ordering::Relaxed);
+    if speech.is_empty() || most == 0 {
+        return;
+    }
+    fn place<'a>(
+        id: u32,
+        targets: &'a voice::Targets,
+        source: &[Peer],
+        bucket: &dyn Fn(u32) -> u32,
+    ) -> Option<voice::Place<'a>> {
+        let peer = source.iter().find(|p| p.id == id)?;
+        Some(voice::Place {
+            id,
+            at: peer.pose.position,
+            bucket: bucket(id),
+            targets,
+        })
+    }
+    let nobody = voice::Targets::default();
+    let muted = mail.voice.muted.lock().unwrap().clone();
+    for (from, frame) in speech {
+        let speaker = guests.iter().find(|g| g.peer.id == from);
+        let targets = speaker.map_or(nobody.clone(), |g| g.voice.targets.clone());
+        let Some(me) = place(from, &targets, source, bucket).filter(|_| !muted.contains(&from))
+        else {
+            continue;
+        };
+        let Some((range, passed)) = voice::relay(from, &frame, &targets, most) else {
+            continue;
+        };
+        if place(0, &nobody, source, bucket).is_some_and(|host| voice::reaches(me, range, host)) {
+            if let Some(frame) = voice::read_from(&passed[1..]) {
+                mail.voice.hear(frame);
+            }
+        }
+        for guest in guests.iter_mut() {
+            let id = guest.peer.id;
+            let able = guest.voice.able && guest.ready && guest.offline.is_none();
+            let hears = place(id, &guest.voice.targets, source, bucket)
+                .is_some_and(|there| voice::reaches(me, range, there));
+            if able && hears {
+                guest.send_voice(&passed, socket);
+            }
+        }
+    }
 }
 /// The player `id` plus the `SNAPSHOT_PEERS - 1` others closest to them,
 /// in id order like a full snapshot.

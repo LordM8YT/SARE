@@ -150,6 +150,29 @@ work too.
 `GetControlInstructionalButton(0, control, true)` gives the key of a control, or of
 a mapped command by its hash, as `t_E`.
 
+### Voice chat
+
+Players hear each other within `sv_voiceRange` metres without any script.
+Scripts can change that with FiveM's names, so `pma-voice` runs unchanged:
+
+- `MumbleSetTalkerProximity(metres)`, `MumbleGetTalkerProximity()`.
+- Who hears the player: `MumbleSetVoiceTarget`, `MumbleSetVoiceChannel`,
+  `MumbleAddVoiceTargetChannel`, `MumbleAddVoiceTargetPlayerByServerId`,
+  `MumbleClearVoiceTargetChannels`, `MumbleClearVoiceTargetPlayers`. How
+  loud they hear it depends on the distance, up to the range.
+- `MumbleSetVolumeOverrideByServerId(id, 0.0-1.0)` plays a voice equally loud
+  in both ears wherever the speaker is, as on a radio; -1.0 goes back to the distance.
+  `MumbleSetSubmixForServerId` with an `AddAudioSubmix...RadioFx` submix makes
+  it sound like a radio. Other submix effects do nothing.
+- `NetworkIsPlayerTalking(player)`, `MumbleIsPlayerTalking(player)` and
+  `MumbleIsConnected()`. The event `mumbleConnected` comes when voice is ready.
+- `SetControlNormal(0, 249, 1.0)` each frame talks without the key.
+- On the server, `MumbleSetPlayerMuted(src, true)` silences a player for all.
+
+Listening to a channel from afar (`MumbleAddVoiceChannelListen`) does nothing.
+When a script chooses who hears whom, the game no longer shows the names of
+those who talk.
+
 ### Settings from server.cfg
 
 `setr name value` in `server.cfg` (or `SetConvarReplicated` in a server script) is

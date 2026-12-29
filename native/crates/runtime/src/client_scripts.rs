@@ -71,6 +71,10 @@ impl State {
         self.scripts.choose_keys(&self.menu.settings.script_keys);
         if self.menu.page == Some(Page::Controls) {
             self.menu.script_keys = self.scripts.key_mappings();
+            if self.speech.range > 0.0 {
+                let talk = crate::voice_chat::talk_key(&self.menu.settings);
+                self.menu.script_keys.insert(0, talk);
+            }
         }
         let game = self.script_game();
         self.script_view.look = [0.0; 2];
@@ -82,6 +86,7 @@ impl State {
             keys,
             game,
             rays: std::mem::take(&mut self.script_view.rays),
+            voice: self.speech.view.clone(),
         });
         self.script_view.wishes = self.scripts.wishes();
         let own = self.pack.server_vehicle;

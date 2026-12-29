@@ -2,7 +2,8 @@
 --
 -- Players:  /report <id> <what happened>
 -- Staff:    /staff (Home) menu, /reports, /closereport <number>,
---           /mute <id> <minutes> [reason], /unmute <id>, /warn <id> <reason>,
+--           /mute <id> <minutes> [reason] (chat and voice chat), /unmute <id>,
+--           /warn <id> <reason>,
 --           /warnings <id>, /modlog
 --
 -- Staff commands are restricted: a player needs `command.<name>` in the ACL
@@ -114,6 +115,24 @@ end
 -- replacements (local RP chat) are covered; their own commands such as
 -- /ooc should ask too.
 
+-- Muted players are silent in voice chat too. Only what this resource muted is
+-- taken back, so another script's mute stays.
+local Silent = {}
+local function silence(id)
+  local muted = muteOf(id) ~= nil
+  if muted ~= (Silent[id] or false) then
+    Silent[id] = muted or nil
+    MumbleSetPlayerMuted(id, muted)
+  end
+end
+CreateThread(function()
+  while true do
+    for _, id in ipairs(GetPlayers()) do silence(tonumber(id)) end
+    Wait(5000)
+  end
+end)
+AddEventHandler('playerDropped', function() Silent[source] = nil end)
+
 function Actions.mute(src, args)
   local id = online(args[1])
   local minutes = tonumber(args[2])
@@ -126,6 +145,7 @@ function Actions.mute(src, args)
     name = name(id), reason = reason, by = name(src),
     ['until'] = minutes == 0 and 0 or os.time() + minutes * 60,
   })
+  silence(id)
   log(('%s muted %s (%s) for %s: %s'):format(name(src), name(id), license(id),
     minutes == 0 and 'ever' or (minutes .. ' min'), reason))
   say(id, muteText(muteOf(id)), { 255, 80, 80 })
@@ -136,8 +156,9 @@ function Actions.unmute(src, args)
   local id = online(args[1])
   if not id then return say(src, 'Usage: /unmute <id>') end
   DeleteResourceKvp('mute:' .. license(id))
+  silence(id)
   log(('%s unmuted %s (%s)'):format(name(src), name(id), license(id)))
-  say(id, 'You can chat again.')
+  say(id, 'You can chat and talk again.')
   say(src, ('Unmuted %s.'):format(name(id)))
 end
 

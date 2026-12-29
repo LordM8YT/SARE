@@ -1,5 +1,7 @@
 -- Server additions to common.lua (same chunk: `native` and helpers are in scope).
 function TriggerClientEvent(name, target, ...) native.trigger_client(name, tonumber(target) or -1, pack(...)) end
+-- The same with arguments a script has packed itself, once for many players.
+function TriggerClientEventInternal(name, target, payload) TriggerClientEvent(name, target, table.unpack(msgpack.unpack(payload))) end
 function TriggerLatentClientEvent(name, target, _bps, ...) TriggerClientEvent(name, target, ...) end
 
 -- State bags. Values set with replication on (`state.key = v` or

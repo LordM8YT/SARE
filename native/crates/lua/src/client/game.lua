@@ -655,6 +655,11 @@ function SetCamActive(id, start)
 end
 function IsCamActive(id) return cams[id] ~= nil and cams[id].active ~= nil end
 function IsCamRendering(id) return shown ~= false and cams[id] ~= nil and active() == cams[id] end
+function GetRenderingCam()
+  local cam = shown and active()
+  for id, other in pairs(cams) do if cam and other == cam then return id end end
+  return -1
+end
 function RenderScriptCams(render, easing, ms)
   ease = on(easing) and whole(ms) or 0
   if on(render) then
@@ -808,7 +813,7 @@ for _, name in ipairs({
 }) do missing(name) end
 -- What the player's character never does here.
 for _, name in ipairs({
-  'DoesWeaponTakeWeaponComponent', 'HasPedGotWeaponComponent', 'IsCinematicCamRendering', 'NetworkIsPlayerTalking',
+  'DoesWeaponTakeWeaponComponent', 'HasPedGotWeaponComponent', 'IsCinematicCamRendering',
   'IsPedInAnyHeli', 'IsPedInAnyPlane', 'IsPedInAnyBoat', 'IsPedInAnyTrain', 'IsPedInFlyingVehicle', 'IsPedOnAnyBike',
   'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
   'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',

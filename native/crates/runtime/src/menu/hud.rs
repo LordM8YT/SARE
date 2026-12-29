@@ -103,6 +103,42 @@ impl Menu {
     }
 
     /// The speed at the bottom right, in a card that keeps its width.
+    /// Who talks right now, down the right side.
+    fn voice_lines(&self) -> Vec<(&str, Color32)> {
+        let mut lines = Vec::new();
+        if let Some(problem) = &self.voice.problem {
+            lines.push((problem.as_str(), HEALTH));
+        } else if self.voice.talking {
+            lines.push(("You", ui_theme::SUCCESS));
+        }
+        let others = self.voice.others.iter().take(6);
+        lines.extend(others.map(|name| (name.as_str(), WHITE)));
+        lines
+    }
+    pub(super) fn voice_hud(&self, ctx: &egui::Context, scale: f32) {
+        let lines = self.voice_lines();
+        if lines.is_empty() {
+            return;
+        }
+        egui::Area::new("sare-voice".into())
+            .anchor(egui::Align2::RIGHT_CENTER, Vec2::new(-28.0, 0.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                look::glass(scale).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 5.0 * scale;
+                    ui.spacing_mut().interact_size.y = 0.0;
+                    for (name, color) in lines {
+                        ui.horizontal(|ui| {
+                            let size = Vec2::splat(13.0 * scale);
+                            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                            sound_waves(ui.painter(), rect, color);
+                            ui.label(RichText::new(name).size(13.0 * scale).color(color));
+                        });
+                    }
+                });
+            });
+    }
+
     pub(super) fn speedometer(&self, ctx: &egui::Context, scale: f32, speed: f32) {
         egui::Area::new("freeroam-speedometer".into())
             .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-28.0, -28.0))
@@ -215,6 +251,20 @@ const BUSTED_SECONDS: f64 = 4.0;
 /// A row of six stars, the first `level` lit. Painted as shapes so they do
 /// not depend on the font having a star glyph. `dim` blanks the lit ones,
 /// for flashing.
+/// A small loudspeaker's sound: a dot and two arcs.
+fn sound_waves(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let from = rect.left_center() + Vec2::new(rect.width() * 0.15, 0.0);
+    painter.circle_filled(from, rect.width() * 0.15, color);
+    for radius in [0.45, 0.8] {
+        let point = |i: i32| {
+            let angle = i as f32 / 4.0 * 0.8;
+            from + Vec2::new(angle.cos(), angle.sin()) * rect.width() * radius
+        };
+        let arc = (-4..=4).map(point).collect();
+        let stroke = egui::Stroke::new(rect.width() * 0.12, color);
+        painter.add(egui::Shape::line(arc, stroke));
+    }
+}
 fn wanted_stars(ui: &mut egui::Ui, level: u8, dim: bool, scale: f32) {
     let size = 22.0 * scale;
     let (rect, _) =

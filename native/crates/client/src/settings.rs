@@ -116,6 +116,12 @@ pub struct Settings {
     pub master_volume: f32,
     pub music_volume: f32,
     pub effects_volume: f32,
+    pub voice_chat: VoiceChat,
+    /// Other players' voices; over 1 makes them louder than they speak.
+    pub voice_volume: f32,
+    /// Name of the microphone; empty = the system's choice.
+    pub microphone: String,
+    pub microphone_volume: f32,
     pub auto_mod_downloads: bool,
     /// Most ambient traffic cars around the player; zero turns traffic off.
     pub traffic_cars: u32,
@@ -172,6 +178,10 @@ impl Default for Settings {
             master_volume: 1.0,
             music_volume: 0.5,
             effects_volume: 1.0,
+            voice_chat: VoiceChat::PushToTalk,
+            voice_volume: 1.0,
+            microphone: String::new(),
+            microphone_volume: 1.0,
             auto_mod_downloads: true,
             traffic_cars: 12,
             pedestrians: 16,
@@ -183,6 +193,17 @@ impl Default for Settings {
             discord_presence: true,
         }
     }
+}
+/// Talking with the other players on a server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum VoiceChat {
+    /// Neither heard nor hearing.
+    Off,
+    /// The microphone is on while a key is held.
+    #[default]
+    PushToTalk,
+    /// It is on whenever the player speaks.
+    Open,
 }
 /// San Andreas weathers in timecyc.dat order, as the game's files name them.
 pub const WEATHER_NAMES: [&str; 20] = [
@@ -242,6 +263,13 @@ impl Settings {
             (&mut self.master_volume, defaults.master_volume, 0.0, 1.0),
             (&mut self.music_volume, defaults.music_volume, 0.0, 1.0),
             (&mut self.effects_volume, defaults.effects_volume, 0.0, 1.0),
+            (&mut self.voice_volume, defaults.voice_volume, 0.0, 2.0),
+            (
+                &mut self.microphone_volume,
+                defaults.microphone_volume,
+                0.0,
+                3.0,
+            ),
         ] {
             *value = if value.is_finite() {
                 value.clamp(low, high)

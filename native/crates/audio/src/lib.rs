@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 pub mod archive;
 pub mod gameplay;
 pub mod music;
+pub mod voice;
 
 /// Two original looping samples on an effects-bus spatial child. Dropping the
 /// emitter stops both voices and releases its mixer track.
@@ -280,6 +281,7 @@ pub struct AudioEngine {
     music: TrackHandle,
     music_handle: Option<StreamingSoundHandle<kira::sound::FromFileError>>,
     effects: TrackHandle,
+    voices: TrackHandle,
     spatial: Vec<SpatialTrackHandle>,
     listener: ListenerHandle,
 }
@@ -321,6 +323,9 @@ impl AudioEngine {
         let effects = manager
             .add_sub_track(TrackBuilder::new().sound_capacity(64))
             .context("create effects mixer")?;
+        let voices = manager
+            .add_sub_track(TrackBuilder::new().sound_capacity(4))
+            .context("create voice mixer")?;
         let listener = manager
             .add_listener(glam::Vec3::ZERO, glam::Quat::IDENTITY)
             .context("create spatial audio listener")?;
@@ -329,6 +334,7 @@ impl AudioEngine {
             music,
             music_handle: None,
             effects,
+            voices,
             spatial: Vec::new(),
             listener,
         })
@@ -340,6 +346,11 @@ impl AudioEngine {
             .play(sound.data.clone())
             .context("play sound effect")?;
         Ok(())
+    }
+
+    /// Plays the other players' voices until `voice` is dropped.
+    pub fn play_voice(&mut self, voice: &voice::Voice) -> Result<()> {
+        self.voices.play(voice.sound()).context("play voice chat")
     }
 
     /// Starts a music stream, optionally looping the entire file.

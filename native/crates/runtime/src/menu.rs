@@ -1,6 +1,6 @@
 //! Native menus over the live world. Artwork is geometry; the title font is OFL.
 use crate::{
-    settings::Settings,
+    settings::{Settings, VoiceChat},
     streaming::{DESTINATIONS, INTERIORS},
 };
 use egui::{Color32, FontId, Pos2, Rect, RichText, Sense, Vec2};
@@ -350,6 +350,16 @@ impl SettingsTab {
         }
     }
 }
+/// What the screen says about voice chat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct VoiceHud {
+    pub talking: bool,
+    /// Names of the others who can be heard.
+    pub others: Vec<String>,
+    /// The microphone's loudness, 0-1.
+    pub level: f32,
+    pub problem: Option<String>,
+}
 const SETTINGS_TABS: [SettingsTab; 5] = [
     SettingsTab::Display,
     SettingsTab::Graphics,
@@ -410,6 +420,9 @@ pub struct Menu {
     /// The keys the server's scripts use, and the one being changed.
     pub script_keys: Vec<sa_lua::client::KeyMapping>,
     pub choosing_key: Option<usize>,
+    pub(crate) voice: VoiceHud,
+    /// The player listens to their own microphone.
+    pub hear_myself: bool,
     /// The world could not be loaded or drawn: shown on screen until it is.
     pub world_error: Option<String>,
     settings_tab: SettingsTab,
@@ -499,6 +512,19 @@ impl Menu {
                 ("Master volume", format!("{:.0}%", s.master_volume * 100.0), "Overall output level. Zero mutes all audio."),
                 ("Music volume", format!("{:.0}%", s.music_volume * 100.0), "Level for the music bus. Original radio playback is not yet integrated."),
                 ("Effects volume", format!("{:.0}%", s.effects_volume * 100.0), "Level for effects and original frontend menu sounds."),
+                ("Voice chat", match s.voice_chat {
+                    VoiceChat::Off => "Off",
+                    VoiceChat::PushToTalk => "Push to talk",
+                    VoiceChat::Open => "Open microphone",
+                }.into(), "Talk with players near you on a server. Push to talk: hold N, or the key you choose in Controls while you play. Open microphone: heard whenever you speak. Off: neither heard nor hearing."),
+                ("Voice volume", format!("{:.0}%", s.voice_volume * 100.0), "How loud other players' voices are."),
+                ("Microphone", if s.microphone.is_empty() { "System default".into() } else { s.microphone.clone() }, "The microphone for voice chat."),
+                ("Microphone volume", format!("{:.0}%", s.microphone_volume * 100.0), "How loud others hear you."),
+                ("Hear yourself", match (&self.voice.problem, self.hear_myself) {
+                    (_, false) => "Off".into(),
+                    (Some(problem), _) => problem.clone(),
+                    _ => format!("On, level {:.0}%", self.voice.level * 100.0),
+                }, "Try your microphone: speak, and you hear what others would. Use headphones. It ends when you leave this page."),
             ],
         });
         rows.push((
@@ -598,6 +624,24 @@ impl Menu {
             (SettingsTab::Audio, 1) => s.master_volume += delta * 0.05,
             (SettingsTab::Audio, 2) => s.music_volume += delta * 0.05,
             (SettingsTab::Audio, 3) => s.effects_volume += delta * 0.05,
+            (SettingsTab::Audio, 4) => {
+                use VoiceChat::*;
+                s.voice_chat = match (s.voice_chat, left) {
+                    (PushToTalk, false) | (Off, true) => Open,
+                    (Open, false) | (PushToTalk, true) => Off,
+                    (Off, false) | (Open, true) => PushToTalk,
+                };
+            }
+            (SettingsTab::Audio, 5) => s.voice_volume += delta * 0.1,
+            (SettingsTab::Audio, 6) => {
+                let mut names = vec![String::new()];
+                names.extend(sa_audio::voice::microphones());
+                let at = names.iter().position(|n| *n == s.microphone).unwrap_or(0);
+                let next = at + if left { names.len() - 1 } else { 1 };
+                s.microphone = names.swap_remove(next % names.len());
+            }
+            (SettingsTab::Audio, 7) => s.microphone_volume += delta * 0.1,
+            (SettingsTab::Audio, 8) => self.hear_myself = !self.hear_myself,
             (SettingsTab::Gameplay, 1) => s.sensitivity += delta * 0.1,
             (SettingsTab::Gameplay, 2) => s.invert_y = !s.invert_y,
             (SettingsTab::Gameplay, 3) => s.fly_speed += delta,
@@ -691,6 +735,8 @@ impl Menu {
             message: String::new(),
             script_keys: Vec::new(),
             choosing_key: None,
+            voice: Default::default(),
+            hear_myself: false,
             world_error: None,
             settings_tab: SettingsTab::Display,
             settings_scroll_to_selection: true,
@@ -966,6 +1012,7 @@ impl Menu {
             let speedometer = self.settings.show_speedometer && !self.script_hides_speedometer;
             if hud {
                 self.status_hud(ctx, scale, fps);
+                self.voice_hud(ctx, scale);
                 let map = if minimap {
                     minimap_size(screen).y + 74.0
                 } else {

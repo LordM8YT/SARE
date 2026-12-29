@@ -64,6 +64,7 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `sv_maxclients 20` | Player slots, 1–128 (default 20; games older than 0.62 do not list servers above 64). Can be changed live. Relayed games stay at 20. |
 | `set sv_stateBagStrictMode true` | `true` (default): games cannot change state bags on the server. `false`, FiveM's default, which Qbox needs, lets a player's game set values on its own player and the vehicle it drives (at most 128 keys of 16 KB). Scripts must then not trust those values for money or rights. |
 | `set sv_movementChecks warn` | Catch speed and teleport hacks: `warn` (default) logs and tells staff, `kick` also kicks after 3 speed strikes in 2 minutes, `enforce` puts the player back where the movement was last possible, `off`. Server `SetEntityCoords` teleports and doors in the world are allowed, also when a slow computer needs up to 3 minutes to load the place. |
+| `set sv_voiceRange 15` | How far players hear each other in voice chat, in metres, 0–127 (default 15, 0 = no voice chat). The voice gets weaker with the distance. Scripts such as `pma-voice` can choose other distances, radios and calls. |
 | `set sv_reconnectGrace 30` | Seconds a player whose connection broke keeps their ID, place and missed events, 0–300 (default 30, 0 = dropped at once). |
 | `sets sv_projectDesc "..."`, `sets tags "rp, english"`, `sets locale en`, `set sv_rules "No RDM\|Be nice"`, `set sv_discord https://discord.gg/...` | The server's card in the server list: description (200 characters), up to 8 tags, language, up to 10 rules split by `\|`, and a Discord invite (only discord.gg/discord.com invites are shown). Players can search by tag. |
 | `set sv_respawnTime 5` | Seconds a dead player waits before the server revives them at their spawn (default 5). `0`: scripts decide with `RespawnPlayer(src)` (hospitals, last stand). |
@@ -375,7 +376,8 @@ an older server, with a message that says so. FiveM's own constraints
 
 ### Not supported yet
 
-Passenger seats in server vehicles, OneSync population,
+JavaScript and C# server scripts (Lua files of the same resource still run),
+passenger seats in server vehicles, OneSync population,
 MySQL/MariaDB (the built-in database is SQLite, see [Server database](database.md)), and identifiers
 other than `license`, `sare` and `legacy`. `playerConnecting` runs after the player has
 joined, so a rejection drops them. FiveM resources that use GTA V natives must

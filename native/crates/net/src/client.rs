@@ -92,7 +92,7 @@ impl Path {
         probe.extend(number.to_le_bytes());
         self.send(id, &probe);
     }
-    /// The host's snapshots, and the round trip when a probe came back.
+    /// The host's snapshots and voices, and the round trip when a probe came back.
     fn receive(&mut self, buffer: &mut [u8]) -> (Vec<Vec<u8>>, Option<Duration>) {
         let (mut snapshots, mut round_trip) = (Vec::new(), None);
         for _ in 0..256 {
@@ -108,7 +108,7 @@ impl Path {
             self.traffic.0 += size as u64;
             self.heard = Instant::now();
             match data.split_first() {
-                Some((&packets::SNAPSHOT, _)) => snapshots.push(data),
+                Some((&(packets::SNAPSHOT | packets::VOICE_FROM), _)) => snapshots.push(data),
                 Some((&packets::PROBE_REPLY, number)) => {
                     let sent = self.probes.iter().find(|(n, _)| n.to_le_bytes() == number);
                     if let Some((_, sent)) = sent {
@@ -213,7 +213,10 @@ impl Game<'_> {
             nonce: client_nonce.clone(),
             traffic: true,
             kx: client_kx.clone(),
-            net2: (!mail.older_game.load(Ordering::Relaxed)).then_some(Offer { resume }),
+            net2: (!mail.older_game.load(Ordering::Relaxed)).then_some(Offer {
+                resume,
+                voice: true,
+            }),
         })?;
         let mut welcomed = false;
         let mut path: Option<Path> = None;
@@ -225,6 +228,10 @@ impl Game<'_> {
         let mut ping: Option<(u64, Instant)> = None;
         let mut nonce = 0_u64;
         let mut input_seq = 0_u32;
+        // Frames of speech sent, and who the host knows they are for.
+        let mut spoken = 0_u16;
+        let mut told = voice::Targets::default();
+        let mut voice_range = 0_u8;
         let mut settle: Option<Instant> = None;
         // For `Quality`: when it was last worked out, bytes so far, and
         // snapshots received and the number they started from.
@@ -262,6 +269,8 @@ impl Game<'_> {
                             wire.keys = Some(keys);
                             welcomed = true;
                             host_traffic = traffic;
+                            voice_range = net2.as_ref().map_or(0, |n| n.voice);
+                            self.report.lock().unwrap().voice_range = f32::from(voice_range) / 2.0;
                             if let Some(old) = place {
                                 // The host must prove it is the same one.
                                 let resumed = net2.as_ref().and_then(|n| n.resumed.as_ref());
@@ -327,6 +336,9 @@ impl Game<'_> {
                 match message {
                     Message::Binary(data) if place.modern => snapshots.push(data),
                     Message::Secret(secret) if place.modern => place.secret = secret,
+                    Message::Channels(channels) if place.modern => {
+                        *mail.voice.channels.lock().unwrap() = channels;
+                    }
                     Message::Received(number) if place.modern => place.outbox.confirm(number),
                     Message::Leave if place.modern => {
                         return Err(End::Refused(io::ErrorKind::UnexpectedEof.into()))
@@ -405,8 +417,15 @@ impl Game<'_> {
             let revision = place.replicas.revision;
             let mut newest = None;
             for data in snapshots {
-                let Some((&packets::SNAPSHOT, data)) = data.split_first() else {
-                    return Err(End::Refused(invalid()));
+                let data = match data.split_first() {
+                    Some((&packets::SNAPSHOT, data)) => data,
+                    Some((&packets::VOICE_FROM, data)) => {
+                        if let Some(frame) = voice::read_from(data) {
+                            mail.voice.hear(frame);
+                        }
+                        continue;
+                    }
+                    _ => return Err(End::Refused(invalid())),
                 };
                 // `Err`: overtook the packet it builds on. The host sends
                 // it again, because it stays unconfirmed.
@@ -441,6 +460,22 @@ impl Game<'_> {
                 }
             }
             self.send_events(&mut wire, place)?;
+            let said = mail.voice.said();
+            if voice_range > 0 {
+                let targets = mail.voice.targets.lock().unwrap().clone();
+                if targets != told && wire.queue(&Message::Speak(targets.clone())).is_ok() {
+                    told = targets;
+                }
+                for (range, opus) in said {
+                    spoken = spoken.wrapping_add(1);
+                    let frame = voice::write(spoken, range, &opus);
+                    match path.as_mut().filter(|p| p.works()) {
+                        Some(path) => path.send(place.id, &frame),
+                        None if !voice::too_late(&wire) => wire.queue_bytes(&frame)?,
+                        None => {}
+                    }
+                }
+            }
             if Instant::now() >= next_tick {
                 next_tick = Instant::now() + TICK;
                 let pose = *self.local.lock().unwrap();

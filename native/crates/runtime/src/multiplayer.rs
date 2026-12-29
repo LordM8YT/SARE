@@ -365,6 +365,7 @@ impl State {
         self.stop_web_ui();
         self.menu.script_keys.clear();
         self.script_peers.clear();
+        self.stop_voice();
         self.server_entities = Default::default();
         self.network_clock = Default::default();
         self.network_corrected = 0;
@@ -657,6 +658,7 @@ impl State {
         self.update_session_resources();
         self.handle_server_events();
         self.update_client_scripts();
+        self.update_voice();
         self.process_chat();
         self.apply_pending_coords();
         if let Some(request) = &self.network_browser {
@@ -808,6 +810,11 @@ impl State {
             self.menu.network_active = true;
             self.network_peer_ids = report.peers.iter().map(|p| p.id).collect();
             self.script_peers = report.peers.clone();
+            self.speech.range = if report.connected {
+                report.voice_range
+            } else {
+                0.0
+            };
             self.script_local_id = report.local_id;
             self.menu.network_players = report
                 .peers
