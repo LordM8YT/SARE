@@ -144,6 +144,7 @@ pub(super) struct Game {
     no_hud: Held<()>,
     no_speedometer: Held<()>,
     no_sprint: Held<()>,
+    faster: Held<f32>,
     /// Until this moment, in the game's milliseconds.
     lying: Held<i64>,
     /// The player hangs on this one: metres to the right, ahead and up.
@@ -193,6 +194,7 @@ impl Game {
         drop_of(&mut self.no_hud, resource);
         drop_of(&mut self.no_speedometer, resource);
         drop_of(&mut self.no_sprint, resource);
+        drop_of(&mut self.faster, resource);
         drop_of(&mut self.lying, resource);
         drop_of(&mut self.carried, resource);
         drop_of(&mut self.boarding, resource);
@@ -234,6 +236,8 @@ pub(super) fn share(now: i64, since: i64, lasts: i64) -> f32 {
 pub struct Wishes {
     /// The player stands still, in the air too.
     pub frozen: bool,
+    /// How much faster than usual the player runs: 0.1 is a tenth.
+    pub faster: f32,
     /// The player lies on the ground and cannot walk.
     pub lying: bool,
     /// Another player takes them along: the place in the world, and the heading.
@@ -278,6 +282,7 @@ impl Host {
         Wishes {
             frozen: game.frozen.is_some() || (game.boarding.is_some() && ride.is_none()),
             ride,
+            faster: game.faster.as_ref().map_or(0.0, |(_, share)| *share),
             lying: game.lying.as_ref().is_some_and(|(_, till)| now < *till),
             carried: game
                 .carried
@@ -392,6 +397,11 @@ pub(super) fn natives(
             name: "__sare:life".into(),
             payload: serde_json::json!([what, value]).to_string(),
         });
+    });
+    // 1.0 to 1.49, as in GTA V.
+    native!("run_speed", |state, name, times: f32| {
+        let faster = (times.is_finite() && times > 1.0).then(|| times.min(1.49) - 1.0);
+        hold(&mut state.game.faster, name, faster)
     });
     native!("lie", |state, name, ms: Option<i64>| {
         let till = ms.map(|ms| state.now_ms.saturating_add(ms));
@@ -784,6 +794,17 @@ mod tests {
         assert!(said.contains("forgotten\\tfalse"), "{said}");
         assert_eq!(said.matches("__sare:life").count(), 2, "{said}");
         assert!(host.wishes().lying);
+    }
+    #[test]
+    fn a_script_makes_the_player_faster_within_reason() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "pills",
+            &[("c.lua", "SetRunSprintMultiplierForPlayer(PlayerId(), 9.0)")],
+        );
+        assert!((host.wishes().faster - 0.49).abs() < 1e-6);
     }
     #[test]
     fn a_script_flies_a_camera_with_the_mouse() {

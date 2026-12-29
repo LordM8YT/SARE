@@ -3,6 +3,7 @@ SARE free-roam test client, built and tested from the linked commit.
 Version 0.83.0 — Areas on the map:
 - Script authors: `AddBlipForRadius` draws a circle on the map and the radar.
 - Script authors: Qbox's `qbx_diving` runs on SARE: swim out from the beach, pick corals and sell them.
+- Script authors: `SetRunSprintMultiplierForPlayer` lets a player run up to 1.49 times as fast. Qbox's food, drinks and tackling (`qbx_smallresources`) work.
 
 Version 0.82.0 — Paint and engine upgrades:
 - Script authors: cars can be painted (`SetVehicleColours` with GTA's paint numbers, or any colour with `SetVehicleCustomPrimaryColour`) and read again. One paint for the whole car: the second colour is only remembered.

@@ -886,6 +886,7 @@ function GetPlayerUnderwaterTimeRemaining() return 10.0 end
 function GetPlayerSprintStaminaRemaining() return 0.0 end
 function GetPlayerStamina() return 100.0 end
 function RestorePlayerStamina() end
+function SetRunSprintMultiplierForPlayer(_player, times) native.run_speed(real(times)) end
 
 -- Street names. A world has none of its own: a script gives them with SARE's
 -- SetStreetNames({ { 'Main Street', { x1, y1, x2, y2, ... } }, ... }), the middle of

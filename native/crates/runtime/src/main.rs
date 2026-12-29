@@ -2140,7 +2140,10 @@ impl State {
                 } else {
                     locomotion::Gait::Run
                 };
-                let velocity = self.locomotion.update(direction, gait, dt);
+                let mut velocity = self.locomotion.update(direction, gait, dt);
+                if gait != locomotion::Gait::Walk {
+                    velocity *= 1.0 + self.script_view.wishes.faster;
+                }
                 let jump = !down && (keys.contains(&KeyCode::Space) || pad.jump);
                 if let Some(water) = &self.water {
                     player.step_in_water(world, water, ORIGIN, velocity, jump, dt);
