@@ -368,8 +368,10 @@ geometry and places it in the SA world. YMAP placements, YBN collision, YTYP
 archetypes, MLO rooms/portals and interior streaming are not imported by this
 single-model converter. Use the folder importer above for static YMAP/YTYP
 placement and alias conversion. Our native
-opaque-triangle collision fallback applies. A complete MLO therefore needs
-manual assembly and separate support for its metadata.
+opaque-triangle collision fallback applies.
+
+For a whole MLO, use [`tools/import-mlo.py`](blender-interiors.md#bring-in-a-fivem-interior-mlo):
+it makes an interior for SARE Studio with doors, lamps and solid walls.
 
 ## What was tested
 
