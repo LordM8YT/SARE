@@ -3812,6 +3812,7 @@ dependencies = [
  "sa-script",
  "serde",
  "serde_json",
+ "zune-jpeg",
 ]
 
 [[package]]

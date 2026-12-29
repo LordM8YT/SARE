@@ -7,8 +7,10 @@
 //! metal; alpha 0 means a plain picture. Its vertices use their colour in
 //! another way: see [`Tilt`]. A mesh with painted vertices and no normals of
 //! its own is flat, so it keeps its colours: then alpha is 51 to 102.
+use anyhow::{ensure, Context, Result};
 use glam::Vec3;
 use sa_assets::Texture;
+use std::sync::Arc;
 
 /// What a glTF material says about its surface.
 pub(crate) struct Material {
@@ -84,6 +86,102 @@ impl Material {
         add_smaller(&mut surface, width as usize, height as usize);
         texture.surface = surface.into();
         texture
+    }
+}
+
+/// A material whose pictures are still packed as files.
+#[derive(Clone, Default)]
+pub(crate) struct Packed {
+    pub color: Option<Arc<[u8]>>,
+    pub normal: Option<Arc<[u8]>>,
+    pub rough_metal: Option<Arc<[u8]>>,
+    pub normal_scale: f32,
+    pub roughness: f32,
+    pub metallic: f32,
+    pub tint: [f32; 3],
+}
+impl Packed {
+    /// Does it say how its surface takes light?
+    pub fn glossy(&self) -> bool {
+        self.normal.is_some() || self.rough_metal.is_some()
+    }
+    pub fn unpack(&self) -> Result<Texture> {
+        let open = |file: &Option<Arc<[u8]>>| -> Result<Option<Texture>> {
+            file.as_ref().map(|data| picture(data)).transpose()
+        };
+        let color = open(&self.color)?;
+        if !self.glossy() {
+            return color.context("a material without a picture");
+        }
+        let material = Material {
+            normal: open(&self.normal)?,
+            normal_scale: self.normal_scale,
+            rough_metal: open(&self.rough_metal)?,
+            roughness: self.roughness,
+            metallic: self.metallic,
+            tint: self.tint,
+            painted: false,
+        };
+        Ok(material.onto(color))
+    }
+}
+
+/// Unpack a PNG or JPEG file.
+pub(crate) fn picture(data: &[u8]) -> Result<Texture> {
+    if data.starts_with(b"\x89PNG") {
+        return crate::mods::png_texture(data);
+    }
+    ensure!(
+        data.starts_with(&[0xff, 0xd8]),
+        "only PNG and JPEG textures are supported"
+    );
+    use zune_jpeg::zune_core::{
+        bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
+    };
+    let options = DecoderOptions::default()
+        .jpeg_set_out_colorspace(ColorSpace::RGBA)
+        .set_max_width(4096)
+        .set_max_height(4096);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
+    let rgba = decoder.decode().context("broken JPEG")?;
+    let (width, height) = decoder.dimensions().context("JPEG without a size")?;
+    ensure!(rgba.len() == width * height * 4, "broken JPEG");
+    Ok(Texture {
+        width: width as u32,
+        height: height as u32,
+        rgba: rgba.into(),
+        has_alpha: false,
+        surface: Default::default(),
+    })
+}
+
+/// Give a picture another colour on average, and keep its light and shade.
+/// Skin also keeps where it is redder or paler; cloth takes the one colour.
+pub(crate) fn dye(texture: &mut Texture, color: [u8; 3], skin: bool) {
+    let linear: [f32; 256] = std::array::from_fn(|v| to_linear(v as f32 / 255.0));
+    let light = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let open = |c: [u8; 3]| Vec3::from_array(c.map(|v| linear[usize::from(v)]));
+    let pixels = texture.rgba.as_chunks_mut::<4>().0;
+    let seen = |p: &&mut [u8; 4]| p[3] >= 128;
+    let mut sum = Vec3::ZERO;
+    let mut count = 0.0;
+    for p in pixels.iter_mut().filter(seen) {
+        sum += open([p[0], p[1], p[2]]);
+        count += 1.0;
+    }
+    let average = (sum / f32::max(count, 1.0)).max(Vec3::splat(1e-3));
+    let asked = open(color);
+    let closed: Vec<u8> = (0..=4096).map(|v| from_linear(v as f32 / 4096.0)).collect();
+    for p in pixels {
+        let own = open([p[0], p[1], p[2]]);
+        let new = if skin {
+            own / average * asked
+        } else {
+            asked * (light(own) / light(average)).min(3.0)
+        };
+        for (value, new) in p.iter_mut().zip(new.to_array()) {
+            *value = closed[(new.min(1.0) * 4096.0) as usize];
+        }
     }
 }
 

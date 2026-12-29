@@ -1,5 +1,5 @@
 use super::{GpuBatch, State, ORIGIN};
-use crate::server_entities::{entity_peer, resolve_model, stranger, LOCAL_ACTORS};
+use crate::server_entities::{entity_peer, look_of, resolve_model, LOCAL_ACTORS};
 use glam::{Quat, Vec3};
 use sa_net::{Peer, Pose, VehiclePose};
 use sa_scene::character::Worn;
@@ -162,13 +162,7 @@ pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuB
                 contents: bytemuck::cast_slice(&b.base),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }),
-            // The whole buffer: a pack character's own count is how much of
-            // it the local look wears.
-            count: if b.base.is_empty() {
-                b.count
-            } else {
-                (b.base.len() / 9) as u32
-            },
+            count: b.count,
             texture: b.texture.clone(),
             alpha: b.alpha,
             animated: b.animated,
@@ -471,9 +465,9 @@ impl State {
     fn make_remote(&self, peer: &Peer) -> Option<RemoteActor> {
         let (ped_index, car_index) = self.appearance_indices(peer.pose)?;
         // Content packs with characters draw everyone with them.
-        let character = self.pack.characters.is_some() && !self.pack.batches.is_empty();
+        let character = self.pack.characters.is_some();
         let ped: &[GpuBatch] = if character {
-            &self.pack.batches
+            &[]
         } else if ped_index == self.active_ped {
             &self.ped.as_ref()?.1
         } else {
@@ -977,6 +971,17 @@ impl State {
             return;
         }
         self.network_pose_last = now;
+        let (mut wardrobe, mut posed) = (
+            self.pack.wardrobe.take(),
+            std::mem::take(&mut self.pack.scratch),
+        );
+        let card = crate::wardrobe::Card {
+            device: &self.device,
+            queue: &self.queue,
+            image_layout: &self.image_layout,
+            sampler: &self.sampler,
+            mipmaps: &self.mipmaps,
+        };
         for actor in self.remote_actors.iter_mut().filter(|a| a.visible) {
             let pose = actor.current;
             let feet = Vec3::from_array(pose.position);
@@ -1008,7 +1013,11 @@ impl State {
                 let look = self.pack.looks.get(&actor.id).copied();
                 let mut peds = self.script_view.wishes.actors.iter();
                 let ped = peds.find(|p| LOCAL_ACTORS + p.id == actor.id);
-                let look = look.or_else(|| Some(stranger(ped?.model)));
+                let look = look.or_else(|| Some(ped?.look));
+                let look = look.or_else(|| {
+                    let entity = self.server_entities.entities.get(&actor.id)?;
+                    Some(look_of(&entity.model))
+                });
                 let look = look.unwrap_or_default();
                 let doing = match ped {
                     Some(ped) => ped.doing.clone(),
@@ -1053,21 +1062,15 @@ impl State {
                 } else {
                     None
                 };
-                if let (Some((rotation, offset)), Some(batch)) = (placed, actor.ped.first_mut()) {
-                    let mut raw = Vec::new();
+                if let (Some((rotation, offset)), Some(wardrobe)) = (placed, wardrobe.as_mut()) {
                     let worn = Worn {
                         detail: Worn::detail_at(offset.distance(self.position)),
                         ..crate::pack_actors::worn(look, doing.as_ref())
                     };
                     crate::pack_actors::pose_character(
-                        model, animator, &worn, rotation, offset, &mut raw,
+                        model, animator, &worn, rotation, offset, &mut posed,
                     );
-                    // Only the worn pieces are uploaded and drawn.
-                    if raw.len() <= batch.base.len() {
-                        self.queue
-                            .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
-                        batch.count = (raw.len() / 9) as u32;
-                    }
+                    wardrobe.dress(&card, &mut actor.ped, &posed);
                 }
                 continue;
             }
@@ -1126,6 +1129,7 @@ impl State {
                 }
             }
         }
+        (self.pack.wardrobe, self.pack.scratch) = (wardrobe, posed);
     }
     fn spread_network_spawn(&mut self, report: &sa_net::Report) {
         let (Some(world), Some(player)) = (&self.collision, &self.player) else {

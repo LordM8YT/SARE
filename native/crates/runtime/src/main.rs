@@ -55,6 +55,7 @@ mod ui_theme;
 mod upload;
 mod voice_chat;
 mod wanted;
+mod wardrobe;
 mod weapons;
 mod web_ui;
 mod zones;
@@ -1491,25 +1492,7 @@ impl State {
                 continue;
             }
             let texture = mipmaps::texture(device, &key, image.width, image.height);
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &image.rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(image.width * 4),
-                    rows_per_image: Some(image.height),
-                },
-                wgpu::Extent3d {
-                    width: image.width,
-                    height: image.height,
-                    depth_or_array_layers: 1,
-                },
-            );
+            Self::write_picture(queue, &texture, &image);
             mipmaps.generate(device, queue, &texture);
             let group = mipmaps.group(
                 device,
@@ -1566,6 +1549,23 @@ impl State {
             upload_started.elapsed().as_secs_f64() * 1000.0
         );
         Ok(batches)
+    }
+    fn write_picture(queue: &wgpu::Queue, texture: &wgpu::Texture, image: &sa_assets::Texture) {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &image.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(image.width * 4),
+                rows_per_image: Some(image.height),
+            },
+            texture.size(),
+        );
     }
     fn loading(&self) -> bool {
         self.uploading.is_some() || self.streamer.as_ref().is_some_and(|s| s.pending())
@@ -3209,6 +3209,10 @@ impl State {
         self.applied_settings = self.menu.settings.clone();
     }
     fn render(&mut self) -> bool {
+        if let Some(mut wardrobe) = self.pack.wardrobe.take() {
+            wardrobe.tidy(&self.card());
+            self.pack.wardrobe = Some(wardrobe);
+        }
         if self.size.width == 0 || self.size.height == 0 {
             return false;
         }
@@ -3771,7 +3775,8 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
             assert!(
                 [6, 7, 14].contains(&v.len()),
                 "--smoke-views: name, eye, target, maybe an hour, and maybe a person: \
-                 feet, degrees, body, outfit, seconds, clips and a thing to hold"
+                 feet, degrees, body, outfit, seconds, clips, a thing to hold (- for \
+                 none) and a look as JSON without spaces"
             );
             SmokeView {
                 name: fields[0].to_owned(),
@@ -3779,11 +3784,13 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
                 target: world(&v[3..6]),
                 hour: v.get(6).map(|hour| (*hour as u8).min(23)),
                 person: v.get(7..13).map(|p| {
-                    let look = sa_net::appearance::Appearance {
+                    let json = words.get(2).map(|look| serde_json::from_str(look).unwrap());
+                    let look = json.and_then(|j| sa_net::appearance::Appearance::from_json(&j));
+                    let look = look.unwrap_or(sa_net::appearance::Appearance {
                         body: p[4] as u8,
                         outfit: p[5] as u8,
                         ..Default::default()
-                    };
+                    });
                     (world(&p[..3]), p[3].to_radians(), look)
                 }),
                 clips: words.first().unwrap_or(&"idle").to_string(),
@@ -4252,20 +4259,10 @@ impl ApplicationHandler for App {
                     .extend(std::mem::take(&mut self.pack_car_models));
                 state.pack.seats = std::mem::take(&mut self.pack_seats);
                 if let Some(model) = self.pack_characters.take() {
-                    match State::upload_scene(
-                        &state.device,
-                        &state.queue,
-                        &state.image_layout,
-                        &state.sampler,
-                        &state.mipmaps,
-                        model.scene(&Default::default()),
-                    ) {
-                        Ok(batches) => {
-                            state.pack.batches = batches;
-                            state.pack.characters = Some(Arc::new(model));
-                        }
-                        Err(error) => eprintln!("Character upload failed: {error:#}"),
-                    }
+                    let model = Arc::new(model);
+                    state.pack.wardrobe = Some(wardrobe::Wardrobe::new(model.clone()));
+                    state.scripts.set_closet(model.closet());
+                    state.pack.characters = Some(model);
                 }
                 for (name, ped) in std::mem::take(&mut self.ped_catalog) {
                     match ped.scene().and_then(|scene| {
@@ -6440,7 +6437,7 @@ fn probe_pack_actors(
         manifest.vehicles.len()
     );
     if let Some(model) = &assets.characters {
-        let mut raw = Vec::new();
+        let mut posed = sa_scene::character::Posed::default();
         let looks = (0..2u8).flat_map(|body| {
             std::iter::once(0)
                 .chain(model.outfits(body))
@@ -6459,18 +6456,16 @@ fn probe_pack_actors(
                     weight: 1.0,
                     over: Default::default(),
                 }];
-                model.pose_into(&plays, &look, &mut raw);
+                let worn = pack_actors::worn(look, None);
+                model.pose(&plays, &worn, &mut posed);
+                let mut raw = posed.parts.iter().flat_map(|(_, raw)| raw);
                 anyhow::ensure!(
-                    raw.len() == model.vertex_count() * 9 && raw.iter().all(|v| v.is_finite()),
+                    posed.vertices() > 0 && raw.all(|v| v.is_finite()),
                     "character pose {clip} (body {body}, outfit {outfit}) is broken"
                 );
             }
         }
-        println!(
-            "Characters: {} vertices, clips {:?}",
-            model.vertex_count(),
-            model.clip_names()
-        );
+        println!("Characters: clips {:?}", model.clip_names());
     } else if manifest.characters.is_some() {
         anyhow::bail!("the pack's characters did not load");
     }

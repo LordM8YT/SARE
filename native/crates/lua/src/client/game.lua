@@ -769,7 +769,7 @@ for _, name in ipairs({
   'BeginTextCommandScaleformString', 'EndTextCommandScaleformString', 'AddTextComponentScaleform',
   'SetScaleformMovieAsNoLongerNeeded', 'SetFocusArea', 'SetBlipRotation', 'ShowHeadingIndicatorOnBlip',
   'SetVehicleSearchlight', 'ResetEntityAlpha', 'SetEntityCanBeDamaged', 'SetVehicleIsWanted', 'ShowNumberOnBlip',
-  'HideNumberOnBlip', 'SetMpGamerTagAlpha', 'SetMpGamerTagHealthBarColour', 'SetPedRandomComponentVariation',
+  'HideNumberOnBlip', 'SetMpGamerTagAlpha', 'SetMpGamerTagHealthBarColour',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
   'SetMouseCursorActiveThisFrame', 'SetMouseCursorSprite', 'SetCamViewModeForContext',
   'SetFollowPedCamViewMode', 'SetFollowVehicleCamViewMode', 'SetBlipHiddenOnLegend', 'SetPedKeepTask',
@@ -793,7 +793,7 @@ for _, name in ipairs({
   'PlayEntityAnim', 'TaskRappelFromHeli', 'SetVehicleTyreBurst', 'SmashVehicleWindow',
   'PlayPain', 'SetEntityLocallyInvisible', 'SetVehicleCustomSecondaryColour', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
   'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
-  'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop', 'SetPlayerModel',
+  'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop',
 }) do missing(name) end
 for _, name in ipairs({
   'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
@@ -827,22 +827,19 @@ function GetMaxAmmo() return false, 0 end
 function IsPedWeaponReadyToShoot() return false end
 for _, name in ipairs({
   'GetWeapontypeGroup', 'GetAmmoInPedWeapon', 'GetMaxAmmoInClip', 'GetWeaponDamageType', 'GetWeaponTimeBetweenShots',
-  'GetPedDrawableVariation', 'GetPedTextureVariation', 'GetPedPropTextureIndex',
 }) do _G[name] = function() return 0 end end
-function GetPedPropIndex() return -1 end
 function GetPedParachuteState() return -1 end
 for _, name in ipairs({
   'GiveWeaponToPed', 'RemoveWeaponFromPed', 'SetCurrentPedWeapon', 'GiveWeaponComponentToPed',
   'RemoveWeaponComponentFromPed', 'SetPedWeaponTintIndex', 'SetPedAmmo', 'AddAmmoToPed', 'SetAmmoInClip',
   'RefillAmmoInstantly', 'TaskSwapWeapon', 'TaskReloadWeapon', 'MakePedReload', 'SetPedGadget',
-  'SetPlayerParachuteTintIndex', 'SetPedComponentVariation', 'SetPedPropIndex',
-  'ClearPedProp',
+  'SetPlayerParachuteTintIndex',
 }) do missing(name) end
 -- What the player's character never does here.
 for _, name in ipairs({
   'DoesWeaponTakeWeaponComponent', 'HasPedGotWeaponComponent', 'IsCinematicCamRendering',
   'IsPedInAnyHeli', 'IsPedInAnyPlane', 'IsPedInAnyBoat', 'IsPedInAnyTrain', 'IsPedInFlyingVehicle', 'IsPedOnAnyBike',
-  'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
+  'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
   'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
   'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn', 'IsVehicleTyreBurst',
   'GetPlayerInvincible', 'IsPedClimbing', 'IsPedInParachuteFreeFall', 'IsRadarHidden', 'GetUsingnightvision',
