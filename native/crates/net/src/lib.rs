@@ -1016,6 +1016,7 @@ impl Session {
         let mail = session.mail.clone();
         mail.grace.store(DEFAULT_GRACE, Ordering::Relaxed);
         session.set_voice_range(voice::DEFAULT_RANGE);
+        session.report.lock().unwrap().voice_range = voice::DEFAULT_RANGE;
         *mail.socket.lock().unwrap() = socket.map(Arc::new);
         let name = safe_name(name);
         thread::Builder::new()

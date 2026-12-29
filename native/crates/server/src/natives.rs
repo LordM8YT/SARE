@@ -1133,6 +1133,40 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         name,
         |_lua, _player: Value| { Ok("") }
     );
+    // Voice chat: the players' games choose who hears them, the server who is
+    // heard at all.
+    func!(
+        g,
+        "MumbleSetPlayerMuted",
+        shared,
+        name,
+        |_lua, (player, muted): (Value, Value)| {
+            let muted = !matches!(
+                muted,
+                Value::Nil | Value::Boolean(false) | Value::Integer(0)
+            );
+            if let (Some(session), Some(id)) =
+                (shared.borrow().session.clone(), player_id(&player))
+            {
+                session.set_voice_muted(id, muted);
+            }
+            Ok(())
+        }
+    );
+    func!(g, "MumbleIsPlayerMuted", shared, name, |_lua, player: Value| {
+        let session = shared.borrow().session.clone();
+        Ok(session
+            .zip(player_id(&player))
+            .is_some_and(|(session, id)| session.voice_muted(id)))
+    });
+    // Channels are there as soon as somebody is in them.
+    func!(
+        g,
+        "MumbleCreateChannel",
+        shared,
+        name,
+        |_lua, _id: Value| { Ok(()) }
+    );
     func!(g, "DropPlayer", shared, name, |_lua,
                                           (player, reason): (
         Value,

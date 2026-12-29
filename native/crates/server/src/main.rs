@@ -398,6 +398,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
     session.set_movement_checks(movement_mode(&shared) != "off");
     session.set_movement_enforced(movement_mode(&shared) == "enforce");
     session.set_reconnect_grace(reconnect_grace(&shared));
+    session.set_voice_range(voice_range(&shared));
     shared.borrow_mut().bans = bans;
     let whitelist_path = resources_dir
         .parent()
@@ -600,6 +601,17 @@ pub fn reconnect_grace(shared: &Shared) -> u32 {
         .convar("sv_reconnectGrace")
         .and_then(|v| v.trim().parse::<u32>().ok())
         .map_or(sa_net::DEFAULT_GRACE, |n| n.min(300))
+}
+/// `sv_voiceRange`: how many metres a player's voice carries (0-127, default
+/// 15; 0 = no voice chat). Scripts may choose per player.
+pub fn voice_range(shared: &Shared) -> f32 {
+    let shared = shared.borrow();
+    (shared.convar("sv_voiceRange"))
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(sa_net::voice::DEFAULT_RANGE, |v| {
+            v.clamp(0.0, sa_net::voice::MAX_RANGE)
+        })
 }
 /// `sv_movementChecks`: `off`, `warn` (default: log and tell scripts),
 /// `enforce` (also put the player back where the server last accepted them)

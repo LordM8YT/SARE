@@ -68,6 +68,7 @@ pub const SETTINGS: &[Setting] = &[
     at_start(setting("sv_hostname", "Server", "Server name", "1-24 characters, shown in the server list.", Kind::Text(24), "SARE Server")),
     setting("sv_maxclients", "Server", "Player slots", "1-128.", Kind::Number(1, sa_net::MAX_PLAYERS as u32), "20"),
     setting("sv_queueSize", "Server", "Waiting line", "Players who may wait while the server is full. 0 turns the line off.", Kind::Number(0, 64), "16"),
+    setting("sv_voiceRange", "Server", "Voice chat range", "How many metres a player's voice carries. 0 turns voice chat off. Scripts can choose per player.", Kind::Number(0, 127), "15"),
     setting("sv_reconnectGrace", "Server", "Seconds to come back", "How long the place of a player who lost the connection is kept.", Kind::Number(0, 300), "30"),
     at_start(setting("sv_autoUpdate", "Server", "Update by itself", "Installs new SARE releases while nobody is playing.", Kind::Switch, "true")),
     public(setting("sv_projectDesc", "Server list", "Description", "", Kind::Text(200), "")),

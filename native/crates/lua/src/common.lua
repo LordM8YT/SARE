@@ -491,17 +491,21 @@ else
 end
 -- FiveM's `type` says 'vector3'. SARE's always said 'table', so only resources
 -- written for GTA V (`game 'gta5'` in fxmanifest.lua) get FiveM's answer.
-local for_gta
+local for_gta, for_any
 local function written_for_gta()
   if for_gta ~= nil then return for_gta end
-  for_gta = false
+  for_gta, for_any = false, false
   for _, key in ipairs({ 'game', 'games' }) do
     for i = 0, (GetNumResourceMetadata(resource_name, key) or 0) - 1 do
-      for_gta = for_gta or GetResourceMetadata(resource_name, key, i) == 'gta5'
+      local game = GetResourceMetadata(resource_name, key, i)
+      for_gta = for_gta or game == 'gta5'
+      for_any = for_any or game == 'common'
     end
   end
   return for_gta
 end
+-- `game 'common'` runs on GTA V and RDR 2: such a script asks which one it is.
+GetGameName = function() return (written_for_gta() or for_any) and 'fivem' or 'sare' end
 _G.type = function(...)
   local kind = type(...)
   if kind == 'table' and getmetatable((...)) == vector_meta then

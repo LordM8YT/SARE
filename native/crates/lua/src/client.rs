@@ -28,11 +28,13 @@ mod entities;
 mod game;
 mod keys;
 mod locals;
+mod voice;
 mod vehicles;
 pub use entities::{EntityView, NetworkView, INTERACT};
 pub use game::{weapon_hash, Camera, Draw, GameView, Ray, RayHit, Wishes};
 pub use keys::KeyMapping;
 pub use locals::LocalActor;
+pub use voice::{VoiceView, VoiceWish};
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
@@ -75,6 +77,7 @@ pub struct View {
     pub game: GameView,
     /// Where the rays of [`Wishes::rays`] met the world.
     pub rays: Vec<(u32, Option<RayHit>)>,
+    pub voice: VoiceView,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +174,7 @@ struct Shared {
     bags: BTreeMap<String, BTreeMap<String, Json>>,
     web_focus: web::Focus,
     game: game::Game,
+    voice: voice::Voice,
     locals: locals::Locals,
     vehicles: vehicles::Vehicles,
     kvp: crate::kvp::Store,
@@ -620,6 +624,7 @@ impl Host {
         state.blips.retain(|_, (owner, _)| owner != name);
         state.web_focus.set(name, false, false);
         state.game.forget(name);
+        state.voice.forget(name);
         state.locals.forget(name);
     }
     /// Disconnecting: stop every client resource and clear the UI.
@@ -641,6 +646,7 @@ impl Host {
         state.web_focus = Default::default();
         state.early_calls.clear();
         state.game = Default::default();
+        state.voice = Default::default();
         state.vehicles = Default::default();
         state.kvp = Default::default();
     }
@@ -705,7 +711,9 @@ impl Host {
     }
 
     fn dispatch_local(&self, names: &[&str], args: &[Json]) {
-        let states = states(&self.shared);
+        self.dispatch_to(states(&self.shared), names, args);
+    }
+    fn dispatch_to(&self, states: Vec<(String, Lua)>, names: &[&str], args: &[Json]) {
         self.guarded(|| {
             for name in names {
                 for (resource, lua) in &states {
@@ -749,6 +757,7 @@ impl Host {
             let seconds = (now - state.now_ms).clamp(0, 1000) as f32 / 1000.0;
             state.now_ms = now;
             state.game.next_frame();
+            state.voice.next_frame();
             let landed = std::mem::take(&mut state.view.rays);
             state.game.land(landed);
             state.follow_entities(seconds);
@@ -777,6 +786,7 @@ impl Host {
                 &[json!("CEventNetworkEntityDamage"), data],
             );
         }
+        self.tell_of_voice();
         self.free_unclaimed_refs();
         self.save_data(false);
         self.repeat_early_calls();
@@ -792,6 +802,21 @@ impl Host {
                 }
             }
         });
+    }
+    /// Once voice chat is there, every resource hears it, also a later one.
+    fn tell_of_voice(&self) {
+        let new: Vec<(String, Lua)> = {
+            let state = &mut *self.shared.borrow_mut();
+            if state.view.voice.range <= 0.0 {
+                state.voice.told.clear();
+                return;
+            }
+            let told = &mut state.voice.told;
+            let resources = state.resources.iter();
+            let new = resources.filter(|(name, _)| told.insert((*name).clone()));
+            new.map(|(name, r)| (name.clone(), r.lua.clone())).collect()
+        };
+        self.dispatch_to(new, &["mumbleConnected"], &[json!("sare"), json!(false)]);
     }
     fn free_unclaimed_refs(&self) {
         let unclaimed: Vec<String> = {
@@ -1566,6 +1591,7 @@ fn create_state(
     });
     game::natives(&lua, &native, shared, resource)?;
     locals::natives(&lua, &native, shared, resource)?;
+    voice::natives(&lua, &native, shared, resource)?;
     vehicles::natives(&lua, &native, shared)?;
     g.set("__sare", native)?;
 
@@ -2029,6 +2055,7 @@ fn create_state(
         crate::vehicle::PRELUDE,
         include_str!("client/game.lua"),
         include_str!("client/local_entities.lua"),
+        include_str!("client/voice.lua"),
     ]
     .join("\n");
     lua.load(&prelude)

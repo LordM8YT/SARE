@@ -52,6 +52,7 @@ mod tyre_smoke;
 #[path = "../../../ui/theme.rs"]
 mod ui_theme;
 mod upload;
+mod voice_chat;
 mod wanted;
 mod weapons;
 mod web_ui;
@@ -337,6 +338,7 @@ struct State {
     scripts: sa_lua::client::Host,
     /// Latest session snapshot for `GetEntityCoords` and friends.
     script_peers: Vec<sa_net::Peer>,
+    speech: voice_chat::Speech,
     script_local_id: u32,
     /// The script UI released the mouse; take it back when the UI closes.
     script_cursor: bool,
@@ -1320,6 +1322,7 @@ impl State {
             chat: chat::Chat::with_filter(chat_filter),
             scripts: sa_lua::client::Host::new(),
             script_peers: Vec::new(),
+            speech: Default::default(),
             script_local_id: 0,
             script_cursor: false,
             network_car_spawned: false,
