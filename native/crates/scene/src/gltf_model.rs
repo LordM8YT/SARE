@@ -8,11 +8,16 @@
 //! Blender X = east, Blender Y = north, Blender Z = up.
 //!
 //! Supported: triangle meshes with node transforms, vertex colours, the base
-//! colour factor and base colour texture (PNG) of each material, and the
+//! colour factor and base colour texture (PNG) of each material, its normal and
+//! roughness/metal textures (PNG, see [`crate::surface`]), and the
 //! OPAQUE/MASK/BLEND alpha modes. Lighting is baked into vertex colours from
 //! the normals, as the renderer expects pre-lit geometry. Not supported yet:
 //! skins, animation, morph targets, JPEG/KTX2 textures and data: URIs.
-use crate::{lights::MusicBand, Batch, Vertex};
+use crate::{
+    lights::MusicBand,
+    surface::{self, Tilt},
+    Batch, Vertex,
+};
 use anyhow::{bail, ensure, Context, Result};
 use glam::{Mat4, Vec3};
 use sa_assets::Texture;
@@ -234,8 +239,14 @@ impl Model {
             // Alpha below 255 marks the material as see-through, which also
             // keeps it out of the visible-triangle collision fallback.
             let alpha = if batch.alpha { 254 } else { 255 };
+            let surface = (self.textures.get(&batch.key)).is_some_and(|t| !t.surface.is_empty());
             for chunk in batch.vertices.chunks(65535 / 3 * 3) {
                 let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let color = |v: &Vertex| match surface {
+                    // Its colours say how it leans, and how bright it is.
+                    true => [v.color[2], v.color[2], v.color[2], v.color[3]],
+                    false => v.color,
+                };
                 out.push(sa_assets::Geometry {
                     positions: chunk
                         .iter()
@@ -243,7 +254,7 @@ impl Model {
                         .collect(),
                     normals: Vec::new(),
                     uvs: chunk.iter().map(|v| v.uv).collect(),
-                    colors: chunk.iter().map(|v| v.color.map(to_u8)).collect(),
+                    colors: chunk.iter().map(|v| color(v).map(to_u8)).collect(),
                     triangles: (0..chunk.len() as u16 / 3)
                         .map(|t| [t * 3, t * 3 + 1, t * 3 + 2, 0])
                         .collect(),
@@ -412,6 +423,7 @@ fn parse_sharing(
             height: 1,
             rgba: vec![255; 4].into(),
             has_alpha: false,
+            surface: Default::default(),
         },
     );
     // (texture key, alpha) -> batch index, separately for drawn/collision.
@@ -558,6 +570,24 @@ fn parse_sharing(
                     key = k.clone();
                 }
             }
+            let surface = if music.is_none() && material.name().and_then(screen_key).is_none() {
+                surface_of(&material, &buffers, folder)
+            } else {
+                None
+            };
+            if let Some(surface) = &surface {
+                // The tint is painted into the picture: these vertices use
+                // their colour for how the surface leans.
+                let own = format!(
+                    "{key_prefix}:material{}",
+                    material.index().unwrap_or(usize::MAX)
+                );
+                if !model.textures.contains_key(&own) {
+                    let picture = (key != white).then(|| model.textures[&key].clone());
+                    model.textures.insert(own.clone(), surface.onto(picture));
+                }
+                key = own;
+            }
             if let Some(screen) = material.name().and_then(screen_key) {
                 // Its own picture is what the screen shows when it is off.
                 let picture = model.textures[&key].clone();
@@ -599,6 +629,11 @@ fn parse_sharing(
                 let face = (positions[b] - positions[a])
                     .cross(positions[c] - positions[a])
                     .normalize_or_zero();
+                let tilt = surface.as_ref().and_then(|_| {
+                    let uvs = uvs.as_ref()?;
+                    let uv = [*uvs.get(a)?, *uvs.get(b)?, *uvs.get(c)?];
+                    Tilt::new([positions[a], positions[b], positions[c]], uv)
+                });
                 for i in [a, b, c] {
                     let n = normals
                         .as_ref()
@@ -621,12 +656,18 @@ fn parse_sharing(
                             .as_ref()
                             .and_then(|u| u.get(i).copied())
                             .unwrap_or([0.0; 2]),
-                        color: [
-                            factor[0] * vc[0] * shade,
-                            factor[1] * vc[1] * shade,
-                            factor[2] * vc[2] * shade,
-                            music.map_or(opacity, |band| band.alpha(opacity)),
-                        ],
+                        color: if surface.is_some() {
+                            let [along, up] = tilt.as_ref().map_or([0.0; 2], |t| t.of(n));
+                            let bright = vc[0] * 0.2126 + vc[1] * 0.7152 + vc[2] * 0.0722;
+                            [along, up, bright, opacity]
+                        } else {
+                            [
+                                factor[0] * vc[0] * shade,
+                                factor[1] * vc[1] * shade,
+                                factor[2] * vc[2] * shade,
+                                music.map_or(opacity, |band| band.alpha(opacity)),
+                            ]
+                        },
                     });
                 }
             }
@@ -716,6 +757,42 @@ fn check_ranges(document: &gltf::Document, buffers: &[Vec<u8>]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// How a material's surface takes light, when it brings pictures of that. One
+/// without them is drawn flat, whatever its roughness says: most modelling
+/// programs write a roughness nobody chose.
+fn surface_of(
+    material: &gltf::Material,
+    buffers: &[Vec<u8>],
+    folder: &Path,
+) -> Option<surface::Material> {
+    let pbr = material.pbr_metallic_roughness();
+    let read = |image: gltf::Image| match decode_image(&image, buffers, folder) {
+        Ok(picture) => Some(picture),
+        Err(error) => {
+            eprintln!("glTF: texture {} ignored: {error:#}", image.index());
+            None
+        }
+    };
+    let bump = material.normal_texture();
+    let normal_scale = bump.as_ref().map_or(1.0, |t| t.scale());
+    let normal = bump.and_then(|t| read(t.texture().source()));
+    let rough_metal = pbr
+        .metallic_roughness_texture()
+        .and_then(|t| read(t.texture().source()));
+    if normal.is_none() && rough_metal.is_none() {
+        return None;
+    }
+    let [r, g, b, _] = pbr.base_color_factor();
+    Some(surface::Material {
+        normal,
+        normal_scale,
+        rough_metal,
+        roughness: pbr.roughness_factor(),
+        metallic: pbr.metallic_factor(),
+        tint: [r, g, b],
+    })
 }
 
 pub(crate) fn decode_image(
@@ -836,6 +913,37 @@ pub(crate) mod tests {
         assert_eq!(named("Video_Screen_Bar.001"), "screen:video_screen_bar");
         assert_eq!(named("VIDEO_SCREENSHOT"), "m:white");
         assert_eq!(named("Screen"), "m:white");
+    }
+
+    #[test]
+    fn a_material_with_a_normal_map_gets_a_surface() {
+        let dir = std::env::temp_dir().join(format!("sare-surface-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut encoder = png::Encoder::new(fs::File::create(dir.join("bumps.png")).unwrap(), 2, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&[128, 128, 255, 228, 128, 200])
+            .unwrap();
+        writer.finish().unwrap();
+        let load = |material: &str| {
+            let bytes = quad_glb_edited("Board", [0.0; 3], |json| {
+                json.replace(r#""materials":[{"#, &format!(r#""images":[{{"uri":"bumps.png"}}],"textures":[{{"source":0}}],"materials":[{{{material}"#))
+            });
+            let model = parse(&bytes, &dir, "m").unwrap();
+            let batch = &model.drawn[0];
+            (model.textures[&batch.key].clone(), batch.vertices[0].color)
+        };
+        let (plain, color) = load("");
+        assert!(plain.surface.is_empty() && color[0] > 0.5);
+        let (bumpy, color) = load(r#""normalTexture":{"index":0},"#);
+        // Two pixels and the smaller version, with the red painted in.
+        assert_eq!((bumpy.width, bumpy.surface.len()), (2, 3 * 4));
+        assert_eq!(bumpy.surface[4], 228);
+        assert_eq!(bumpy.rgba[..4], [255, 0, 0, 255]);
+        // No picture coordinates: the surface does not lean.
+        assert_eq!(color, [0.0, 0.0, 1.0, 1.0]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     pub(crate) fn glb(json: &[u8], bin: &[u8]) -> Vec<u8> {

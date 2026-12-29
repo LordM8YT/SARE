@@ -208,6 +208,7 @@ fn flat_scene(vertices: Vec<Vertex>, posed: bool) -> Scene {
             height: 1,
             rgba: vec![255; 4].into(),
             has_alpha: false,
+            surface: Default::default(),
         },
     )]);
     Scene {

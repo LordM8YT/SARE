@@ -312,6 +312,7 @@ fn radar_pieces(texture: &crate::Texture, bounds: &RadarBounds) -> Vec<crate::Ra
                     height: y1 - y0,
                     rgba: rgba.into(),
                     has_alpha: texture.has_alpha,
+                    surface: Default::default(),
                 },
             });
         }
@@ -746,7 +747,13 @@ pub(crate) fn share_textures(model: &mut gltf_model::Model) {
             continue;
         }
         let mut hash = std::hash::DefaultHasher::new();
-        (texture.width, texture.height, &texture.rgba[..]).hash(&mut hash);
+        (
+            texture.width,
+            texture.height,
+            &texture.rgba[..],
+            &texture.surface,
+        )
+            .hash(&mut hash);
         let shared = format!("{CONTENT_KEY}{:016x}", hash.finish());
         names.insert(key, shared.clone());
         model.textures.insert(shared, texture);
@@ -1244,6 +1251,7 @@ mod tests {
             height: 600,
             rgba: vec![255; 1500 * 600 * 4].into(),
             has_alpha: false,
+            surface: Default::default(),
         };
         let bounds = RadarBounds {
             min: [-750.0, -300.0],

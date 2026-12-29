@@ -2,6 +2,85 @@
 pub(super) struct Generator {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    /// The surface of a picture without one.
+    plain: wgpu::TextureView,
+}
+
+/// What every picture is drawn with: the picture, its sampler and its surface.
+pub(super) fn image_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    };
+    let picture = wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("image layout"),
+        entries: &[
+            entry(0, picture),
+            entry(
+                1,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+            entry(2, picture),
+        ],
+    })
+}
+
+fn surface_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: levels(width, height),
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// Upload how a picture's surface takes light, with its smaller versions.
+pub(super) fn surface(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &sa_assets::Texture,
+) -> Option<wgpu::TextureView> {
+    if image.surface.is_empty() {
+        return None;
+    }
+    let texture = surface_texture(device, image.width, image.height);
+    let mut rest = image.surface.as_slice();
+    for mip_level in 0..texture.mip_level_count() {
+        let size = texture
+            .size()
+            .mip_level_size(mip_level, texture.dimension());
+        let (level, smaller) = rest.split_at((size.width * size.height * 4) as usize);
+        rest = smaller;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                mip_level,
+                ..texture.as_image_copy()
+            },
+            level,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size.width * 4),
+                rows_per_image: Some(size.height),
+            },
+            size,
+        );
+    }
+    Some(texture.create_view(&Default::default()))
 }
 
 pub(super) fn levels(width: u32, height: u32) -> u32 {
@@ -83,7 +162,35 @@ impl Generator {
             multiview_mask: None,
             cache: None,
         });
-        Self { layout, pipeline }
+        // Never written, so it is all zeros: no surface.
+        let plain = surface_texture(device, 1, 1).create_view(&Default::default());
+        Self {
+            layout,
+            pipeline,
+            plain,
+        }
+    }
+
+    pub(super) fn group(
+        &self,
+        device: &wgpu::Device,
+        label: &str,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        picture: &wgpu::TextureView,
+        surface: Option<&wgpu::TextureView>,
+    ) -> wgpu::BindGroup {
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let surface = surface.unwrap_or(&self.plain);
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout,
+            entries: &[
+                entry(0, wgpu::BindingResource::TextureView(picture)),
+                entry(1, wgpu::BindingResource::Sampler(sampler)),
+                entry(2, wgpu::BindingResource::TextureView(surface)),
+            ],
+        })
     }
 
     pub(super) fn generate(

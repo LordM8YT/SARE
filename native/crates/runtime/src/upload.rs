@@ -19,6 +19,7 @@ struct ImageUpload {
     texture: wgpu::Texture,
     row: u32,
     mip: u32,
+    surface: Option<wgpu::TextureView>,
 }
 struct BufferUpload {
     batch: Batch,
@@ -157,6 +158,7 @@ impl Upload {
                         texture,
                         row: 0,
                         mip: 1,
+                        surface: None,
                     });
                 }
             }
@@ -179,23 +181,28 @@ impl Upload {
                         image.mip += 1;
                         continue;
                     }
+                    if image.surface.is_none() && !image.image.surface.is_empty() {
+                        let operation_started = Instant::now();
+                        image.surface = crate::mipmaps::surface(device, queue, &image.image);
+                        Self::record_operation(
+                            &mut self.peak_ms,
+                            &mut self.peak_stage,
+                            "surface write",
+                            operation_started,
+                        );
+                        bytes += image.image.surface.len();
+                        continue;
+                    }
                     let image = self.current_image.take().unwrap();
                     let operation_started = Instant::now();
-                    let view = image.texture.create_view(&Default::default());
-                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some(&image.key),
+                    let group = mipmaps.group(
+                        device,
+                        &image.key,
                         layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(sampler),
-                            },
-                        ],
-                    });
+                        sampler,
+                        &image.texture.create_view(&Default::default()),
+                        image.surface.as_ref(),
+                    );
                     Self::record_operation(
                         &mut self.peak_ms,
                         &mut self.peak_stage,
@@ -397,7 +404,7 @@ fn deduplicate_textures(textures: HashMap<String, Texture>) -> TextureSet {
     let mut deduplicated_bytes = 0;
     for (key, image) in textures {
         let mut hasher = DefaultHasher::new();
-        image.rgba.hash(&mut hasher);
+        (&image.rgba, &image.surface).hash(&mut hasher);
         let signature = (
             image.width,
             image.height,
@@ -407,7 +414,10 @@ fn deduplicate_textures(textures: HashMap<String, Texture>) -> TextureSet {
         );
         let representative = fingerprints.get(&signature).and_then(|keys| {
             keys.iter()
-                .find(|candidate| unique[*candidate].rgba == image.rgba)
+                .find(|candidate| {
+                    let same = &unique[*candidate];
+                    same.rgba == image.rgba && same.surface == image.surface
+                })
                 .cloned()
         });
         if let Some(representative) = representative {
@@ -450,27 +460,7 @@ mod tests {
         };
         let (device, queue) =
             pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+        let layout = crate::mipmaps::image_layout(&device);
         let sampler = device.create_sampler(&Default::default());
         let mipmaps = crate::mipmaps::Generator::new(&device);
         let vertex = sa_scene::Vertex {
@@ -512,6 +502,7 @@ mod tests {
             height,
             rgba: rgba.to_vec().into(),
             has_alpha,
+            surface: Default::default(),
         }
     }
 

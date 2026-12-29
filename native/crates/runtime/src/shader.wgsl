@@ -21,6 +21,8 @@ struct Camera {
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(1) @binding(0) var image: texture_2d<f32>;
 @group(1) @binding(1) var image_sampler: sampler;
+// How the picture's surface takes light (sa_scene::surface); zero for none.
+@group(1) @binding(2) var surface_image: texture_2d<f32>;
 @group(2) @binding(0) var shadow_map: texture_depth_2d;
 @group(2) @binding(1) var shadow_sampler: sampler_comparison;
 
@@ -113,9 +115,8 @@ fn sun_shadow(world_position: vec3<f32>) -> f32 {
     let covered = select(0.0, inside, clip.z > 0.0 && clip.z < 1.0);
     return mix(1.0, lit / 9.0, covered);
 }
-fn sun_light(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+fn sun_light(normal: vec3<f32>, shadow: f32) -> vec3<f32> {
     let facing = max(dot(normal, camera.sun.xyz), 0.0);
-    let shadow = sun_shadow(world_position);
     let sky = mix(vec3<f32>(0.62, 0.60, 0.58), vec3<f32>(0.72, 0.76, 0.84), normal.y * 0.5 + 0.5);
     let lit = sky + camera.sun_color.rgb * 0.45 * facing * shadow * camera.sun.w;
     // Shadows also darken the original prelit colours, which already contain
@@ -162,22 +163,121 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
     let lit = wet_ground(color.rgb * light, input.world_position, normal);
     return vec4<f32>(mix(lit, camera.sky.rgb, haze), color.a);
 }
+// Surfaces with a picture of how they take light: smooth shapes, small bumps,
+// gloss and metal. Their vertex colour is not a colour but the lean of the
+// smooth normal along the picture's directions, and a brightness.
+fn bumpy_normal(input: VertexOut, face: vec3<f32>, bump: vec2<f32>) -> vec3<f32> {
+    // Which way the picture's u and v grow on this triangle: the same
+    // directions as Tilt in surface.rs.
+    let r1 = cross(dpdy(input.world_position), face);
+    let r2 = cross(face, dpdx(input.world_position));
+    let du = vec2<f32>(dpdx(input.uv.x), dpdy(input.uv.x));
+    let dv = vec2<f32>(dpdx(input.uv.y), dpdy(input.uv.y));
+    let side = sign(dot(dpdx(input.world_position), r1));
+    let grows = (r1 * du.x + r2 * du.y) * side;
+    let size = dot(grows, grows);
+    if (size <= 0.0) { return face; }
+    let along = grows / sqrt(size);
+    let across = cross(face, along);
+    let up = across * select(1.0, -1.0, dot(across, r1 * dv.x + r2 * dv.y) * side > 0.0);
+    let lean = input.color.rg;
+    let smooth_normal = normalize(face * sqrt(max(1.0 - dot(lean, lean), 0.02)) + along * lean.x + up * lean.y);
+    let t = normalize(along - smooth_normal * dot(along, smooth_normal));
+    let b = cross(smooth_normal, t);
+    let flat = sqrt(max(1.0 - dot(bump, bump), 0.02));
+    return normalize(t * bump.x + b * (bump.y * select(-1.0, 1.0, dot(b, up) > 0.0)) + smooth_normal * flat);
+}
+// A light's reflection on a surface (GGX), already times how much it faces it.
+fn gleam(normal: vec3<f32>, view: vec3<f32>, to_light: vec3<f32>, base: vec3<f32>, rough: f32) -> vec3<f32> {
+    let half_way = normalize(view + to_light);
+    let n_l = max(dot(normal, to_light), 0.0);
+    let n_v = max(dot(normal, view), 0.05);
+    let n_h = max(dot(normal, half_way), 0.0);
+    let a = rough * rough;
+    let a2 = a * a;
+    let d = n_h * n_h * (a2 - 1.0) + 1.0;
+    let k = (rough + 1.0) * (rough + 1.0) * 0.125;
+    let visible = 0.25 / ((n_l * (1.0 - k) + k) * (n_v * (1.0 - k) + k));
+    let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(view, half_way), 0.0), 5.0);
+    return fresnel * (a2 / (3.14159 * d * d) * visible * n_l);
+}
+// What a glossy surface mirrors when nothing is known about the room: a dark
+// floor, pale walls and a bright band overhead.
+fn surroundings(ray: vec3<f32>, rough: f32) -> vec3<f32> {
+    let blur = 0.04 + rough * 0.9;
+    let above = mix(vec3<f32>(0.52, 0.50, 0.47), camera.sky.rgb, 0.35) * (0.75 + 0.25 * ray.y);
+    let scene = mix(vec3<f32>(0.13, 0.12, 0.11), above, smoothstep(-blur, blur, ray.y));
+    let band = smoothstep(0.55 - blur, 0.55 + blur, ray.y) * (1.0 - smoothstep(0.85 - blur, 0.85 + blur, ray.y));
+    return scene + vec3<f32>(0.9, 0.88, 0.84) * band * (1.0 - rough);
+}
+// Colour and how much of what is behind it a surface hides.
+fn material(texel: vec4<f32>, input: VertexOut, normal: vec3<f32>, rough_in: f32, metal: f32, shadow: f32) -> vec4<f32> {
+    let rough = clamp(rough_in, 0.06, 1.0);
+    let view = normalize(camera.eye.xyz - input.world_position);
+    let base = mix(vec3<f32>(0.04), texel.rgb, metal);
+    // The soft light every model has baked into its corners.
+    let baked = 0.6 + 0.4 * max(dot(normal, normalize(vec3<f32>(0.35, 1.0, 0.25))), 0.0);
+    let dull = texel.rgb * (1.0 - metal) * baked * (sun_light(normal, shadow) + point_lights(input.world_position, normal));
+    // How much of its surroundings a surface shows (Karis' fit).
+    let n_v = max(dot(normal, view), 0.0);
+    let r = rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let edge = min(r.x * r.x, exp2(-9.28 * n_v)) * r.x + r.y;
+    let shown = base * (-1.04 * edge + r.z) + 1.04 * edge + r.w;
+    var gloss = surroundings(reflect(-view, normal), rough) * shown * camera.ambient.rgb;
+    gloss += gleam(normal, view, camera.sun.xyz, base, rough) * camera.sun_color.rgb * shadow * camera.sun.w * 1.2;
+    let count = min(u32(camera.point.x), 32u);
+    for (var i = 0u; i < count; i += 1u) {
+        let to_light = camera.lights[i * 2u].xyz - input.world_position;
+        let d = length(to_light);
+        let reach = camera.lights[i * 2u].w;
+        if (d >= reach) { continue; }
+        let colour = camera.lights[i * 2u + 1u];
+        let near = smoothstep(0.0, 1.0, 1.0 - d / reach);
+        gloss += gleam(normal, view, to_light / max(d, 0.001), base, rough) * colour.rgb * (near * near * colour.w);
+    }
+    // Gloss is as bright on glass as on anything else.
+    let alpha = texel.a * input.color.a;
+    let hides = clamp(max(alpha, max(gloss.r, max(gloss.g, gloss.b))), 0.0, 1.0);
+    return vec4<f32>((dull * alpha + gloss) * input.color.b / max(hides, 0.001), hides);
+}
+fn hazy(color: vec4<f32>, world_position: vec3<f32>) -> vec4<f32> {
+    let density = 0.00045 * max(camera.environment.w, 0.2);
+    let haze = (1.0 - exp(-distance(world_position, camera.eye.xyz) * density)) * camera.environment.x;
+    return vec4<f32>(mix(color.rgb, camera.sky.rgb, haze), color.a);
+}
 @fragment fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     // Derivatives are taken before any discard.
-    let normal = face_normal(input.world_position);
-    let light = sun_light(input.world_position, normal) + point_lights(input.world_position, normal);
+    let face = face_normal(input.world_position);
+    let shadow = sun_shadow(input.world_position);
     let texel = textureSample(image, image_sampler, input.uv);
+    let surface = textureSample(surface_image, image_sampler, input.uv);
+    let bumpy = bumpy_normal(input, face, surface.rg * 2.0 - 1.0);
+    if (surface.a > 0.4) {
+        if (texel.a * input.color.a < 0.5) { discard; }
+        let color = material(vec4<f32>(texel.rgb, 1.0), input, bumpy, surface.b, surface.a * 2.0 - 1.0, shadow);
+        return hazy(vec4<f32>(color.rgb * color.a, 1.0), input.world_position);
+    }
     if (follows_music(input.color.a)) { return music_glow(texel, input, false); }
+    let normal = face;
+    let light = sun_light(normal, shadow) + point_lights(input.world_position, normal);
     let color = texel * input.color;
     if (color.a < 0.5) { discard; }
     return shade(color, input, light, normal);
 }
 @fragment fn fs_blended(input: VertexOut) -> @location(0) vec4<f32> {
     // Derivatives are taken before any discard.
-    let normal = face_normal(input.world_position);
-    let light = sun_light(input.world_position, normal) + point_lights(input.world_position, normal);
+    let face = face_normal(input.world_position);
+    let shadow = sun_shadow(input.world_position);
     let texel = textureSample(image, image_sampler, input.uv);
+    let surface = textureSample(surface_image, image_sampler, input.uv);
+    let bumpy = bumpy_normal(input, face, surface.rg * 2.0 - 1.0);
+    if (surface.a > 0.4) {
+        let color = material(texel, input, bumpy, surface.b, surface.a * 2.0 - 1.0, shadow);
+        return hazy(color, input.world_position);
+    }
     if (follows_music(input.color.a)) { return music_glow(texel, input, true); }
+    let normal = face;
+    let light = sun_light(normal, shadow) + point_lights(input.world_position, normal);
     let color = texel * input.color;
     if (color.a < 0.04) { discard; }
     return shade(color, input, light, normal);

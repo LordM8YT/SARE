@@ -835,27 +835,8 @@ impl State {
                 resource: camera.as_entire_binding(),
             }],
         });
-        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("image layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+        let image_layout = mipmaps::image_layout(&device);
+        let mipmaps = mipmaps::Generator::new(&device);
         let vertex = wgpu::VertexBufferLayout {
             array_stride: 36,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -1036,20 +1017,7 @@ impl State {
             },
             ..Default::default()
         });
-        let white = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("white"),
-            layout: &image_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&white_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let white = mipmaps.group(&device, "white", &image_layout, &sampler, &white_view, None);
         let smoke_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tyre smoke"),
             size: (tyre_smoke::VERTICES * std::mem::size_of::<sa_scene::Vertex>()) as u64,
@@ -1077,24 +1045,17 @@ impl State {
                 &tyre_smoke::texture(),
             )
             .create_view(&Default::default());
-        let puff = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("smoke puff"),
-            layout: &image_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&puff_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let puff = mipmaps.group(
+            &device,
+            "smoke puff",
+            &image_layout,
+            &sampler,
+            &puff_view,
+            None,
+        );
         let animation = scene.animation.take();
         let collision = scene.collision.take();
         let water = scene.water.take();
-        let mipmaps = mipmaps::Generator::new(&device);
         let (batches, initial_upload) = if streamer.is_some() && !first_model && animation.is_none()
         {
             (Vec::new(), Some(upload::Upload::new(scene).batches_only()))
@@ -1477,21 +1438,14 @@ impl State {
                 },
             );
             mipmaps.generate(device, queue, &texture);
-            let view = texture.create_view(&Default::default());
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&key),
-                layout: image_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                ],
-            });
+            let group = mipmaps.group(
+                device,
+                &key,
+                image_layout,
+                sampler,
+                &texture.create_view(&Default::default()),
+                mipmaps::surface(device, queue, &image).as_ref(),
+            );
             images.insert(key, group);
         }
         let mut batches = Vec::new();

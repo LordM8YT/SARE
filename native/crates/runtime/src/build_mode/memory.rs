@@ -39,7 +39,7 @@ impl Cost {
             ..Self::default()
         };
         for (key, picture) in &model.textures {
-            let bytes = picture_bytes(picture.width, picture.height);
+            let bytes = picture_bytes(picture.width, picture.height) + picture.surface.len() as u64;
             if is_shared_texture(key) {
                 cost.shared.push((key.clone(), bytes));
             } else {

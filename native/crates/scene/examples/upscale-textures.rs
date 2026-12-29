@@ -44,6 +44,7 @@ fn read_png(path: &Path) -> Result<Texture> {
         height: info.height,
         rgba: rgba.into(),
         has_alpha: false,
+        surface: Default::default(),
     })
 }
 // Periodic context lets the model see the opposite tile edge, rather than adding
@@ -64,6 +65,7 @@ fn pad(image: &Texture, margin: u32) -> Texture {
         height: h,
         rgba: rgba.into(),
         has_alpha: false,
+        surface: Default::default(),
     }
 }
 fn crop_scale(
@@ -103,6 +105,7 @@ fn crop_scale(
         height: height * scale,
         rgba: rgba.into(),
         has_alpha: false,
+        surface: Default::default(),
     })
 }
 fn main() -> Result<()> {
@@ -251,6 +254,7 @@ mod tests {
             height: 1,
             rgba: vec![0, 0, 0, 255, 200, 100, 50, 255],
             has_alpha: false,
+            surface: Default::default(),
         };
         let padded = pad(&image, 1);
         assert_eq!(&padded.rgba[..8], &[200, 100, 50, 255, 0, 0, 0, 255]);
@@ -259,6 +263,7 @@ mod tests {
             height: 12,
             rgba: Vec::new(),
             has_alpha: false,
+            surface: Default::default(),
         };
         for y in 0..12 {
             for x in 0..16 {

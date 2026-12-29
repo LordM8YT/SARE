@@ -177,27 +177,7 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
         label: None,
         entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
     });
-    let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-        ],
-    });
+    let image_layout = crate::mipmaps::image_layout(&device);
     let vertex = wgpu::VertexBufferLayout {
         array_stride: 36,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -288,20 +268,14 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
     );
     let white_view = white.create_view(&Default::default());
     let sampler = device.create_sampler(&Default::default());
-    let image = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &image_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&white_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
-            },
-        ],
-    });
+    let image = crate::mipmaps::Generator::new(&device).group(
+        &device,
+        "white",
+        &image_layout,
+        &sampler,
+        &white_view,
+        None,
+    );
     // Top-down orthographic camera over the ground square.
     let eye = Vec3::new(0.0, 60.0, 0.0);
     let camera_matrix = Mat4::orthographic_rh(-40.0, 40.0, -40.0, 40.0, 1.0, 100.0)

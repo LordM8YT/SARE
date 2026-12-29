@@ -42,7 +42,9 @@ SARE tab. Do not scale them with **S**: change the numbers instead.
 - **Materials:** SARE shows the Base Color of a material, as a colour or an
   image. Give a room your own by replacing its four materials (wall, floor,
   ceiling, outside). One image tile covers 1 x 1 m. Bake colours made with
-  nodes to an image first. JPEG pictures are turned into PNG for you.
+  nodes to an image first. JPEG pictures are turned into PNG for you. A normal
+  map and a roughness and metal image make it shine and show dents: see
+  [What gets drawn](content-packs.md#what-gets-drawn).
 - **Doors** open by disappearing and close by coming back; they do not swing
   yet.
 - **Lamps** glow from dusk to dawn, like all lamps in SARE worlds.
