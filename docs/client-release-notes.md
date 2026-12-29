@@ -1,5 +1,22 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.93.0 — Lights on at night:
+- When it gets dark in Port Meridian, people turn on their lights: windows in homes and offices, shops, and the signs above them. Towers have a different pattern of lit rooms on every floor. Comes with version 0.2.0 of the town.
+- World creators: an *Emission* image makes a surface shine from dusk to dawn, on meshes exported without normals. See docs/content-packs.md.
+
+Version 0.92.0 — Real materials in Port Meridian:
+- Streets, pavements, brick, concrete, roofs, wood and stone in Port Meridian have real bumps and gloss, so low sun shows every stone and joint. You see it when you download version 0.2.0 of the town.
+- Windows and glass towers in the town mirror the sky and its clouds, in the shade too.
+- World creators: a mesh without normals keeps its vertex colours on glossy and bumpy materials, so one brick wall can have many colours. See docs/content-packs.md.
+
+Version 0.91.0 — Water, sun rays and shadows of your own:
+- Water in SARE worlds mirrors the sky and its colours, moves in small waves, and glitters towards the sun.
+- When you look towards the sun, its rays come through trees and between buildings.
+- Corners and the ground under benches, cars and people get soft shade, so things stand on the ground instead of floating over it.
+- You cast a shadow in first person too, and when the camera is right behind you.
+- Turn rays and soft shade off with Graphics → Rays and contact shadows. The Performance preset, and playing without sun shadows, leaves them out.
+- World creators: water made in SARE Studio gets this by itself. In Blender, name the material `WATER`, `WATER_…` or `…_water`.
+
 Version 0.90.0 — A real sun:
 - SARE worlds have a real sky: a sun that rises and sets, drifting clouds, sunsets, a moon and stars. Rain and cloudy weather turn it grey.
 - Sunlight is warm and shade is cool, and evenings turn golden. Shadows close to you are twice as sharp, and buildings and trees now cast them about 280 m away instead of 90 m.
@@ -10,6 +27,10 @@ Version 0.90.0 — A real sun:
 Version 0.89.0 — Lights on indoors:
 - World creators: tick *Always on* on a lamp in SARE Studio and it shines by day too, as in a shop or a room without windows.
 - World creators: call a material `GLOW` or `GLOW_…` in Blender and it shines day and night, for neon signs, screens and light tubes. Lamps and materials made before look the same as they did.
+
+Version 0.88.0 — Furnished interiors from FiveM:
+- World creators: `tools/import-mlo.py` puts SARE's own furniture where a FiveM interior (MLO) had GTA V's props: chairs, things for a desk, cabinets, shelves, vending machines, boxes, plants and more. Walls, floors and wood get real pictures instead of plain colours. `--no-furniture` leaves the rooms empty. See docs/blender-interiors.md.
+- World creators: 42 realistic pieces of furniture in tools/furniture/models, free to use in your worlds. Drop them on SARE Studio, or change them with the Blender scripts beside them. Some, and the wall and floor pictures, come from Poly Haven (CC0).
 
 Version 0.87.0 — Surfaces that shine:
 - World creators: models can look like steel, chrome, glass, leather or worn paint. A material with a normal map, or an image for roughness and metal, now reflects light, shows small dents and has smooth round shapes. It works for worlds, props, interiors and models you bring into SARE Studio. See docs/content-packs.md.

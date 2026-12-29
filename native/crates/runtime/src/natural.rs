@@ -25,6 +25,8 @@ pub struct Natural {
     /// Light on surfaces that face up and down, from the sky and the ground.
     pub sky_light: Vec3,
     pub ground_light: Vec3,
+    /// 0 in the open, 1 in a room.
+    pub indoors: f32,
 }
 
 fn smoothstep(low: f32, high: f32, x: f32) -> f32 {
@@ -120,6 +122,7 @@ pub fn light(lighting: &mut Lighting, hour: f32, shadows: bool, indoors: f32) ->
         stars: smoothstep(0.05, 0.25, -height) * (1.0 - overcast),
         sky_light: sky_light * brightness * sky_share,
         ground_light: ground_light * brightness * sky_share,
+        indoors,
     }
 }
 
@@ -135,6 +138,14 @@ pub fn roof_over(world: &CollisionWorld, eye: Vec3) -> f32 {
 }
 
 impl Natural {
+    /// The colour of the rays the sun sends through gaps; black without sun.
+    pub fn rays(&self, lighting: &Lighting) -> Vec3 {
+        if self.sky_sun.y <= 0.0 {
+            return Vec3::ZERO;
+        }
+        // The lower it stands, the more air its light goes through.
+        lighting.sun_color * (0.35 + 0.65 * (1.0 - smoothstep(0.1, 0.7, self.sky_sun.y)))
+    }
     /// The part of the scene uniform behind the music. `time` moves the clouds.
     pub fn uniform(&self, far_shadow: Option<Mat4>, time: f32) -> [f32; FLOATS] {
         let mut out = [0.0; FLOATS];
@@ -143,7 +154,7 @@ impl Natural {
             self.zenith.extend(self.clouds),
             self.horizon.extend(time),
             self.glow.extend(self.stars),
-            self.sky_light.extend(0.0),
+            self.sky_light.extend(self.indoors),
             self.ground_light
                 .extend(f32::from(u8::from(far_shadow.is_some()))),
             self.moon.extend(0.0),

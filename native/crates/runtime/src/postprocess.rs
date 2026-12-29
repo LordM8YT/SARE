@@ -1,6 +1,6 @@
 //! Linear HDR scene target followed by spatial scaling and image finishing.
 use crate::settings::Settings;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 /// What the finishing pass needs to reflect the scene in wet ground.
@@ -17,10 +17,25 @@ pub struct Reflections {
     pub jittered: Option<Mat4>,
     /// The world's own colour look, over the player's settings.
     pub look: Option<sa_scene::world_layout::WorldLook>,
+    /// Towards the sun and the colour of its rays, for the light effects.
+    pub sun: Option<(Vec3, Vec3)>,
+}
+impl Reflections {
+    /// Where the sun is on the screen and how much of its rays reach the view.
+    fn sun_on_screen(&self, sun: Vec3) -> Vec3 {
+        let clip = self.view_projection * sun.extend(0.0);
+        if clip.w <= 0.05 {
+            return Vec3::ZERO;
+        }
+        let at = Vec2::new(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
+        // Fades as the sun leaves the screen, so rays do not pop.
+        let outside = (at - at.clamp(Vec2::ZERO, Vec2::ONE)).length();
+        at.extend((1.0 - outside / 0.4).clamp(0.0, 1.0))
+    }
 }
 /// Floats in the finishing controls uniform: three vec4s, two matrices and
-/// three more vec4s.
-const CONTROLS: usize = 12 + 16 + 16 + 4 + 4 + 4;
+/// five more vec4s.
+const CONTROLS: usize = 12 + 16 + 16 + 5 * 4;
 
 pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub struct PostProcess {
@@ -39,6 +54,11 @@ pub struct PostProcess {
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
     pipeline: wgpu::RenderPipeline,
+    /// Corner shade and sun rays, at half the scene's size.
+    effects: wgpu::TextureView,
+    effects_pipeline: wgpu::RenderPipeline,
+    /// The scene's depth without the effects, which it draws.
+    effects_group: wgpu::BindGroup,
     pub temporal: crate::temporal::Temporal,
     /// Finishing inputs that read each temporal history image.
     temporal_groups: [wgpu::BindGroup; 2],
@@ -80,6 +100,16 @@ impl PostProcess {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
@@ -111,31 +141,35 @@ impl PostProcess {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Spatial scaling, FXAA and color grading"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: SCENE_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let make_pipeline = |entry: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: SCENE_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make_pipeline("fs_main");
+        let effects_pipeline = make_pipeline("fs_effects");
         let fsr_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("AMD FSR 1 EASU / RCAS"),
             source: wgpu::ShaderSource::Wgsl(include_str!("fsr1.wgsl").into()),
@@ -191,9 +225,17 @@ impl PostProcess {
             cache: None,
         });
         let (color, depth, finished, upscaled) = Self::targets(device, size, display_size);
-        let group = Self::bind(device, &layout, &color, &depth, &sampler, &params);
-        let scale_group = Self::bind(device, &layout, &finished, &depth, &sampler, &params);
-        let sharpen_group = Self::bind(device, &layout, &upscaled, &depth, &sampler, &params);
+        let effects = Self::half_target(device, size);
+        let effects_group = Self::bind(
+            device, &layout, &color, &depth, &finished, &sampler, &params,
+        );
+        let group = Self::bind(device, &layout, &color, &depth, &effects, &sampler, &params);
+        let scale_group = Self::bind(
+            device, &layout, &finished, &depth, &effects, &sampler, &params,
+        );
+        let sharpen_group = Self::bind(
+            device, &layout, &upscaled, &depth, &effects, &sampler, &params,
+        );
         let temporal = crate::temporal::Temporal::new(device, SCENE_FORMAT, &color, &depth, size);
         let temporal_groups = std::array::from_fn(|i| {
             Self::bind(
@@ -201,6 +243,7 @@ impl PostProcess {
                 &layout,
                 &temporal.history[i],
                 &depth,
+                &effects,
                 &sampler,
                 &params,
             )
@@ -223,7 +266,29 @@ impl PostProcess {
             sampler,
             params,
             pipeline,
+            effects,
+            effects_pipeline,
+            effects_group,
         }
+    }
+    fn half_target(device: &wgpu::Device, size: [u32; 2]) -> wgpu::TextureView {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("Light effects"),
+                size: wgpu::Extent3d {
+                    width: size[0].div_ceil(2),
+                    height: size[1].div_ceil(2),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: SCENE_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
     }
     fn targets(
         device: &wgpu::Device,
@@ -285,6 +350,7 @@ impl PostProcess {
         layout: &wgpu::BindGroupLayout,
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
+        effects: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         params: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
@@ -308,6 +374,10 @@ impl PostProcess {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(depth),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(effects),
+                },
             ],
         })
     }
@@ -317,11 +387,22 @@ impl PostProcess {
         }
         (self.color, self.depth, self.finished, self.upscaled) =
             Self::targets(device, size, display);
+        self.effects = Self::half_target(device, size);
+        self.effects_group = Self::bind(
+            device,
+            &self.layout,
+            &self.color,
+            &self.depth,
+            &self.finished,
+            &self.sampler,
+            &self.params,
+        );
         self.scale_group = Self::bind(
             device,
             &self.layout,
             &self.finished,
             &self.depth,
+            &self.effects,
             &self.sampler,
             &self.params,
         );
@@ -330,6 +411,7 @@ impl PostProcess {
             &self.layout,
             &self.upscaled,
             &self.depth,
+            &self.effects,
             &self.sampler,
             &self.params,
         );
@@ -339,6 +421,7 @@ impl PostProcess {
             &self.layout,
             &self.color,
             &self.depth,
+            &self.effects,
             &self.sampler,
             &self.params,
         );
@@ -350,6 +433,7 @@ impl PostProcess {
                 &self.layout,
                 &self.temporal.history[i],
                 &self.depth,
+                &self.effects,
                 &self.sampler,
                 &self.params,
             )
@@ -389,6 +473,14 @@ impl PostProcess {
         params.extend(reflections.eye.extend(reflections.wetness).to_array());
         params.extend(reflections.sky.extend(0.0).to_array());
         params.extend([tint[0], tint[1], tint[2], look.contrast]);
+        let on = reflections.sun.is_some();
+        let (sun, rays) = reflections.sun.unwrap_or_default();
+        let mut place = reflections.sun_on_screen(sun);
+        if rays == Vec3::ZERO {
+            place.z = 0.0;
+        }
+        params.extend(place.extend(f32::from(on)).to_array());
+        params.extend(rays.extend(0.0).to_array());
         debug_assert_eq!(params.len(), CONTROLS);
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
         let scene = match reflections.jittered.filter(|_| settings.temporal_aa) {
@@ -408,7 +500,13 @@ impl PostProcess {
                 &self.group
             }
         };
-        for (target, pipeline, group, label) in [
+        let effects = on.then_some((
+            &self.effects,
+            &self.effects_pipeline,
+            &self.effects_group,
+            "light effects",
+        ));
+        for (target, pipeline, group, label) in effects.into_iter().chain([
             (
                 &self.finished,
                 &self.pipeline,
@@ -427,7 +525,7 @@ impl PostProcess {
                 &self.sharpen_group,
                 "FSR 1 RCAS / presentation",
             ),
-        ] {
+        ]) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -448,5 +546,28 @@ impl PostProcess {
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rays_come_from_where_the_sun_is_and_fade_off_the_screen() {
+        let view = Mat4::look_at_rh(Vec3::ZERO, Vec3::X, Vec3::Y);
+        let seen = Reflections {
+            view_projection: Mat4::perspective_infinite_reverse_rh(1.2, 1.6, 0.1) * view,
+            ..Reflections::default()
+        };
+        let ahead = seen.sun_on_screen(Vec3::X);
+        assert!(ahead.distance(Vec3::new(0.5, 0.5, 1.0)) < 1e-4, "{ahead}");
+        let high = seen.sun_on_screen(Vec3::new(1.0, 0.4, 0.0).normalize());
+        assert!(high.y < 0.5 && high.z == 1.0, "{high}");
+        assert_eq!(
+            seen.sun_on_screen(Vec3::new(1.0, 3.0, 0.0).normalize()).z,
+            0.0
+        );
+        assert_eq!(seen.sun_on_screen(-Vec3::X), Vec3::ZERO);
     }
 }

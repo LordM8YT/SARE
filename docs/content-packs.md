@@ -105,15 +105,30 @@ The game's map and compass treat Blender +Y as north.
   plain numbers for roughness and metal is drawn matt. Connect the images as
   Blender's glTF exporter wants them (roughness in green, metal in blue). They
   are drawn at the size of the base colour image. Vertex colours only make
-  such a surface brighter or darker, they do not colour it.
+  such a surface brighter or darker, they do not colour it, unless the mesh is
+  exported without normals: then it keeps its vertex colours and is drawn
+  with flat faces, bumps and gloss. Worlds that use one picture in many
+  colours, as Port Meridian does, want that.
+- **Lights at night:** on a mesh exported without normals, an *Emission* image
+  (only its red is read) says how much each spot shines from dusk to dawn. A
+  smooth spot (roughness under 0.3) is window glass with a warm lamp behind it,
+  any other shows its own colours, as a sign does. In a picture that repeats
+  (UVs outside 0 to 1), only about a third of the glass is lit: SARE picks
+  rooms a quarter of the picture wide and an eighth high.
+- **Window glass:** a surface with roughness under about 0.2 mirrors the sky
+  and its clouds when Natural light is on.
 - **Transparency:** materials with *Blend Mode* Alpha Blend or Alpha Clip are
   drawn see-through and are not solid.
+- **Water:** name the material `WATER`, `WATER_…` or `…_water` and it mirrors
+  the sky and glitters in the sun when Natural light is on. Only faces that
+  look up are drawn that way, so a pool may share a mesh with its walls.
 - **Lighting:** SARE bakes soft light from the normals when it loads the
   world. You do not need to bake lighting yourself, but painted vertex
   colours (for dirt or shadow) are kept.
 
-Not read in the world: armatures/skins, animations, shape keys, emission
-and other material channels. They are ignored, not an error.
+Not read in the world: armatures/skins, animations, shape keys, emission on
+meshes with normals (use a `GLOW` material) and other material channels. They
+are ignored, not an error.
 
 ## Characters
 

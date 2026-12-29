@@ -1,8 +1,10 @@
 # SARE RP Port Meridian
 
 A made-up sunny coast city for roleplay servers (20 to 48 players), written as
-Python. The scripts make every model, texture and sign themselves: nothing is
-downloaded, and streets, names and brands are invented.
+Python. The scripts make the town, its signs and most of its textures themselves;
+streets, names and brands are invented. The furniture comes from
+`tools/furniture/models`, and `photos/` holds the surfaces that are photographs
+(Poly Haven, CC0). Building downloads nothing.
 
 ```
 pip install numpy scipy shapely pillow
@@ -19,6 +21,7 @@ you want to keep your own changes.
 | --- | --- |
 | `plan.py` | The town plan everything follows: coast, heights, roads, districts, lots |
 | `kit.py` | The building kit: materials, meshes, and the world file |
+| `photos.py` | Which materials use a photograph, and their bumps and gloss; run it to fetch them again |
 | `ground.py`, `backdrop.py` | Streets, square, park, beach, freeway; sky, sea and mountains |
 | `downtown.py`, `downtown_courts.py` | Towers, shop streets and the courtyards behind them |
 | `shore.py`, `homes.py` | Beach town, pier, marina; houses, suburb and villas |

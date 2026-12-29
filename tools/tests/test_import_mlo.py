@@ -54,6 +54,7 @@ class ImportMlo(unittest.TestCase):
         self.write('shop.ytyp', '<CMapTypes><archetypes><Item type="CMloArchetypeDef"><name>shop</name><entities>'
                    + entity('hash_%08X' % mlo.jenkins('shop_shell')) + entity('prop_chair_01')
                    # Stored the other way round: this is a quarter turn to the left.
+                   + entity('hash_%08X' % mlo.jenkins('prop_vend_soda_01'), (1, 3, 0.93), (0, 0, -half, half))
                    + entity('shop_door', (2, 2, 1), (0, 0, -half, half)) +
                    '</entities><rooms><Item><bbMin x="0" y="0" z="0"/><bbMax x="4" y="4" z="3"/></Item></rooms>'
                    '</Item></archetypes></CMapTypes>')
@@ -77,9 +78,16 @@ class ImportMlo(unittest.TestCase):
         with zipfile.ZipFile(out) as archive:
             about = json.loads(archive.read('interior.json'))
             nodes = json.loads(archive.read(about['model']))['nodes']
+            names = archive.namelist()
             data = archive.read('assets/interiors/me-shop/building.glb')
         # The sign and the piece 900 m away are not in it.
-        self.assertEqual((about['triangles'], about['doors'], about['lamps']), (1, 1, 1))
+        self.assertEqual((about['triangles'], about['doors'], about['furniture'], about['lamps']), (1, 1, 1, 1))
+        # SARE's own machine stands on the floor where GTA V's was, whose origin is in its middle.
+        machine = next(n for n in nodes if n['name'] == 'Vending machine')
+        self.assertIn(machine['asset'].removeprefix('self:'), names)
+        self.assertAlmostEqual(machine['transform']['rotation'][2], 90, 3)
+        for got, want in zip(machine['transform']['position'], (1 - 2, 3 - 2, 0)):
+            self.assertAlmostEqual(got, want, 3)
         length = struct.unpack_from('<I', data, 12)[0]
         glb = json.loads(data[20:20 + length])
         meshes = {m['name']: m for m in glb['meshes']}
@@ -91,6 +99,19 @@ class ImportMlo(unittest.TestCase):
         # The middle of the threshold: from the hinge at 2, 2 half a metre along the wall.
         for got, want in zip(door['position'], (2 - 0.05 - 2, 2 + 0.5 - 2, 0)):
             self.assertAlmostEqual(got, want, 3)
+
+    def test_props_can_stay_out(self):
+        done, out = self.run_tool('--no-furniture')
+        self.assertIn('Props that are not in the folder, left out: 2', done.stdout)
+        with zipfile.ZipFile(out) as archive:
+            self.assertFalse([n for n in archive.namelist() if 'vending' in n])
+
+    def test_every_swap_has_a_model_and_every_prop_one_swap(self):
+        swaps = json.loads((TOOLS / 'furniture/swaps.json').read_text())
+        for swap in swaps:
+            self.assertTrue((TOOLS / f"furniture/models/{swap['use']}.glb").is_file(), swap['use'])
+        props = [name for swap in swaps for name in swap['instead_of']]
+        self.assertEqual(len(props), len(set(props)))
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'needs Pillow')
     def test_pictures_are_kept_only_when_named(self):

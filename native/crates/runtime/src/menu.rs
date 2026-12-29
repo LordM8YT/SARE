@@ -513,6 +513,7 @@ impl Menu {
                 ("Temporal anti-aliasing", on(s.temporal_aa), "Blends several slightly shifted frames for smoother edges and less shimmer on fences, wires and distant buildings. Fast-moving objects can look softer. Off by default."),
                 ("Lamp lighting", on(s.lamp_lighting), "Lamps in worlds made in SARE Studio light the walls, ground and people near them at night. Off paints a simple pool of light on the ground instead, for slower graphics cards."),
                 ("Natural light", on(s.natural_light), "A sky with a sun, clouds, moon and stars, warm sunlight against cool shade, and shadows far down the street. For SARE worlds. Off gives the plain light of older versions."),
+                ("Rays and contact shadows", on(s.light_effects), "Sun rays between trees and buildings, and soft shade in corners and under cars, benches and people. Needs Natural light and Sun shadows."),
             ],
             SettingsTab::Gameplay => vec![
                 ("Look sensitivity", format!("{:.1}", s.sensitivity), "Adjusts mouse and right-stick camera movement."),
@@ -641,6 +642,7 @@ impl Menu {
             (SettingsTab::Graphics, 17) => s.temporal_aa = !s.temporal_aa,
             (SettingsTab::Graphics, 18) => s.lamp_lighting = !s.lamp_lighting,
             (SettingsTab::Graphics, 19) => s.natural_light = !s.natural_light,
+            (SettingsTab::Graphics, 20) => s.light_effects = !s.light_effects,
             (SettingsTab::Display, 5) => {
                 let limits = [0, 30, 60, 90, 120, 144, 165, 240];
                 let index = limits.iter().position(|v| *v == s.fps_limit).unwrap_or(0);

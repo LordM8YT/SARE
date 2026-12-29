@@ -114,6 +114,22 @@ fn screen_key(material: &str) -> Option<String> {
         .then(|| format!("{SCREEN_KEY}{name}"))
 }
 
+/// How the texture key of a water surface starts: natural light lets it mirror
+/// the sky.
+pub const WATER_KEY: &str = "water:";
+/// The start of a texture key that says how the surface is drawn, if any.
+pub fn drawn_as(key: &str) -> &'static str {
+    [SKY_KEY, WATER_KEY]
+        .into_iter()
+        .find(|start| key.starts_with(start))
+        .unwrap_or("")
+}
+/// Water, by its mesh (`is_water`) or by a material such as `pool_water`.
+fn is_water_material(material: &str) -> bool {
+    let name = material.to_ascii_lowercase();
+    let name = name.split('.').next().unwrap_or_default();
+    name == "water" || name.starts_with("water_") || name.ends_with("_water")
+}
 /// How the texture key of a painted sky starts.
 pub const SKY_KEY: &str = "sky:";
 /// A material called `SKY` or `SKY_…`, or anything that ends in `_sky`: the
@@ -249,7 +265,7 @@ impl Model {
             // Alpha below 255 marks the material as see-through, which also
             // keeps it out of the visible-triangle collision fallback.
             let alpha = if batch.alpha { 254 } else { 255 };
-            let surface = (self.textures.get(&batch.key)).is_some_and(|t| !t.surface.is_empty());
+            let surface = (self.textures.get(&batch.key)).is_some_and(|t| !surface::is_painted(t));
             for chunk in batch.vertices.chunks(65535 / 3 * 3) {
                 let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
                 let color = |v: &Vertex| match surface {
@@ -580,36 +596,6 @@ fn parse_sharing(
                     key = k.clone();
                 }
             }
-            let surface = if music.is_none() && material.name().and_then(screen_key).is_none() {
-                surface_of(&material, &buffers, folder)
-            } else {
-                None
-            };
-            if let Some(surface) = &surface {
-                // The tint is painted into the picture: these vertices use
-                // their colour for how the surface leans.
-                let own = format!(
-                    "{key_prefix}:material{}",
-                    material.index().unwrap_or(usize::MAX)
-                );
-                if !model.textures.contains_key(&own) {
-                    let picture = (key != white).then(|| model.textures[&key].clone());
-                    model.textures.insert(own.clone(), surface.onto(picture));
-                }
-                key = own;
-            }
-            if let Some(screen) = material.name().and_then(screen_key) {
-                // Its own picture is what the screen shows when it is off.
-                let picture = model.textures[&key].clone();
-                model.textures.insert(screen.clone(), picture);
-                key = screen;
-            }
-            if material.name().is_some_and(is_sky) {
-                let sky = format!("{SKY_KEY}{key}");
-                let picture = model.textures[&key].clone();
-                model.textures.insert(sky.clone(), picture);
-                key = sky;
-            }
             let normals: Option<Vec<Vec3>> = reader.read_normals().map(|n| {
                 n.map(|n| {
                     normal_matrix
@@ -618,11 +604,70 @@ fn parse_sharing(
                 })
                 .collect()
             });
+            let colors: Option<Vec<[f32; 4]>> =
+                reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
+            // The vertices of a surface use their colour for how it leans,
+            // unless they are painted and have no normals that could lean.
+            let painted = normals.is_none() && colors.is_some();
+            let mut surfaced = false;
+            if music.is_none() && material.name().and_then(screen_key).is_none() {
+                // The tint is painted into the picture.
+                let own = format!(
+                    "{key_prefix}:material{}{}",
+                    material.index().unwrap_or(usize::MAX),
+                    if painted { "painted" } else { "" }
+                );
+                let files = match &shared {
+                    Some(_) => surface_files(&material, folder, painted),
+                    None => None,
+                };
+                let own = files.as_ref().map_or(own, |f| format!("{SHARED_KEY}{f}"));
+                let known = model.textures.get(&own).cloned().or_else(|| {
+                    let files = Path::new(files.as_ref()?);
+                    shared.as_ref()?.get(files).cloned()
+                });
+                let texture = known.or_else(|| {
+                    let surface = surface_of(&material, &buffers, folder, painted)?;
+                    let picture = (key != white).then(|| model.textures[&key].clone());
+                    Some(surface.onto(picture))
+                });
+                if let Some(texture) = texture {
+                    if let (Some(shared), Some(files)) = (&mut shared, files) {
+                        shared
+                            .entry(files.into())
+                            .or_insert_with(|| texture.clone());
+                    }
+                    model.textures.entry(own.clone()).or_insert(texture);
+                    key = own;
+                    surfaced = true;
+                }
+            }
+            if let Some(screen) = material.name().and_then(screen_key) {
+                // Its own picture is what the screen shows when it is off.
+                let picture = model.textures[&key].clone();
+                model.textures.insert(screen.clone(), picture);
+                key = screen;
+            }
+            let drawn_as = if key.starts_with(SCREEN_KEY) || music.is_some() {
+                ""
+            } else if material.name().is_some_and(is_sky) {
+                SKY_KEY
+            } else if water || material.name().is_some_and(is_water_material) {
+                WATER_KEY
+            } else {
+                ""
+            };
+            if !drawn_as.is_empty() {
+                let own = format!("{drawn_as}{key}");
+                if !model.textures.contains_key(&own) {
+                    let picture = model.textures[&key].clone();
+                    model.textures.insert(own.clone(), picture);
+                }
+                key = own;
+            }
             let uvs: Option<Vec<[f32; 2]>> = reader
                 .read_tex_coords(uv_set)
                 .map(|t| t.into_f32().collect());
-            let colors: Option<Vec<[f32; 4]>> =
-                reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
 
             let slot = *drawn_slots
                 .entry((key.clone(), alpha, reach))
@@ -645,7 +690,7 @@ fn parse_sharing(
                 let face = (positions[b] - positions[a])
                     .cross(positions[c] - positions[a])
                     .normalize_or_zero();
-                let tilt = surface.as_ref().and_then(|_| {
+                let tilt = (surfaced && !painted).then_some(()).and_then(|()| {
                     let uvs = uvs.as_ref()?;
                     let uv = [*uvs.get(a)?, *uvs.get(b)?, *uvs.get(c)?];
                     Tilt::new([positions[a], positions[b], positions[c]], uv)
@@ -672,7 +717,9 @@ fn parse_sharing(
                             .as_ref()
                             .and_then(|u| u.get(i).copied())
                             .unwrap_or([0.0; 2]),
-                        color: if surface.is_some() {
+                        color: if surfaced && painted {
+                            vc.map(|v| v.min(1.0))
+                        } else if surfaced {
                             let [along, up] = tilt.as_ref().map_or([0.0; 2], |t| t.of(n));
                             let bright = vc[0] * 0.2126 + vc[1] * 0.7152 + vc[2] * 0.0722;
                             [along, up, bright, opacity]
@@ -775,6 +822,44 @@ fn check_ranges(document: &gltf::Document, buffers: &[Vec<u8>]) -> Result<()> {
     Ok(())
 }
 
+/// The files beside the model that make up a material's surface, and its
+/// numbers: the same for every model that uses the same surface. None if it
+/// has none or brings its pictures inside.
+fn surface_files(material: &gltf::Material, folder: &Path, painted: bool) -> Option<String> {
+    let pbr = material.pbr_metallic_roughness();
+    let bump = material.normal_texture();
+    let scale = bump.as_ref().map_or(1.0, |t| t.scale());
+    let bump = bump.map(|t| t.texture());
+    let rough = pbr.metallic_roughness_texture().map(|t| t.texture());
+    let glow = material.emissive_texture().map(|t| t.texture());
+    if bump.is_none() && rough.is_none() && !(painted && glow.is_some()) {
+        return None;
+    }
+    let mut out = folder.display().to_string();
+    for texture in [
+        pbr.base_color_texture().map(|t| t.texture()),
+        bump,
+        rough,
+        glow,
+    ] {
+        out.push('|');
+        if let Some(texture) = texture {
+            let gltf::image::Source::Uri { uri, .. } = texture.source().source() else {
+                return None;
+            };
+            out.push_str(uri);
+        }
+    }
+    let numbers = (
+        scale,
+        pbr.roughness_factor(),
+        pbr.metallic_factor(),
+        pbr.base_color_factor(),
+        painted,
+    );
+    Some(format!("{out}|{numbers:?}"))
+}
+
 /// How a material's surface takes light, when it brings pictures of that. One
 /// without them is drawn flat, whatever its roughness says: most modelling
 /// programs write a roughness nobody chose.
@@ -782,6 +867,7 @@ fn surface_of(
     material: &gltf::Material,
     buffers: &[Vec<u8>],
     folder: &Path,
+    painted: bool,
 ) -> Option<surface::Material> {
     let pbr = material.pbr_metallic_roughness();
     let read = |image: gltf::Image| match decode_image(&image, buffers, folder) {
@@ -797,7 +883,11 @@ fn surface_of(
     let rough_metal = pbr
         .metallic_roughness_texture()
         .and_then(|t| read(t.texture().source()));
-    if normal.is_none() && rough_metal.is_none() {
+    let glow = material
+        .emissive_texture()
+        .filter(|_| painted)
+        .and_then(|t| read(t.texture().source()));
+    if normal.is_none() && rough_metal.is_none() && glow.is_none() {
         return None;
     }
     let [r, g, b, _] = pbr.base_color_factor();
@@ -808,6 +898,8 @@ fn surface_of(
         roughness: pbr.roughness_factor(),
         metallic: pbr.metallic_factor(),
         tint: [r, g, b],
+        glow,
+        painted,
     })
 }
 
@@ -850,6 +942,10 @@ pub(crate) mod tests {
         for name in ["skylight", "sky-blue wall", "whisky", "skyline_glass"] {
             assert!(!is_sky(name), "{name}");
         }
+        for name in ["water", "gr_water", "Water_pool.002"] {
+            assert!(is_water_material(name), "{name}");
+        }
+        assert!(!is_water_material("watermelon") && !is_water_material("waterproof_roof"));
     }
 
     /// Build a tiny .glb in memory: one quad, optionally named.
@@ -968,6 +1064,20 @@ pub(crate) mod tests {
         assert_eq!(bumpy.rgba[..4], [255, 0, 0, 255]);
         // No picture coordinates: the surface does not lean.
         assert_eq!(color, [0.0, 0.0, 1.0, 1.0]);
+        let mut images = SharedImages::default();
+        let mut keys = Vec::new();
+        for _ in 0..2 {
+            let bytes = quad_glb_edited("Board", [0.0; 3], |json| {
+                json.replace(r#""materials":[{"#, r#""images":[{"uri":"bumps.png"}],"textures":[{"source":0}],"materials":[{"normalTexture":{"index":0},"#)
+            });
+            let model = parse_sharing(&bytes, &dir, "m", Some(&mut images)).unwrap();
+            keys.push(model.drawn[0].key.clone());
+        }
+        assert!(
+            keys[0] == keys[1] && keys[0].starts_with(SHARED_KEY),
+            "{keys:?}"
+        );
+        assert_eq!(images.len(), 1, "the surface is made once");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

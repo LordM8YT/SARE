@@ -265,6 +265,8 @@ struct State {
     puff: wgpu::BindGroup,
     shadows: shadow::Shadows,
     sky: wgpu::RenderPipeline,
+    /// Water that mirrors the sky, solid and see-through.
+    water_pipelines: [wgpu::RenderPipeline; 2],
     /// Whether this frame has natural light, with a sky of its own.
     natural: bool,
     /// Seconds the clouds have drifted.
@@ -958,6 +960,10 @@ impl State {
         let opaque = make_pipeline(false, "fs_main");
         let blended = make_pipeline(true, "fs_blended");
         let screen = make_pipeline(false, "fs_screen");
+        let water_pipelines = [
+            make_pipeline(false, "fs_water"),
+            make_pipeline(true, "fs_water_blended"),
+        ];
         let sky = sky_pipeline(&device, &shader, &layout);
         let marker = make_pipeline(true, "fs_marker");
         let marker_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1233,6 +1239,7 @@ impl State {
             puff,
             shadows,
             sky,
+            water_pipelines,
             natural: false,
             cloud_time: 0.0,
             indoors: 0.0,
@@ -2184,7 +2191,7 @@ impl State {
             self.change_vehicle(id);
         }
         self.resolve_vehicle_contacts();
-        if self.walking && !self.driving && self.third_person {
+        if self.walking && !self.driving && (self.third_person || self.body_shadow()) {
             if let (Some((ped, batches)), Some(player)) = (&self.ped, &self.player) {
                 if dt > 0.0 {
                     let delta = self.position - previous_position;
@@ -2564,6 +2571,9 @@ impl State {
             sky: lighting.sky,
             jittered,
             look: self.world_look(),
+            sun: natural
+                .filter(|_| shadows && self.draw_settings().light_effects)
+                .map(|natural| (natural.sky_sun, natural.rays(&lighting))),
         };
         let light = if self.natural {
             // Mostly what lies ahead, where the player looks.
@@ -2660,6 +2670,26 @@ impl State {
         self.streamer
             .as_ref()
             .is_none_or(|streamer| streamer.mlo_entity_visible(mlo_index, entity_index, world))
+    }
+    /// The player's own body throws a shadow also while the camera is too
+    /// close to show it, or looks out of its eyes.
+    fn body_shadow(&self) -> bool {
+        self.natural && self.walking && !self.driving && self.shadows_active()
+    }
+    /// What stands between the sun and the ground: all that is drawn, and
+    /// the player's body when only its shadow can be seen.
+    fn shadow_casters<'a>(
+        &'a self,
+        frustum: &'a culling::Frustum,
+    ) -> impl Iterator<Item = &'a GpuBatch> + 'a {
+        let unseen = self.body_shadow() && !(self.third_person && self.ped_visible);
+        let body: &[GpuBatch] = match &self.ped {
+            _ if !unseen => &[],
+            Some((_, batches)) => batches,
+            None if self.pack.characters.is_some() => &self.pack.batches,
+            None => &self.placeholder_player,
+        };
+        self.drawn_batches(frustum).chain(body)
     }
     fn drawn_batches<'a>(
         &'a self,
@@ -3382,7 +3412,7 @@ impl State {
             if far {
                 pass.set_viewport(size, 0.0, size, size, 0.0, 1.0);
                 pass.set_pipeline(&self.shadows.far_pipeline);
-                for b in self.drawn_batches(&self.far_shadow.frustum) {
+                for b in self.shadow_casters(&self.far_shadow.frustum) {
                     pass.set_bind_group(1, &b.texture, &[]);
                     pass.set_vertex_buffer(0, b.buffer.slice(..));
                     pass.draw(0..b.count, 0..1);
@@ -3395,7 +3425,7 @@ impl State {
                 pass.draw(0..3, 0..1);
             }
             pass.set_pipeline(&self.shadows.pipeline);
-            for b in self.drawn_batches(&self.light_frustum) {
+            for b in self.shadow_casters(&self.light_frustum) {
                 pass.set_bind_group(1, &b.texture, &[]);
                 pass.set_vertex_buffer(0, b.buffer.slice(..));
                 pass.draw(0..b.count, 0..1);
@@ -3453,9 +3483,17 @@ impl State {
                     pass.set_pipeline(if b.alpha { &self.blended } else { &self.opaque });
                     alpha = b.alpha;
                 }
+                let water =
+                    self.natural && b.texture_key.starts_with(sa_scene::gltf_model::WATER_KEY);
+                if water {
+                    pass.set_pipeline(&self.water_pipelines[usize::from(b.alpha)]);
+                }
                 pass.set_bind_group(1, &b.texture, &[]);
                 pass.set_vertex_buffer(0, b.buffer.slice(..));
                 pass.draw(0..b.count, 0..1);
+                if water {
+                    pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
+                }
             }
             if sky {
                 self.draw_sky(&mut pass);
