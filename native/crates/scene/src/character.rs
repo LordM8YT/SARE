@@ -18,7 +18,7 @@
 //! may be skinned (glTF skins with up to four weights per vertex, posed on
 //! the CPU) and textured; every textured material in the file shares one
 //! base colour image (an atlas, PNG, at most 2048 px).
-use crate::{gltf_model, Batch, Scene, Vertex};
+use crate::{gltf_model, surface::Tilt, Batch, Scene, Vertex};
 use anyhow::{ensure, Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use sa_assets::Texture;
@@ -122,6 +122,10 @@ struct Piece {
     paints: Vec<Paint>,
     /// Texture coordinates in the final texture, one per vertex.
     uvs: Vec<[f32; 2]>,
+    /// The lean of the smooth normal and the brightness of each vertex, when
+    /// the texture says how its surface takes light (see [`crate::surface`]).
+    /// Taken from the bind pose: a bone turns a triangle and its normals alike.
+    leans: Vec<[f32; 3]>,
     skin: Option<Skin>,
 }
 
@@ -202,6 +206,10 @@ fn finish_texture(atlas: Option<Texture>, pieces: &mut [Piece]) -> Texture {
             surface: Default::default(),
         };
     };
+    if !texture.surface.is_empty() {
+        // Every vertex is on the picture: see `CharacterModel::parse`.
+        return texture;
+    }
     let height = texture.height;
     // Tall enough that mipmaps keep some pure white.
     let strip = (height / 16).max(4);
@@ -274,6 +282,7 @@ impl CharacterModel {
         let mut vertex_count = 0;
         // The one base colour image textured materials may use.
         let mut atlas: Option<(usize, Texture)> = None;
+        let mut glossy = None;
         for node in document.nodes() {
             let Some(mesh) = node.mesh() else { continue };
             let name = node.name().unwrap_or("");
@@ -298,6 +307,7 @@ impl CharacterModel {
                 normals: Vec::new(),
                 paints: Vec::new(),
                 uvs: Vec::new(),
+                leans: Vec::new(),
                 skin: None,
             };
             let skin = node.skin().map(|skin| {
@@ -351,6 +361,7 @@ impl CharacterModel {
                                 texture.width <= 2048 && texture.height <= 2048,
                                 "the character texture is larger than 2048 px"
                             );
+                            glossy = gltf_model::surface_of(&material, &buffers, folder, false);
                             atlas = Some((image.index(), texture));
                         }
                     }
@@ -378,6 +389,9 @@ impl CharacterModel {
                     // A skin without usable weights: pose it rigidly.
                     skinned = false;
                 }
+                let brightness: Option<Vec<f32>> = reader
+                    .read_colors(0)
+                    .map(|c| c.into_rgb_f32().map(|c| c[0]).collect());
                 let paint = match material.name().unwrap_or("") {
                     "skin" => Paint::Skin,
                     "hair" => Paint::Hair,
@@ -393,7 +407,21 @@ impl CharacterModel {
                     let face = (positions[b] - positions[a])
                         .cross(positions[c] - positions[a])
                         .normalize_or_zero();
-                    for i in [a, b, c] {
+                    let corners = [a, b, c];
+                    let tilt = uvs.as_ref().and_then(|t| {
+                        let at = |i: usize| t.get(i).copied().unwrap_or_default();
+                        Tilt::new(corners.map(|i| positions[i]), corners.map(at))
+                    });
+                    for i in corners {
+                        let normal = normals.as_ref().and_then(|n| n.get(i));
+                        let [along, up] = match (&tilt, normal) {
+                            (Some(tilt), Some(normal)) => tilt.of(*normal),
+                            _ => [0.0; 2],
+                        };
+                        let bright = brightness.as_ref().and_then(|b| b.get(i));
+                        piece
+                            .leans
+                            .push([along, up, bright.copied().unwrap_or(1.0)]);
                         piece.positions.push(positions[i]);
                         piece.normals.push(
                             normals
@@ -453,7 +481,17 @@ impl CharacterModel {
         for list in styles.values_mut() {
             list.sort_unstable();
         }
-        let texture = finish_texture(atlas.map(|(_, t)| t), &mut pieces);
+        // A picture that says how it takes light changes what vertex colours
+        // mean, so it only works when nothing is left untextured.
+        let textured = pieces
+            .iter()
+            .flat_map(|p| &p.uvs)
+            .all(|uv| uv[0].is_finite());
+        let atlas = atlas.map(|(_, texture)| match glossy {
+            Some(material) if textured => material.onto(Some(texture)),
+            _ => texture,
+        });
+        let texture = finish_texture(atlas, &mut pieces);
 
         let mut clips = Vec::new();
         for animation in document.animations() {
@@ -676,6 +714,7 @@ impl CharacterModel {
         out.reserve(self.vertex_count * 9);
         let world = self.world_matrices(plays);
         let light = Vec3::new(0.35, 1.0, 0.25).normalize();
+        let glossy = !self.texture.surface.is_empty();
         let mut joints: Vec<Mat4> = Vec::new();
         for piece in &self.pieces {
             if !self.shown(piece, look) {
@@ -725,21 +764,14 @@ impl CharacterModel {
                         matrix.transform_vector3(*normal),
                     ),
                 };
-                let n = n.normalize_or_zero();
-                let shade = 0.62 + 0.38 * n.dot(light).max(0.0);
-                let c = paint.color(look);
+                let c = if glossy {
+                    piece.leans[i]
+                } else {
+                    let shade = 0.62 + 0.38 * n.normalize_or_zero().dot(light).max(0.0);
+                    paint.color(look).map(|c| c * shade)
+                };
                 let uv = piece.uvs[i];
-                out.extend_from_slice(&[
-                    p.x,
-                    p.y,
-                    p.z,
-                    uv[0],
-                    uv[1],
-                    c[0] * shade,
-                    c[1] * shade,
-                    c[2] * shade,
-                    1.0,
-                ]);
+                out.extend_from_slice(&[p.x, p.y, p.z, uv[0], uv[1], c[0], c[1], c[2], 1.0]);
             }
         }
     }

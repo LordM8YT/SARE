@@ -857,7 +857,7 @@ fn surface_files(material: &gltf::Material, folder: &Path, painted: bool) -> Opt
 /// How a material's surface takes light, when it brings pictures of that. One
 /// without them is drawn flat, whatever its roughness says: most modelling
 /// programs write a roughness nobody chose.
-fn surface_of(
+pub(crate) fn surface_of(
     material: &gltf::Material,
     buffers: &[Vec<u8>],
     folder: &Path,

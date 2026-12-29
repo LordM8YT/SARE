@@ -6,7 +6,7 @@
 use super::{GpuBatch, State, ORIGIN};
 use glam::{Quat, Vec3};
 use sa_net::appearance::Appearance;
-use sa_scene::character::{Animator, CharacterModel, Motion};
+use sa_scene::character::{Animator, CharacterModel, Motion, Play};
 use sa_scene::content_pack::VehicleSpec;
 use sa_scene::Scene;
 use serde_json::Value as Json;
@@ -128,6 +128,8 @@ pub struct PackActors {
     pub rendered_paint: Option<[u8; 3]>,
     /// The personal car is put away (after leaving a server vehicle).
     pub car_stowed: bool,
+    /// The local character stands still for a picture (`--smoke-views`).
+    pub posed: bool,
     pub asked: Option<Instant>,
 }
 
@@ -152,6 +154,10 @@ pub fn pose_character(
     out: &mut Vec<f32>,
 ) {
     model.pose_shown_into(&animator.plays(model), look, out);
+    place(out, rotation, offset);
+}
+
+fn place(out: &mut [f32], rotation: Quat, offset: Vec3) {
     for v in out.as_chunks_mut::<9>().0.iter_mut() {
         let p = rotation * Vec3::new(v[0], v[1], v[2]) + offset;
         v[..3].copy_from_slice(&p.to_array());
@@ -211,6 +217,9 @@ impl State {
         if self.pack.batches.is_empty() {
             return;
         }
+        if self.pack.posed {
+            return;
+        }
         let look = self.local_look();
         self.pack.animator.update(
             Motion {
@@ -223,6 +232,22 @@ impl State {
         let mut raw = std::mem::take(&mut self.pack.scratch);
         let (rotation, feet) = standing(self.ped_yaw, self.tilt, feet);
         pose_character(&model, &self.pack.animator, &look, rotation, feet, &mut raw);
+        self.upload_local_character(raw);
+    }
+    /// Put the local character somewhere for a picture.
+    pub(super) fn pose_for_picture(
+        &mut self,
+        feet: Vec3,
+        yaw: f32,
+        look: &Appearance,
+        doing: &Play,
+    ) {
+        let Some(model) = self.pack.characters.clone() else {
+            return;
+        };
+        let mut raw = Vec::new();
+        model.pose_shown_into(std::slice::from_ref(doing), look, &mut raw);
+        place(&mut raw, Quat::from_rotation_y(yaw), feet);
         self.upload_local_character(raw);
     }
     /// Upload a posed local character and draw just its worn vertices.
@@ -269,6 +294,9 @@ impl State {
     }
     /// Is the local character drawn this frame?
     pub(super) fn character_drawn(&self) -> bool {
+        if self.pack.posed {
+            return true;
+        }
         self.ped.is_none()
             && !self.pack.batches.is_empty()
             && self.third_person

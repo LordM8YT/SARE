@@ -3740,6 +3740,10 @@ struct SmokeView {
     eye: Vec3,
     target: Vec3,
     hour: Option<u8>,
+    /// Somebody standing there: feet, which way (degrees) and their look.
+    person: Option<(Vec3, f32, sa_net::appearance::Appearance)>,
+    /// What they do, and how far into it (seconds).
+    doing: sa_scene::character::Play,
 }
 /// The views of `--smoke-views FILE`, last first; empty without the option.
 fn smoke_views(args: &[String]) -> Vec<SmokeView> {
@@ -3751,7 +3755,14 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
     text.lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .filter(|fields| fields.first().is_some_and(|name| !name.starts_with('#')))
-        .map(|fields| {
+        .map(|mut fields| {
+            let clip = fields.last().and_then(|last| {
+                let clips = sa_scene::character::CLIPS;
+                clips.into_iter().find(|clip| clip == last)
+            });
+            if clip.is_some() {
+                fields.pop();
+            }
             let v: Vec<f32> = fields[1..]
                 .iter()
                 .map(|n| {
@@ -3760,14 +3771,28 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
                 })
                 .collect();
             assert!(
-                v.len() == 6 || v.len() == 7,
-                "--smoke-views: name, eye, target and maybe an hour"
+                [6, 7, 14].contains(&v.len()),
+                "--smoke-views: name, eye, target, maybe an hour, and maybe a person: \
+                 feet, degrees, body, outfit, seconds and a clip"
             );
             SmokeView {
                 name: fields[0].to_owned(),
                 eye: world(&v[..3]),
                 target: world(&v[3..6]),
                 hour: v.get(6).map(|hour| (*hour as u8).min(23)),
+                person: v.get(7..13).map(|p| {
+                    let look = sa_net::appearance::Appearance {
+                        body: p[4] as u8,
+                        outfit: p[5] as u8,
+                        ..Default::default()
+                    };
+                    (world(&p[..3]), p[3].to_radians(), look)
+                }),
+                doing: sa_scene::character::Play {
+                    clip: clip.unwrap_or("idle"),
+                    time: v.get(13).copied().unwrap_or(0.0),
+                    weight: 1.0,
+                },
             }
         })
         .rev()
@@ -5057,6 +5082,10 @@ impl ApplicationHandler for App {
                                 state.pitch = forward.y.asin();
                                 if view.hour.is_some() {
                                     state.menu.settings.fixed_hour = view.hour;
+                                }
+                                state.pack.posed = view.person.is_some();
+                                if let Some((feet, yaw, look)) = &view.person {
+                                    state.pose_for_picture(*feet, *yaw, look, &view.doing);
                                 }
                             }
                             4 => {
