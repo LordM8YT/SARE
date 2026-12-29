@@ -618,7 +618,8 @@ fn drive(server: &mut Sarebox, player: &mut Player, to: [f32; 3], speed: f32) {
         if left < 1.0 {
             break;
         }
-        let step = (speed * last.elapsed().as_secs_f32()).min(left);
+        // A test machine that stops for a moment must not look like a teleport.
+        let step = (speed * last.elapsed().as_secs_f32().min(0.1)).min(left);
         last = Instant::now();
         at = [at[0] + dx / left * step, at[1] + dy / left * step, to[2]];
         player.place(at, true);

@@ -20,6 +20,8 @@ import shapely
 from PIL import Image
 from shapely.geometry import Polygon, box
 
+import photos
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 PACK_ID = 'sare-rp-meridian'
@@ -94,6 +96,8 @@ def material(name, size=1.0, make=None, alpha=None):
     your module's name (`dt_curtain_wall`)."""
     if name in MATERIALS:
         raise ValueError(f'material {name} is already there')
+    if name in photos.PHOTOS and photos.PHOTOS[name][1] >= 1:
+        size = photos.PHOTOS[name][1]
     size = (size, size) if np.isscalar(size) else tuple(size)
     MATERIALS[name] = Material(name, size, make, alpha)
     return name
@@ -112,8 +116,13 @@ def write_texture(name, folder):
         WRITTEN.add(path)
         os.makedirs(folder, exist_ok=True)
         a = np.clip(np.asarray(MATERIALS[name].make(), float), 0, 1)
+        if name in photos.PHOTOS:
+            a = photos.picture(name, a)
         part = f'{path}.{os.getpid()}.png'              # parts may write the same one at once
-        Image.fromarray((a * 255 + 0.5).astype(np.uint8)).save(part)
+        picture = Image.fromarray((a * 255 + 0.5).astype(np.uint8))
+        if name in photos.PHOTOS and picture.mode == 'RGB':     # 256 colours of its own: a third of the size
+            picture = picture.quantize(256, dither=Image.Dither.FLOYDSTEINBERG)
+        picture.save(part)
         os.replace(part, path)
     return path
 
@@ -135,6 +144,7 @@ class Mesh:
 
     def __init__(self):
         self.parts = {}
+        self.things = []                # modelled furniture standing in it: (name, at, turn, scale)
 
     def tris(self, mat, points, uv, colour='#ffffff', role=SOLID):
         """The base of everything: points (n*3, 3), uv (n*3, 2) in texture
@@ -337,6 +347,9 @@ class Mesh:
                 if tint is not None:
                     c = np.column_stack([c[:, :3] * rgb(tint), c[:, 3]])
                 self.parts.setdefault((role or ro, mat), []).append((q, uv, c))
+        for name, p, t, k in other.things:
+            q = np.asarray(p) * s
+            self.things.append((name, (*(r @ q[:2] + at[:2]), q[2] + at[2]), t + turn, k * float(s[2])))
         return self
 
     def shade(self, function):
@@ -526,6 +539,21 @@ class World:
         self.prop_models[name] = (len(self.prop_models), files, [m.triangles() for m in levels])
         return name
 
+    def furniture(self, name, simple):
+        """A piece from tools/furniture as a prop. simple: the mesh farther off."""
+        if name not in self.prop_models:
+            source = os.path.join(ROOT, 'tools', 'furniture', 'models', name + '.glb')
+            files = [f'models/prop_furniture_{name}-{k}.glb' for k in range(2)]
+            simple.save(os.path.join(OUT, files[1]))
+            shutil.copy(source, os.path.join(OUT, files[0]))
+            with open(source, 'rb') as f:
+                f.seek(12)
+                doc = json.loads(f.read(4 + struct.unpack('<I', f.read(4))[0])[4:])
+            count = sum(doc['accessors'][p['indices']]['count'] // 3 for n in doc['nodes'] if not n['name'].startswith('COL_')
+                        for p in doc['meshes'][n['mesh']]['primitives'])
+            self.prop_models[name] = (len(self.prop_models), files, [count, simple.triangles()])
+        return name
+
     def prop(self, name, x, y, z, turn=0.0, scale=1.0):
         """One copy of a prop. turn in degrees, counter-clockwise from above."""
         self.instances.append((name, float(x), float(y), float(z), math.radians(turn), float(scale)))
@@ -549,7 +577,7 @@ class World:
         if scene:
             world['scene'] = scene
         with open(os.path.join(OUT, 'content.json'), 'w', encoding='utf-8') as f:
-            json.dump({'id': PACK_ID, 'name': 'SARE RP Port Meridian', 'version': '0.1.0', 'license': 'CC0-1.0',
+            json.dump({'id': PACK_ID, 'name': 'SARE RP Port Meridian', 'version': '0.2.0', 'license': 'CC0-1.0',
                        'author': 'SARE contributors',
                        'description': 'A sunny coast city for roleplay: downtown towers, a beach with a pier, a port, '
                                       'villas in the hills and a dry edge of town. Made for SARE Studio: open it '
