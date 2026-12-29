@@ -105,7 +105,12 @@ The game's map and compass treat Blender +Y as north.
   plain numbers for roughness and metal is drawn matt. Connect the images as
   Blender's glTF exporter wants them (roughness in green, metal in blue). They
   are drawn at the size of the base colour image. Vertex colours only make
-  such a surface brighter or darker, they do not colour it.
+  such a surface brighter or darker, they do not colour it, unless the mesh is
+  exported without normals: then it keeps its vertex colours and is drawn
+  with flat faces, bumps and gloss. Worlds that use one picture in many
+  colours, as Port Meridian does, want that.
+- **Window glass:** a surface with roughness under about 0.2 mirrors the sky
+  and its clouds when Natural light is on.
 - **Transparency:** materials with *Blend Mode* Alpha Blend or Alpha Clip are
   drawn see-through and are not solid.
 - **Water:** name the material `WATER`, `WATER_…` or `…_water` and it mirrors

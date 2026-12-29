@@ -21,7 +21,7 @@ you want to keep your own changes.
 | --- | --- |
 | `plan.py` | The town plan everything follows: coast, heights, roads, districts, lots |
 | `kit.py` | The building kit: materials, meshes, and the world file |
-| `photos.py` | Which materials use a photograph, and how; run it to fetch them again |
+| `photos.py` | Which materials use a photograph, and their bumps and gloss; run it to fetch them again |
 | `ground.py`, `backdrop.py` | Streets, square, park, beach, freeway; sky, sea and mountains |
 | `downtown.py`, `downtown_courts.py` | Towers, shop streets and the courtyards behind them |
 | `shore.py`, `homes.py` | Beach town, pier, marina; houses, suburb and villas |

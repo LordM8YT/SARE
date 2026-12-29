@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.92.0 — Real materials in Port Meridian:
+- Streets, pavements, brick, concrete, roofs, wood and stone in Port Meridian have real bumps and gloss, so low sun shows every stone and joint. You see it when you download version 0.2.0 of the town.
+- Windows and glass towers in the town mirror the sky and its clouds, in the shade too.
+- World creators: a mesh without normals keeps its vertex colours on glossy and bumpy materials, so one brick wall can have many colours. See docs/content-packs.md.
+
 Version 0.91.0 — Water, sun rays and shadows of your own:
 - Water in SARE worlds mirrors the sky and its colours, moves in small waves, and glitters towards the sun.
 - When you look towards the sun, its rays come through trees and between buildings.

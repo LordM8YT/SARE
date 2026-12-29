@@ -5,7 +5,8 @@
 //! A surface is a second picture as large as the first. Red and green hold the
 //! bump direction, blue the roughness, and alpha 128 to 255 how much of it is
 //! metal; alpha 0 means a plain picture. Its vertices use their colour in
-//! another way: see [`Tilt`].
+//! another way: see [`Tilt`]. A mesh with painted vertices and no normals of
+//! its own is flat, so it keeps its colours: then alpha is 51 to 102.
 use glam::Vec3;
 use sa_assets::Texture;
 
@@ -19,6 +20,13 @@ pub(crate) struct Material {
     pub metallic: f32,
     /// The colour the picture is multiplied by (linear).
     pub tint: [f32; 3],
+    /// The vertices keep their colours, see the top of this file.
+    pub painted: bool,
+}
+
+/// Do the vertices drawn with this picture hold colours, not a lean?
+pub(crate) fn is_painted(texture: &Texture) -> bool {
+    texture.surface.get(3).is_none_or(|a| *a < 128)
 }
 
 impl Material {
@@ -48,6 +56,11 @@ impl Material {
             }
         }
         let (width, height) = (texture.width, texture.height);
+        let (least, most) = if self.painted {
+            (51.0, 51.0)
+        } else {
+            (128.0, 127.0)
+        };
         let mut surface = Vec::with_capacity((width * height * 4 * 4 / 3) as usize + 4);
         for y in 0..height {
             for x in 0..width {
@@ -64,7 +77,7 @@ impl Material {
                     bend(bump[0]) as u8,
                     bend(bump[1]) as u8,
                     (f32::from(rough) * self.roughness) as u8,
-                    (128.0 + f32::from(metal) * self.metallic * 127.0 / 255.0) as u8,
+                    (least + f32::from(metal) * self.metallic * most / 255.0) as u8,
                 ]);
             }
         }
@@ -169,10 +182,19 @@ mod tests {
             roughness: 0.5,
             metallic: 1.0,
             tint: [1.0, 0.0, 1.0],
+            painted: false,
         };
         let texture = material.onto(Some(dot([255; 4])));
         assert_eq!(texture.surface[..], [128, 128, 64, 255]);
         assert_eq!(texture.rgba[..], [255, 0, 255, 255]);
+        assert!(!is_painted(&texture) && is_painted(&dot([255; 4])));
+        let painted = Material {
+            painted: true,
+            ..material
+        };
+        let texture = painted.onto(Some(dot([255; 4])));
+        assert_eq!(texture.surface[..], [128, 128, 64, 102]);
+        assert!(is_painted(&texture));
     }
 
     #[test]

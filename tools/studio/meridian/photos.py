@@ -4,7 +4,8 @@
 
 The scripts draw every texture themselves (`kit.material`). Where a photo is
 better, `PHOTOS` names it: `kit` then uses the photo's detail with the drawn
-picture's average colour, so all the tints in the town still fit.
+picture's average colour, so all the tints in the town still fit. The photo's
+bumps and gloss come along (`surface`), and `GLASS` makes towers mirror the sky.
 """
 import io
 import os
@@ -15,7 +16,8 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'photos')
-SOURCE = 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{0}/{0}_diff_1k.jpg'
+SOURCE = 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{0}/{0}_{1}_1k.jpg'
+MAPS = {'': 'diff', '-bumps': 'nor_gl', '-rough': 'rough'}       # the end of our file's name: theirs
 # Material: (photo, metres it covers, how much of its own colours it keeps).
 # Below 1 it is a part of the drawn picture instead: the photo's grain goes over that picture, which
 # keeps its joints, stains and size.
@@ -66,12 +68,103 @@ def picture(name, drawn):
     return out if drawn.shape[2] == 3 else np.dstack([out, np.full(out.shape[:2], drawn[..., 3].mean())])
 
 
+def _curtain(px, py):
+    """Glass, darker panels between the storeys, and metal frames: (roughness, metal)."""
+    frame = (px % 1 < 0.07) | (np.abs(py % 1 - 0.76) < 0.02) | (py % 1 < 0.02)
+    panel = py % 1 > 0.76
+    return np.where(frame, 0.45, np.where(panel, 0.25, 0.08)), np.where(frame, 0.3, 0.55)
+
+
+def _ribbon(px, py):
+    glass = (py % 1 >= 0.05) & (py % 1 <= 0.56) & (px % 1 >= 0.05)
+    return np.where(glass, 0.08, 0.85), np.where(glass, 0.5, 0.0)
+
+
+# Shallow in the photo, or too glossy for a street that is walked and rained on: (times the bumps, roughness added).
+TUNE = {'red_brick': (1.8, 0), 'large_floor_tiles_02': (3, -0.12), 'asphalt_04': (2.5, -0.08),
+        'concrete_floor_worn_001': (3, 0.22), 'concrete_wall_008': (3, 0), 'beige_wall_001': (3, 0.15),
+        'painted_plaster_wall': (2.5, 0), 'concrete_pavement_02': (2, 0), 'gravel_floor': (1.3, 0.35),
+        'dark_wooden_planks': (1.8, 0), 'grass_ground': (1.6, 0), 'dense_sand': (1.4, 0)}
+
+# Drawn towers: (panes across, storeys up, how glossy and how much like a mirror each spot is).
+GLASS = {'dt_curtain': (16, 8, _curtain), 'dt_ribbon': (12, 8, _ribbon)}
+
+
+# Drawn ones with joints, boards or ribs: (how deep the dark lines are, roughness, metal).
+DRAWN = {'dt_stone': (5, 0.75, 0), 'pl_stone': (5, 0.7, 0), 'dt_roof': (3, 0.9, 0), 'sh_boards': (5, 0.7, 0),
+         'ho_boards': (5, 0.7, 0), 'wo_sheet': (5, 0.5, 0.25), 'wo_steel': (3, 0.5, 0.35),
+         'pl_metal': (3, 0.4, 0.5), 'pl_tile': (3, 0.25, 0)}
+
+
+# Sheets of windows and doors: the glass in them is what is painted sky blue.
+WINDOWS = {'dt_windows', 'sh_panes', 'ho_openings', 'wo_openings'}
+
+
+def _panes(name, drawn):
+    red, green, blue = np.moveaxis(drawn[..., :3], 2, 0)
+    glass = (blue - red > 0.03) & (blue - red < 0.35) & (blue > green)
+    if name == 'dt_windows':                                    # there the houses opposite are painted in too
+        glass |= (red - blue > 0) & (red - blue < 0.08) & (red > 0.25) & (red < 0.5)
+    glass = gaussian_filter(glass.astype(float), 1.5) > 0.5
+    return np.dstack([np.zeros(glass.shape), np.where(glass, 0.07, 0.7), np.where(glass, 0.45, 0)])
+
+
+def surface(name, make):
+    """How a material takes light: {file name: picture}, bumps as in glTF and roughness (green) with
+    metal (blue). Empty for one that is only drawn. Materials with the same photo share the files.
+    make() draws its picture."""
+    if name in DRAWN:
+        deep, rough, metal = DRAWN[name]
+        light = Image.fromarray((np.clip(np.asarray(make(), float)[..., :3], 0, 1).mean(2) * 255).astype(np.uint8))
+        light = gaussian_filter(np.asarray(light.resize((512, 512), Image.Resampling.BOX), float) / 255, 0.6, mode='wrap')
+        right = (np.roll(light, -1, 1) - np.roll(light, 1, 1)) / 2
+        down = (np.roll(light, -1, 0) - np.roll(light, 1, 0)) / 2
+        a = np.dstack([0.5 - right * deep / 2, 0.5 + down * deep / 2, np.ones_like(light)])
+        a = Image.fromarray((np.clip(a, 0.1, 0.9) * 255 + 0.5).astype(np.uint8)).quantize(128)
+        return {f'{name}-bumps.png': a, f'{name}-gloss.png': Image.new('RGB', (4, 4), (0, round(rough * 255), round(metal * 255)))}
+    if name in WINDOWS:
+        a = _panes(name, np.clip(np.asarray(make(), float), 0, 1))
+        return {f'{name}-gloss.png': Image.fromarray((a * 255 + 0.5).astype(np.uint8)).quantize(4)}
+    if name in GLASS:
+        across, up, spots = GLASS[name]
+        y, x = np.mgrid[0:512, 0:512] / 512
+        rough, metal = spots(x * across, y * up)
+        a = np.dstack([np.zeros_like(rough), rough, metal])
+        # No two panes hang quite alike, so each mirrors another bit of the sky.
+        lean = np.random.default_rng(4).normal(0, 0.012, (up, across, 2))[(y * up).astype(int), (x * across).astype(int)]
+        lean = np.dstack([np.where((metal > 0.4)[..., None], lean, 0) * 0.5 + 0.5, np.ones_like(rough)])
+        return {f'{name}{end}.png': Image.fromarray((b * 255 + 0.5).astype(np.uint8)).quantize(64)
+                for end, b in (('-gloss', a), ('-bumps', lean))}
+    if name not in PHOTOS:
+        return {}
+    photo, metres, _ = PHOTOS[name]
+    times = round(1 / metres) if metres < 1 else 1
+    out = {}
+    for end in ('-bumps', '-rough'):
+        with Image.open(os.path.join(FOLDER, photo + end + '.jpg')) as f:
+            size = f.width // times
+            a = np.tile(np.asarray(f.resize((size, size), Image.Resampling.BOX)), (times, times, 1)[:3 if end == '-bumps' else 2])
+        bumps, rougher = TUNE.get(photo, (1, 0))
+        if end == '-bumps':
+            a = np.clip((a - 128.0) * bumps + 128, 20, 236).astype(np.uint8)
+            a[..., 2] = 255                                     # not read, and smaller so
+        else:
+            a = np.clip(a / 255 + rougher, 0.05, 1) * 255
+            a = a.astype(np.uint8)
+        out[f'{photo}{times}{end}.png'] = Image.fromarray(a)
+    return out
+
+
 def main():
     os.makedirs(FOLDER, exist_ok=True)
     for photo in sorted({p[0] for p in PHOTOS.values()}):
-        request = urllib.request.Request(SOURCE.format(photo), headers={'User-Agent': 'furniture-tools/1.0'})
-        with urllib.request.urlopen(request, timeout=60) as answer:
-            Image.open(io.BytesIO(answer.read())).convert('RGB').save(os.path.join(FOLDER, photo + '.jpg'), quality=88)
+        for end, theirs in MAPS.items():
+            request = urllib.request.Request(SOURCE.format(photo, theirs), headers={'User-Agent': 'furniture-tools/1.0'})
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                picture = Image.open(io.BytesIO(answer.read())).convert('L' if end == '-rough' else 'RGB')
+            if end:
+                picture = picture.resize((512, 512), Image.Resampling.LANCZOS)
+            picture.save(os.path.join(FOLDER, photo + end + '.jpg'), quality=88)
 
 
 if __name__ == '__main__':

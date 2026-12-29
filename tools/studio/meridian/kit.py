@@ -6,8 +6,9 @@ SARE Studio world they go into. Needs numpy, scipy, shapely and Pillow.
 - `World`                       places models, props and lights, writes the pack
 
 Axes are Blender's: x east, y north, z up, metres. Colours are what you see
-(sRGB hex); they multiply the texture. The engine reads base colour, vertex
-colour and alpha only: put depth into geometry, texture and vertex colour.
+(sRGB hex); they multiply the texture. `photos.py` gives some materials bumps
+and gloss; put other depth into geometry, texture and vertex colour. Meshes
+have no normals: that is how the engine knows the vertex colours are colours.
 """
 import json
 import math
@@ -125,6 +126,19 @@ def write_texture(name, folder):
         picture.save(part)
         os.replace(part, path)
     return path
+
+
+def write_surface(name, folder):
+    """The pictures of a material's bumps and gloss, beside its colour: their file names."""
+    files = photos.surface(name, MATERIALS[name].make)
+    for file, picture in files.items():
+        path = os.path.join(folder, file)
+        if path not in WRITTEN:
+            WRITTEN.add(path)
+            part = f'{path}.{os.getpid()}.png'
+            picture.save(part)
+            os.replace(part, path)
+    return list(files)
 
 
 # --- Meshes --------------------------------------------------------------------
@@ -419,6 +433,15 @@ class Mesh:
                     doc['images'].append({'uri': f'tex/{mat}.png'})
                     doc['textures'].append({'source': len(doc['images']) - 1, 'sampler': 0})
                     entry['pbrMetallicRoughness']['baseColorTexture'] = {'index': len(doc['textures']) - 1}
+                    for file in write_surface(mat, os.path.join(folder, 'tex')):
+                        doc['images'].append({'uri': f'tex/{file}'})
+                        doc['textures'].append({'source': len(doc['images']) - 1, 'sampler': 0})
+                        slot = {'index': len(doc['textures']) - 1}
+                        if file.endswith('-bumps.png'):
+                            entry['normalTexture'] = slot
+                        else:
+                            entry['pbrMetallicRoughness']['metallicRoughnessTexture'] = slot
+                            entry['pbrMetallicRoughness']['metallicFactor'] = int(file.endswith('-gloss.png'))
                 if m.alpha:
                     entry['alphaMode'] = m.alpha
                 doc['materials'].append(entry)

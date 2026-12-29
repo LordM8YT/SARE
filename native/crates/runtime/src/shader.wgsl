@@ -228,7 +228,14 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
 // Surfaces with a picture of how they take light: smooth shapes, small bumps,
 // gloss and metal. Their vertex colour is not a colour but the lean of the
 // smooth normal along the picture's directions, and a brightness.
-fn bumpy_normal(input: VertexOut, face: vec3<f32>, bump: vec2<f32>) -> vec3<f32> {
+// A surface's vertices say how it leans, or keep their colour when they are
+// painted: see surface.rs in sa-scene.
+fn is_painted(surface: vec4<f32>) -> bool { return surface.a < 0.45; }
+fn metal_of(surface: vec4<f32>) -> f32 {
+    return clamp(select(surface.a * 2.0 - 1.0, surface.a * 5.0 - 1.0, is_painted(surface)), 0.0, 1.0);
+}
+fn bumpy_normal(input: VertexOut, face: vec3<f32>, surface: vec4<f32>) -> vec3<f32> {
+    let bump = surface.rg * 2.0 - 1.0;
     // Which way the picture's u and v grow on this triangle: the same
     // directions as Tilt in surface.rs.
     let r1 = cross(dpdy(input.world_position), face);
@@ -242,7 +249,7 @@ fn bumpy_normal(input: VertexOut, face: vec3<f32>, bump: vec2<f32>) -> vec3<f32>
     let along = grows / sqrt(size);
     let across = cross(face, along);
     let up = across * select(1.0, -1.0, dot(across, r1 * dv.x + r2 * dv.y) * side > 0.0);
-    let lean = input.color.rg;
+    let lean = select(input.color.rg, vec2<f32>(0.0), is_painted(surface));
     let smooth_normal = normalize(face * sqrt(max(1.0 - dot(lean, lean), 0.02)) + along * lean.x + up * lean.y);
     let t = normalize(along - smooth_normal * dot(along, smooth_normal));
     let b = cross(smooth_normal, t);
@@ -273,8 +280,12 @@ fn surroundings(ray: vec3<f32>, rough: f32) -> vec3<f32> {
     return scene + vec3<f32>(0.9, 0.88, 0.84) * band * (1.0 - rough);
 }
 // Colour and how much of what is behind it a surface hides.
-fn material(texel: vec4<f32>, input: VertexOut, normal: vec3<f32>, rough_in: f32, metal: f32, shadow: f32) -> vec4<f32> {
-    let rough = clamp(rough_in, 0.06, 1.0);
+fn material(picture: vec4<f32>, input: VertexOut, normal: vec3<f32>, surface: vec4<f32>, shadow: f32) -> vec4<f32> {
+    let rough = clamp(surface.b, 0.06, 1.0);
+    let metal = metal_of(surface);
+    let painted = is_painted(surface);
+    let texel = vec4<f32>(picture.rgb * select(vec3<f32>(1.0), input.color.rgb, painted), picture.a);
+    let bright = select(input.color.b, 1.0, painted);
     let view = normalize(camera.eye.xyz - input.world_position);
     let base = mix(vec3<f32>(0.04), texel.rgb, metal);
     // The soft light every model has baked into its corners.
@@ -289,11 +300,15 @@ fn material(texel: vec4<f32>, input: VertexOut, normal: vec3<f32>, rough_in: f32
     var around = surroundings(mirrored, rough) * camera.ambient.rgb;
     if (natural()) {
         // In the sun it is outdoors and mirrors the sky; in deep shade it may
-        // well be a room.
+        // well be a room. Window glass mirrors the sky in the shade too, while
+        // whoever looks is outdoors (sky_light.w says how much they are not).
         let ground = camera.ground_light.rgb * 0.6;
         let blur = 0.04 + rough * 0.6;
-        let open = mix(ground, sky_gradient(mirrored), smoothstep(-blur, blur, mirrored.y));
-        around = mix(around * 0.7, open, 0.25 + 0.75 * shadow);
+        var sky = sky_gradient(mirrored);
+        if (rough < 0.3 && mirrored.y > 0.0) { sky = mirrored_clouds(sky, mirrored); }
+        let open = mix(ground, sky, smoothstep(-blur, blur, mirrored.y));
+        let glass = (1.0 - smoothstep(0.1, 0.3, rough)) * (1.0 - camera.sky_light.w);
+        around = mix(around * 0.7, open, max(0.25 + 0.75 * shadow, glass));
     }
     var gloss = around * shown;
     gloss += gleam(normal, view, camera.sun.xyz, base, rough) * camera.sun_color.rgb * shadow * key_strength() * 1.2;
@@ -310,7 +325,7 @@ fn material(texel: vec4<f32>, input: VertexOut, normal: vec3<f32>, rough_in: f32
     // Gloss is as bright on glass as on anything else.
     let alpha = texel.a * input.color.a;
     let hides = clamp(max(alpha, max(gloss.r, max(gloss.g, gloss.b))), 0.0, 1.0);
-    return vec4<f32>((dull * alpha + gloss) * input.color.b / max(hides, 0.001), hides);
+    return vec4<f32>((dull * alpha + gloss) * bright / max(hides, 0.001), hides);
 }
 fn hazy(color: vec4<f32>, world_position: vec3<f32>) -> vec4<f32> {
     let density = 0.00045 * max(camera.environment.w, 0.2);
@@ -324,10 +339,10 @@ fn solid(input: VertexOut) -> vec4<f32> {
     let shadow = sun_shadow(input.world_position, face);
     let texel = textureSample(image, image_sampler, input.uv);
     let surface = textureSample(surface_image, image_sampler, input.uv);
-    let bumpy = bumpy_normal(input, face, surface.rg * 2.0 - 1.0);
-    if (surface.a > 0.4) {
+    let bumpy = bumpy_normal(input, face, surface);
+    if (surface.a > 0.1) {
         if (texel.a * input.color.a < 0.5) { discard; }
-        let color = material(vec4<f32>(texel.rgb, 1.0), input, bumpy, surface.b, surface.a * 2.0 - 1.0, shadow);
+        let color = material(vec4<f32>(texel.rgb, 1.0), input, bumpy, surface, shadow);
         return hazy(vec4<f32>(color.rgb * color.a, 1.0), input.world_position);
     }
     if (follows_music(input.color.a)) { return music_glow(texel, input, false); }
@@ -392,9 +407,9 @@ fn see_through(input: VertexOut) -> vec4<f32> {
     let shadow = sun_shadow(input.world_position, face);
     let texel = textureSample(image, image_sampler, input.uv);
     let surface = textureSample(surface_image, image_sampler, input.uv);
-    let bumpy = bumpy_normal(input, face, surface.rg * 2.0 - 1.0);
-    if (surface.a > 0.4) {
-        let color = material(texel, input, bumpy, surface.b, surface.a * 2.0 - 1.0, shadow);
+    let bumpy = bumpy_normal(input, face, surface);
+    if (surface.a > 0.1) {
+        let color = material(texel, input, bumpy, surface, shadow);
         return hazy(color, input.world_position);
     }
     if (follows_music(input.color.a)) { return music_glow(texel, input, true); }
@@ -434,6 +449,20 @@ fn view_ray(screen: vec2<f32>) -> vec3<f32> {
     let ray = normalize(cross(a, b));
     return ray * select(-1.0, 1.0, dot(ray, m[3].xyz) > 0.0);
 }
+// Where on the cloud layer a ray meets it.
+fn cloud_place(ray: vec3<f32>) -> vec2<f32> {
+    return ray.xz / (ray.y + 0.14) * 1.3 + camera.horizon.w * vec2<f32>(0.004, 0.0015);
+}
+// How much of the sky a cloud this thick hides.
+fn cloud_cover(thick: f32, edge: f32, up: f32) -> f32 {
+    return smoothstep(edge, edge + 0.26, thick) * smoothstep(0.0, 0.16, up) * 0.93;
+}
+fn cloud_edge() -> f32 { return 0.74 - camera.zenith.w * 0.62; }
+// The clouds of `fs_sky` as glass shows them: without their shading.
+fn mirrored_clouds(sky: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
+    let light = camera.horizon.rgb * 0.75 + camera.glow.rgb * 0.35 + camera.sun_color.rgb * 0.35;
+    return mix(sky, light, cloud_cover(cloud_noise(cloud_place(ray)), cloud_edge(), ray.y));
+}
 fn cloud_noise(at: vec2<f32>) -> f32 {
     var p = at;
     var sum = 0.0;
@@ -471,10 +500,10 @@ fn cloud_noise(at: vec2<f32>) -> f32 {
     }
     color += lamp * clear;
     if (ray.y > 0.0) {
-        let at = ray.xz / (ray.y + 0.14) * 1.3 + camera.horizon.w * vec2<f32>(0.004, 0.0015);
+        let at = cloud_place(ray);
         let thick = cloud_noise(at);
-        let edge = 0.74 - camera.zenith.w * 0.62;
-        let cover = smoothstep(edge, edge + 0.26, thick) * smoothstep(0.0, 0.16, ray.y) * 0.93;
+        let edge = cloud_edge();
+        let cover = cloud_cover(thick, edge, ray.y);
         if (cover > 0.0) {
             // Thinner towards the sun means the light comes through here.
             let ahead = cloud_noise(at + camera.sky_sun.xz * 0.16);

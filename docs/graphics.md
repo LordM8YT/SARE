@@ -38,6 +38,12 @@ live and persist, except renderer and texture-filter changes which require resta
   the shade where surfaces meet and 20 times towards the sun for the rays, and
   the finishing pass smooths it with four reads. About 8% longer frames on the
   software renderer; not measured on a graphics card.
+- Bumps and gloss (materials with a normal map or a roughness and metal
+  image): one more texture read per pixel. Smooth ones (roughness under 0.3)
+  mirror the clouds as well. With them on its ground, walls and windows, Port
+  Meridian takes about 5% longer per frame on the software renderer (not
+  measured on a graphics card; the runs vary by as much), up to 164 MB more
+  graphics memory and 9 MB more to download.
 - What moves casts shadows too: your car, other players and their cars,
   pedestrians, traffic and objects moved by scripts are drawn into both shadow
   squares. Your own body is as well when you cannot see it, in first person.
