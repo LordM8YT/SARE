@@ -2,7 +2,7 @@
 //! bumps. Only for glTF materials that bring pictures of it (a normal map or a
 //! roughness and metal map), so worlds made before keep their look.
 //!
-//! A surface is a second picture as large as the first. Red and green hold the
+//! A surface is a second picture, as large as the first or halved once or more. Red and green hold the
 //! bump direction, blue the roughness, and alpha 128 to 255 how much of it is
 //! metal; alpha 0 means a plain picture. Its vertices use their colour in
 //! another way: see [`Tilt`]. A mesh with painted vertices and no normals of
@@ -58,7 +58,16 @@ impl Material {
                 }
             }
         }
-        let (width, height) = (texture.width, texture.height);
+        // No larger than its own pictures need: often half the colours' size.
+        let (mut width, mut height) = (texture.width, texture.height);
+        let maps = [&self.normal, &self.rough_metal, &self.glow];
+        let fits = |w, h| {
+            let mut maps = maps.iter().filter_map(|m| m.as_ref());
+            maps.all(|m| m.width <= w && m.height <= h)
+        };
+        while width % 2 == 0 && height % 2 == 0 && fits(width / 2, height / 2) {
+            (width, height) = (width / 2, height / 2);
+        }
         let (least, most) = if self.painted {
             (51.0, 51.0)
         } else {
@@ -178,6 +187,32 @@ mod tests {
             rgba: rgba.to_vec().into(),
             has_alpha: false,
             surface: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_surface_is_no_larger_than_its_own_pictures() {
+        let square = |size: u32| Texture {
+            width: size,
+            height: size,
+            rgba: vec![128; (size * size * 4) as usize].into(),
+            has_alpha: false,
+            surface: Default::default(),
+        };
+        for (normal, rough, size) in [(4, 1, 4), (2, 4, 4), (8, 8, 8), (16, 1, 8), (1, 1, 1)] {
+            let material = Material {
+                normal: Some(square(normal)),
+                normal_scale: 1.0,
+                rough_metal: Some(square(rough)),
+                roughness: 1.0,
+                metallic: 0.0,
+                tint: [1.0; 3],
+                glow: None,
+                painted: true,
+            };
+            let texture = material.onto(Some(square(8)));
+            assert_eq!(texture.surface_size(), (size, size));
+            assert_eq!(texture.width, 8);
         }
     }
 
