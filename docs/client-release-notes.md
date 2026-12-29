@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.88.0 — Furnished interiors from FiveM:
+- World creators: `tools/import-mlo.py` puts SARE's own furniture where a FiveM interior (MLO) had GTA V's props: chairs, things for a desk, cabinets, shelves, vending machines, boxes, plants and more. Walls, floors and wood get real pictures instead of plain colours. `--no-furniture` leaves the rooms empty. See docs/blender-interiors.md.
+- World creators: 42 realistic pieces of furniture in tools/furniture/models, free to use in your worlds. Drop them on SARE Studio, or change them with the Blender scripts beside them. Some, and the wall and floor pictures, come from Poly Haven (CC0).
+
 Version 0.87.0 — Surfaces that shine:
 - World creators: models can look like steel, chrome, glass, leather or worn paint. A material with a normal map, or an image for roughness and metal, now reflects light, shows small dents and has smooth round shapes. It works for worlds, props, interiors and models you bring into SARE Studio. See docs/content-packs.md.
 - Worlds made before look the same as they did.

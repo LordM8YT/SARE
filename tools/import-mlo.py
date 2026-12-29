@@ -6,10 +6,11 @@
 The licence of an MLO covers what its maker made. Most of them also use GTA V's
 own textures and props, which nobody else can give away, so:
 
-- props that are not in the folder are left out (they are GTA V's),
+- props that are not in the folder are left out (they are GTA V's). Where SARE has
+  something like it in tools/furniture, that stands there instead,
 - pictures are only kept when their name fits --own,
-- other surfaces get a plain colour (walls, floors, metal, wood, glass), and
-  other things with such a picture on them are left out.
+- other surfaces get one of SARE's own pictures (walls, floors, wood) or a plain
+  colour (metal, glass), and other things with such a picture on them are left out.
 
 The report says what was kept. Doors open, walls are solid and lamps glow. The ZIP
 is described in docs/blender-interiors.md. Needs Pillow, and .NET for raw files.
@@ -36,22 +37,25 @@ fivem = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fivem)
 require, parse_xml = fivem.require, fivem.converter.parse_xml
 
+FURNITURE = Path(__file__).with_name('furniture')
 MAX_TRIANGLES = 1_000_000   # What Studio accepts.
 MAX_LAMPS = 16              # What weak PCs keep up with.
 LAMP_DISTANCE = 2.5         # Metres.
 BIG_PICTURE = 1024
 SIZES = {'Position': 3, 'Normal': 3, 'Tangent': 4, 'BlendWeights': 4, 'BlendIndices': 4,
          **{f'Colour{i}': 4 for i in range(2)}, **{f'TexCoord{i}': 2 for i in range(8)}}
-# The plain colour (sRGB) of a surface whose picture stays behind, by words in its name.
+# What a surface looks like when its picture stays behind, by words in its name: a
+# plain colour (sRGB), or one of SARE's own pictures and how many metres it covers.
 SURFACES = (
     (r'glass|window|mirror', (0.62, 0.72, 0.76, 0.3)),
-    (r'wood|plank|parquet', (0.58, 0.45, 0.33, 1)),
-    (r'plaster|wall|paint', (0.79, 0.77, 0.72, 1)),
-    (r'tile', (0.72, 0.74, 0.74, 1)),
-    (r'conc|cement', (0.55, 0.55, 0.53, 1)),
-    (r'brick', (0.5, 0.29, 0.23, 1)),
+    (r'plank|parquet|laminate', ('planks', 1.7)),
+    (r'wood', ('wood', 1.83)),
+    (r'plaster|wall|paint', ('plaster', 3.0)),
+    (r'tile', ('tiles', 2.0)),
+    (r'conc|cement', ('concrete', 3.0)),
+    (r'brick', ('brick', 2.0)),
     (r'carpet|cloth|fabric', (0.35, 0.36, 0.4, 1)),
-    (r'metal|steel|frame|chrome|pipe|duct', (0.42, 0.44, 0.46, 1)),
+    (r'metal|steel|frame|chrome|pipe|duct|galv|shel(f|ves)', (0.42, 0.44, 0.46, 1)),
 )
 # Pictures of things, not of surfaces.
 THINGS = re.compile(r'(^|_)(prop|dlc\w*|sign\w*|poster\w*|decal\w*|page\w*)(_|\d|$)', re.I)
@@ -76,6 +80,20 @@ def turned(q, p):
     return [p[0] + w * t[0] + y * t[2] - z * t[1],
             p[1] + w * t[1] + z * t[0] - x * t[2],
             p[2] + w * t[2] + x * t[1] - y * t[0]]
+
+
+def angles(q):
+    """The quaternion as a SARE object has it: degrees about x, y and z, turned about x first."""
+    x, y, z, w = q
+    return [math.degrees(a) for a in (math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)),
+                                      math.asin(max(-1, min(1, 2 * (w * y - z * x)))),
+                                      math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))]
+
+
+def place(entity):
+    """Where an object stands and how it is turned. GTA V stores the turn the other way round."""
+    x, y, z, w = vector(entity, 'rotation', 'xyzw')
+    return vector(entity, 'position'), [-x, -y, -z, w]
 
 
 def only_used(points, indices):
@@ -199,10 +217,10 @@ class Look:
         if 'decal' in shader or not name or THINGS.search(name):
             self.left_out[picture or f'({shader})'] += triangles
             return None
-        for words, colour in SURFACES:
+        for words, value in SURFACES:
             if re.search(words, name):
                 self.plain[picture] += triangles
-                return ('colour', colour)
+                return ('surface' if isinstance(value[0], str) else 'colour', value)
         self.left_out[picture] += triangles
         return None
 
@@ -220,11 +238,40 @@ class Look:
         return self.png[name]
 
 
+def own_picture(name, kind, small):
+    path = FURNITURE / 'surfaces' / f'{name}-{kind}.png'
+    if not small:
+        return path.read_bytes()
+    from PIL import Image
+    out = io.BytesIO()
+    with Image.open(path) as image:
+        image.convert('RGB').resize((image.width // 4, image.height // 4)).save(out, 'PNG', optimize=True)
+    return out.getvalue()
+
+
+def boxed(vertices, indices, metres):
+    """The part with its picture laid flat on every side, as large as in real life."""
+    points, order, known = [], [], {}
+    for face in zip(*[iter(indices)] * 3):
+        a, b, c = (vertices[i][0] for i in face)
+        u, v = [q - p for p, q in zip(a, b)], [q - p for p, q in zip(a, c)]
+        out = [abs(u[1] * v[2] - u[2] * v[1]), abs(u[2] * v[0] - u[0] * v[2]), abs(u[0] * v[1] - u[1] * v[0])]
+        side = out.index(max(out))
+        across, up = ((1, 2), (0, 2), (0, 1))[side]
+        for i in face:
+            if (i, side) not in known:
+                known[i, side] = len(points)
+                p, n, _ = vertices[i]
+                points.append((p, n, [p[across] / metres, -p[up] / metres]))
+            order.append(known[i, side])
+    return points, order
+
+
 def linear(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
-def glb(meshes, look):
+def glb(meshes, look, small=False):
     """The bytes of a .glb: {mesh name: {look: (vertices, indices)}}. SARE is z up, glTF y up."""
     blob, views, accessors = bytearray(), [], []
     materials, images, known, nodes, out = [], [], {}, [], []
@@ -242,6 +289,10 @@ def glb(meshes, look):
                           'componentType': component, **extra})
         return len(accessors) - 1
 
+    def picture(data):
+        images.append({'bufferView': view(data), 'mimeType': 'image/png'})
+        return {'index': len(images) - 1}
+
     def material(what):
         if what not in known:
             kind, value = what
@@ -249,10 +300,14 @@ def glb(meshes, look):
             made = {'name': str(value), 'pbrMetallicRoughness': surface, 'doubleSided': True}
             if kind == 'picture':
                 png, alpha = look.bytes(value)
-                images.append({'bufferView': view(png), 'mimeType': 'image/png'})
-                surface['baseColorTexture'] = {'index': len(images) - 1}
+                surface['baseColorTexture'] = picture(png)
                 if alpha:
                     made.update(alphaMode='MASK', alphaCutoff=0.5)
+            elif kind == 'surface':
+                surface.update(metallicFactor=1, roughnessFactor=1,
+                               baseColorTexture=picture(own_picture(value[0], 'colour', small)),
+                               metallicRoughnessTexture=picture(own_picture(value[0], 'rough', small)))
+                made['normalTexture'] = picture(own_picture(value[0], 'normal', small))
             else:
                 surface['baseColorFactor'] = [*map(linear, value[:3]), value[3]]
                 if value[3] < 1:
@@ -264,6 +319,8 @@ def glb(meshes, look):
     for name, looks in meshes.items():
         primitives = []
         for what, (vertices, indices) in looks.items():
+            if what[0] == 'surface':
+                vertices, indices = boxed(vertices, indices, what[1][1])
             points = [(p[0], p[2], -p[1]) for p, _, _ in vertices]
             attributes = {
                 'POSITION': accessor(b''.join(struct.pack('<3f', *p) for p in points), len(points), 'VEC3',
@@ -332,23 +389,27 @@ def build(args, work):
     require(rooms, 'The MLO has no rooms')
     near = [(min(r[0][i] for r in rooms) - 15, max(r[1][i] for r in rooms) + 15) for i in range(3)]
     look = Look([o.lower() for o in args.own], pictures)
-    building, doors, lamps, missing = {}, [], [], Counter()
+    building, doors, lamps, missing, furniture = {}, [], [], Counter(), []
+    swaps = {} if args.no_furniture else {
+        name: swap for swap in json.loads((FURNITURE / 'swaps.json').read_text()) for name in swap['instead_of']}
+    models |= {'hash_%08X' % jenkins(name): name for name in swaps}
     loaded = {}
     for entity in mlo.iterfind('entities/Item'):
         name = name_of(entity, 'archetypeName')
         if name not in found['.ydr']:
             missing[name] += 1
+            if name in swaps:
+                furniture.append((name, entity))
             continue
         if name not in loaded:
             loaded[name] = Model(found['.ydr'][name])
         model = loaded[name]
-        at, turn = vector(entity, 'position'), vector(entity, 'rotation', 'xyzw')
-        turn = [-turn[0], -turn[1], -turn[2], turn[3]]   # Stored the other way round.
+        at, turn = place(entity)
         scale = [number(entity, 'scaleXY', 1)] * 2 + [number(entity, 'scaleZ', 1)]
         door = 'door' in name and 'frame' not in name
         target = {} if door else building
         for shader, picture, vertices, indices in model.parts:
-            what = ('colour', (0.42, 0.33, 0.25, 1)) if door else look.of(shader, picture, len(indices) // 3)
+            what = ('surface', ('wood', 1.83)) if door else look.of(shader, picture, len(indices) // 3)
             if what is None:
                 continue
             points, order = target.setdefault(what, ([], []))
@@ -392,10 +453,11 @@ def build(args, work):
     files = {f'{folder}/building.glb': glb(meshes, look)}
     nodes = []
 
-    def add(name, relative, position, turn=(0, 0, 0), **extra):
+    def add(name, relative, position, turn=(0, 0, 0), scale=(1, 1, 1), **extra):
         nodes.append({'id': len(nodes) + 2, 'name': name, 'parent': 1, 'asset': f'self:{relative}',
                       'transform': {'position': [round(a - b, 4) + 0.0 for a, b in zip(position, pivot)],
-                                    'rotation': [round(v, 4) + 0.0 for v in turn], 'scale': [1.0] * 3}, **extra})
+                                    'rotation': [round(v, 4) + 0.0 for v in turn],
+                                    'scale': [round(v, 4) for v in scale]}, **extra})
     add('Building', f'{folder}/building.glb', pivot)
     for name, at, turn, target in doors:
         relative = f'{folder}/{slug(name)}.glb'
@@ -407,12 +469,21 @@ def build(args, work):
         at = [a + b for a, b in zip(turned(turn, middle), at)]
         files.setdefault(relative, glb({'SOLID_door': {
             what: ([([a - b for a, b in zip(p, middle)], n, uv) for p, n, uv in v], i)
-            for what, (v, i) in target.items()}}, look))
-        heading = math.degrees(math.atan2(2 * (turn[3] * turn[2] + turn[0] * turn[1]),
-                                          1 - 2 * (turn[1] ** 2 + turn[2] ** 2)))
-        add('Door', relative, at, (0, 0, heading), gameplay={
+            for what, (v, i) in target.items()}}, look, small=True))
+        add('Door', relative, at, (0, 0, angles(turn)[2]), gameplay={
             'kind': 'interact', 'size': [round(max(size[:2]) + 1, 2), 3.0, round(size[2] + 0.2, 2)],
             'prompt': 'Open or close the door', 'actions': [{'do': 'toggle'}]})
+    for name, entity in furniture:
+        swap = swaps[name]
+        at, turn = place(entity)
+        size = [number(entity, tag, 1) * swap.get('scale', 1) for tag in ('scaleXY', 'scaleXY', 'scaleZ')]
+        # SARE's furniture stands on its origin. Some of GTA V's has it higher up.
+        at = [a + b for a, b in zip(turned(turn, [0, 0, -swap.get('origin', 0)]), at)]
+        relative = f"{folder}/{swap['use']}.glb"
+        if relative not in files:
+            files[relative] = (FURNITURE / 'models' / f"{swap['use']}.glb").read_bytes()
+        add(swap['use'].replace('-', ' ').capitalize(), relative, at, angles(turn), size)
+        missing[name] -= 1
     # Lamps close together become one.
     lamps.sort(key=lambda l: -l[2] * l[3])
     chosen = []
@@ -435,7 +506,7 @@ def build(args, work):
     about = {'format': 'sare-interior', 'version': 1, 'id': ident, 'name': args.name, 'author': args.author,
              'licence': args.licence, 'model': f'models/{ident}.model.json',
              'size': [round(b - a, 2) for a, b in zip(low, high)], 'triangles': triangles,
-             'doors': len(doors), 'lamps': min(len(chosen), MAX_LAMPS)}
+             'doors': len(doors), 'furniture': len(furniture), 'lamps': min(len(chosen), MAX_LAMPS)}
     with zipfile.ZipFile(args.out, 'x', zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('interior.json', json.dumps(about, indent=2, ensure_ascii=False))
         archive.writestr(about['model'], json.dumps(model, indent=2, ensure_ascii=False))
@@ -454,6 +525,8 @@ def main():
     parser.add_argument('--own', action='append', default=[], metavar='PATTERN',
                         help='pictures that the maker made, such as "t_myshop_*"; repeat for more')
     parser.add_argument('--mlo', help='which YTYP, when there are more')
+    parser.add_argument('--no-furniture', action='store_true',
+                        help="leave GTA V's props out instead of putting SARE's own furniture there")
     parser.add_argument('--ground', type=float, help='height of the ground floor in the MLO (0)')
     args = parser.parse_args()
     args.name = args.name or args.source.resolve().name
@@ -468,8 +541,9 @@ def main():
     print(f"{args.out}: {about['triangles']:,} triangles, {solid:,} for collision, "
           f"{about['doors']} doors, {about['lamps']} lamps, {' x '.join(map(str, about['size']))} m")
     print('Kept pictures:', some(look.kept))
-    print('Plain colour instead of:', some(look.plain))
+    print("SARE's own surface instead of:", some(look.plain))
     print('Left out:', some(look.left_out))
+    print(f"SARE's own furniture instead of GTA V's props: {about['furniture']}")
     print(f'Props that are not in the folder, left out: {sum(missing.values())}')
 
 

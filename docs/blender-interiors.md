@@ -71,12 +71,16 @@ Studio, like one from Blender.
 **A maker can only give away what the maker made.** Most MLOs also use GTA V's
 own textures and props, and permission from the maker does not cover those. So:
 
-- Props that are not in the folder are GTA V's and are left out. Furnish the
-  rooms again in Studio.
+- Props that are not in the folder are GTA V's and are left out. Where SARE has
+  something like it (chairs, cabinets, vending machines, boxes, plants), that
+  stands in the same place instead. `tools/furniture/swaps.json` says what
+  replaces what; add your own lines, or use `--no-furniture` for empty rooms.
+  Furnish the rest in Studio.
 - A picture is kept only when its name fits an `--own` pattern. Name only what
   the maker made; the report lists the others.
-- Walls, floors, wood, metal and glass without a picture get a plain colour.
-  Signs, posters and the rest are left out.
+- Walls, floors, wood, tiles and brick without a picture get one of SARE's own
+  (from Poly Haven, CC0), laid flat in its real size. Metal and glass get a
+  plain colour. Signs, posters and the rest are left out.
 - Leave out folders and models in the resource that are changed copies of GTA
   V's own (often called `vanilla`).
 
