@@ -26,6 +26,7 @@ mod session_tests;
 pub mod smooth;
 pub mod stats;
 pub mod stripe;
+pub mod voice;
 pub mod worlds;
 pub use large::MAX_LARGE_PAYLOAD;
 pub use packets::{EntityMove, MAX_MOVES};
@@ -331,6 +332,8 @@ pub struct Report {
     pub entities: Option<Arc<Vec<(entities::NetEntity, u32)>>>,
     /// Raised when `entities` changes.
     pub entities_revision: u64,
+    /// How far voices carry on this server, metres. 0 = no voice chat.
+    pub voice_range: f32,
     /// The server refused where this player went: number and position to go
     /// back to.
     pub correction: Option<Correction>,
@@ -465,6 +468,10 @@ enum Message {
     Received(u64),
     /// Host -> client: the secret for coming back after a lost connection.
     Secret(String),
+    /// Client -> host: who this player speaks to.
+    Speak(voice::Targets),
+    /// Host -> client: the voice channel of every player who is in one.
+    Channels(HashMap<u32, u32>),
     /// Client -> host: leaving on purpose, do not wait for a reconnect.
     Leave,
     /// A packet from packets.rs. Not JSON: its first byte tells.
@@ -948,6 +955,7 @@ struct Mailbox {
     /// Hosts: the UDP socket, and packets on it that are not the game's.
     socket: Mutex<Option<Arc<UdpSocket>>>,
     strays: Mutex<VecDeque<(SocketAddr, Vec<u8>)>>,
+    voice: voice::Post,
 }
 enum EntityChange {
     Put(Box<entities::NetEntity>, replication::Placement),
@@ -1007,6 +1015,7 @@ impl Session {
         let (stop, local, report) = session.shared();
         let mail = session.mail.clone();
         mail.grace.store(DEFAULT_GRACE, Ordering::Relaxed);
+        session.set_voice_range(voice::DEFAULT_RANGE);
         *mail.socket.lock().unwrap() = socket.map(Arc::new);
         let name = safe_name(name);
         thread::Builder::new()
@@ -1406,6 +1415,35 @@ impl Session {
     /// Games only: this correction has been applied to the player.
     pub fn corrected(&self, number: u32) {
         self.mail.corrected.store(number, Ordering::Relaxed);
+    }
+    /// This session's voices, for the thread that plays and records them.
+    pub fn voice(&self) -> voice::VoiceLink {
+        voice::VoiceLink(self.mail.clone())
+    }
+    /// Games only: speak to these from now on.
+    pub fn set_voice_targets(&self, targets: voice::Targets) {
+        *self.mail.voice.targets.lock().unwrap() = targets;
+    }
+    /// The voice channel of every player who is in one.
+    pub fn voice_channels(&self) -> HashMap<u32, u32> {
+        self.mail.voice.channels.lock().unwrap().clone()
+    }
+    /// Hosts only: how far voices carry by themselves; 0 turns voice chat off.
+    pub fn set_voice_range(&self, metres: f32) {
+        let range = voice::pack_range(metres);
+        self.mail.voice.range.store(range, Ordering::Relaxed);
+    }
+    /// Hosts only: nobody hears this player until it is taken back.
+    pub fn set_voice_muted(&self, id: u32, muted: bool) {
+        let mut all = self.mail.voice.muted.lock().unwrap();
+        if muted {
+            all.insert(id);
+        } else {
+            all.remove(&id);
+        }
+    }
+    pub fn voice_muted(&self, id: u32) -> bool {
+        self.mail.voice.muted.lock().unwrap().contains(&id)
     }
     /// Hosts only: UDP packets that arrived on the game's port but are not
     /// the game's (remote console).

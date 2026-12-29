@@ -179,6 +179,7 @@ fn a_place_is_kept_only_for_its_player_and_only_for_a_while() {
             traffic: false,
             kx: kx.clone(),
             net2: Some(packets::Offer {
+                voice: false,
                 resume: Some(packets::Resume {
                     id,
                     proof: delivery::resume_proof("guess", id, &kx),
@@ -376,4 +377,115 @@ fn packets_for_the_console_reach_the_server_and_nothing_answers_strangers() {
     assert_eq!(strays[0].0, stranger.local_addr().unwrap());
     assert!(server.send_packet(strays[0].0, b"\xff\xff\xff\xffprint ok"));
     assert!(stranger.recv_from(&mut buffer).is_ok());
+}
+/// Whether `to` hears `from` say something within a moment.
+fn hears(from: &Session, to: &Session, range: f32, word: &[u8]) -> bool {
+    let (mouth, ear) = (from.voice(), to.voice());
+    ear.heard();
+    for _ in 0..25 {
+        mouth.say(range, word.to_vec());
+        thread::sleep(Duration::from_millis(20));
+        if ear.heard().iter().any(|f| f.opus == word) {
+            return true;
+        }
+    }
+    false
+}
+#[test]
+fn voices_reach_who_is_near_over_udp_and_tcp() {
+    let host = Session::host("127.0.0.1:0".parse().unwrap(), "Host").unwrap();
+    let link = Conditioner::start(host.address, Link::PERFECT).unwrap();
+    link.block_udp(true);
+    let near = Session::join(host.address, "Near").unwrap();
+    let slow = Session::join(link.address(), "Tcp").unwrap();
+    let far = Session::join(host.address, "Far").unwrap();
+    let old = Session::join_as_older_game(host.address, "Old").unwrap();
+    until("everybody is there, by UDP or without", || {
+        host.update(at(0.0));
+        near.update(at(5.0));
+        slow.update(at(6.0));
+        far.update(at(40.0));
+        old.update(at(7.0));
+        report(&host).peers.len() == 5
+            && report(&near).quality.udp
+            && [&near, &slow, &far].iter().all(|s| sees(s, "Old").is_some())
+    });
+    assert_eq!(report(&near).voice_range, voice::DEFAULT_RANGE);
+    assert!(hears(&near, &slow, 10.0, b"one"));
+    assert!(hears(&slow, &near, 10.0, b"two"));
+    assert!(hears(&near, &host, 10.0, b"three"));
+    assert!(hears(&host, &near, 10.0, b"four"));
+    // Too far, also for a game that says it shouts, and too quiet.
+    assert!(!hears(&near, &far, 120.0, b"five"));
+    assert!(!hears(&near, &slow, 0.5, b"six"));
+    let id = report(&near).local_id;
+    let heard = {
+        near.voice().say(3.5, b"seven".to_vec());
+        let ear = slow.voice();
+        let mut heard = Vec::new();
+        until("the frame comes with who and how far", || {
+            heard.extend(ear.heard());
+            heard.iter().any(|f| f.opus == b"seven")
+        });
+        heard.pop().unwrap()
+    };
+    assert_eq!((heard.from, heard.range), (id, 3.5));
+    host.set_voice_muted(id, true);
+    assert!(host.voice_muted(id) && !hears(&near, &slow, 10.0, b"eight"));
+    host.set_voice_muted(id, false);
+    host.set_routing_bucket(id, 4);
+    assert!(!hears(&near, &slow, 10.0, b"nine"));
+    host.set_routing_bucket(id, 0);
+    assert!(hears(&near, &slow, 10.0, b"ten"));
+    host.set_voice_range(0.0);
+    assert!(!hears(&near, &slow, 10.0, b"eleven"));
+    // Nobody was thrown out over any of it.
+    assert_eq!(report(&host).peers.len(), 5);
+}
+#[test]
+fn scripts_choose_who_hears_and_a_new_connection_remembers() {
+    let server = server();
+    let link = Conditioner::start(server.address, Link::PERFECT).unwrap();
+    let a = Session::join(server.address, "A").unwrap();
+    let b = Session::join(link.address(), "B").unwrap();
+    let c = Session::join(server.address, "C").unwrap();
+    until("joined", || {
+        a.update(at(0.0));
+        b.update(at(400.0));
+        c.update(at(1.0));
+        [&a, &b, &c].iter().all(|s| sees(s, "C").is_some())
+    });
+    let targets = |channel, channels: &[u32], players: &[u32]| voice::Targets {
+        chosen: true,
+        channel,
+        channels: channels.iter().copied().collect(),
+        players: players.iter().copied().collect(),
+    };
+    let (a_id, b_id) = (report(&a).local_id, report(&b).local_id);
+    b.set_voice_targets(targets(2, &[], &[]));
+    a.set_voice_targets(targets(1, &[], &[b_id]));
+    let both = HashMap::from([(a_id, 1), (b_id, 2)]);
+    until("everybody knows the channels", || {
+        [&a, &b, &c].iter().all(|s| s.voice_channels() == both)
+    });
+    // A radio reaches far, and only those chosen.
+    assert!(hears(&a, &b, 2.0, b"one") && !hears(&a, &c, 2.0, b"two"));
+    a.set_voice_targets(targets(1, &[2], &[]));
+    assert!(hears(&a, &b, 2.0, b"three"));
+    link.set_down(true);
+    until("the connection breaks", || report(&b).reconnecting);
+    b.set_voice_targets(targets(3, &[], &[a_id]));
+    link.set_down(false);
+    until("it is back and tells its new channel", || {
+        joined(&b) && a.voice_channels().get(&b_id) == Some(&3)
+    });
+    until("and it knows the others'", || {
+        b.voice_channels().get(&a_id) == Some(&1)
+    });
+    assert!(!hears(&a, &b, 2.0, b"four") && hears(&b, &a, 2.0, b"five"));
+    a.set_voice_targets(voice::Targets::default());
+    until("no script chooses any more", || {
+        !c.voice_channels().contains_key(&a_id)
+    });
+    assert!(hears(&a, &c, 2.0, b"six"));
 }
