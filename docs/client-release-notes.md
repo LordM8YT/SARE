@@ -1,5 +1,14 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.85.0 — Bigger scripts with their own screens:
+- Script authors: Sky Phone, a free phone with calls, messages, a bank, a map and an app store, runs on SARE with the changes in our Qbox fork.
+- Screens from a server (phones, inventories) download four times as fast while you play, and SARE says so while it gets them.
+- Fixed: text fields in a server's screens showed no cursor, and what you typed in a phone could also move you or open SARE's menus.
+- Script authors: the database takes `UPDATE` and `DELETE` with `JOIN` or `LIMIT`, `ALTER TABLE`, and more of MySQL's date and text functions. docs/database.md lists them.
+- Script authors: `GetPasswordHash` and `VerifyPasswordHash` on the server, `TriggerLatentServerEventInternal`, and the clock and weather natives that phones ask for (`GetClockYear`, `GetClockMonth`, `GetClockDayOfMonth`).
+- Script authors: a resource may take 3 seconds to load, not a quarter of one. `LoadResourceFile` reads files that are not text.
+- Fixed: `SetTimeout` ran at once in a resource that started after the player joined.
+
 Version 0.84.0 — Voice chat:
 - Talk to players near you: hold N. You hear where a voice comes from, and it gets weaker with the distance. The one who talks is shown at the right side of the screen.
 - Settings > Audio: push to talk, open microphone or off, the volume of voices, which microphone to use and how loud it is. "Hear yourself" lets you try it. Background noise is removed. The talk key can be changed in Controls.

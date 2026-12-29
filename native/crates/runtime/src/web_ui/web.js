@@ -210,6 +210,13 @@ app.whenReady().then(() => {
     show()
   })
 
+  // The window is never shown, so Chromium takes its pages for out of focus and
+  // tells them nothing when a text field gets the keyboard.
+  try {
+    page.debugger.attach()
+    page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
+  } catch {}
+
   const layers = page.loadURL(ROOT)
   // `name` is one of the functions in LAYERS.
   const run = (name, ...args) => layers.then(() => page.executeJavaScript(`${name}(...${JSON.stringify(args)})`)).catch(() => {})

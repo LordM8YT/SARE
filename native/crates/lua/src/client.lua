@@ -2,6 +2,9 @@
 -- `encode` are in scope).
 function TriggerServerEvent(name, ...) native.trigger_server(name, pack(...)) end
 function TriggerLatentServerEvent(name, _bps, ...) TriggerServerEvent(name, ...) end
+-- The same with arguments a script has packed itself.
+function TriggerServerEventInternal(name, payload) TriggerServerEvent(name, table.unpack(msgpack.unpack(payload))) end
+TriggerLatentServerEventInternal = TriggerServerEventInternal
 joaat = GetHashKey
 function RegisterKeyMapping(command, description, mapper, key)
   -- Mouse and controller buttons are left for the player to choose.

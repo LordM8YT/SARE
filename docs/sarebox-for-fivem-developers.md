@@ -165,6 +165,11 @@ What is different from FiveM:
   and `SetNuiFocus` does not take their mouse.
 - List every file of the page under `files` in `fxmanifest.lua`. One file can be
   8 MB and all of a resource's files 64 MB. Players keep them until they change.
+  They download beside the game at about 1 MB a second, so a large page opens a
+  few seconds after the first join.
+- With `SetNuiFocusKeepInput(true)` the game hears the keys that move the player
+  or their car, and E, F, G, Q and V. SARE's own menu keys stay with the page.
+  Turn it off while the player types, as in FiveM.
 - A page reaches its resource, other resources' pages and these sites, for fonts
   and libraries: Google Fonts and Hosted Libraries, cdnjs, jsDelivr, unpkg,
   jQuery, Font Awesome and the Bootstrap CDN. Other sites and WebSockets are

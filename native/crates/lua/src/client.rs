@@ -39,6 +39,9 @@ pub use voice::{VoiceView, VoiceWish};
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest a single call into Lua (a tick, an event, a command) may run.
 const CALL_LIMIT: Duration = Duration::from_millis(250);
+/// All files of a resource, once when it starts. A phone brings megabytes of
+/// texts, and the game is still loading.
+const START_LIMIT: Duration = Duration::from_secs(3);
 /// How long after its start a resource may still say what it answers.
 const EARLY_MS: i64 = 10_000;
 const MAX_EARLY_CALLS: usize = 64;
@@ -341,9 +344,12 @@ impl Host {
 
     /// Run `f` with the per-call time limit armed.
     fn guarded<T>(&self, f: impl FnOnce() -> T) -> T {
+        self.guarded_for(CALL_LIMIT, f)
+    }
+    fn guarded_for<T>(&self, limit: Duration, f: impl FnOnce() -> T) -> T {
         let outer = self.deadline.get();
         if outer.is_none() {
-            self.deadline.set(Some(Instant::now() + CALL_LIMIT));
+            self.deadline.set(Some(Instant::now() + limit));
         }
         let result = f();
         self.deadline.set(outer);
@@ -579,7 +585,7 @@ impl Host {
                 sha256: sha256.to_string(),
             },
         );
-        self.guarded(|| {
+        self.guarded_for(START_LIMIT, || {
             for path in &bundle.scripts {
                 let source = cfxlua::translate(&bundle.files[path])
                     .unwrap_or_else(|_| bundle.files[path].clone());
@@ -2294,6 +2300,27 @@ mod tests {
         );
         assert_eq!(lines[2], "x\tnil\tnil");
     }
+    #[test]
+    fn a_late_resource_starts_with_the_same_clock() {
+        let mut host = Host::new();
+        std::thread::sleep(Duration::from_millis(60));
+        host.tick(view());
+        start(
+            &mut host,
+            1,
+            "late",
+            &[(
+                "client.lua",
+                "SetTimeout(50, function() print('too soon') end)
+                 print(GetClockYear() >= 2026, GetClockMonth() < 12, GetClockDayOfMonth() > 0)",
+            )],
+        );
+        host.tick(view());
+        let lines = consoles(&mut host).join(",");
+        assert!(lines.contains("true\ttrue\ttrue"), "{lines}");
+        assert!(!lines.contains("too soon"), "{lines}");
+    }
+
     #[test]
     fn threads_have_numbers() {
         let mut host = Host::new();

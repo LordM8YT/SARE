@@ -13,6 +13,7 @@ mod entities;
 mod http;
 mod manifest;
 mod monitor;
+mod mysql;
 mod natives;
 mod networking;
 mod panel;

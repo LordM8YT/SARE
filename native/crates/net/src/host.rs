@@ -930,9 +930,10 @@ pub(super) fn worker(
                     guest.transfer = Some((sha256, data.unwrap_or_else(|| Arc::from([])), 0));
                 }
             }
-            // One bounded chunk per iteration alongside gameplay; a few more
-            // while a player is still downloading before joining.
-            let chunks = if guest.hello { 1 } else { 8 };
+            // A few bounded chunks per iteration alongside gameplay, about a
+            // megabyte a second: a phone's web page can be 15 MB. More while
+            // a player is still downloading before joining.
+            let chunks = if guest.hello { 4 } else { 8 };
             for _ in 0..chunks {
                 let Some((sha256, data, offset)) = &mut guest.transfer else { break };
                 if guest.wire.outgoing.len() - guest.wire.sent >= MAX_FRAME {
