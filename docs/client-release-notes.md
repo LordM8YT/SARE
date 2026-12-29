@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.91.0 — Water, sun rays and shadows of your own:
+- Water in SARE worlds mirrors the sky and its colours, moves in small waves, and glitters towards the sun.
+- When you look towards the sun, its rays come through trees and between buildings.
+- Corners and the ground under benches, cars and people get soft shade, so things stand on the ground instead of floating over it.
+- You cast a shadow in first person too, and when the camera is right behind you.
+- Turn rays and soft shade off with Graphics → Rays and contact shadows. The Performance preset, and playing without sun shadows, leaves them out.
+- World creators: water made in SARE Studio gets this by itself. In Blender, name the material `WATER`, `WATER_…` or `…_water`.
+
 Version 0.90.0 — A real sun:
 - SARE worlds have a real sky: a sun that rises and sets, drifting clouds, sunsets, a moon and stars. Rain and cloudy weather turn it grey.
 - Sunlight is warm and shade is cool, and evenings turn golden. Shadows close to you are twice as sharp, and buildings and trees now cast them about 280 m away instead of 90 m.

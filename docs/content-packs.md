@@ -108,6 +108,9 @@ The game's map and compass treat Blender +Y as north.
   such a surface brighter or darker, they do not colour it.
 - **Transparency:** materials with *Blend Mode* Alpha Blend or Alpha Clip are
   drawn see-through and are not solid.
+- **Water:** name the material `WATER`, `WATER_…` or `…_water` and it mirrors
+  the sky and glitters in the sun when Natural light is on. Only faces that
+  look up are drawn that way, so a pool may share a mesh with its walls.
 - **Lighting:** SARE bakes soft light from the normals when it loads the
   world. You do not need to bake lighting yourself, but painted vertex
   colours (for dirt or shadow) are kept.

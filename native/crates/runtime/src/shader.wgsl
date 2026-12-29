@@ -317,7 +317,8 @@ fn hazy(color: vec4<f32>, world_position: vec3<f32>) -> vec4<f32> {
     let haze = (1.0 - exp(-distance(world_position, camera.eye.xyz) * density)) * camera.environment.x;
     return vec4<f32>(mix(color.rgb, haze_color(world_position), haze), color.a);
 }
-@fragment fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
+@fragment fn fs_main(input: VertexOut) -> @location(0) vec4<f32> { return solid(input); }
+fn solid(input: VertexOut) -> vec4<f32> {
     // Derivatives are taken before any discard.
     let face = face_normal(input.world_position);
     let shadow = sun_shadow(input.world_position, face);
@@ -336,7 +337,56 @@ fn hazy(color: vec4<f32>, world_position: vec3<f32>) -> vec4<f32> {
     if (color.a < 0.5) { discard; }
     return shade(color, input, light, normal);
 }
-@fragment fn fs_blended(input: VertexOut) -> @location(0) vec4<f32> {
+// Small waves drifting two ways: how much the surface leans east and south.
+fn waves(p: vec2<f32>, time: f32) -> vec2<f32> {
+    let a = p * 0.35 + time * vec2<f32>(0.22, 0.13);
+    let b = p * 1.1 - time * vec2<f32>(0.25, 0.4);
+    let c = p * 3.1 + time * vec2<f32>(-0.5, 0.6);
+    let step = 0.35;
+    let here = vec3<f32>(noise(a), noise(b), noise(c));
+    let east = vec3<f32>(noise(a + vec2<f32>(step, 0.0)), noise(b + vec2<f32>(step, 0.0)), noise(c + vec2<f32>(step, 0.0)));
+    let south = vec3<f32>(noise(a + vec2<f32>(0.0, step)), noise(b + vec2<f32>(0.0, step)), noise(c + vec2<f32>(0.0, step)));
+    let size = vec3<f32>(0.10, 0.10, 0.07) / step;
+    return vec2<f32>(dot(here - east, size), dot(here - south, size));
+}
+// Water over what `solid` or `see_through` made of it: the sky mirrored in
+// waves, and the sun as a glittering road.
+fn watery(under: vec4<f32>, input: VertexOut, face: vec3<f32>) -> vec4<f32> {
+    // Pools often share a mesh with their walls.
+    if (face.y < 0.9) { return under; }
+    let away = distance(input.world_position, camera.eye.xyz);
+    let view = (camera.eye.xyz - input.world_position) / max(away, 0.001);
+    let calm = 1.0 / (1.0 + away * 0.012);
+    let lean = waves(input.world_position.xz, camera.horizon.w) * (0.25 + 0.75 * calm);
+    let normal = normalize(vec3<f32>(lean.x, 1.0, lean.y));
+    var mirrored = reflect(-view, normal);
+    mirrored.y = abs(mirrored.y);
+    // Seen from far away the waves lift the mirrored view off the horizon.
+    let rough = 1.0 - calm;
+    mirrored = normalize(mirrored + vec3<f32>(0.0, 0.12 * rough, 0.0));
+    let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(normal, view), 0.0), 5.0) * (1.0 - 0.45 * rough);
+    let shadow = sun_shadow(input.world_position, face);
+    let glitter = gleam(normal, view, camera.sun.xyz, vec3<f32>(0.02), 0.16 + 0.22 * rough);
+    let mirror = sky_gradient(mirrored) * fresnel;
+    // Deep water swallows light: its own colour is darker than its picture.
+    let deep = under.rgb * mix(0.55, 1.0, fresnel);
+    let density = 0.00045 * max(camera.environment.w, 0.2);
+    let haze = (1.0 - exp(-away * density)) * camera.environment.x;
+    let shine = (mirror + glitter * camera.sun_color.rgb * shadow * 1.5) * (1.0 - haze);
+    let hides = clamp(under.a + fresnel * (1.0 - under.a), 0.02, 1.0);
+    return vec4<f32>((deep * under.a * (1.0 - fresnel * (1.0 - haze)) + shine) / hides, hides);
+}
+@fragment fn fs_water(input: VertexOut) -> @location(0) vec4<f32> {
+    let face = face_normal(input.world_position);
+    let color = watery(solid(input), input, face);
+    return vec4<f32>(color.rgb * color.a, 1.0);
+}
+@fragment fn fs_water_blended(input: VertexOut) -> @location(0) vec4<f32> {
+    let face = face_normal(input.world_position);
+    return watery(see_through(input), input, face);
+}
+@fragment fn fs_blended(input: VertexOut) -> @location(0) vec4<f32> { return see_through(input); }
+fn see_through(input: VertexOut) -> vec4<f32> {
     // Derivatives are taken before any discard.
     let face = face_normal(input.world_position);
     let shadow = sun_shadow(input.world_position, face);

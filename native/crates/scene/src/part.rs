@@ -125,7 +125,11 @@ fn water(part: &Part) -> Model {
         color: [color[0], color[1], color[2], alpha],
     };
     let triangles = [[top[0], top[1], top[2]], [top[0], top[2], top[3]]];
-    let key = texture_key(&part.material);
+    let key = format!(
+        "{}{}",
+        crate::gltf_model::WATER_KEY,
+        texture_key(&part.material)
+    );
     Model {
         collision: Vec::new(),
         reach: Vec::new(),

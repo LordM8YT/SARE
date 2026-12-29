@@ -732,6 +732,7 @@ const CONTENT_KEY: &str = "image:";
 /// The texture key means the same picture in every model, so models can share
 /// one upload of it. Other keys are only unique within their model.
 pub fn is_shared_texture(key: &str) -> bool {
+    let key = &key[gltf_model::drawn_as(key).len()..];
     key.starts_with(gltf_model::SHARED_KEY) || key.starts_with(CONTENT_KEY)
 }
 
@@ -742,7 +743,10 @@ pub(crate) fn share_textures(model: &mut gltf_model::Model) {
     use std::hash::{Hash, Hasher};
     let mut names = HashMap::new();
     for (key, texture) in std::mem::take(&mut model.textures) {
-        if key.starts_with(gltf_model::SHARED_KEY) || key.starts_with(gltf_model::SCREEN_KEY) {
+        let drawn_as = gltf_model::drawn_as(&key);
+        if key[drawn_as.len()..].starts_with(gltf_model::SHARED_KEY)
+            || key.starts_with(gltf_model::SCREEN_KEY)
+        {
             model.textures.insert(key, texture);
             continue;
         }
@@ -754,7 +758,7 @@ pub(crate) fn share_textures(model: &mut gltf_model::Model) {
             &texture.surface,
         )
             .hash(&mut hash);
-        let shared = format!("{CONTENT_KEY}{:016x}", hash.finish());
+        let shared = format!("{drawn_as}{CONTENT_KEY}{:016x}", hash.finish());
         names.insert(key, shared.clone());
         model.textures.insert(shared, texture);
     }

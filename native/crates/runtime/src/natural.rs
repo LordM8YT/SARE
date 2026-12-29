@@ -135,6 +135,14 @@ pub fn roof_over(world: &CollisionWorld, eye: Vec3) -> f32 {
 }
 
 impl Natural {
+    /// The colour of the rays the sun sends through gaps; black without sun.
+    pub fn rays(&self, lighting: &Lighting) -> Vec3 {
+        if self.sky_sun.y <= 0.0 {
+            return Vec3::ZERO;
+        }
+        // The lower it stands, the more air its light goes through.
+        lighting.sun_color * (0.35 + 0.65 * (1.0 - smoothstep(0.1, 0.7, self.sky_sun.y)))
+    }
     /// The part of the scene uniform behind the music. `time` moves the clouds.
     pub fn uniform(&self, far_shadow: Option<Mat4>, time: f32) -> [f32; FLOATS] {
         let mut out = [0.0; FLOATS];

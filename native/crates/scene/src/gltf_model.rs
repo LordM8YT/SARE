@@ -114,6 +114,22 @@ fn screen_key(material: &str) -> Option<String> {
         .then(|| format!("{SCREEN_KEY}{name}"))
 }
 
+/// How the texture key of a water surface starts: natural light lets it mirror
+/// the sky.
+pub const WATER_KEY: &str = "water:";
+/// The start of a texture key that says how the surface is drawn, if any.
+pub fn drawn_as(key: &str) -> &'static str {
+    [SKY_KEY, WATER_KEY]
+        .into_iter()
+        .find(|start| key.starts_with(start))
+        .unwrap_or("")
+}
+/// Water, by its mesh (`is_water`) or by a material such as `pool_water`.
+fn is_water_material(material: &str) -> bool {
+    let name = material.to_ascii_lowercase();
+    let name = name.split('.').next().unwrap_or_default();
+    name == "water" || name.starts_with("water_") || name.ends_with("_water")
+}
 /// How the texture key of a painted sky starts.
 pub const SKY_KEY: &str = "sky:";
 /// A material called `SKY` or `SKY_…`, or anything that ends in `_sky`: the
@@ -604,11 +620,22 @@ fn parse_sharing(
                 model.textures.insert(screen.clone(), picture);
                 key = screen;
             }
-            if material.name().is_some_and(is_sky) {
-                let sky = format!("{SKY_KEY}{key}");
-                let picture = model.textures[&key].clone();
-                model.textures.insert(sky.clone(), picture);
-                key = sky;
+            let drawn_as = if key.starts_with(SCREEN_KEY) || music.is_some() {
+                ""
+            } else if material.name().is_some_and(is_sky) {
+                SKY_KEY
+            } else if water || material.name().is_some_and(is_water_material) {
+                WATER_KEY
+            } else {
+                ""
+            };
+            if !drawn_as.is_empty() {
+                let own = format!("{drawn_as}{key}");
+                if !model.textures.contains_key(&own) {
+                    let picture = model.textures[&key].clone();
+                    model.textures.insert(own.clone(), picture);
+                }
+                key = own;
             }
             let normals: Option<Vec<Vec3>> = reader.read_normals().map(|n| {
                 n.map(|n| {
@@ -850,6 +877,10 @@ pub(crate) mod tests {
         for name in ["skylight", "sky-blue wall", "whisky", "skyline_glass"] {
             assert!(!is_sky(name), "{name}");
         }
+        for name in ["water", "gr_water", "Water_pool.002"] {
+            assert!(is_water_material(name), "{name}");
+        }
+        assert!(!is_water_material("watermelon") && !is_water_material("waterproof_roof"));
     }
 
     /// Build a tiny .glb in memory: one quad, optionally named.

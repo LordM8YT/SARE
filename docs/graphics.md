@@ -29,6 +29,20 @@ live and persist, except renderer and texture-filter changes which require resta
   still work. On the software renderer (lavapipe, 1440x900, Port Meridian) a
   frame takes about 9% longer; it has not been measured on a graphics card.
   With it off, or in San Andreas, pictures are the same as before.
+- Water in natural light: surfaces with a `water:` texture key (Studio water,
+  and materials named `WATER`, `WATER_…` or `…_water`) use their own pipelines.
+  They mirror the sky's gradient, not the buildings around, in moving waves,
+  with a glittering road towards the sun.
+- Rays and contact shadows (on by default, needs natural light and sun
+  shadows): one pass at half resolution reads the depth buffer 10 times for
+  the shade where surfaces meet and 20 times towards the sun for the rays, and
+  the finishing pass smooths it with four reads. About 8% longer frames on the
+  software renderer; not measured on a graphics card.
+- What moves casts shadows too: your car, other players and their cars,
+  pedestrians, traffic and objects moved by scripts are drawn into both shadow
+  squares. Your own body is as well when you cannot see it, in first person.
+  Beyond about 70 m a moving shadow follows up to two frames late, since the
+  wide square is drawn every third frame.
 - Sun lighting (0–100%, default 35%): outdoor surfaces are shaded by how they
   face a fixed sun direction, with a sky/ground ambient tint, multiplied on top
   of the original prelit vertex colors. Face normals come from screen-space
