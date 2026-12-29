@@ -6,13 +6,9 @@
 //! bump direction, blue the roughness, and alpha 128 to 255 how much of it is
 //! metal; alpha 0 means a plain picture. Its vertices use their colour in
 //! another way: see [`Tilt`]. A mesh with painted vertices and no normals of
-<<<<<<< HEAD
-//! its own is flat, so it keeps its colours: then alpha is 51 to 102.
-use anyhow::{ensure, Context, Result};
-=======
 //! its own is flat, so it keeps its colours: then alpha is 51 to 102, and below
 //! that, down to 15, how much the spot shines at night.
->>>>>>> origin/main
+use anyhow::{ensure, Context, Result};
 use glam::Vec3;
 use sa_assets::Texture;
 use std::sync::Arc;
@@ -135,6 +131,7 @@ impl Packed {
             return color.context("a material without a picture");
         }
         let material = Material {
+            glow: None,
             normal: open(&self.normal)?,
             normal_scale: self.normal_scale,
             rough_metal: open(&self.rough_metal)?,
