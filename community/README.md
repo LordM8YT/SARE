@@ -92,6 +92,19 @@ with only the download link left to fill in.
    `id` must match the `id` in the world's `content.json`. For an update,
    change `version`, `download`, `sha256` and `bytes` together.
 
+   An update that needs a newer SARE goes in `newer` instead, beside the old
+   values. Older clients keep offering the version they can run:
+
+   ```json
+   "newer": {
+     "sare": "0.94.0",
+     "version": "2.0.0",
+     "download": "https://…",
+     "sha256": "…64 hex digits…",
+     "bytes": 4200000
+   }
+   ```
+
 Worlds follow the same rules as servers, and must not contain files from
 Rockstar games or anything you do not have the right to share.
 

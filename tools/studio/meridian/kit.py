@@ -129,7 +129,7 @@ def write_texture(name, folder):
 
 
 def write_surface(name, folder):
-    """The pictures of a material's bumps and gloss, beside its colour: their file names."""
+    """The pictures of a material's bumps, gloss and glow, beside its colour: their file names."""
     files = photos.surface(name, MATERIALS[name].make)
     for file, picture in files.items():
         path = os.path.join(folder, file)
@@ -177,6 +177,8 @@ class Mesh:
                 c = np.column_stack([c, np.ones(len(c))])
         if mat not in MATERIALS:
             raise KeyError(f'no material {mat!r}')
+        if mat in photos.GLASS:         # off the first repeat: the engine lights only some rooms of a picture that repeats
+            uv = uv + 8
         self.parts.setdefault((role, mat), []).append((p, uv, c))
         return self
 
@@ -439,6 +441,8 @@ class Mesh:
                         slot = {'index': len(doc['textures']) - 1}
                         if file.endswith('-bumps.png'):
                             entry['normalTexture'] = slot
+                        elif file.endswith('-glow.png'):
+                            entry['emissiveTexture'], entry['emissiveFactor'] = slot, [1, 1, 1]
                         else:
                             entry['pbrMetallicRoughness']['metallicRoughnessTexture'] = slot
                             entry['pbrMetallicRoughness']['metallicFactor'] = int(file.endswith('-gloss.png'))

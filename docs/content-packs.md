@@ -109,6 +109,12 @@ The game's map and compass treat Blender +Y as north.
   exported without normals: then it keeps its vertex colours and is drawn
   with flat faces, bumps and gloss. Worlds that use one picture in many
   colours, as Port Meridian does, want that.
+- **Lights at night:** on a mesh exported without normals, an *Emission* image
+  (only its red is read) says how much each spot shines from dusk to dawn. A
+  smooth spot (roughness under 0.3) is window glass with a warm lamp behind it,
+  any other shows its own colours, as a sign does. In a picture that repeats
+  (UVs outside 0 to 1), only about a third of the glass is lit: SARE picks
+  rooms a quarter of the picture wide and an eighth high.
 - **Window glass:** a surface with roughness under about 0.2 mirrors the sky
   and its clouds when Natural light is on.
 - **Transparency:** materials with *Blend Mode* Alpha Blend or Alpha Clip are
@@ -120,8 +126,9 @@ The game's map and compass treat Blender +Y as north.
   world. You do not need to bake lighting yourself, but painted vertex
   colours (for dirt or shadow) are kept.
 
-Not read in the world: armatures/skins, animations, shape keys, emission
-and other material channels. They are ignored, not an error.
+Not read in the world: armatures/skins, animations, shape keys, emission on
+meshes with normals (use a `GLOW` material) and other material channels. They
+are ignored, not an error.
 
 ## Characters
 

@@ -72,6 +72,36 @@ pub struct Entry {
     /// community list's `featured`. Never read from an entry itself.
     #[serde(skip)]
     pub featured: Option<usize>,
+    /// A later version of the world, for clients that are new enough to run
+    /// it. Clients from before this field ignore it and offer the entry's own.
+    #[serde(default)]
+    pub newer: Option<Newer>,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Newer {
+    /// The lowest SARE version that may have it, such as `0.94.0`.
+    pub sare: String,
+    pub version: String,
+    pub download: String,
+    pub sha256: String,
+    pub bytes: u64,
+}
+impl Entry {
+    /// The entry as SARE version `sare` should see it.
+    fn for_sare(mut self, sare: &str) -> Self {
+        let number = |version: &str| -> Option<Vec<u32>> {
+            version.split('.').map(|part| part.parse().ok()).collect()
+        };
+        if let Some(newer) = self.newer.take() {
+            if number(&newer.sare).is_some_and(|least| Some(least) <= number(sare)) {
+                self.version = newer.version;
+                self.download = newer.download;
+                self.sha256 = newer.sha256;
+                self.bytes = newer.bytes;
+            }
+        }
+        self
+    }
 }
 #[derive(Deserialize)]
 struct List {
@@ -133,6 +163,7 @@ fn parse_list(data: &[u8]) -> Result<(Vec<Entry>, Vec<String>), String> {
     let worlds = list
         .worlds
         .into_iter()
+        .map(|e| e.for_sare(env!("CARGO_PKG_VERSION")))
         .filter(valid)
         .filter(|e| seen.insert(e.id.clone()))
         .take(MAX_WORLDS)
@@ -519,6 +550,7 @@ mod tests {
             kind: Default::default(),
             previews: Vec::new(),
             featured: None,
+            newer: None,
         }
     }
 
@@ -689,6 +721,28 @@ mod tests {
         let entries = parse(list.as_bytes()).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].id, "a");
+    }
+
+    #[test]
+    fn a_newer_version_waits_for_a_sare_that_can_run_it() {
+        let world = Entry {
+            newer: Some(Newer {
+                sare: "0.94.0".into(),
+                version: "2".into(),
+                download: "https://x/2.zip".into(),
+                sha256: "b".repeat(64),
+                bytes: 20,
+            }),
+            ..entry(std::path::Path::new("a.zip"), b"old")
+        };
+        let seen = |sare| world.clone().for_sare(sare);
+        assert_eq!(seen("0.93.9").version, world.version);
+        assert_eq!(seen("0.9.0").version, world.version);
+        for sare in ["0.94.0", "0.100.0", "1.0.0"] {
+            let seen = seen(sare);
+            assert_eq!((seen.version.as_str(), seen.bytes), ("2", 20));
+            assert_eq!(seen.download, "https://x/2.zip");
+        }
     }
 
     #[test]

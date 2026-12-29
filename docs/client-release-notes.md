@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.93.1 — Less memory for shiny worlds:
+- Worlds with bumps and gloss need less memory, on the PC and on the graphics card: about 90 MB less of each in the new Port Meridian. They look the same.
+- Discover offers a world's update only when your SARE is new enough to run it. World creators: see `newer` in community/README.md.
+
+Version 0.93.0 — Lights on at night:
+- When it gets dark in Port Meridian, people turn on their lights: windows in homes and offices, shops, and the signs above them. Towers have a different pattern of lit rooms on every floor. Comes with version 0.2.0 of the town.
+- World creators: an *Emission* image makes a surface shine from dusk to dawn, on meshes exported without normals. See docs/content-packs.md.
+
 Version 0.92.0 — Real materials in Port Meridian:
 - Streets, pavements, brick, concrete, roofs, wood and stone in Port Meridian have real bumps and gloss, so low sun shows every stone and joint. You see it when you download version 0.2.0 of the town.
 - Windows and glass towers in the town mirror the sky and its clouds, in the shade too.
@@ -23,6 +31,10 @@ Version 0.90.0 — A real sun:
 Version 0.89.0 — Lights on indoors:
 - World creators: tick *Always on* on a lamp in SARE Studio and it shines by day too, as in a shop or a room without windows.
 - World creators: call a material `GLOW` or `GLOW_…` in Blender and it shines day and night, for neon signs, screens and light tubes. Lamps and materials made before look the same as they did.
+- Joining a server with a newer copy of the world you are already in now gets the new one. Before, you stayed in the old world and missed what the server had added, until you closed SARE.
+
+Version 0.88.1 — Furniture for Port Meridian:
+- World creators: `tools/studio/meridian` builds Port Meridian with about 570 detailed chairs, desks, sofas, tables, plants and more in its public buildings, and with photographed surfaces (Poly Haven, CC0) on streets, walls and roofs. The town in Discover gets them in a later update.
 
 Version 0.88.0 — Furnished interiors from FiveM:
 - World creators: `tools/import-mlo.py` puts SARE's own furniture where a FiveM interior (MLO) had GTA V's props: chairs, things for a desk, cabinets, shelves, vending machines, boxes, plants and more. Walls, floors and wood get real pictures instead of plain colours. `--no-furniture` leaves the rooms empty. See docs/blender-interiors.md.

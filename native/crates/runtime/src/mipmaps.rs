@@ -58,7 +58,8 @@ pub(super) fn surface(
     if image.surface.is_empty() {
         return None;
     }
-    let texture = surface_texture(device, image.width, image.height);
+    let (width, height) = image.surface_size();
+    let texture = surface_texture(device, width, height);
     let mut rest = image.surface.as_slice();
     for mip_level in 0..texture.mip_level_count() {
         let size = texture

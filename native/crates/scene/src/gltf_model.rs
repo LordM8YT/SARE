@@ -832,11 +832,17 @@ fn surface_files(material: &gltf::Material, folder: &Path, painted: bool) -> Opt
     let scale = bump.as_ref().map_or(1.0, |t| t.scale());
     let bump = bump.map(|t| t.texture());
     let rough = pbr.metallic_roughness_texture().map(|t| t.texture());
-    if bump.is_none() && rough.is_none() {
+    let glow = material.emissive_texture().map(|t| t.texture());
+    if bump.is_none() && rough.is_none() && !(painted && glow.is_some()) {
         return None;
     }
     let mut out = folder.display().to_string();
-    for texture in [pbr.base_color_texture().map(|t| t.texture()), bump, rough] {
+    for texture in [
+        pbr.base_color_texture().map(|t| t.texture()),
+        bump,
+        rough,
+        glow,
+    ] {
         out.push('|');
         if let Some(texture) = texture {
             let gltf::image::Source::Uri { uri, .. } = texture.source().source() else {
@@ -878,7 +884,11 @@ pub(crate) fn surface_of(
     let rough_metal = pbr
         .metallic_roughness_texture()
         .and_then(|t| read(t.texture().source()));
-    if normal.is_none() && rough_metal.is_none() {
+    let glow = material
+        .emissive_texture()
+        .filter(|_| painted)
+        .and_then(|t| read(t.texture().source()));
+    if normal.is_none() && rough_metal.is_none() && glow.is_none() {
         return None;
     }
     let [r, g, b, _] = pbr.base_color_factor();
@@ -889,6 +899,7 @@ pub(crate) fn surface_of(
         roughness: pbr.roughness_factor(),
         metallic: pbr.metallic_factor(),
         tint: [r, g, b],
+        glow,
         painted,
     })
 }

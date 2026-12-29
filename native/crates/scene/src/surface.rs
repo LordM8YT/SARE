@@ -2,12 +2,17 @@
 //! bumps. Only for glTF materials that bring pictures of it (a normal map or a
 //! roughness and metal map), so worlds made before keep their look.
 //!
-//! A surface is a second picture as large as the first. Red and green hold the
+//! A surface is a second picture, as large as the first or halved once or more. Red and green hold the
 //! bump direction, blue the roughness, and alpha 128 to 255 how much of it is
 //! metal; alpha 0 means a plain picture. Its vertices use their colour in
 //! another way: see [`Tilt`]. A mesh with painted vertices and no normals of
+<<<<<<< HEAD
 //! its own is flat, so it keeps its colours: then alpha is 51 to 102.
 use anyhow::{ensure, Context, Result};
+=======
+//! its own is flat, so it keeps its colours: then alpha is 51 to 102, and below
+//! that, down to 15, how much the spot shines at night.
+>>>>>>> origin/main
 use glam::Vec3;
 use sa_assets::Texture;
 use std::sync::Arc;
@@ -22,6 +27,8 @@ pub(crate) struct Material {
     pub metallic: f32,
     /// The colour the picture is multiplied by (linear).
     pub tint: [f32; 3],
+    /// What shines at night (painted surfaces only): red.
+    pub glow: Option<Texture>,
     /// The vertices keep their colours, see the top of this file.
     pub painted: bool,
 }
@@ -57,7 +64,16 @@ impl Material {
                 }
             }
         }
-        let (width, height) = (texture.width, texture.height);
+        // No larger than its own pictures need: often half the colours' size.
+        let (mut width, mut height) = (texture.width, texture.height);
+        let maps = [&self.normal, &self.rough_metal, &self.glow];
+        let fits = |w, h| {
+            let mut maps = maps.iter().filter_map(|m| m.as_ref());
+            maps.all(|m| m.width <= w && m.height <= h)
+        };
+        while width % 2 == 0 && height % 2 == 0 && fits(width / 2, height / 2) {
+            (width, height) = (width / 2, height / 2);
+        }
         let (least, most) = if self.painted {
             (51.0, 51.0)
         } else {
@@ -75,11 +91,16 @@ impl Material {
                 let bend =
                     |v: u8| ((f32::from(v) - 128.0) * self.normal_scale + 128.0).clamp(0.0, 255.0);
                 let [_, rough, metal] = self.rough_metal.as_ref().map_or([255; 3], at);
+                let glow = match &self.glow {
+                    Some(glow) if self.painted => f32::from(at(glow)[0]) * 36.0 / 255.0,
+                    _ => 0.0,
+                };
+                let metal = if glow > 0.0 { 0.0 } else { f32::from(metal) };
                 surface.extend([
                     bend(bump[0]) as u8,
                     bend(bump[1]) as u8,
                     (f32::from(rough) * self.roughness) as u8,
-                    (least + f32::from(metal) * self.metallic * most / 255.0) as u8,
+                    (least - glow + metal * self.metallic * most / 255.0) as u8,
                 ]);
             }
         }
@@ -272,6 +293,32 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_is_no_larger_than_its_own_pictures() {
+        let square = |size: u32| Texture {
+            width: size,
+            height: size,
+            rgba: vec![128; (size * size * 4) as usize].into(),
+            has_alpha: false,
+            surface: Default::default(),
+        };
+        for (normal, rough, size) in [(4, 1, 4), (2, 4, 4), (8, 8, 8), (16, 1, 8), (1, 1, 1)] {
+            let material = Material {
+                normal: Some(square(normal)),
+                normal_scale: 1.0,
+                rough_metal: Some(square(rough)),
+                roughness: 1.0,
+                metallic: 0.0,
+                tint: [1.0; 3],
+                glow: None,
+                painted: true,
+            };
+            let texture = material.onto(Some(square(8)));
+            assert_eq!(texture.surface_size(), (size, size));
+            assert_eq!(texture.width, 8);
+        }
+    }
+
+    #[test]
     fn a_material_becomes_one_surface_picture() {
         let material = Material {
             normal: None,
@@ -280,6 +327,7 @@ mod tests {
             roughness: 0.5,
             metallic: 1.0,
             tint: [1.0, 0.0, 1.0],
+            glow: Some(dot([255; 4])),
             painted: false,
         };
         let texture = material.onto(Some(dot([255; 4])));
@@ -291,8 +339,17 @@ mod tests {
             ..material
         };
         let texture = painted.onto(Some(dot([255; 4])));
-        assert_eq!(texture.surface[..], [128, 128, 64, 102]);
+        assert_eq!(
+            texture.surface[..],
+            [128, 128, 64, 15],
+            "it shines at night"
+        );
         assert!(is_painted(&texture));
+        let dark = Material {
+            glow: None,
+            ..painted
+        };
+        assert_eq!(dark.onto(None).surface[..], [128, 128, 64, 102]);
     }
 
     #[test]

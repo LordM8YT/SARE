@@ -691,9 +691,29 @@ pub struct Texture {
     pub rgba: SharedBytes,
     pub has_alpha: bool,
     /// How the surface takes light, for pictures that say so (see
-    /// `sa_scene::surface`): as large as the picture, then its smaller
-    /// versions. Empty for a plain picture.
+    /// `sa_scene::surface`): as large as [`Texture::surface_size`], then its
+    /// smaller versions. Empty for a plain picture.
     pub surface: SharedBytes,
+}
+impl Texture {
+    /// Width and height of the surface: the picture's, or that halved as often
+    /// as it takes to match the bytes, when the surface has less detail.
+    pub fn surface_size(&self) -> (u32, u32) {
+        let (mut width, mut height) = (self.width, self.height);
+        while (width > 1 || height > 1) && with_smaller(width, height) > self.surface.len() {
+            (width, height) = ((width / 2).max(1), (height / 2).max(1));
+        }
+        (width, height)
+    }
+}
+/// Bytes of an RGBA picture and all its smaller versions.
+fn with_smaller(mut width: u32, mut height: u32) -> usize {
+    let mut bytes = 4;
+    while width > 1 || height > 1 {
+        bytes += width as usize * height as usize * 4;
+        (width, height) = ((width / 2).max(1), (height / 2).max(1));
+    }
+    bytes
 }
 
 /// A picture's bytes. Copies share them, so handing a texture to another model
