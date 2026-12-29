@@ -15,6 +15,9 @@ pub enum MusicBand {
     /// High mids.
     High,
     Treble,
+    /// Follows nothing: shines evenly day and night.
+    #[serde(skip)]
+    Steady,
 }
 impl MusicBand {
     pub const ALL: [Self; 4] = [Self::Bass, Self::Low, Self::High, Self::Treble];
@@ -24,12 +27,17 @@ impl MusicBand {
             Self::Low => "Low mids",
             Self::High => "High mids",
             Self::Treble => "Treble",
+            Self::Steady => "Always on",
         }
     }
     /// The band of a material called `MUSIC_BASS`, `MUSIC_LOW`, `MUSIC_HIGH`
-    /// or `MUSIC_TREBLE`, or that and `_…`: a surface that glows with it.
+    /// or `MUSIC_TREBLE`, or that and `_…`: a surface that glows with it. One
+    /// called `GLOW` or `GLOW_…` glows evenly, day and night.
     pub fn of_material(name: &str) -> Option<Self> {
         let name = name.to_ascii_uppercase();
+        if name.split(['_', '.', ' ']).next() == Some("GLOW") {
+            return Some(Self::Steady);
+        }
         let rest = name.strip_prefix("MUSIC_")?;
         let band = rest.split(['_', '.', ' ']).next()?;
         Some(match band {
@@ -121,7 +129,7 @@ pub(super) fn add(
 pub fn point_light_model(light: &crate::world_layout::PointLight) -> crate::gltf_model::Model {
     use crate::world_layout::PointLight;
     let centre = crate::world_layout::blender_to_gltf(light.offset).to_array();
-    let alpha = light.music.map_or(1.0, |band| band.alpha(1.0));
+    let alpha = light.follows().map_or(1.0, |band| band.alpha(1.0));
     let color = [light.color[0], light.color[1], light.color[2], alpha];
     let size = light.size.clamp(0.1, PointLight::MAX_SIZE);
     let mut batches = HashMap::new();
@@ -134,7 +142,7 @@ pub fn point_light_model(light: &crate::world_layout::PointLight) -> crate::gltf
         }));
     let radius = light.radius.min(PointLight::MAX_RADIUS);
     // One that follows music always lights what is near it per pixel.
-    if radius > 0.1 && light.music.is_none() {
+    if radius > 0.1 && light.follows().is_none() {
         batch(&mut batches, POOL_KEY)
             .vertices
             .extend(CORNERS.map(|[x, z]| Vertex {
@@ -164,6 +172,25 @@ mod tests {
     use super::*;
     use sa_assets::light::Light;
     #[test]
+    fn materials_called_glow_shine_day_and_night() {
+        for name in ["GLOW", "GLOW_neon", "glow_tube.001", "Glow.002"] {
+            assert_eq!(MusicBand::of_material(name), Some(MusicBand::Steady));
+        }
+        for name in ["Glowing", "GLOWWORM", "neon_glow", "MUSIC_GLOW"] {
+            assert_eq!(MusicBand::of_material(name), None);
+        }
+    }
+    #[test]
+    fn a_lamp_that_is_always_on_keeps_saying_so() {
+        let mut light = crate::world_layout::PointLight::lamp();
+        assert!(!serde_json::to_string(&light).unwrap().contains("always"));
+        light.always = true;
+        let text = serde_json::to_string(&light).unwrap();
+        assert!(text.contains(r#""always":true"#));
+        let light: crate::world_layout::PointLight = serde_json::from_str(&text).unwrap();
+        assert_eq!(light.follows(), Some(MusicBand::Steady));
+    }
+    #[test]
     fn build_mode_lights_glow_at_their_lamp_and_pool_on_the_ground() {
         let mut light = crate::world_layout::PointLight::lamp();
         light.offset = [0.0, 1.0, 4.0];
@@ -182,6 +209,11 @@ mod tests {
         assert_eq!(model.drawn.len(), 1, "no painted pool");
         assert_eq!(model.drawn[0].vertices[0].color[3], 9.25);
         light.music = None;
+        light.always = true;
+        let model = point_light_model(&light);
+        assert_eq!(model.drawn.len(), 1, "it lights the room per pixel");
+        assert_eq!(model.drawn[0].vertices[0].color[3], 11.25);
+        light.always = false;
         light.radius = 0.0;
         assert_eq!(point_light_model(&light).drawn.len(), 1, "no pool");
     }

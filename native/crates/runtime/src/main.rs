@@ -2524,8 +2524,13 @@ impl State {
         let mut data = vec![lights.len() as f32, 0.0, 0.0, 0.0];
         let music = self.screens.music();
         for (_, position, radius, colour, band) in &lights {
-            // One that follows the music shines day and night.
-            let strength = band.map_or(night * 0.9, |band| music[band as usize] * 2.5);
+            // One that follows the music shines day and night, and so does a
+            // steady one (softer by day, when everything is brighter).
+            let strength = match band {
+                None => night * 0.9,
+                Some(sa_scene::lights::MusicBand::Steady) => 0.45 + night * 0.45,
+                Some(band) => music[*band as usize] * 2.5,
+            };
             data.extend(position.extend(*radius).to_array());
             data.extend(colour.extend(strength).to_array());
         }

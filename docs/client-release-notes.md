@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.89.0 — Lights on indoors:
+- World creators: tick *Always on* on a lamp in SARE Studio and it shines by day too, as in a shop or a room without windows.
+- World creators: call a material `GLOW` or `GLOW_…` in Blender and it shines day and night, for neon signs, screens and light tubes. Lamps and materials made before look the same as they did.
+
 Version 0.87.0 — Surfaces that shine:
 - World creators: models can look like steel, chrome, glass, leather or worn paint. A material with a normal map, or an image for roughness and metal, now reflects light, shows small dents and has smooth round shapes. It works for worlds, props, interiors and models you bring into SARE Studio. See docs/content-packs.md.
 - Worlds made before look the same as they did.

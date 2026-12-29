@@ -143,9 +143,13 @@ fn point_lights(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     return sum;
 }
 // Surfaces that follow the music say so in their colour's alpha: 2.25 and up
-// for bass, 4.25 for low mids and so on (MusicBand::alpha).
+// for bass, 4.25 for low mids and so on (MusicBand::alpha); 10.25 is steady.
 fn follows_music(alpha: f32) -> bool { return alpha >= 2.0; }
-fn music_level(alpha: f32) -> f32 { return camera.music[clamp(u32(alpha * 0.5), 1u, 4u) - 1u]; }
+fn music_level(alpha: f32) -> f32 {
+    // Steady: glows the same day and night.
+    if (alpha >= 10.0) { return 0.6; }
+    return camera.music[clamp(u32(alpha * 0.5), 1u, 4u) - 1u];
+}
 fn music_alpha(alpha: f32) -> f32 { return clamp(fract(alpha * 0.5) * 2.0 - 0.25, 0.0, 1.0); }
 // They give their own light; see-through ones (light beams) fade with it.
 fn music_glow(texel: vec4<f32>, input: VertexOut, see_through: bool) -> vec4<f32> {

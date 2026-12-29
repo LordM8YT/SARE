@@ -3447,6 +3447,8 @@ fn light_section(build: &mut BuildMode, ui: &mut Ui, id: NodeId, node: &Node) {
                 .text("ground light (m)"),
         );
         axis_row(ui, "Lamp at", &mut edited.offset, 0.05, " m");
+        ui.checkbox(&mut edited.always, "Always on")
+            .on_hover_text("Shines by day too, as indoors");
         ui.horizontal(|ui| {
             ui.label("Follows music");
             let name = |band: Option<MusicBand>| band.map_or("No", MusicBand::name);

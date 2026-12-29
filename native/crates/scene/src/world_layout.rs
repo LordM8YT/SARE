@@ -439,6 +439,9 @@ pub struct PointLight {
     /// in the world; an ordinary lamp has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<crate::lights::MusicBand>,
+    /// Shines by day too, as indoors.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -454,6 +457,12 @@ fn light_offset() -> [f32; 3] {
 impl PointLight {
     pub const MAX_SIZE: f32 = 6.0;
     pub const MAX_RADIUS: f32 = 12.0;
+    /// The music it follows, or steady for one that is always on; `None`
+    /// for one that is lit from dusk to dawn.
+    pub fn follows(&self) -> Option<crate::lights::MusicBand> {
+        let steady = self.always.then_some(crate::lights::MusicBand::Steady);
+        self.music.or(steady)
+    }
     /// A warm street lamp.
     pub fn lamp() -> Self {
         Self {
@@ -462,6 +471,7 @@ impl PointLight {
             radius: light_radius(),
             offset: light_offset(),
             music: None,
+            always: false,
             extra: Map::new(),
         }
     }

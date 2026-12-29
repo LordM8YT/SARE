@@ -47,7 +47,10 @@ SARE tab. Do not scale them with **S**: change the numbers instead.
   [What gets drawn](content-packs.md#what-gets-drawn).
 - **Doors** open by disappearing and close by coming back; they do not swing
   yet.
-- **Lamps** glow from dusk to dawn, like all lamps in SARE worlds.
+- **Lamps** glow from dusk to dawn, like all lamps in SARE worlds. Select one
+  in Studio and tick *Always on* for a room that is lit by day too.
+- **Neon, screens and light tubes:** call their material `GLOW` or `GLOW_…`
+  and they shine day and night.
 - **Weight:** stay under 60,000 triangles and 16 lamps so weak PCs keep up.
   *Check* tells you.
 - Importing the same ZIP twice changes nothing. A changed interior is added
