@@ -4,6 +4,7 @@
 //!
 //! Queries run on the server thread. SQLite in WAL mode answers small RP
 //! queries in microseconds, so this stays cheap on weak PCs.
+use crate::mysql;
 use anyhow::{bail, Context, Result};
 use rusqlite::{types::Value as Sql, Connection, Statement};
 use serde_json::{json, Map, Value as Json};
@@ -100,6 +101,7 @@ impl Db {
             )
             .context("Cannot set up the database")?;
             schema_views(&conn)?;
+            mysql::add_functions(&conn)?;
             self.conn = Some(conn);
         }
         Ok(self.conn.as_ref().unwrap())
@@ -232,13 +234,29 @@ fn schema_views(conn: &Connection) -> Result<()> {
                  c.cid + 1 AS ORDINAL_POSITION, c.dflt_value AS COLUMN_DEFAULT,
                  iif(c.\"notnull\" OR c.pk, 'NO', 'YES') AS IS_NULLABLE,
                  lower(c.type) AS DATA_TYPE, lower(c.type) AS COLUMN_TYPE,
-                 NULL AS CHARACTER_MAXIMUM_LENGTH, iif(c.pk, 'PRI', '') AS COLUMN_KEY
+                 NULL AS CHARACTER_MAXIMUM_LENGTH, NULL AS CHARACTER_SET_NAME,
+                 NULL AS COLLATION_NAME, iif(c.pk, 'PRI', '') AS COLUMN_KEY
              FROM information_schema_tables t, pragma_table_info(t.TABLE_NAME) c;
          CREATE TEMP VIEW information_schema_key_column_usage AS
              SELECT 'sare' AS TABLE_SCHEMA, t.TABLE_NAME, k.\"from\" AS COLUMN_NAME,
                  'fk_' || t.TABLE_NAME || '_' || k.id AS CONSTRAINT_NAME,
+                 k.seq + 1 AS ORDINAL_POSITION, 'sare' AS REFERENCED_TABLE_SCHEMA,
                  k.\"table\" AS REFERENCED_TABLE_NAME, k.\"to\" AS REFERENCED_COLUMN_NAME
-             FROM information_schema_tables t, pragma_foreign_key_list(t.TABLE_NAME) k;",
+             FROM information_schema_tables t, pragma_foreign_key_list(t.TABLE_NAME) k;
+         CREATE TEMP VIEW information_schema_referential_constraints AS
+             SELECT 'sare' AS CONSTRAINT_SCHEMA, 'sare' AS UNIQUE_CONSTRAINT_SCHEMA,
+                 'fk_' || t.TABLE_NAME || '_' || k.id AS CONSTRAINT_NAME, t.TABLE_NAME,
+                 k.\"table\" AS REFERENCED_TABLE_NAME, k.on_update AS UPDATE_RULE,
+                 k.on_delete AS DELETE_RULE
+             FROM information_schema_tables t, pragma_foreign_key_list(t.TABLE_NAME) k
+             WHERE k.seq = 0;
+         CREATE TEMP VIEW information_schema_statistics AS
+             SELECT 'sare' AS TABLE_SCHEMA, t.TABLE_NAME, 1 - i.\"unique\" AS NON_UNIQUE,
+                 iif(i.origin = 'pk', 'PRIMARY', replace(i.name, t.TABLE_NAME || '.', ''))
+                     AS INDEX_NAME,
+                 c.seqno + 1 AS SEQ_IN_INDEX, c.name AS COLUMN_NAME
+             FROM information_schema_tables t, pragma_index_list(t.TABLE_NAME) i,
+                 pragma_index_info(i.name) c;",
     )
     .context("Cannot set up the database")
 }
@@ -246,7 +264,8 @@ fn schema_views(conn: &Connection) -> Result<()> {
 fn run(conn: &Connection, sql: &str, params: &Json) -> Result<Outcome> {
     let sql = show(sql)
         .or_else(|| create_table(sql))
-        .map_or(translate(sql), Cow::Owned);
+        .or_else(|| Some(translate(&mysql::statement(sql)?).into_owned()))
+        .map_or_else(|| translate(sql), Cow::Owned);
     let mut stmt = conn.prepare_cached(&sql)?;
     bind(&mut stmt, params)?;
     let columns = stmt.column_count();
@@ -302,7 +321,10 @@ fn translate(sql: &str) -> Cow<'_, str> {
                 (UPSERT.len(), "ON CONFLICT DO UPDATE SET".to_string())
             }
             Some(column) if upsert && is("VALUES") => (call, format!("excluded.{column}")),
-            Some("") if is("NOW") => (call, "datetime('now', 'localtime')".into()),
+            Some(digits) if is("NOW") || is("CURRENT_TIMESTAMP") => {
+                (call, time_now(digits).to_string())
+            }
+            None if is("CURRENT_TIMESTAMP") => (word, time_now("").to_string()),
             Some("") if is("UNIX_TIMESTAMP") => (call, "unixepoch()".into()),
             Some(time) if is("UNIX_TIMESTAMP") => {
                 (call, format!("unixepoch({}, 'utc')", translate(time)))
@@ -311,9 +333,43 @@ fn translate(sql: &str) -> Cow<'_, str> {
                 let (time, count, unit) = interval(args).unwrap_or_default();
                 let sign = if is("DATE_SUB") { "-" } else { "" };
                 let (time, count) = (translate(time), translate(count));
-                let new = format!("datetime({time}, ({sign}({count})) || ' {unit}')");
+                // A date and whole days give a date.
+                let days = ["DAY", "MONTH", "YEAR"];
+                let whole = days.iter().any(|d| d.eq_ignore_ascii_case(unit));
+                let kind = if whole && time.starts_with("date(") {
+                    "date"
+                } else {
+                    "datetime"
+                };
+                let new = format!("{kind}({time}, ({sign}({count})) || ' {unit}')");
                 (call, new)
             }
+            Some(args) if is("TIMESTAMPADD") && items(args).len() == 3 => {
+                let list = items(args);
+                let (count, time) = (translate(list[1]), translate(list[2]));
+                let new = format!("datetime({time}, ({count}) || ' {}')", list[0]);
+                (call, new)
+            }
+            Some(args) if is("TIMESTAMPDIFF") && seconds(items(args)[0]).is_some() => {
+                let list = items(args);
+                let size = seconds(list[0]).unwrap_or(1);
+                let [from, to] = [1, 2].map(|at| translate(list.get(at).copied().unwrap_or("")));
+                let new = format!("((unixepoch({to}) - unixepoch({from})) / {size})");
+                (call, new)
+            }
+            Some(args) if is("DATE_FORMAT") && items(args).len() == 2 => {
+                let list = items(args);
+                let format = list[1].replace("%s", "%S").replace("%i", "%M");
+                let new = format!("strftime({format}, {})", translate(list[0]));
+                (call, new)
+            }
+            Some(time) if is("FROM_UNIXTIME") && items(time).len() == 1 => {
+                let new = format!("datetime({}, 'unixepoch', 'localtime')", translate(time));
+                (call, new)
+            }
+            Some("") if is("UTC_TIMESTAMP") => (call, "datetime('now')".into()),
+            Some("") if is("UTC_DATE") => (call, "date('now')".into()),
+            Some("") if is("LAST_INSERT_ID") => (call, "last_insert_rowid()".into()),
             Some(args) if is("LEFT") && items(args).len() == 2 => {
                 let (text, length) = (translate(items(args)[0]), translate(items(args)[1]));
                 (call, format!("substr({text}, 1, {length})"))
@@ -358,6 +414,28 @@ fn translate(sql: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// The server's own time now, with parts of a second when `digits` asks.
+fn time_now(digits: &str) -> &'static str {
+    if matches!(digits, "" | "0") {
+        "datetime('now', 'localtime')"
+    } else {
+        "strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime')"
+    }
+}
+
+/// How many seconds a unit of time that is always as long has.
+fn seconds(unit: &str) -> Option<i64> {
+    let units = [
+        ("SECOND", 1),
+        ("MINUTE", 60),
+        ("HOUR", 3600),
+        ("DAY", 86400),
+        ("WEEK", 604800),
+    ];
+    let found = units.iter().find(|(u, _)| u.eq_ignore_ascii_case(unit));
+    found.map(|(_, size)| *size)
+}
+
 /// `time, INTERVAL 31 DAY` in its three parts.
 fn interval(args: &str) -> Option<(&str, &str, &str)> {
     let [time, span] = items(args)[..] else {
@@ -398,6 +476,14 @@ fn show(sql: &str) -> Option<String> {
              FROM information_schema_columns WHERE TABLE_NAME = '{table}'"
         );
         (query, "COLUMN_NAME", 4)
+    } else if (is(1, "INDEX") || is(1, "INDEXES") || is(1, "KEYS")) && is(2, "FROM") {
+        let table = words.get(3)?.trim_matches('`').replace('\'', "''");
+        let query = format!(
+            "SELECT TABLE_NAME AS \"Table\", NON_UNIQUE AS Non_unique, INDEX_NAME AS Key_name, \
+             SEQ_IN_INDEX AS Seq_in_index, COLUMN_NAME AS Column_name \
+             FROM information_schema_statistics WHERE TABLE_NAME = '{table}'"
+        );
+        (query, "INDEX_NAME", 4)
     } else {
         return None;
     };
@@ -409,7 +495,7 @@ fn show(sql: &str) -> Option<String> {
 }
 
 /// `text` cut at every comma outside quotes and brackets.
-fn items(text: &str) -> Vec<&str> {
+pub(crate) fn items(text: &str) -> Vec<&str> {
     let (mut depth, mut quote, mut start) = (0, None, 0);
     let mut out = Vec::new();
     for (at, c) in text.char_indices() {
@@ -432,7 +518,7 @@ fn items(text: &str) -> Vec<&str> {
 
 /// `text` cut at spaces outside quotes and brackets; brackets stay with the
 /// word before them.
-fn words(text: &str) -> Vec<&str> {
+pub(crate) fn words(text: &str) -> Vec<&str> {
     let (mut depth, mut quote, mut start) = (0, None, None);
     let mut out = Vec::new();
     for (at, c) in text.char_indices() {
@@ -521,7 +607,7 @@ fn create_table(sql: &str) -> Option<String> {
 }
 
 /// One column of `create_table`, and whether it counts up by itself.
-fn column(parts: &[&str]) -> Option<(String, bool)> {
+pub(crate) fn column(parts: &[&str]) -> Option<(String, bool)> {
     let (name, kind) = (parts.first()?, parts.get(1)?);
     let rest = &parts[2..];
     if rest
@@ -545,9 +631,9 @@ fn column(parts: &[&str]) -> Option<(String, bool)> {
             "COLLATE" | "COMMENT" | "CHARSET" => 2,
             "CHARACTER" => 3,
             "ON" if next.eq_ignore_ascii_case("UPDATE") => 3,
-            "CURRENT_TIMESTAMP" | "CURRENT_TIMESTAMP()" | "NOW()" => {
-                // As NOW() elsewhere: the server's own time zone.
-                out.push_str(" (datetime('now', 'localtime'))");
+            _ if upper.starts_with("CURRENT_TIMESTAMP") || upper.starts_with("NOW(") => {
+                let digits = word.split_once('(').map_or("", |(_, d)| d);
+                out.push_str(&format!(" ({})", time_now(digits.trim_end_matches(')'))));
                 1
             }
             _ => {
@@ -561,7 +647,7 @@ fn column(parts: &[&str]) -> Option<(String, bool)> {
 }
 
 /// The text between `(` at the start of `text` and its closing `)`.
-fn arguments(text: &str) -> Option<&str> {
+pub(crate) fn arguments(text: &str) -> Option<&str> {
     let mut depth = 0;
     let mut quote = None;
     for (at, c) in text.char_indices() {
@@ -583,7 +669,7 @@ fn arguments(text: &str) -> Option<&str> {
     None
 }
 
-fn starts_with(text: &str, start: &str) -> bool {
+pub(crate) fn starts_with(text: &str, start: &str) -> bool {
     text.get(..start.len())
         .is_some_and(|t| t.eq_ignore_ascii_case(start))
 }
@@ -689,6 +775,15 @@ fn prepared(sql: &str, outcome: Outcome) -> Json {
             insert_id,
         } => json!(if insert { insert_id } else { affected as i64 }),
     }
+}
+
+/// An empty database in memory, set up as the real one.
+#[cfg(test)]
+pub(crate) fn memory() -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    schema_views(&conn).unwrap();
+    mysql::add_functions(&conn).unwrap();
+    conn
 }
 
 #[cfg(test)]
