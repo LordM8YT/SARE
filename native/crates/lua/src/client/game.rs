@@ -39,6 +39,8 @@ pub struct GameView {
     /// Its health, 0-1000.
     pub vehicle_health: f32,
     pub swimming: bool,
+    /// The player's own mark on the map, in world coordinates.
+    pub waypoint: Option<[f32; 2]>,
 }
 /// FiveM's hash of a weapon of San Andreas, or the nearest thing GTA V has.
 pub fn weapon_hash(name: &str) -> i32 {
@@ -142,6 +144,7 @@ pub(super) struct Game {
     no_hud: Held<()>,
     no_speedometer: Held<()>,
     no_sprint: Held<()>,
+    faster: Held<f32>,
     /// Until this moment, in the game's milliseconds.
     lying: Held<i64>,
     /// The player hangs on this one: metres to the right, ahead and up.
@@ -191,6 +194,7 @@ impl Game {
         drop_of(&mut self.no_hud, resource);
         drop_of(&mut self.no_speedometer, resource);
         drop_of(&mut self.no_sprint, resource);
+        drop_of(&mut self.faster, resource);
         drop_of(&mut self.lying, resource);
         drop_of(&mut self.carried, resource);
         drop_of(&mut self.boarding, resource);
@@ -232,6 +236,8 @@ pub(super) fn share(now: i64, since: i64, lasts: i64) -> f32 {
 pub struct Wishes {
     /// The player stands still, in the air too.
     pub frozen: bool,
+    /// How much faster than usual the player runs: 0.1 is a tenth.
+    pub faster: f32,
     /// The player lies on the ground and cannot walk.
     pub lying: bool,
     /// Another player takes them along: the place in the world, and the heading.
@@ -248,8 +254,8 @@ pub struct Wishes {
     /// The script's camera, and how far the view has moved to it, 0-1.
     pub camera: Option<(Camera, f32)>,
     pub draws: Vec<Draw>,
-    /// Peds scripts made in this game only.
-    pub peds: Vec<super::LocalPed>,
+    /// Peds, cars and props scripts made in this game only.
+    pub actors: Vec<super::LocalActor>,
     /// Rays to answer in the next [`super::View::rays`].
     pub rays: Vec<Ray>,
 }
@@ -276,6 +282,7 @@ impl Host {
         Wishes {
             frozen: game.frozen.is_some() || (game.boarding.is_some() && ride.is_none()),
             ride,
+            faster: game.faster.as_ref().map_or(0.0, |(_, share)| *share),
             lying: game.lying.as_ref().is_some_and(|(_, till)| now < *till),
             carried: game
                 .carried
@@ -299,7 +306,7 @@ impl Host {
             darkness: game.darkness(now),
             camera,
             draws: game.draws.clone(),
-            peds: state.locals.peds(now),
+            actors: state.locals.actors(now),
             rays: game.rays.clone(),
         }
     }
@@ -390,6 +397,11 @@ pub(super) fn natives(
             name: "__sare:life".into(),
             payload: serde_json::json!([what, value]).to_string(),
         });
+    });
+    // 1.0 to 1.49, as in GTA V.
+    native!("run_speed", |state, name, times: f32| {
+        let faster = (times.is_finite() && times > 1.0).then(|| times.min(1.49) - 1.0);
+        hold(&mut state.game.faster, name, faster)
     });
     native!("lie", |state, name, ms: Option<i64>| {
         let till = ms.map(|ms| state.now_ms.saturating_add(ms));
@@ -624,6 +636,13 @@ pub(super) fn natives(
         let (at, normal) = hit.flatten().unzip();
         (hit.is_some(), at, normal)
     });
+    native!("waypoint", |state, _name, (): ()| state.view.game.waypoint);
+    // Scripts read back at once what they set, as in FiveM.
+    native!("set_waypoint", |state, _name, at: Option<[f32; 2]>| {
+        let at = at.filter(|at| finite(*at));
+        state.view.game.waypoint = at;
+        state.outputs.push(super::Output::Waypoint(at))
+    });
     native!("cursor", |state, _name, at: [f32; 2]| {
         let at = at.map(|v| {
             if v.is_finite() {
@@ -775,6 +794,17 @@ mod tests {
         assert!(said.contains("forgotten\\tfalse"), "{said}");
         assert_eq!(said.matches("__sare:life").count(), 2, "{said}");
         assert!(host.wishes().lying);
+    }
+    #[test]
+    fn a_script_makes_the_player_faster_within_reason() {
+        let mut host = Host::new();
+        start(
+            &mut host,
+            1,
+            "pills",
+            &[("c.lua", "SetRunSprintMultiplierForPlayer(PlayerId(), 9.0)")],
+        );
+        assert!((host.wishes().faster - 0.49).abs() < 1e-6);
     }
     #[test]
     fn a_script_flies_a_camera_with_the_mouse() {
@@ -1074,5 +1104,19 @@ mod tests {
             "{text}"
         );
         let _ = std::fs::remove_dir_all(folder);
+    }
+    #[test]
+    fn scripts_read_and_place_the_mark_on_the_map() {
+        let mut host = Host::new();
+        frame(&mut host);
+        let said = run(
+            &mut host,
+            "print(GetFirstBlipInfoId(8), DoesBlipExist(GetFirstBlipInfoId(8)))
+             SetNewWaypoint(10.0, 20)
+             local mark = GetFirstBlipInfoId(8)
+             print(DoesBlipExist(mark), GetBlipInfoIdCoord(mark).x, GetBlipInfoIdCoord(mark).y)",
+        );
+        assert!(said.contains("0\tfalse"), "{said}");
+        assert!(said.contains("true\t10.0\t20.0"), "{said}");
     }
 }

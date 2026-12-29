@@ -222,6 +222,7 @@ impl Sarebox {
                     Output::Chat { .. }
                     | Output::Heading(_)
                     | Output::Cursor(_)
+                    | Output::Waypoint(_)
                     | Output::Web(_)
                     | Output::LeaveVehicle
                     | Output::VehicleHealth(_) => {}

@@ -58,6 +58,15 @@ pub fn change(state: &mut Json, side: Side, field: &str, value: &Json) -> bool {
         "driver" if side == Side::Server => value.as_u64().map(|id| json!(id)),
         // It stands still, whoever drives it (`FreezeEntityPosition`).
         "frozen" if side == Side::Server => value.as_bool().map(|on| json!(on)),
+        // The paint a script gave it, or null for the model's own.
+        "color" => serde_json::from_value::<Option<[u8; 3]>>(value.clone())
+            .ok()
+            .map(|paint| json!(paint)),
+        // GTA V's numbers of the two paints; -1 for the model's own.
+        "paints" => serde_json::from_value::<[i64; 2]>(value.clone())
+            .ok()
+            .map(|paints| json!(paints.map(|paint| paint.clamp(-1, 255)))),
+        "mods" => mods(value),
         "lock" => value.as_f64().map(|n| json!(n.clamp(0.0, 10.0) as i64)),
         "engine" => value.as_bool().map(|on| json!(on)),
         "fuel" => number(100.0),
@@ -70,6 +79,31 @@ pub fn change(state: &mut Json, side: Side, field: &str, value: &Json) -> bool {
     };
     fields.insert(field.into(), value);
     true
+}
+/// Upgrades by GTA V's number of the part: its level, 0 for none.
+const PARTS: [(&str, u64); 4] = [("11", 4), ("12", 3), ("13", 3), ("18", 1)];
+fn mods(value: &Json) -> Option<Json> {
+    // An empty Lua table arrives as a list.
+    let none = serde_json::Map::new();
+    let given = match value {
+        Json::Array(list) if list.is_empty() => &none,
+        value => value.as_object()?,
+    };
+    let fitted = PARTS.iter().filter_map(|(part, most)| {
+        let level = given.get(*part)?.as_u64()?.min(*most);
+        (level > 0).then(|| (part.to_string(), json!(level)))
+    });
+    Some(Json::Object(fitted.collect()))
+}
+/// How much its upgrades improve a car: pull, top speed and brakes, 1 as made.
+pub fn upgrades(state: &Json) -> [f32; 3] {
+    let level = |part: &str| state["mods"][part].as_u64().unwrap_or(0) as f32;
+    let (engine, brakes, gears, turbo) = (level("11"), level("12"), level("13"), level("18"));
+    [
+        1.0 + 0.06 * engine + 0.03 * gears + 0.12 * turbo,
+        1.0 + 0.02 * engine + 0.01 * gears + 0.03 * turbo,
+        1.0 + 0.1 * brakes,
+    ]
 }
 /// Whether nobody can get in (`SetVehicleDoorsLocked`: 0 and 1 are open).
 pub fn locked(state: &Json) -> bool {
@@ -103,6 +137,21 @@ mod tests {
         assert!(!change(&mut car, Side::Driver, "fuel", &json!("full")));
         assert!(change(&mut car, Side::Driver, "fuel", &json!(400)));
         assert_eq!(car["fuel"], 100.0);
+        assert!(change(&mut car, Side::Server, "color", &json!([1, 2, 3])));
+        assert!(!change(
+            &mut car,
+            Side::Server,
+            "color",
+            &json!([1, 2, 999])
+        ));
+        assert_eq!(car["color"], json!([1, 2, 3]));
+        assert_eq!(upgrades(&car), [1.0; 3]);
+        let parts = json!({ "11": 9, "12": 0, "18": 1, "wings": 3 });
+        assert!(change(&mut car, Side::Driver, "mods", &parts));
+        assert_eq!(car["mods"], json!({ "11": 4, "18": 1 }));
+        assert!(upgrades(&car)[0] > 1.3 && upgrades(&car)[2] == 1.0);
+        assert!(change(&mut car, Side::Driver, "mods", &json!([])));
+        assert_eq!(car["mods"], json!({}));
         assert!(!locked(&car));
         assert!(change(&mut car, Side::Driver, "lock", &json!(2)));
         assert!(locked(&car));

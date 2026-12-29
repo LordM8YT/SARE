@@ -12,9 +12,9 @@ use sa_net::entities::{
 use sa_net::{Peer, Pose, VehiclePose};
 use std::collections::{BTreeMap, HashMap};
 
-/// Remote-actor ID of the first ped a script made in this game only; server
-/// entities and players are far below.
-pub(crate) const LOCAL_PEDS: u32 = 0x8000_0000;
+/// Remote-actor ID of the first ped or car a script made in this game only;
+/// server entities and players are far below.
+pub(crate) const LOCAL_ACTORS: u32 = 0x8000_0000;
 
 /// How many cars and peds the game knows.
 type CatalogSizes = (usize, usize);

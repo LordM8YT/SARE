@@ -7,9 +7,12 @@
 //! showing and hiding objects, time and weather) and draws the message and
 //! the "E" prompt.
 use crate::build_mode::gpu::{render_matrix, Gpu};
+use crate::server_entities::LOCAL_ACTORS;
 use crate::ui_theme;
 use crate::{GpuBatch, State};
 use glam::Vec3;
+use sa_lua::client::LocalActor;
+use sa_net::entities::EntityState;
 use sa_scene::collision::Player;
 use sa_scene::content_pack::AssetResolver;
 use sa_scene::world_layout::{blender_to_gltf, gltf_to_blender, Layout, NodeId, Transform};
@@ -58,6 +61,9 @@ pub struct PlayLogic {
     /// with that name, by drawn id.
     server_objects: std::collections::BTreeMap<NodeId, ServerObject>,
     server_objects_revision: Option<u64>,
+    /// Props client scripts made in this game only, as they asked for them,
+    /// and where they are.
+    local_objects: std::collections::BTreeMap<u32, (LocalActor, EntityState)>,
     /// What server objects can look like: the world's objects, then its props.
     known: Vec<sa_scene::world_layout::Node>,
 }
@@ -71,7 +77,7 @@ struct ServerObject {
 }
 /// A lamp near the camera (see [`State::point_lights`]).
 type NearLight = (NodeId, Vec3, f32, Vec3, Option<sa_scene::lights::MusicBand>);
-/// Drawn ids of server objects: far above any world or script copy id.
+/// Drawn ids of the objects of the server and of client scripts: far above any world or script copy id.
 const SERVER_OBJECTS: NodeId = 1 << 48;
 /// Ids of a pack's props as objects to copy (see [`State::sync_server_objects`]).
 const PROPS: NodeId = 1 << 47;
@@ -199,6 +205,7 @@ impl PlayLogic {
             hud: Default::default(),
             server_objects: Default::default(),
             server_objects_revision: None,
+            local_objects: Default::default(),
             colors_drawn: None,
             copies: Default::default(),
             known: layout.nodes.clone(),
@@ -630,9 +637,45 @@ impl State {
             return;
         };
         let revision = self.server_entities.revision;
-        if play.server_objects_revision != Some(revision) {
+        let actors = self.script_view.wishes.actors.iter();
+        let locals: Vec<_> = actors.filter(|a| a.kind == 3).collect();
+        let before = play.local_objects.len();
+        (play.local_objects)
+            .retain(|handle, _| locals.iter().any(|a| LOCAL_ACTORS + a.id == *handle));
+        let mut changed = play.local_objects.len() != before;
+        for asked in locals {
+            let handle = LOCAL_ACTORS + asked.id;
+            let known = play.local_objects.get(&handle);
+            if known.is_some_and(|(before, _)| before == asked) {
+                continue;
+            }
+            changed |= known.is_none();
+            let [x, y, z] = asked.position;
+            let mut position = asked.position;
+            if asked.grounded {
+                let at = Vec3::new(x - crate::ORIGIN[0], z, crate::ORIGIN[1] - y);
+                let world = self.collision.as_ref();
+                // Not there before the ground is loaded.
+                let Some(ground) = world.and_then(|w| w.ground_below(at, z + 1.0)) else {
+                    continue;
+                };
+                position[2] = if z - ground < 3.0 { ground } else { z };
+            }
+            let object = EntityState {
+                handle,
+                kind: sa_net::entities::EntityKind::Object,
+                model: sa_net::entities::ModelRef::Hash(asked.model),
+                position,
+                heading: asked.heading,
+                color: None,
+            };
+            play.local_objects.insert(handle, (asked.clone(), object));
+        }
+        if play.server_objects_revision != Some(revision) || changed {
             play.server_objects_revision = Some(revision);
-            let wanted = server_object_nodes(&play.known, self.server_entities.entities.values());
+            let locals = play.local_objects.values().map(|(_, object)| object);
+            let all = self.server_entities.entities.values().chain(locals);
+            let wanted = server_object_nodes(&play.known, all);
             play.server_objects.retain(|id, _| {
                 let keep = wanted.contains_key(id);
                 if !keep {
@@ -691,7 +734,8 @@ impl State {
                     to.rotation[2] = pose.yaw.to_degrees();
                 }
                 None => {
-                    if let Some(e) = self.server_entities.entities.get(&handle) {
+                    let local = || play.local_objects.get(&handle).map(|(_, object)| object);
+                    if let Some(e) = self.server_entities.entities.get(&handle).or_else(local) {
                         to = pack_transform(to, e.position, e.heading);
                     }
                 }

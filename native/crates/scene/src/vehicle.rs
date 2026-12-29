@@ -406,6 +406,8 @@ const AIR_TILT_RATE: f32 = 2.0;
 const AIR_TILT: f32 = 0.8;
 pub struct Car {
     pub handling: Handling,
+    /// What scripts fitted: how much better it pulls, runs and brakes (1 = as made).
+    pub upgrades: [f32; 3],
     pub position: Vec3,
     pub yaw: f32,
     pub speed: f32,
@@ -444,6 +446,7 @@ impl Car {
     pub fn new(position: Vec3, clearance: f32) -> Self {
         Self {
             handling: Handling::default(),
+            upgrades: [1.0; 3],
             position,
             yaw: 0.0,
             speed: 0.0,
@@ -468,6 +471,16 @@ impl Car {
             air_roll_rate: 0.0,
             burning_out: false,
             rigid: None,
+        }
+    }
+    /// The handling with the upgrades in it.
+    fn tuning(&self) -> Handling {
+        let [pull, top, brakes] = self.upgrades;
+        Handling {
+            acceleration: self.handling.acceleration * pull,
+            top_speed: self.handling.top_speed * top,
+            brake_deceleration: self.handling.brake_deceleration * brakes,
+            ..self.handling
         }
     }
     pub fn with_handling(mut self, handling: Handling) -> Self {
@@ -751,7 +764,7 @@ impl Car {
         dt: f32,
     ) {
         let handling = handling.clamp(0.5, 1.5);
-        let tuning = self.handling;
+        let tuning = self.tuning();
         let throttle = throttle.clamp(-1.0, 1.0);
         let side = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
         let mut velocity = self.forward() * self.speed + side * self.lateral_speed;

@@ -2,8 +2,8 @@
 //! blips, a legend, the GPS route and a waypoint you place yourself.
 use super::look::{self, SELECTED};
 use super::{
-    add_radar_tile, blip_dot, clip_line, player_arrow, route_line, waypoint_pin, Action, Menu,
-    RadarTile, DESTINATIONS, MUTED, WAYPOINT, WHITE,
+    add_radar_tile, blip_area, blip_dot, clip_line, player_arrow, route_line, waypoint_pin, Action,
+    Menu, RadarTile, DESTINATIONS, MUTED, WAYPOINT, WHITE,
 };
 use crate::ui_theme::{semibold, HOVER};
 use egui::{Color32, FontId, Pos2, Rect, Sense, Vec2};
@@ -190,7 +190,11 @@ impl Menu {
             self.overlay.route_color,
             4.0 * scale,
         );
-        for blip in &self.overlay.blips {
+        for area in self.overlay.blips.iter().filter(|b| b.radius > 0.0) {
+            let (at, size) = (view.screen(area.position), area.radius * view.zoom);
+            blip_area(&painter, at, size, area.color, &clip);
+        }
+        for blip in self.overlay.blips.iter().filter(|b| b.radius == 0.0) {
             let size = if blip.route { 7.0 } else { 5.5 } * scale;
             blip_dot(&painter, view.screen(blip.position), size, blip.color);
         }

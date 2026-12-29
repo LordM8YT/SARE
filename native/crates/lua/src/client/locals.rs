@@ -1,11 +1,14 @@
-//! Peds and props that scripts make in this game only (`CreatePed`,
-//! `CreateObject`): the server and the other players know nothing of them.
-//! `local_entities.lua` builds FiveM's natives on the functions here. Every
-//! resource sees them, by handles below zero. The game draws the peds that
-//! stand or walk in the world ([`Wishes::peds`](super::Wishes)); one that
-//! sits in a car and all props are not drawn yet.
+//! Peds, cars and props that scripts make in this game only (`CreatePed`,
+//! `CreateVehicle`, `CreateObject`): the server and the other players know
+//! nothing of them. `local_entities.lua` builds FiveM's natives on the
+//! functions here. Every resource sees them, by handles below zero. The game
+//! draws those that stand or walk in the world
+//! ([`Wishes::actors`](super::Wishes)). A ped that sits in a car and a prop
+//! in somebody's hands are not drawn yet.
 use super::{Shared, SharedRef};
+use crate::vehicle::{self, Side};
 use mlua::{Lua, Table};
+use serde_json::Value as Json;
 use std::collections::BTreeMap;
 
 /// Most a game may have, all resources together.
@@ -15,7 +18,7 @@ const PACE: [f32; 3] = [1.4, 3.5, 6.0];
 
 struct Local {
     resource: String,
-    /// 1 ped, 3 object.
+    /// 1 ped, 2 vehicle, 3 object.
     kind: u8,
     model: i64,
     at: [f32; 3],
@@ -29,6 +32,8 @@ struct Local {
     shown: bool,
     /// Stands on the ground nearest to where it is.
     grounded: bool,
+    /// Plate, lock, paint and the rest of a car, as server cars have them.
+    car: Json,
 }
 impl Local {
     fn position(&self, now: i64) -> [f32; 3] {
@@ -43,17 +48,21 @@ impl Local {
         (self.at, self.to) = (self.position(now), None);
     }
 }
-/// A ped to draw, in San Andreas world coordinates.
+/// A ped, a car or a prop to draw, in San Andreas world coordinates.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LocalPed {
+pub struct LocalActor {
     /// Counts from 1 and is never used again.
     pub id: u32,
+    /// As [`EntityView::kind`](super::EntityView::kind).
+    pub kind: u8,
     pub model: i64,
     pub position: [f32; 3],
     pub heading: f32,
     pub moving: bool,
-    /// Its feet belong on the ground, which scripts only know roughly.
+    /// It belongs on the ground, which scripts only know roughly.
     pub grounded: bool,
+    /// A car's paint, if it is not the model's own.
+    pub color: Option<[u8; 3]>,
 }
 #[derive(Default)]
 pub(super) struct Locals {
@@ -66,18 +75,30 @@ impl Locals {
     pub(super) fn forget(&mut self, resource: &str) {
         self.all.retain(|_, l| l.resource != resource);
     }
-    pub(super) fn peds(&self, now: i64) -> Vec<LocalPed> {
-        let shown = |l: &&Local| l.kind == 1 && l.shown && l.on.is_none();
-        let peds = self.all.iter().filter(|(_, l)| shown(l));
-        peds.map(|(handle, l)| LocalPed {
-            id: (-1 - handle) as u32,
-            model: l.model,
-            position: l.position(now),
-            heading: l.heading,
-            moving: l.to.is_some_and(|(_, _, till)| now < till),
-            grounded: l.grounded,
-        })
-        .collect()
+    pub(super) fn car(&self, handle: i64) -> Option<&Json> {
+        self.all.get(&handle).map(|l| &l.car)
+    }
+    pub(super) fn set_car(&mut self, handle: i64, field: &str, value: &Json) {
+        if let Some(l) = self.all.get_mut(&handle) {
+            vehicle::change(&mut l.car, Side::Server, field, value);
+        }
+    }
+    pub(super) fn actors(&self, now: i64) -> Vec<LocalActor> {
+        let shown = |l: &&Local| l.shown && l.on.is_none();
+        let actors = self.all.iter().filter(|(_, l)| shown(l));
+        let paint = |l: &Local| serde_json::from_value(l.car["color"].clone()).ok();
+        actors
+            .map(|(handle, l)| LocalActor {
+                id: (-1 - handle) as u32,
+                kind: l.kind,
+                model: l.model,
+                position: l.position(now),
+                heading: l.heading,
+                moving: l.to.is_some_and(|(_, _, till)| now < till),
+                grounded: l.grounded,
+                color: paint(l),
+            })
+            .collect()
     }
 }
 fn finite(values: &[f32]) -> bool {
@@ -114,7 +135,11 @@ pub(super) fn natives(
                     on: None,
                     seat: None,
                     shown: true,
-                    grounded: false,
+                    grounded: kind == 2,
+                    car: match kind {
+                        2 => vehicle::new(model, locals.made),
+                        _ => Json::Null,
+                    },
                 };
                 locals.all.insert(handle, local);
                 Ok(handle)
@@ -176,7 +201,7 @@ pub(super) fn natives(
     }
     change!("local_put", |l, _now, [x, y, z] => Place| {
         if finite(&[x, y, z]) {
-            (l.at, l.to, l.grounded) = ([x, y, z], None, false);
+            (l.at, l.to, l.grounded) = ([x, y, z], None, l.kind == 2);
         }
     });
     change!("local_turn", |l, _now, heading => f32| {
@@ -211,7 +236,7 @@ pub(super) fn natives(
     change!("local_free", |l, _now, [x, y, z] => Place| {
         if finite(&[x, y, z]) {
             (l.at, l.on, l.seat) = ([x, y, z], None, None);
-            l.grounded = l.kind == 1;
+            l.grounded = l.kind < 3;
         }
     });
     Ok(())
@@ -222,7 +247,7 @@ mod tests {
     use crate::client::{tests::*, EntityView, Host, Output, View};
 
     /// A frame with server car 70 at (10, 20), one second after the last.
-    fn frame(host: &mut Host) -> Vec<super::LocalPed> {
+    fn frame(host: &mut Host) -> Vec<super::LocalActor> {
         let mut view: View = view();
         view.entities = vec![EntityView {
             handle: 70,
@@ -231,7 +256,7 @@ mod tests {
             ..EntityView::default()
         }];
         host.tick(view);
-        host.wishes().peds
+        host.wishes().actors
     }
     fn run(host: &mut Host, n: u8, script: &str) -> String {
         start(host, n, "taxi", &[("client.lua", script)]);
@@ -287,6 +312,34 @@ mod tests {
         run(&mut host, 2, "CreatePed(3, 77, 1.0, 2.0, 0.5, 90.0)");
         assert_eq!(frame(&mut host).len(), 1);
         host.stop("taxi");
+        assert_eq!(frame(&mut host), []);
+    }
+
+    #[test]
+    fn a_car_in_this_game_only_has_a_plate_a_lock_and_paint() {
+        let mut host = Host::new();
+        frame(&mut host);
+        let said = run(
+            &mut host,
+            1,
+            "Car = CreateVehicle(5, 1.0, 2.0, 0.5, 90.0, false, false)
+             SetVehicleNumberPlateText(Car, 'lot 1') SetVehicleDoorsLocked(Car, 3)
+             SetVehicleCustomPrimaryColour(Car, 200, 10, 20)
+             print(DoesEntityExist(Car), GetEntityType(Car), GetVehicleNumberPlateText(Car), GetVehicleDoorLockStatus(Car))
+             print(GetVehicleCustomPrimaryColour(Car))
+             print(GetClosestVehicle(1.0, 2.0, 0.5, 3.0, 0, 70) == Car, #GetGamePool('CVehicle'), IsVehicleSeatFree(Car, 0))
+             print(CreateVehicle(5, 1.0, 2.0, 0.5, 90.0, true, false), GetVehicleNumberPlateText(-99))
+             TaskWarpPedIntoVehicle(PlayerPedId(), Car, -1)
+             RegisterCommand('gone', function() DeleteVehicle(Car) end)",
+        );
+        assert!(said.contains("true\t2\tLOT 1\t3"), "{said}");
+        assert!(said.contains("200\t10\t20"), "{said}");
+        assert!(said.contains("true\t2\ttrue"), "{said}");
+        assert!(said.contains("0\tnil"), "{said}");
+        let cars = frame(&mut host);
+        assert_eq!((cars.len(), cars[0].kind), (1, 2));
+        assert_eq!(cars[0].color, Some([200, 10, 20]));
+        host.command("gone");
         assert_eq!(frame(&mut host), []);
     }
 }

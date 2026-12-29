@@ -37,6 +37,8 @@ pub struct MapBlip {
     pub label: Option<String>,
     pub route: bool,
     pub short_range: bool,
+    /// Metres; above 0 it is an area, drawn as a circle under the dots.
+    pub radius: f32,
 }
 /// Script blips and the GPS line, set each frame before `Menu::draw`.
 #[derive(Default)]
@@ -147,6 +149,21 @@ fn route_line(painter: &egui::Painter, pieces: &[[Pos2; 2]], color: Color32, wid
         for piece in pieces {
             painter.line_segment(*piece, egui::Stroke::new(width, color));
         }
+    }
+}
+/// An area on the map: a see-through circle, inside `clip` (convex).
+fn blip_area(painter: &egui::Painter, at: Pos2, size: f32, color: Color32, clip: &[Pos2]) {
+    let circle = (0..48).map(|i| {
+        let turn = Vec2::angled(i as f32 * std::f32::consts::TAU / 48.0);
+        (at + turn * size, Pos2::ZERO)
+    });
+    let shape = clip_radar_polygon(circle.collect(), clip);
+    if shape.len() > 2 {
+        painter.add(egui::Shape::convex_polygon(
+            shape.into_iter().map(|(at, _)| at).collect(),
+            color.gamma_multiply(0.35),
+            egui::Stroke::NONE,
+        ));
     }
 }
 /// A blip: a coloured dot with a dark ring.
@@ -891,7 +908,11 @@ impl Menu {
                 (origin + offset.normalized() * edge, true)
             }
         };
-        for blip in &self.overlay.blips {
+        for area in self.overlay.blips.iter().filter(|b| b.radius > 0.0) {
+            let size = area.radius * map_scale;
+            blip_area(&painter, to_radar(area.position), size, area.color, &circle);
+        }
+        for blip in self.overlay.blips.iter().filter(|b| b.radius == 0.0) {
             let (at, outside) = place(to_radar(blip.position));
             if outside && blip.short_range {
                 continue;
@@ -1825,6 +1846,7 @@ mod tests {
                 label: Some("Far away".into()),
                 route: true,
                 short_range: false,
+                radius: 0.0,
             }],
             route: vec![[2500.0, -1670.0], [2600.0, -1670.0], [2600.0, -1600.0]],
             route_color: WAYPOINT,

@@ -6,7 +6,7 @@
 //! driver, or from who drove it last while it stands empty, and passes it on;
 //! anyone else's stays on their own machine.
 use super::{push, EntityView, Host, Output, Shared, SharedRef};
-use crate::vehicle::{change, locked, Side, CHANGE, KEY};
+use crate::vehicle::{change, locked, upgrades, Side, CHANGE, KEY};
 use mlua::{Lua, LuaSerdeExt, Table, Value};
 use serde_json::{json, Map, Value as Json};
 use std::collections::BTreeMap;
@@ -217,6 +217,16 @@ impl Host {
         let runs = |v: &Json| v["engine"] != json!(false) && !empty(v);
         state.vehicle(handle).is_none_or(runs)
     }
+    /// The paint a script gave it, or `None` in it for the model's own.
+    pub fn vehicle_paint(&self, handle: u32) -> Option<Option<[u8; 3]>> {
+        let state = self.shared.borrow();
+        serde_json::from_value(state.vehicle(handle)?["color"].clone()).ok()
+    }
+    /// How much better than its model it pulls, runs and brakes.
+    pub fn vehicle_upgrades(&self, handle: u32) -> [f32; 3] {
+        let state = self.shared.borrow();
+        state.vehicle(handle).map_or([1.0; 3], upgrades)
+    }
     /// Its health, 0-1000.
     pub fn vehicle_health(&self, handle: u32) -> Option<f32> {
         let state = self.shared.borrow();
@@ -234,21 +244,29 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
     }
     native!(
         "vehicle_get",
-        |lua, shared, (handle, field): (Option<u32>, String)| {
+        |lua, shared, (handle, field): (Option<i64>, String)| {
             let state = shared.borrow();
-            let value = handle.and_then(|h| state.vehicle(h)).map(|v| &v[&field]);
+            let vehicle = handle.and_then(|h| match u32::try_from(h) {
+                Ok(h) => state.vehicle(h),
+                Err(_) => state.locals.car(h),
+            });
+            let value = vehicle.map(|v| &v[&field]).filter(|v| !v.is_null());
             value.map_or(Ok(Value::Nil), |value| lua.to_value(value))
         }
     );
     native!("vehicle_set", |lua,
                             shared,
                             (handle, field, value): (
-        Option<u32>,
+        Option<i64>,
         String,
         Value
     )| {
         let value: Json = lua.from_value(value)?;
         let Some(handle) = handle else { return Ok(()) };
+        let Ok(handle) = u32::try_from(handle) else {
+            shared.borrow_mut().locals.set_car(handle, &field, &value);
+            return Ok(());
+        };
         shared.borrow_mut().set_vehicle(handle, &field, &value);
         let own = shared.borrow().view.game.vehicle == handle;
         if let (true, "engineHealth", Some(health)) = (own, &*field, value.as_f64()) {
@@ -265,7 +283,8 @@ pub(super) fn natives(lua: &Lua, native: &Table, shared: &SharedRef) -> mlua::Re
     native!("vehicle_of", |_lua, shared, player: u32| {
         Ok(shared.borrow().vehicle_of(player))
     });
-    native!("passenger", |_lua, shared, (vehicle, seat): (u32, u8)| {
+    native!("passenger", |_lua, shared, (vehicle, seat): (i64, u8)| {
+        let vehicle = u32::try_from(vehicle).unwrap_or(0);
         Ok(shared.borrow().passenger(vehicle, seat))
     });
     native!("leave_vehicle", |_lua, shared, (): ()| {
@@ -486,5 +505,42 @@ mod tests {
         assert!(said.contains("true 49.0 -1.0 71"), "{said}");
         assert!(said.contains("false"), "{said}");
         assert!(said.contains("close 71"), "{said}");
+    }
+
+    #[test]
+    fn a_driver_paints_and_tunes_the_car() {
+        let mut host = Host::new();
+        host.handle_event(
+            "__sare:bags",
+            &json!([["entity:70", KEY, state(3)]]).to_string(),
+        );
+        frame(&mut host, true, 1000.0);
+        start(
+            &mut host,
+            1,
+            "customs",
+            &[(
+                "client.lua",
+                "local car = GetVehiclePedIsIn(PlayerPedId(), false)
+                 SetVehicleColours(car, 27, 111)
+                 print('paint', GetVehicleColours(car))
+                 print('custom', GetIsVehiclePrimaryColourCustom(car))
+                 SetVehicleMod(car, 11, 3, false)
+                 SetVehicleMod(car, 12, 99, false)
+                 SetVehicleMod(car, 0, 1, false)
+                 ToggleVehicleMod(car, 18, true)
+                 print('mods', GetNumVehicleMods(car, 11), GetVehicleMod(car, 11), GetVehicleMod(car, 12),
+                   GetVehicleMod(car, 13), GetVehicleMod(car, 0), IsToggleModOn(car, 18))",
+            )],
+        );
+        let out = host.take_outputs();
+        let said: Vec<_> = out.iter().map(|o| format!("{o:?}")).collect();
+        let said = said.join("\n").replace("\\t", " ");
+        assert!(said.contains("paint 27 111"), "{said}");
+        assert!(said.contains("custom false"), "{said}");
+        assert!(said.contains("mods 4 3 2 -1 -1 true"), "{said}");
+        let paint = host.vehicle_paint(70).flatten().unwrap();
+        assert!(paint[0] > 150 && paint[1] < 60, "red: {paint:?}");
+        assert!(host.vehicle_upgrades(70).iter().all(|part| *part > 0.0));
     }
 }

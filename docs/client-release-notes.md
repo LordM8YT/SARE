@@ -1,5 +1,27 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.83.0 — Areas on the map:
+- Script authors: `AddBlipForRadius` draws a circle on the map and the radar.
+- Script authors: Qbox's `qbx_diving` runs on SARE: swim out from the beach, pick corals and sell them.
+- Script authors: `SetRunSprintMultiplierForPlayer` lets a player run up to 1.49 times as fast. Qbox's food, drinks and tackling (`qbx_smallresources`) work.
+
+Version 0.82.0 — Paint and engine upgrades:
+- Script authors: cars can be painted (`SetVehicleColours` with GTA's paint numbers, or any colour with `SetVehicleCustomPrimaryColour`) and read again. One paint for the whole car: the second colour is only remembered.
+- Script authors: better engine, brakes, gearbox and turbo (`SetVehicleMod` 11 to 13, `ToggleVehicleMod` 18) make a car faster and stop it sooner, for everybody who drives it.
+- Script authors: Qbox's `qbx_customs` runs on SARE: drive into the workshop, turn the camera with the mouse, and pay for paint and upgrades.
+- Script authors: natives for neon, tinted windows, wheels, tyre smoke and doors no longer stop a script. They do nothing yet, and F8 says so once.
+- Script authors: scripts hear the mouse wheel (`IsControlJustReleased(0, 14)` down, 15 up).
+- Script authors: `CHAR_LENGTH`, `GREATEST`, `LEAST`, `IF`, `RAND` and `CURDATE` work in SQL.
+
+Version 0.81.0 — Cars and props that scripts put in the world:
+- Script authors: `CreateVehicle` in a client script makes a car that only that player sees, for showrooms and car lots, with a plate, a lock and paint (`SetVehicleCustomPrimaryColour`). Cars that everybody sees are still made by the server.
+- Script authors: `CreateObject` in a client script shows a prop, if it has the name of one of the map's own.
+- Script authors: the player's mark on the map: `SetNewWaypoint`, `SetWaypointOff`, `IsWaypointActive` and `GetFirstBlipInfoId(8)`.
+- Script authors: client scripts can read a car's paint (`GetVehicleCustomPrimaryColour`).
+- Script authors: Qbox's `qbx_vehiclesales` and `qbx_streetraces` run on SARE: sell your car to other players on a lot, and race for money.
+- Script authors: `LEFT(text, 50)` works in SQL.
+- Fixed: when the server moved a car with its driver far away, the map there never loaded and the car could not drive on.
+
 Version 0.80.0 — Fuel, the car wash and ox_target:
 - Script authors: `ox_target` runs on SARE: hold Left Alt, look at a place, a car or a person, and click what you want to do.
 - Script authors: `ox_fuel`, `qbx_carwash` and `qbx_storerobbery` run on SARE: fill up and pay at the pump, wash the car, and pick the lock of a shop's till.

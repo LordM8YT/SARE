@@ -109,6 +109,8 @@ AddTextComponentString('Pick-up')
 EndTextCommandSetBlipName(blip)
 ```
 
+- `AddBlipForRadius(x, y, z, metres)` draws a see-through circle, for an area
+  instead of a place.
 - A blip out of range sits on the edge of the radar, pointing the way, unless
   it is short-range.
 - `SetBlipRoute` draws a GPS line in the blip's colour along the game's car
@@ -252,8 +254,15 @@ Good to know:
 - Peds a client script makes (`CreatePed`) are only in that player's game. They
   stand, walk (`TaskGoStraightToCoord`) and take a seat (`TaskEnterVehicle`); a
   seated one is not drawn. A model SARE does not have becomes a person in
-  ordinary clothes, always the same for the same model. Props (`CreateObject`)
-  exist for the script but are not drawn yet. All go when the resource stops.
+  ordinary clothes, always the same for the same model.
+- Vehicles (`CreateVehicle` with `isNetwork` false) and props (`CreateObject`) of a
+  client script are only in that player's game too. Nobody can drive such a
+  vehicle, but it has a plate, a lock and paint, and stands on the ground. A
+  prop needs the name of one of the map's own props; a vehicle the name of one
+  of the map's vehicles. All go when the resource stops.
+- The player's own mark on the map is there as `GetFirstBlipInfoId(8)` with
+  `GetBlipInfoIdCoord`, `IsWaypointActive`, `SetNewWaypoint` and
+  `SetWaypointOff`. The map knows no heights: z is the player's own.
 - `DeleteVehicle` in a client script asks the server, which deletes the vehicle
   if this player drives it, drove it last or controls it.
 - `AttachEntityToEntity(car, truck, bone, x, y, z, rx, ry, rz)` hangs one server
@@ -283,9 +292,8 @@ Good to know:
 - Scripts can not give a player a weapon or clothes yet:
   `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`
   and `SetPedComponentVariation` do nothing.
-- Sounds, animations, particles, vehicles made by the client, opening doors,
-  tuning and screen effects are not there yet. Calling them does
-  no harm: the F8 console says once which one does nothing.
+- Sounds, animations, particles, opening doors, wheels, neon and screen effects are
+  not there yet. Calling them does no harm: the F8 console says once which one does nothing.
 
 ## Script UI
 

@@ -367,7 +367,7 @@ struct State {
     server_entities: server_entities::ServerEntities,
     server_entities_seen: u64,
     /// The peds of client scripts that the remote actors show.
-    local_peds_seen: Vec<sa_lua::client::LocalPed>,
+    locals_seen: Vec<(u32, sa_net::Pose)>,
     /// Script errors already in the log.
     script_errors: std::collections::BTreeSet<String>,
     traffic: traffic::Traffic,
@@ -401,6 +401,7 @@ struct State {
     gun_drawn: Option<i32>,
     /// Left and right mouse buttons: fire and aim.
     fire_held: bool,
+    wheel: client_scripts::Wheel,
     /// Seconds since the mouse last moved the camera around a driven car.
     car_look_idle: f32,
     aim_held: bool,
@@ -1343,7 +1344,7 @@ impl State {
             remote_actors: Vec::new(),
             server_entities: Default::default(),
             server_entities_seen: 0,
-            local_peds_seen: Vec::new(),
+            locals_seen: Vec::new(),
             script_errors: Default::default(),
             traffic: traffic::Traffic::default(),
             police: police::Police::default(),
@@ -1365,6 +1366,7 @@ impl State {
             gun_meshes: std::collections::HashMap::new(),
             gun_drawn: None,
             fire_held: false,
+            wheel: client_scripts::Wheel::default(),
             car_look_idle: 0.0,
             aim_held: false,
             crowd: crowd::Crowd::default(),
@@ -2138,7 +2140,10 @@ impl State {
                 } else {
                     locomotion::Gait::Run
                 };
-                let velocity = self.locomotion.update(direction, gait, dt);
+                let mut velocity = self.locomotion.update(direction, gait, dt);
+                if gait != locomotion::Gait::Walk {
+                    velocity *= 1.0 + self.script_view.wishes.faster;
+                }
                 let jump = !down && (keys.contains(&KeyCode::Space) || pad.jump);
                 if let Some(water) = &self.water {
                     player.step_in_water(world, water, ORIGIN, velocity, jump, dt);
@@ -5556,6 +5561,7 @@ impl ApplicationHandler for App {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                     winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
                 };
+                state.wheel.turn(lines);
                 if lines.abs() >= 0.5 && state.walking && !state.driving {
                     state.arsenal.cycle(lines < 0.0);
                 }

@@ -314,6 +314,10 @@ fn translate(sql: &str) -> Cow<'_, str> {
                 let new = format!("datetime({time}, ({sign}({count})) || ' {unit}')");
                 (call, new)
             }
+            Some(args) if is("LEFT") && items(args).len() == 2 => {
+                let (text, length) = (translate(items(args)[0]), translate(items(args)[1]));
+                (call, format!("substr({text}, 1, {length})"))
+            }
             Some("") if is("DATABASE") => (call, "'sare'".into()),
             _ if is("information_schema") && rest[word..].starts_with('.') => {
                 let table = rest[word + 1..]
@@ -330,6 +334,13 @@ fn translate(sql: &str) -> Cow<'_, str> {
             // json_extract gives plain text already.
             _ if is("JSON_VALUE") => (word, "json_extract".into()),
             _ if is("JSON_UNQUOTE") => (word, String::new()),
+            // The same function under another name.
+            Some(_) if is("CHAR_LENGTH") => (word, "length".into()),
+            Some(_) if is("GREATEST") => (word, "max".into()),
+            Some(_) if is("LEAST") => (word, "min".into()),
+            Some(_) if is("IF") => (word, "iif".into()),
+            Some("") if is("RAND") => (call, "(random() / 18446744073709551616.0 + 0.5)".into()),
+            Some("") if is("CURDATE") => (call, "date('now', 'localtime')".into()),
             _ => {
                 at += word;
                 continue;
@@ -794,6 +805,10 @@ mod tests {
             json!(20)
         );
         assert_eq!(
+            scalar("SELECT LEFT('Hello, you', 5) FROM (SELECT 1) a LEFT JOIN (SELECT 2) b"),
+            json!("Hello")
+        );
+        assert_eq!(
             scalar("SELECT JSON_VALUE('{\"a\":{\"b\":\"x\"}}', '$.a.b')"),
             json!("x")
         );
@@ -801,6 +816,13 @@ mod tests {
             scalar("SELECT json_unquote(JSON_EXTRACT('{\"a\":\"x\"}', '$.a'))"),
             json!("x")
         );
+        assert_eq!(
+            scalar(
+                "SELECT IF(CHAR_LENGTH('blå') = 3, GREATEST(1, LEAST(5, 9)), 0) ORDER BY RAND()"
+            ),
+            json!(5)
+        );
+        assert_eq!(scalar("SELECT CURDATE() = date(NOW())"), json!(1));
         // Times are written and read in the server's own time zone.
         assert_eq!(
             scalar("SELECT abs(UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP()) < 2"),

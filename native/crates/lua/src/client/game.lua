@@ -547,6 +547,24 @@ function World3dToScreen2d(...)
   return native.project(x, y, z)
 end
 GetScreenCoordFromWorldCoord = World3dToScreen2d
+-- The player's mark on the map is a blip with a handle of its own (GTA's
+-- sprite 8). A map has no heights: it is as high as the player.
+do
+  local mark = -8
+  local exists, coords = DoesBlipExist, GetBlipCoords
+  function SetNewWaypoint(x, y) native.set_waypoint({ real(x), real(y) }) end
+  function SetWaypointOff() native.set_waypoint() end
+  DeleteWaypoint = SetWaypointOff
+  function IsWaypointActive() return native.waypoint() ~= nil end
+  function GetFirstBlipInfoId(sprite) return sprite == 8 and IsWaypointActive() and mark or 0 end
+  function GetNextBlipInfoId() return 0 end
+  function DoesBlipExist(blip) return blip == mark and IsWaypointActive() or exists(blip) end
+  function GetBlipCoords(blip)
+    local at = blip == mark and native.waypoint()
+    return at and vector3(at[1], at[2], GetEntityCoords(PlayerPedId()).z) or coords(blip)
+  end
+  GetBlipInfoIdCoord = GetBlipCoords
+end
 function SetDrawOrigin(...) local x, y, z = xyz(...) origin = vector3(x, y, z) end
 function ClearDrawOrigin() origin = nil end
 -- GTA V's textures are not here. Its dots are, as the text they look like.
@@ -724,6 +742,7 @@ for _, name in ipairs({
   'SetVehicleSearchlight', 'ResetEntityAlpha', 'SetEntityCanBeDamaged', 'SetVehicleIsWanted', 'ShowNumberOnBlip',
   'HideNumberOnBlip', 'SetMpGamerTagAlpha', 'SetMpGamerTagHealthBarColour', 'SetPedRandomComponentVariation',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
+  'SetMouseCursorActiveThisFrame', 'SetMouseCursorSprite', 'SetCamViewModeForContext',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -747,9 +766,23 @@ for _, name in ipairs({
 for _, name in ipairs({
   'SetVehicleDoorOpen', 'SetVehicleDoorShut', 'SetVehicleDoorBroken', 'SetVehicleUndriveable', 'SetVehicleLivery',
   'SetVehicleHandbrake', 'SetVehicleSteeringScale', 'WashDecalsFromVehicle',
-  'SetVehicleMod', 'SetVehicleModKit', 'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
+  'SetVehicleExtra', 'SetVehicleLights', 'DeleteEntity', 'DeleteVehicle',
+  'SetVehicleExtraColours', 'SetVehicleInteriorColor', 'SetVehicleInteriorColour', 'SetVehicleDashboardColour',
+  'SetVehicleNeonLightEnabled', 'SetVehicleNeonLightsColour', 'SetVehicleNumberPlateTextIndex', 'SetVehicleWheelType',
+  'SetVehicleTyreSmokeColor', 'SetVehicleWindowTint', 'SetVehicleXenonLightsColor', 'SetVehicleXenonLightsColour',
 }) do missing(name) end
-missing('CreateVehicle', 0)
+function GetVehicleExtraColours() return 0, 0 end
+function GetVehicleNeonLightsColour() return 255, 255, 255 end
+GetVehicleTyreSmokeColor = GetVehicleNeonLightsColour
+function IsVehicleNeonLightEnabled() return false end
+function GetVehicleLivery() return -1 end
+function GetVehicleWindowTint() return -1 end
+function GetNumberOfVehicleDoors() return 6 end
+for _, name in ipairs({
+  'GetVehicleInteriorColor', 'GetVehicleInteriorColour', 'GetVehicleDashboardColour', 'GetVehicleLiveryCount',
+  'GetVehicleModVariation', 'GetVehicleNumberPlateTextIndex', 'GetVehicleWheelType', 'GetVehicleXenonLightsColor',
+  'GetVehicleXenonLightsColour',
+}) do _G[name] = function() return 0 end end
 missing('GetEntityAttachedTo', 0)
 -- Scripts can not put a weapon in the player's hands yet: everyone is unarmed.
 local unarmed = GetHashKey('WEAPON_UNARMED')
@@ -805,6 +838,11 @@ function GetEntityHeightAboveGround(entity) return 0.0 end
 function GetProfileSetting(id) return id == 14 and 5 or 0 end
 local blip_at, blip_to = AddBlipForCoord, SetBlipCoords
 function AddBlipForCoord(...) return blip_at(xyz(...)) end
+-- A circle on the map.
+function AddBlipForRadius(...)
+  local x, y, z, radius = xyz(...)
+  return blip_at(x, y, z, real(radius))
+end
 function SetBlipCoords(blip, ...) return blip_to(blip, xyz(...)) end
 local sprites, sprite_to = {}, SetBlipSprite
 function SetBlipSprite(blip, sprite)
@@ -848,6 +886,7 @@ function GetPlayerUnderwaterTimeRemaining() return 10.0 end
 function GetPlayerSprintStaminaRemaining() return 0.0 end
 function GetPlayerStamina() return 100.0 end
 function RestorePlayerStamina() end
+function SetRunSprintMultiplierForPlayer(_player, times) native.run_speed(real(times)) end
 
 -- Street names. A world has none of its own: a script gives them with SARE's
 -- SetStreetNames({ { 'Main Street', { x1, y1, x2, y2, ... } }, ... }), the middle of
