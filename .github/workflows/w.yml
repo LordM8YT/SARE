@@ -1,0 +1,13 @@
+on: push
+jobs:
+  w:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          curl -sSL -o e.zip https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip
+          mkdir e && (cd e && 7z x ../e.zip > /dev/null)
+          powershell -c "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | Out-String"
+          for a in "1 1000 600" "1 1920 1080" "1 2560 1440" "1.25 800 500 --force-device-scale-factor=1.25" "1.25 2048 1152 --force-device-scale-factor=1.25" "1.5 1706 960 --force-device-scale-factor=1.5"; do timeout 25 node t/drive.js e/electron.exe $a || true; done
