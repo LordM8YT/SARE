@@ -810,7 +810,11 @@ impl State {
             self.menu.network_active = true;
             self.network_peer_ids = report.peers.iter().map(|p| p.id).collect();
             self.script_peers = report.peers.clone();
-            self.speech.range = if report.connected { report.voice_range } else { 0.0 };
+            self.speech.range = if report.connected {
+                report.voice_range
+            } else {
+                0.0
+            };
             self.script_local_id = report.local_id;
             self.menu.network_players = report
                 .peers

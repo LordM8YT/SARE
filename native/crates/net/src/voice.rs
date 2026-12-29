@@ -178,7 +178,12 @@ pub(super) fn reaches(from: Place, range: f32, to: Place) -> bool {
         return from.targets.players.contains(&to.id)
             || (to.targets.channel != 0 && from.targets.channels.contains(&to.targets.channel));
     }
-    let gap: f32 = from.at.iter().zip(to.at).map(|(a, b)| (a - b).powi(2)).sum();
+    let gap: f32 = from
+        .at
+        .iter()
+        .zip(to.at)
+        .map(|(a, b)| (a - b).powi(2))
+        .sum();
     from.bucket == to.bucket && gap <= range * range
 }
 /// A frame ready for the others, or `None` when it breaks the rules.
@@ -251,7 +256,10 @@ mod tests {
         };
         assert!(reaches(me, 1.0, here(5, 900.0, 3, &none)));
         assert!(reaches(me, 1.0, here(6, 900.0, 0, &seven)));
-        assert!(!reaches(me, 10.0, here(2, 1.0, 0, &none)), "channel 0 is none");
+        assert!(
+            !reaches(me, 10.0, here(2, 1.0, 0, &none)),
+            "channel 0 is none"
+        );
     }
     #[test]
     fn speech_has_a_limit() {

@@ -782,6 +782,11 @@ fn start_one(shared: &Shared, name: &str, depth: usize) -> Result<()> {
                 out_for(shared, name, format!("{name}: no file matches {pattern}."));
             }
             for file in files {
+                if file.extension().is_some_and(|e| e == "js") {
+                    let file = relative(&folder, &file);
+                    out_for(shared, name, format!("{name}: {file} is JavaScript, which SARE's server does not run; the rest of {name} starts without it."));
+                    continue;
+                }
                 let source = std::fs::read_to_string(&file)
                     .with_context(|| format!("Cannot read {}", file.display()))?;
                 let chunk_name = format!("@@{owner}/{}", relative(&folder, &file));

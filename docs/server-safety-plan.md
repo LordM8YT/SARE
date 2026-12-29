@@ -15,7 +15,7 @@ world state per instance, FiveM-style ACL permissions, and an in-game
 Gaps: no test between separate PCs over the internet, TCP only, no
 encryption, movement is client-authoritative, health/damage/weapons are not
 synced, state bags stay on the server, server objects are not drawn, no
-voice chat, no web admin panel, and player-hosted sessions have no Lua or
+web admin panel, and player-hosted sessions have no Lua or
 shared world.
 
 ## Steps, most important first
@@ -76,8 +76,9 @@ shared world.
 
 ### Make it fun
 
-9. **Proximity voice chat.** Talk to players nearby, with radio channels
-   for jobs (like pma-voice), muted by moderation too.
+9. **Proximity voice chat** (done). Talk to players nearby
+   (`sv_voiceRange`), with radio channels and calls for scripts
+   (`pma-voice` runs unchanged), muted by `/mute` too.
 10. **Join queue, whitelist and Discord.** A queue when the server is full
     with priority for staff and supporters, whitelist by license or Discord
     role, `discord:` identifiers and "Playing on <server>" status.

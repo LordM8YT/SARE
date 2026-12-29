@@ -431,7 +431,9 @@ fn receive_packets(socket: &UdpSocket, guests: &mut [Guest], mail: &Mailbox, buf
                 reply.extend(nonce);
                 let _ = socket.send_to(&link.datagrams.seal(id, &reply), from);
             }
-            Some((&(packets::INPUT | packets::VOICE), _)) if guest.packets.len() < 64 => guest.packets.push(data),
+            Some((&(packets::INPUT | packets::VOICE), _)) if guest.packets.len() < 64 => {
+                guest.packets.push(data)
+            }
             _ => {}
         }
     }
@@ -953,7 +955,14 @@ pub(super) fn worker(
                 speech.push((0, voice::write(spoken, range, &opus)[1..].to_vec()));
             }
         }
-        pass_speech(speech, &mut guests, &source, socket.as_deref(), &mail, &bucket);
+        pass_speech(
+            speech,
+            &mut guests,
+            &source,
+            socket.as_deref(),
+            &mail,
+            &bucket,
+        );
         resume_guests(&mut guests, &mail);
         for outbound in mail.take() {
             match outbound {
@@ -1128,7 +1137,8 @@ fn pass_speech(
     for (from, frame) in speech {
         let speaker = guests.iter().find(|g| g.peer.id == from);
         let targets = speaker.map_or(nobody.clone(), |g| g.voice.targets.clone());
-        let Some(me) = place(from, &targets, source, bucket).filter(|_| !muted.contains(&from)) else {
+        let Some(me) = place(from, &targets, source, bucket).filter(|_| !muted.contains(&from))
+        else {
             continue;
         };
         let Some((range, passed)) = voice::relay(from, &frame, &targets, most) else {

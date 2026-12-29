@@ -350,6 +350,16 @@ impl SettingsTab {
         }
     }
 }
+/// What the screen says about voice chat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct VoiceHud {
+    pub talking: bool,
+    /// Names of the others who can be heard.
+    pub others: Vec<String>,
+    /// The microphone's loudness, 0-1.
+    pub level: f32,
+    pub problem: Option<String>,
+}
 const SETTINGS_TABS: [SettingsTab; 5] = [
     SettingsTab::Display,
     SettingsTab::Graphics,
@@ -410,7 +420,7 @@ pub struct Menu {
     /// The keys the server's scripts use, and the one being changed.
     pub script_keys: Vec<sa_lua::client::KeyMapping>,
     pub choosing_key: Option<usize>,
-    pub(crate) voice: crate::voice_chat::VoiceHud,
+    pub(crate) voice: VoiceHud,
     /// The player listens to their own microphone.
     pub hear_myself: bool,
     /// The world could not be loaded or drawn: shown on screen until it is.

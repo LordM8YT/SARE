@@ -1,8 +1,7 @@
 //! Voice chat in the game: when the microphone is on, who is heard and how
 //! loud. The network decides who hears whom (`sa_net::voice`), and the sound
 //! has a thread of its own (`sa_audio::voice`).
-use super::{client_scripts::control_name, State};
-use glam::{Quat, Vec3};
+use super::{client_scripts::control_name, menu::VoiceHud, State};
 use sa_audio::voice::{Controls, Ears, Heard, Line, Voice};
 use sa_client::settings::VoiceChat;
 use sa_lua::client::{KeyMapping, VoiceView, VoiceWish};
@@ -30,16 +29,6 @@ impl Line for Wire {
     }
 }
 
-/// What the screen says about voice chat.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct VoiceHud {
-    pub talking: bool,
-    /// Names of the others who can be heard.
-    pub others: Vec<String>,
-    /// The microphone's loudness, 0-1.
-    pub level: f32,
-    pub problem: Option<String>,
-}
 #[derive(Default)]
 pub(super) struct Speech {
     /// `true`: joined to a server, not only to oneself.
@@ -144,7 +133,7 @@ impl State {
         if let Some(session) = self.network_session.as_ref().filter(|_| joined) {
             session.set_voice_targets(targets(wish));
             let me = self.local_pose().position;
-            let right = (Quat::from_rotation_y(self.yaw) * Vec3::X).to_array();
+            let right = [-self.yaw.cos(), 0.0, self.yaw.sin()];
             for (id, range) in &talking {
                 let peer = self.script_peers.iter().find(|p| p.id == *id);
                 let ears = match wish.volumes.get(id) {
@@ -155,7 +144,9 @@ impl State {
                     }),
                 };
                 voice.place(*id, ears);
-                if let Some(peer) = peer.filter(|_| ears.left + ears.right > 0.02) {
+                // Scripts that choose who hears whom keep names to themselves, as RP needs.
+                let shown = wish.listeners.is_none() && ears.left + ears.right > 0.02;
+                if let Some(peer) = peer.filter(|_| shown) {
                     hud.others.push(peer.name.clone());
                 }
             }

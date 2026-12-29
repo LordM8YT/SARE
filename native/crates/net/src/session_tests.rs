@@ -408,7 +408,9 @@ fn voices_reach_who_is_near_over_udp_and_tcp() {
         old.update(at(7.0));
         report(&host).peers.len() == 5
             && report(&near).quality.udp
-            && [&near, &slow, &far].iter().all(|s| sees(s, "Old").is_some())
+            && [&near, &slow, &far]
+                .iter()
+                .all(|s| sees(s, "Old").is_some())
     });
     assert_eq!(report(&near).voice_range, voice::DEFAULT_RANGE);
     assert!(hears(&near, &slow, 10.0, b"one"));

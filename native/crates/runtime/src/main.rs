@@ -2379,7 +2379,9 @@ impl State {
                 let forward = (target - self.position).normalize_or_zero();
                 Quat::from_rotation_arc(Vec3::NEG_Z, forward)
             } else {
-                Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-self.pitch)
+                // Ears look along -Z, the camera at yaw 0 along +Z.
+                Quat::from_rotation_y(self.yaw + std::f32::consts::PI)
+                    * Quat::from_rotation_x(self.pitch)
             };
             if let Err(error) = audio.set_listener(self.position.to_array(), orientation.to_array())
             {

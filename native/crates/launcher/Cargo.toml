@@ -25,5 +25,6 @@ ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
-# interface-preview draws the script UI with sample data.
+# interface-preview draws the script UI with sample data, and the menu.
 sa-lua = { path = "../lua" }
+sa-audio = { path = "../audio" }

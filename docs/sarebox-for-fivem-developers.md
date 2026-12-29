@@ -136,7 +136,8 @@ makes one for you ([guide](MODDING.md#6b-your-own-rp-job)).
 | `qbx_vehicleshop`, `qbx_garages` | `[sare-rp]/sare_rp_vehicles` |
 | `qbx_police`, `qbx_ambulancejob` | `[sare-rp]/sare_job_police`, `sare_job_ems` |
 | Scripts with a web page (`ui_page`, NUI) | the same; see [the differences](#scripts-with-their-own-ui) |
-| `ox_target` | not there; use a [place with a key](../server-data/resources/[sare-rp]/README.md) and the `UI` menus |
+| `pma-voice` | the same, from version 0.84.0; without it players hear each other within [`sv_voiceRange`](server-hosting.md#servercfg) |
+| `ox_target` | the same, from version 0.80.0; SARE RP uses a [place with a key](../server-data/resources/[sare-rp]/README.md) and the `UI` menus |
 | txAdmin | the [admin panel](server-hosting.md#admin-panel) in the server |
 | `sets`, `ensure`, `add_ace` in `server.cfg` | the same |
 

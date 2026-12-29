@@ -1403,7 +1403,9 @@ fn moderation_reports_reach_staff_and_mutes_silence_chat() {
     });
     assert!(session.voice_muted(bob), "in voice chat too");
     command(&a, &format!("/unmute {bob}"));
-    run(&mut console, &mut |_, b| has(b, "You can chat and talk again."));
+    run(&mut console, &mut |_, b| {
+        has(b, "You can chat and talk again.")
+    });
     assert!(!session.voice_muted(bob));
     chat(&b, "sorry everyone");
     run(&mut console, &mut |a, _| has(a, "Bob: sorry everyone"));

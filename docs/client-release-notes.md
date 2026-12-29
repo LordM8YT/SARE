@@ -1,5 +1,14 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.84.0 — Voice chat:
+- Talk to players near you: hold N. You hear where a voice comes from, and it gets weaker with the distance. The one who talks is shown at the right side of the screen.
+- Settings > Audio: push to talk, open microphone or off, the volume of voices, which microphone to use and how loud it is. "Hear yourself" lets you try it. Background noise is removed. The talk key can be changed in Controls.
+- The game opens the microphone the first time you talk and lets go of it a minute after you last did, unless you choose the open microphone.
+- Server owners: `sv_voiceRange` sets how far voices reach (15 metres, 0 turns voice chat off), and `/mute` silences voices too. Voices go through your own server; nothing else has to be installed.
+- Script authors: `pma-voice` and Qbox's `qbx_radio` run on SARE without changes: whisper, talk or shout, radio channels and phone calls.
+- Script authors: a resource with JavaScript server files starts without them, and the console says so. `TriggerClientEventInternal` works.
+- Fixed: sounds in the world came from the wrong side: left and right were swapped.
+
 Version 0.83.0 — Areas on the map:
 - Script authors: `AddBlipForRadius` draws a circle on the map and the radar.
 - Script authors: Qbox's `qbx_diving` runs on SARE: swim out from the beach, pick corals and sell them.

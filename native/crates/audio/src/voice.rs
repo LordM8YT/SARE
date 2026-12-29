@@ -404,7 +404,6 @@ impl Microphone {
             failed: Arc<Mutex<Option<String>>>,
         ) -> Result<cpal::Stream, String>
         where
-            T: cpal::Sample,
             f32: cpal::FromSample<T>,
         {
             let channels = usize::from(config.channels()).max(1);
@@ -625,7 +624,7 @@ impl Worker {
     fn clean(&mut self, samples: &[f32], gain: f32) -> (Vec<f32>, bool) {
         let mut clean = Vec::with_capacity(FRAME);
         let mut speech = false;
-        for half in samples.chunks_exact(HALF) {
+        for half in samples.as_chunks::<HALF>().0 {
             // It counts in 16 bits.
             let input: Vec<f32> = half.iter().map(|v| v * 32768.0).collect();
             let mut output = [0.0_f32; HALF];
@@ -657,12 +656,14 @@ mod tests {
     }
     fn spoken(frames: usize) -> Vec<Vec<u8>> {
         let mut encoder = encoder().unwrap();
-        let pack = |samples: &[f32]| {
+        let mut pack = |samples: &[f32]| {
             let mut packet = [0; 400];
             let made = encoder.encode(samples, FRAME, &mut packet).unwrap();
             packet[..made].to_vec()
         };
-        tone(frames).chunks_exact(FRAME).map(pack).collect()
+        let tone = tone(frames);
+        let frames = tone.as_chunks::<FRAME>().0.iter();
+        frames.map(|frame| pack(frame)).collect()
     }
     fn loudness(samples: &[f32]) -> f32 {
         (samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32).sqrt()
@@ -792,7 +793,9 @@ mod tests {
             })
             .collect();
         let clean: Vec<f32> = noise
-            .chunks_exact(FRAME)
+            .as_chunks::<FRAME>()
+            .0
+            .iter()
             .flat_map(|frame| worker.clean(frame, 1.0).0)
             .collect();
         let (before, after) = (loudness(&noise), loudness(&clean[FRAME * 250..]));

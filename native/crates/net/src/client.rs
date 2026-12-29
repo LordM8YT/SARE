@@ -270,8 +270,7 @@ impl Game<'_> {
                             welcomed = true;
                             host_traffic = traffic;
                             voice_range = net2.as_ref().map_or(0, |n| n.voice);
-                            self.report.lock().unwrap().voice_range =
-                                f32::from(voice_range) / 2.0;
+                            self.report.lock().unwrap().voice_range = f32::from(voice_range) / 2.0;
                             if let Some(old) = place {
                                 // The host must prove it is the same one.
                                 let resumed = net2.as_ref().and_then(|n| n.resumed.as_ref());

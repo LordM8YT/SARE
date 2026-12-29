@@ -182,9 +182,7 @@ pub(super) fn natives(
             }
         }
     });
-    native!("voice_volume", |state,
-                             by,
-                             (player, volume): (u32, f32)| {
+    native!("voice_volume", |state, by, (player, volume): (u32, f32)| {
         let volumes = &mut state.voice.change(by).volumes;
         if !volume.is_finite() || volume < 0.0 {
             volumes.remove(&player);
@@ -192,9 +190,7 @@ pub(super) fn natives(
             volumes.insert(player, volume.min(2.0));
         }
     });
-    native!("voice_radio", |state,
-                            by,
-                            (player, radio): (u32, bool)| {
+    native!("voice_radio", |state, by, (player, radio): (u32, bool)| {
         let list = &mut state.voice.change(by).radio;
         if radio {
             add(list, player);
