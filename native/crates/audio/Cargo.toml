@@ -10,4 +10,9 @@ glam = "0.33"
 kira.workspace = true
 # The decoder kira uses, for reading a song without playing it.
 symphonia = { version = "0.6", default-features = false }
+# The microphone, by the version kira plays with.
+cpal = "0.18"
+# Voice chat: the codec and noise removal, both in plain Rust.
+opus-pure = "0.2.7"
+nnnoiseless = { version = "0.5.2", default-features = false }
 sa-assets = { path = "../assets" }
