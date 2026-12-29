@@ -164,6 +164,9 @@ app.whenReady().then(() => {
       backgroundThrottling: false, spellcheck: false
     }
   })
+  // Windows makes no new window larger than the screen without the taskbar. The
+  // picture was then stretched over the game, and clicks landed beside it.
+  window.setSize(FIRST.width, FIRST.height)
   const page = window.webContents
   page.setFrameRate(FIRST.fps)
   page.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')

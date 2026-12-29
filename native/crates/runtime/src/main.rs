@@ -7222,6 +7222,11 @@ fn run() -> Result<()> {
     if let Some(error) = app.failure {
         anyhow::bail!(error);
     }
+    if let Some(state) = &app.state {
+        // Windows would show the old window beside the new one: it is only
+        // destroyed by the event loop, which has ended.
+        state.window.set_visible(false);
+    }
     let restart = app.state.as_mut().and_then(|s| s.build_restart.take());
     let pack_restart = app.state.as_mut().and_then(|s| s.pack_restart.take());
     if let Some(next) = pack_restart {
