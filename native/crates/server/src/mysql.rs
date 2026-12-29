@@ -160,6 +160,10 @@ fn index_name(table: &str, name: &str) -> String {
 /// An UPDATE or DELETE with other tables, another name for its table, or a
 /// LIMIT.
 fn change(sql: &str) -> Option<String> {
+    // SQLite's own way to say UPDATE IGNORE.
+    if starts_with(sql, "UPDATE OR ") {
+        return None;
+    }
     let delete = starts_with(sql, "DELETE");
     let limit = find(sql, "ORDER").or_else(|| find(sql, "LIMIT"));
     let end = find(sql, "WHERE").or(limit).unwrap_or(sql.len());
@@ -312,6 +316,11 @@ mod tests {
 
     #[test]
     fn changes_across_tables_and_with_a_limit() {
+        assert_eq!(
+            super::statement("UPDATE OR IGNORE t SET a = ? WHERE b = ?"),
+            None
+        );
+        assert!(super::statement("UPDATE orders SET a = 1 LIMIT 1").is_some());
         let conn = memory();
         let run = |sql: &str, params: Json| Db::execute(&conn, Mode::Update, sql, &params).unwrap();
         let all = |sql: &str| Db::execute(&conn, Mode::Query, sql, &Json::Null).unwrap();

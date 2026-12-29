@@ -123,7 +123,12 @@ MySQL forms are translated for you:
 | `INSERT IGNORE`, `UPDATE IGNORE` | `INSERT OR IGNORE`, `UPDATE OR IGNORE` |
 | `DATE_SUB(time, INTERVAL 7 DAY)`, `DATE_ADD(...)` | `datetime(time, '-7 DAY')` |
 | `CREATE TABLE` with `AUTO_INCREMENT`, `ENGINE=`, `KEY` or `ENUM` | SQLite's `CREATE TABLE`; plain indexes are left out |
-| `SHOW TABLES`, `SHOW COLUMNS FROM t`, `information_schema.TABLES`, `.COLUMNS` and `.KEY_COLUMN_USAGE`, `DATABASE()` | the same, read from SQLite |
+| `UPDATE a JOIN b ON ... SET a.x = ...`, `DELETE a FROM a JOIN b ...` | the same change on the rows that the join finds; one table at a time |
+| `UPDATE ... LIMIT 1`, `DELETE ... ORDER BY ... LIMIT 1` | the same, for the rows that the limit leaves |
+| `ALTER TABLE` with `ADD COLUMN`, `ADD INDEX`, `ADD UNIQUE KEY` | one statement for each; `MODIFY COLUMN` does nothing, because SQLite takes any type |
+| `UUID()`, `SHA2(x, 256)`, `FLOOR`, `CEIL`, `FIELD`, `SUBSTRING_INDEX`, `LAST_INSERT_ID()` | the same |
+| `TIMESTAMPDIFF`, `TIMESTAMPADD`, `DATE_FORMAT`, `FROM_UNIXTIME`, `UTC_DATE()` | SQLite's date functions |
+| `SHOW TABLES`, `SHOW COLUMNS FROM t`, `SHOW INDEX FROM t`, `information_schema.TABLES`, `.COLUMNS`, `.STATISTICS`, `.KEY_COLUMN_USAGE` and `.REFERENTIAL_CONSTRAINTS`, `DATABASE()` | the same, read from SQLite |
 
 `CURRENT_TIMESTAMP` is UTC in SQLite, so don't mix it with `NOW()` on a server
 in another time zone.
