@@ -1,9 +1,9 @@
 -- Character looks: the character creator on the first join and the clothes
 -- shop. The server owns every look and sends it to all players with
 -- SetPlayerAppearance; it is saved with the SARE Box character as
--- `metadata.appearance`. Looks need a content pack with characters (SARE
--- RP Town has them); with original San Andreas peds the menus still work
--- but players keep their SA ped.
+-- `metadata.appearance`. A colour that is not set is the garment's own.
+-- With original San Andreas peds the menus still work but players keep
+-- their SA ped.
 local Core = exports.sarebox:GetCoreObject()
 local RP = exports.sare_rp_core:GetRP()
 local L = RPConfig.Looks
@@ -37,40 +37,39 @@ end
 local function defaultLook(src)
   local id = identity(src)
   local female = id and id.gender == 1
-  local pick = function(list, salt) return list[(src * 7 + salt) % #list + 1].rgb end
+  local body = female and 1 or 0
   return {
-    body = female and 1 or 0,
-    skin = pick(L.skin, 2),
+    body = body,
+    face = src * 3 % #L.face[body],
     hair = female and 3 or 1,
-    hairColor = pick(L.hairColours, 1),
-    top = 0, topColor = pick(L.colours, 4),
-    pants = 0, pantsColor = { 52, 62, 84 },
-    shoes = 0, shoesColor = { 235, 235, 235 },
+    top = src % 3,
+    pants = 0,
+    shoes = 0,
   }
 end
 
 local function saved(src)
   local player = Core.Functions.GetPlayer(src)
   local look = player and player.PlayerData.metadata.appearance
-  return type(look) == 'table' and look.skin and look or nil
+  return type(look) == 'table' and look.body and look or nil
 end
 
 local function label(list, index) return list[(index or 0) + 1] or ('Style ' .. tostring(index)) end
 local function colourName(palette, rgb)
+  if not rgb then return 'Original' end
   local i = paletteIndex(palette, rgb)
   return i > 0 and palette[i].label or 'Custom'
 end
 
 -- Menu rows: a style list or a colour palette per appearance field.
 -- `create` rows only change in the creator, not in the shop.
--- `outfit` lists depend on the body; an outfit hides the rows marked `own`.
-local function outfitList(look) return (L.outfits or {})[look.body or 0] or { 'Own style' } end
+-- An outfit hides the rows marked `own`.
 local Rows = {
   { field = 'body', label = 'Body', list = L.bodies, create = true },
-  { field = 'outfit', label = 'Outfit', list = outfitList },
-  { field = 'skin', label = 'Skin tone', palette = L.skin, create = true, own = true },
-  { field = 'hair', label = 'Hair', list = L.hair, own = true },
-  { field = 'hairColor', label = 'Hair colour', palette = L.hairColours, own = true },
+  { field = 'outfit', label = 'Outfit', list = L.outfits },
+  { field = 'face', label = 'Face', list = L.face, create = true },
+  { field = 'hair', label = 'Hair', list = L.hair },
+  { field = 'hairColor', label = 'Hair colour', palette = L.hairColours },
   { field = 'top', label = 'Top', list = L.top, own = true },
   { field = 'topColor', label = 'Top colour', palette = L.colours, own = true },
   { field = 'pants', label = 'Pants', list = L.pants, own = true },
@@ -79,16 +78,16 @@ local Rows = {
   { field = 'shoesColor', label = 'Shoes colour', palette = L.colours, own = true },
 }
 
+-- Some lists are different for each body.
 local function listOf(row, look)
-  if type(row.list) == 'function' then return row.list(look) end
-  return row.list
+  local list = row.list
+  return list and list[0] and list[look.body or 0] or list
 end
 
--- Is a row shown now? Outfits hide hair and clothes rows.
+-- Is a row shown now?
 local function visible(row, edit)
   if row.create and edit.mode ~= 'create' then return false end
   if row.own and (edit.look.outfit or 0) > 0 then return false end
-  if row.field == 'outfit' and #outfitList(edit.look) < 2 then return false end
   return true
 end
 
@@ -152,12 +151,14 @@ RegisterNetEvent('sare_rp_identity:server:look', function(field)
       local list = listOf(row, edit.look)
       if list then
         edit.look[field] = ((edit.look[field] or 0) + 1) % #list
-        -- Outfits belong to one body.
-        if field == 'body' then edit.look.outfit = 0 end
+        -- The numbers mean other clothes on the other body.
+        if field == 'body' then
+          edit.look.outfit, edit.look.top, edit.look.pants = 0, 0, 0
+        end
       else
-        local i = paletteIndex(row.palette, edit.look[field]) % #row.palette + 1
-        local c = row.palette[i].rgb
-        edit.look[field] = { c[1], c[2], c[3] }
+        -- After the last colour comes the original one.
+        local next = row.palette[paletteIndex(row.palette, edit.look[field]) + 1]
+        edit.look[field] = next and { table.unpack(next.rgb) } or nil
       end
       SetPlayerAppearance(src, edit.look)
       break

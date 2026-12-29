@@ -48,6 +48,17 @@ pub fn default_characters() -> Option<CharacterModel> {
     }
 }
 
+/// Is this SARE's own character file from before 0.94? Worlds shared until then
+/// hold a copy of it; they get the new people too.
+fn former_characters(folder: &Path, name: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    const SIZE: u64 = 4_504_504;
+    const HASH: &str = "62e0fd56d21f9b9769cd4c0c335c2ca0ed9752991bb1093bcbe77bad5e5f5a37";
+    let file = folder.join(name);
+    std::fs::metadata(&file).is_ok_and(|m| m.len() == SIZE)
+        && std::fs::read(&file).is_ok_and(|b| format!("{:x}", Sha256::digest(b)) == HASH)
+}
+
 /// What a content pack adds besides its world.
 #[derive(Default)]
 pub struct PackAssets {
@@ -65,13 +76,16 @@ impl PackAssets {
 
     pub fn load(folder: &Path) -> Self {
         use crate::runtime_log::line;
-        let manifest = match sa_scene::content_pack::Manifest::read(folder) {
+        let mut manifest = match sa_scene::content_pack::Manifest::read(folder) {
             Ok(manifest) => manifest,
             Err(error) => {
                 line(format!("Content pack manifest unreadable: {error:#}"));
                 return Self::default();
             }
         };
+        if (manifest.characters.as_deref()).is_some_and(|name| former_characters(folder, name)) {
+            manifest.characters = None;
+        }
         let characters = match sa_scene::content_pack::load_characters(folder, &manifest) {
             Ok(Some(model)) => {
                 line(format!(

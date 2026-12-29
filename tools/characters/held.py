@@ -101,7 +101,7 @@ def model(name):
 def held(human, body, atlas, thin):
     """Every thing as a part of the character, by name."""
     plain, dull = colours()
-    out, spots = {}, iter([(604, 1034), (812, 1034), (604, 1240), (812, 1240), (604, 1446)])
+    out, spots = {}, iter([(0, 0), (208, 0), (416, 0), (0, 208), (208, 208)])
     small = []
 
     def add(name, mesh, bone, pose, middle, ahead, up, share=1, pictures=None, size=1.0):
@@ -163,7 +163,7 @@ def held(human, body, atlas, thin):
                     block((0.02, 0.05, 0.014), 'black', at=(0, 0.165, -0.06)))
     add('case', case, 'RightHand', rest, hand + (0, -0.17, 0), (0, 0, 1), (0, 1, 0))
     # All the small things use the whole of one small picture.
-    start = 812, 1446
+    start = 416, 208
     atlas.put(start, plain, np.array((0.5, 0.5, 1), np.float32), dull)
     for part in small:
         part.uvs = (part.uvs * len(plain) + start) / len(atlas.colour)

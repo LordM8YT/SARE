@@ -530,7 +530,7 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
     pick(&mut server, &mut anna, "Hair:");
     server.until(&mut [&mut anna], "the hair change", |s, _| {
         look_of(s, anna_id).is_some_and(|l| {
-            l.components[HAIR].drawable == (start.components[HAIR].drawable + 1) % 7
+            l.components[HAIR].drawable == (start.components[HAIR].drawable + 1) % 14
         })
     });
     server.until(&mut [&mut anna], "the reopened creator", |_, p| {
@@ -540,22 +540,22 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
             .as_ref()
             .is_some_and(|c| c.options.iter().any(|o| o.title == "Hair: Ponytail"))
     });
-    // A whole outfit hides hair and clothes; cycling on returns to them.
+    // A whole outfit hides the clothes; cycling on returns to them.
     pick(&mut server, &mut anna, "Outfit:");
     server.until(&mut [&mut anna], "the outfit", |s, p| {
         look_of(s, anna_id).is_some_and(|l| l.outfit == 1)
             && p[0].host.ui().context.as_ref().is_some_and(|c| {
                 c.options.iter().any(|o| o.title == "Outfit: Casual")
-                    && !c.options.iter().any(|o| o.title.starts_with("Hair:"))
+                    && !c.options.iter().any(|o| o.title.starts_with("Top:"))
             })
     });
-    for outfit in [2, 3, 0] {
+    for outfit in [2, 3, 4, 5, 0] {
         pick(&mut server, &mut anna, "Outfit:");
         server.until(&mut [&mut anna], "the next outfit", |s, p| {
             look_of(s, anna_id).is_some_and(|l| l.outfit == outfit)
                 && p[0].host.ui().context.as_ref().is_some_and(|c| {
                     c.options.iter().any(|o| o.title.starts_with("Outfit:"))
-                        && c.options.iter().any(|o| o.title.starts_with("Hair:")) == (outfit == 0)
+                        && c.options.iter().any(|o| o.title.starts_with("Top:")) == (outfit == 0)
                 })
         });
     }
@@ -609,7 +609,7 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
     let dressed = look_of(&server, anna_id).unwrap();
     assert_eq!(
         dressed.components[TOP].drawable,
-        (chosen.components[TOP].drawable + 1) % 6
+        (chosen.components[TOP].drawable + 1) % 19
     );
     server.until(&mut [&mut anna, &mut bob], "the new top at bob", |_, p| {
         sent_look(p[1], anna_id, dressed)

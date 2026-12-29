@@ -22,6 +22,8 @@
 //! ready-made characters that hide everything else, or lists of clothes: nodes
 //! without a mesh named `<body>.outfit.<n>.<slot>.<style>.<texture>`.
 //!
+//! Hair in a part named `crown` does not show under a hat.
+//!
 //! `<body>.held.<name>.<part>` is a thing in somebody's hands ([`Doing`]).
 //! A name that ends in `.lod1` or `.lod2` replaces the rest of its style for
 //! who is seen from afar ([`Worn::detail`]).
@@ -93,6 +95,18 @@ impl Paint {
             "pants" => Self::Pants,
             "shoes" => Self::Shoes,
             _ => Self::Own,
+        }
+    }
+    /// For plain white pieces, which are there to be coloured, on a look
+    /// without a colour.
+    fn usual(self) -> [f32; 3] {
+        match self {
+            Self::Own => [1.0; 3],
+            Self::Skin => [0.84, 0.63, 0.47],
+            Self::Hair => [0.23, 0.16, 0.11],
+            Self::Top => [0.27, 0.43, 0.67],
+            Self::Pants => [0.20, 0.24, 0.33],
+            Self::Shoes => [0.92; 3],
         }
     }
     /// The colour that the look asks for in clothes with this texture number.
@@ -173,6 +187,8 @@ struct Piece {
     style: u16,
     /// 0 is for who stands near.
     detail: u8,
+    /// Hair that a hat takes the place of.
+    crown: bool,
     paint: Paint,
     /// The material's colour, for vertices without a picture.
     color: [f32; 3],
@@ -187,7 +203,7 @@ struct Corner {
     position: Vec3,
     normal: Vec3,
     uv: [f32; 2],
-    color: [f32; 3],
+    color: Rgb,
 }
 /// Which vertex, and how the light falls there when the picture is glossy (see
 /// [`crate::surface`]): the lean of its smooth normal and its brightness, in
@@ -205,7 +221,8 @@ struct Lean {
 struct Skin {
     joints: Vec<usize>,
     inverse_bind: Vec<Mat4>,
-    influences: Vec<[(u16, f32); 4]>,
+    /// The weights are in 255ths.
+    influences: Vec<([u16; 4], [u8; 4])>,
 }
 
 enum Track {
@@ -382,6 +399,7 @@ impl CharacterModel {
                 }
                 continue;
             };
+            let crown = parts.clone().next() == Some("crown");
             let detail = match parts.next_back() {
                 Some("lod1") => 1,
                 Some("lod2") => 2,
@@ -452,37 +470,41 @@ impl CharacterModel {
                         });
                     }
                 }
-                let tints: Option<Vec<[f32; 3]>> = reader
+                let tints: Option<Vec<Rgb>> = reader
                     .read_colors(0)
-                    .map(|c| c.into_rgb_f32().collect())
+                    .map(|c| c.into_rgb_u8().collect())
                     .filter(|c: &Vec<_>| c.len() == positions.len());
                 // Joints and weights per vertex, when this piece is skinned; one
                 // without usable weights is posed rigidly.
-                let mut influences: Vec<[(u16, f32); 4]> = Vec::new();
+                let mut influences = Vec::new();
                 if let (Some((joints, _)), Some(slots), Some(weights)) =
                     (&skin, reader.read_joints(0), reader.read_weights(0))
                 {
-                    let known = |(joint, weight): (u16, f32)| {
-                        let usable = usize::from(joint) < joints.len() && weight.is_finite();
-                        if usable {
-                            (joint, weight)
-                        } else {
-                            (0, 0.0)
+                    let pairs = slots.into_u16().zip(weights.into_u8());
+                    influences.extend(pairs.map(|(mut slots, mut weights)| {
+                        for (joint, weight) in slots.iter_mut().zip(&mut weights) {
+                            if usize::from(*joint) >= joints.len() {
+                                (*joint, *weight) = (0, 0);
+                            }
                         }
-                    };
-                    let pairs = slots.into_u16().zip(weights.into_f32());
-                    influences
-                        .extend(pairs.map(|(j, w)| std::array::from_fn(|i| known((j[i], w[i])))));
+                        (slots, weights)
+                    }));
                 }
                 let skinned = influences.len() == positions.len();
+                let blank = picture.is_none() && tints.is_none() && factor[..3] == [1.0; 3];
                 let mut piece = Piece {
                     node: node.index(),
                     body,
                     slot,
                     style,
                     detail,
+                    crown,
                     paint,
-                    color: std::array::from_fn(|i| linear_to_srgb(factor[i])),
+                    color: if blank {
+                        paint.usual()
+                    } else {
+                        std::array::from_fn(|i| linear_to_srgb(factor[i]))
+                    },
                     picture,
                     vertices: Vec::new(),
                     corners: Vec::with_capacity(indices.len()),
@@ -500,7 +522,7 @@ impl CharacterModel {
                         position: positions[i],
                         normal,
                         uv: uvs.as_ref().map_or([0.0; 2], |t| t[i]),
-                        color: tints.as_ref().map_or([1.0; 3], |c| c[i]),
+                        color: tints.as_ref().map_or([255; 3], |c| c[i]),
                     });
                     if let Some(skin) = &mut piece.skin {
                         skin.influences.push(influences[i]);
@@ -532,7 +554,7 @@ impl CharacterModel {
                             (Some(tilt), Some(normals)) => tilt.of(normals[i]),
                             _ => [0.0; 2],
                         };
-                        let bright = tints.as_ref().map_or(1.0, |c| c[i][0]);
+                        let bright = tints.as_ref().map_or(255, |c| c[i][0]);
                         let small = |v: f32| (v * 127.0).round() as i8;
                         piece.corners.push(Lean {
                             vertex: if normals.is_some() {
@@ -542,7 +564,7 @@ impl CharacterModel {
                             },
                             along: small(along),
                             up: small(up),
-                            bright: small(bright),
+                            bright: (bright / 2) as i8,
                         });
                     }
                 }
@@ -915,6 +937,7 @@ impl CharacterModel {
         let shown = self.shown(worn);
         let head = shown.iter().find(|(slot, ..)| *slot == HEAD);
         let face = head.and_then(|(_, style, _)| self.skins.get(&(body, *style)));
+        let hat = shown.iter().any(|(slot, ..)| *slot == Slot::Prop(0));
         let mut joints: Vec<Mat4> = Vec::new();
         let mut placed: Vec<(Vec3, Vec3)> = Vec::new();
         for piece in &self.pieces {
@@ -929,7 +952,7 @@ impl CharacterModel {
             };
             let key = (body, piece.slot, piece.style);
             let simplest = self.details.get(&key).copied().unwrap_or(0);
-            if piece.detail != worn.detail.min(simplest) {
+            if piece.detail != worn.detail.min(simplest) || (piece.crown && hat) {
                 continue;
             }
             let mut dye = piece.paint.dye(look, *texture);
@@ -958,13 +981,15 @@ impl CharacterModel {
                 let mut m = matrix;
                 if let Some(skin) = &piece.skin {
                     let (mut sum, mut total) = (Mat4::ZERO, 0.0);
-                    for &(joint, weight) in &skin.influences[i] {
-                        if weight > 0.0 {
-                            sum += joints[usize::from(joint)] * weight;
+                    let (slots, weights) = &skin.influences[i];
+                    for (joint, weight) in slots.iter().zip(weights) {
+                        if *weight > 0 {
+                            let weight = f32::from(*weight);
+                            sum += joints[usize::from(*joint)] * weight;
                             total += weight;
                         }
                     }
-                    if total > 1e-4 {
+                    if total > 0.0 {
                         m = sum * (1.0 / total);
                     }
                 }
@@ -975,7 +1000,8 @@ impl CharacterModel {
                     let n = m.transform_vector3(v.normal).normalize_or_zero();
                     let shade = 0.62 + 0.38 * n.dot(light).max(0.0);
                     let asked = dye.map_or(own, |c| c.map(|v| f32::from(v) / 255.0));
-                    Vec3::from_array(asked) * Vec3::from_array(v.color) * shade
+                    Vec3::from_array(asked) * Vec3::from_array(v.color.map(f32::from)) * shade
+                        / 255.0
                 };
                 (m.transform_point3(v.position), color)
             }));
@@ -1348,7 +1374,7 @@ mod tests {
         let json = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[]}],
             "nodes":[{"name":"M.head.0.face","mesh":0},{"name":"M.head.1.face","mesh":1},
               {"name":"M.top.0.body","mesh":2},{"name":"M.jbib.1.body","mesh":3},
-              {"name":"M.task.1.vest","mesh":4},{"name":"M.p_head.0.cap","mesh":4},
+              {"name":"M.task.1.vest","mesh":4},{"name":"M.hair.1.crown","mesh":4},{"name":"M.p_head.0.cap","mesh":4},
               {"name":"M.outfit.2.jbib.1.3"},{"name":"M.outfit.2.p_head.0"}],
             "materials":[{"name":"skin","pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}},
               {"name":"skin","pbrMetallicRoughness":{"baseColorFactor":[0,1,0,1]}},
@@ -1376,12 +1402,12 @@ mod tests {
             posed.iter().step_by(3).map(of).collect()
         };
         let (red, green, blue, white) = ([255, 0, 0], [0, 255, 0], [0, 0, 255], [255; 3]);
-        assert_eq!(colors(&Appearance::default()), [red, red, blue]);
+        assert_eq!(colors(&Appearance::default()), [red, red, blue, white]);
         // Bare skin follows the face.
-        assert_eq!(colors(&wearing(0, 1, 0)), [green, green, blue]);
+        assert_eq!(colors(&wearing(0, 1, 0)), [green, green, blue, white]);
         // Texture numbers dye clothes, a vest goes on top, a cap on the head.
-        assert_eq!(colors(&wearing(TOP, 1, 7)), [red, DYES[6]]);
-        assert_eq!(colors(&wearing(9, 1, 0)), [red, red, blue, white]);
+        assert_eq!(colors(&wearing(TOP, 1, 7)), [red, DYES[6], white]);
+        assert_eq!(colors(&wearing(9, 1, 0)), [red, red, blue, white, white]);
         let mut capped = Appearance::default();
         capped.props[0] = Some(Wear::default());
         assert_eq!(colors(&capped), [red, red, blue, white]);

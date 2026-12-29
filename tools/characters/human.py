@@ -50,7 +50,10 @@ class Human:
     """One body shape. `shape` values go from 0 to 1 as in MakeHuman; `details`
     are extra targets and how much of each."""
 
+    MAN = 0, 0.075, 0.51, 1.031, 1.567, 1.816  # ground, ankle, knee, hip, neck, top
+
     def __init__(self, mpfb, wardrobe, shape, details):
+        self.shape = shape
         self.mpfb, self.wardrobe = Path(mpfb), Path(wardrobe)
         points, uvs, faces, group = [], [], [], ''
         for line in (self.mpfb / '3dobjs/base.obj').read_text().splitlines():
@@ -124,14 +127,55 @@ class Human:
                                     out[f'breast/{key}-{c}-{f}'] = amount * cw * fw
         return {k: v for k, v in out.items() if v > 1e-6}
 
+    def measure(self, collars):
+        """The places that clothes are cut and fitted by. `collars` are the
+        points under any collar: the face ends above them."""
+        from scipy.spatial import cKDTree
+        self.used = np.unique(self.faces[:, :, 0])
+        a, b, c = (self.points[self.faces[:, i, 0]] for i in range(3))
+        flat = np.cross(b - a, c - a)
+        self.normals = np.zeros_like(self.points)
+        for i in range(3):
+            np.add.at(self.normals, self.faces[:, i, 0], flat)
+        self.normals /= np.maximum(np.linalg.norm(self.normals, axis=1, keepdims=True), 1e-12)
+        full = np.zeros((len(self.points), len(self.bones)))
+        np.put_along_axis(full, self.joints, self.weights, 1)
+
+        def held_by(*names):
+            return full[:, [i for i, b in enumerate(self.bones) if b.startswith(names)]].sum(1)
+        at = {b: self.heads[i] for i, b in enumerate(self.bones)}
+        self.waist = at['Hips'][1] + 0.01
+        region = np.full(len(self.points), 2)
+        region[(self.points[:, 1] < self.waist) & (held_by('Left', 'Right') - held_by('LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot',
+                                                                                      'LeftToe', 'RightToe') < 0.5)] = 1
+        region[held_by('LeftHand', 'RightHand') > 0.6] = 3
+        neck = held_by('Neck', 'Head') > 0.5
+        neck[collars] = False
+        region[neck] = 4
+        self.region_of_faces = np.array(['', 'legs', 'torso', 'hands', 'head'])[region[self.faces[:, :, 0]].max(1)]
+        limbs = held_by('LeftArm', 'RightArm', 'LeftFore', 'RightFore', 'LeftHand', 'RightHand', 'Head', 'Neck')
+        self.trunk_index = self.used[limbs[self.used] < 0.3]
+        self.trunk, self.trunk_normals = cKDTree(self.points[self.trunk_index]), self.normals[self.trunk_index]
+        self.shoulder = abs(at['LeftArm'][0]) - 0.02
+        self.chest = self.shoulder * 0.62
+        self.landmarks = [0, at['LeftFoot'][1], at['LeftLeg'][1], at['Hips'][1], at['Neck'][1], self.points[self.used][:, 1].max()]
+        self.hips, self.belt = (self.waist - 0.22, self.waist + 0.10), (self.waist - 0.06, self.waist + 0.12)
+
+    def copy(self, points):
+        out = object.__new__(Human)
+        out.__dict__.update(self.__dict__, points=points)
+        return out
+
     def body(self, hidden):
         """The skin that `hidden` base points do not cover, as a part."""
         gone = np.zeros(len(self.points), bool)
         gone[hidden] = True
         faces = self.faces[~gone[self.faces[:, :, 0]].any(1)]
         corners, index = np.unique(faces.reshape(-1, 2), axis=0, return_inverse=True)
-        return Part('skin', self.points[corners[:, 0]], self.uvs[corners[:, 1]], index.reshape(-1, 3),
-                    self.joints[corners[:, 0]], self.weights[corners[:, 0]], corners[:, 0])
+        out = Part('skin', self.points[corners[:, 0]], self.uvs[corners[:, 1]], index.reshape(-1, 3),
+                   self.joints[corners[:, 0]], self.weights[corners[:, 0]], corners[:, 0])
+        out.base = corners[:, 0]
+        return out
 
     def wear(self, kind, name):
         """Hair, clothes, eyes and so on, fitted to this body."""
@@ -170,7 +214,7 @@ class Part:
         """A copy with other triangles; the rest as at the points `near`."""
         out = object.__new__(Part)
         out.__dict__.update(self.__dict__, points=points, uvs=uvs, faces=faces)
-        for key in ('joints', 'weights', 'normals', 'light'):
+        for key in ('joints', 'weights', 'normals', 'light', 'base'):
             if hasattr(self, key):
                 setattr(out, key, getattr(self, key)[near])
         return out

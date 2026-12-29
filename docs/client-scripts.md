@@ -315,9 +315,17 @@ Good to know:
   tank does not start.
 - A wide ray (`StartShapeTestCapsule`) that starts against a vehicle or a person
   hits the nearest one.
-- Scripts can not give a player a weapon or clothes yet:
-  `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`
-  and `SetPedComponentVariation` do nothing.
+- Scripts can not give a player a weapon yet: `GetSelectedPedWeapon` is always
+  `WEAPON_UNARMED`, and `GiveWeaponToPed` does nothing.
+- Clothes work as in FiveM, one by one, on the player and on the server's
+  pedestrians, and everyone sees them: `SetPedComponentVariation`,
+  `SetPedPropIndex`, `ClearPedProp`, the `Get…` and `GetNumberOf…` natives,
+  `SetPedHairColor` and `SetPlayerModel` with `mp_m_freemode_01` or
+  `mp_f_freemode_01`. Components are 0 face, 1 mask, 2 hair, 3 hands, 4 trousers,
+  5 bag, 6 shoes, 9 vest and 11 top; props are 0 hat, 1 glasses and 6 watch.
+  Texture 0 is the garment's own colour and 1 to 16 are dyes. The numbers mean
+  SARE's clothes, not GTA's, so a wardrobe script needs a list of its own:
+  `RPConfig.Looks` in `sare_rp_core` names them all.
 - `TaskPlayAnim` and `TaskStartScenarioInPlace` play the movement of SARE's own
   that looks most like the one asked for, by its name: `mp_common`/`givetake1_a`
   hands something over, `WORLD_HUMAN_CLIPBOARD` writes on a clipboard. Everyone

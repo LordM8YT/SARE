@@ -96,9 +96,9 @@ The game's map and compass treat Blender +Y as north.
   scale, parenting) applied.
 - **Colour:** the material's *Base Color*, multiplied by the mesh's colour
   attribute (vertex colours) if it has one.
-- **Textures:** the *Base Color* image texture, **PNG only**, up to
-  4096 × 4096. Pack it into the `.glb` (the default) or keep the `.png` next
-  to a `.gltf` file. JPEG is not read yet: convert those images to PNG.
+- **Textures:** the *Base Color* image texture, PNG or JPEG, up to
+  4096 × 4096. Pack it into the `.glb` (the default) or keep the file next
+  to a `.gltf` file.
 - **Gloss, metal and bumps:** a *Roughness* and *Metallic* image and a
   *Normal Map* make a surface shine, look like metal and show small dents.
   Round shapes are then drawn smooth too. Only images count: a material with
@@ -131,33 +131,36 @@ and clothing; the player's look picks one style per slot and a colour for
 each. Servers store and share the look (`SetPlayerAppearance`, see
 [SARE Box](sarebox.md)), so everyone sees the same person.
 
-- **Rig:** bones are plain nodes (an armature exported with *Apply
-  Modifiers*, no skin weights). Each mesh hangs under the bone it follows,
-  so parts are rigid, like action figures.
+- **Rig:** bones are nodes. A mesh is either skinned (a glTF skin, up to 4
+  weights per vertex) or hangs under the bone it follows, like an action
+  figure's parts.
 - **Mesh names:** `<body>.<slot>.<style>.<part>`, for example `F.hair.3.0`
-  or `M.top.2.sleeve_l`. Body is `M` or `F`; slot is `base` (always shown),
-  `hair`, `top`, `pants` or `shoes`; style is a number from 0. A look asking
-  for a style the file lacks gets style 0.
+  or `M.jbib.2.sleeve_l`. Body is `M` or `F`; style is a number from 0. Slots
+  are FiveM's component names: `head`, `berd` (mask), `hair`, `uppr` (hands),
+  `lowr` (trousers), `hand` (bag), `feet`, `teef`, `accs`, `task` (vest),
+  `decl` and `jbib` (top), and its props `p_head`, `p_eyes`, `p_ears`,
+  `p_lwrist` and `p_rwrist`. `top`, `pants` and `shoes` are other names for
+  `jbib`, `lowr` and `feet`, and `base` is always shown. A look asking for a
+  style the file lacks gets style 0, or nothing for a prop. A part of hair named
+  `crown` gives way to a hat.
 - **Colours:** materials named `skin`, `hair`, `top`, `pants` and `shoes`
-  are tinted with the look's colours (make them white). Other materials
-  (eyes, buttons) keep their colour.
+  are tinted when the look has a colour for them (make them white or grey).
+  Other materials (eyes, buttons) keep their colour.
+- **Pictures:** each garment may have a picture of its own (PNG or JPEG), with
+  normal and roughness maps; only what somebody wears is unpacked. Images named
+  `<body>.<slot>.<style>.<n>` are more textures for that style, numbered from
+  1, in place of the dyes.
 - **Animations:** glTF animations named `idle`, `walk`, `run`, `sit`
   (driving) and `fall` (in Blender, one NLA track each). A missing clip
   shows the rest pose.
 - **Facing:** the character looks along glTF +Z (Blender -Y) with its feet
   at height 0.
-- **Outfits:** whole ready-made characters, for example rigged and
-  textured models from Meshy. Name the mesh `<body>.outfit.<n>.<part>`
-  with `n` from 1; a look with `outfit = n` (see `SetPlayerAppearance`)
-  wears only that outfit and hides hair and clothes, and a pack without
-  outfit `n` shows the mix-and-match look instead. Outfit meshes may be
-  skinned (a glTF skin, up to 4 weights per vertex; their armature plays
-  the same `idle`/`walk`/... clips) and textured, but every textured
-  material in the file must use the same base colour image (one PNG atlas,
-  at most 2048 px). Keep each outfit to a few thousand triangles: only the
-  pieces a look wears are posed and uploaded each frame.
-  [`tools/blender/meshy_outfits.py`](../tools/blender/meshy_outfits.py)
-  turns Meshy characters into outfits (decimate, atlas, clips).
+- **Outfits:** `outfit = n` in a look (see `SetPlayerAppearance`) puts on a
+  whole set, with `n` from 1. Either name empty nodes
+  `<body>.outfit.<n>.<slot>.<style>.<texture>`, one for each garment of the set,
+  or give the outfit meshes of its own, `<body>.outfit.<n>.<part>`: those hide
+  all other clothes. [`tools/blender/meshy_outfits.py`](../tools/blender/meshy_outfits.py)
+  turns Meshy characters into such outfits.
 - **Movements for scripts**: any other animation in the file is a clip that
   `TaskPlayAnim(ped, 'sare', '<name>', …)` plays (letters, digits, `_` and `-`).
   Bones under the one whose name ends in `Spine` play it while the legs walk.
@@ -169,13 +172,14 @@ each. Servers store and share the look (`SetPlayerAppearance`, see
   than a few thousand triangles.
 
 [`tools/blender/make_rp_characters.py`](../tools/blender/make_rp_characters.py)
-builds the RP Town set from code and is a good starting point.
+builds a small set of rigid bodies from code, and
+[`tools/characters`](../tools/characters/README.md) builds SARE's own people.
 
-A pack without `characters` (and SARE Testbed) uses SARE's default
-character: that same set, built into SARE
-(`native/assets/characters/sare-default.glb`, CC0), so every world has a
-proper player out of the box. If a pack's own file fails to load, the
-default is used and the reason is written to `sare-runtime.log`.
+A pack without `characters` (and SARE Testbed) uses SARE's own people
+(`native/assets/characters/sare-default.glb`, CC0), so every world has proper
+players out of the box. If a pack's own file fails to load, they are used too
+and the reason is written to `sare-runtime.log`. A copy of SARE's old character
+file, which worlds made before 0.94 hold, counts as no file.
 
 ## Vehicles
 

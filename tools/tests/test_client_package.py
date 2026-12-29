@@ -111,7 +111,7 @@ class ClientPackageTests(unittest.TestCase):
     def test_the_repository_packs_are_real_and_shipped(self):
         names = {name for _, name in package_client.content_files(package_client.REPO)}
         for expected in ['content/sare-rp-town/content.json', 'content/sare-rp-town/world.glb',
-                         'content/sare-rp-town/characters.glb', 'content/sare-rp-town/vehicles/sedan.glb',
+                         'content/sare-rp-town/vehicles/sedan.glb',
                          'content/example-town/content.json', 'content/example-town/world.glb',
                          'content/music-stage/stage.glb']:
             self.assertIn(expected, names)
