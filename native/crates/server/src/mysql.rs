@@ -395,7 +395,7 @@ mod tests {
             .map(|r| &r["Key_name"])
             .collect();
         assert_eq!(names, ["by_id", "by_id", "by_name"]);
-        let sql = "SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.STATISTICS \
+        let sql = "SELECT COUNT(*) AS n FROM `INFORMATION_SCHEMA`.`STATISTICS` \
                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'b' AND INDEX_NAME = 'by_name'";
         assert_eq!(run(sql).unwrap(), json!([{"n": 1}]));
     }

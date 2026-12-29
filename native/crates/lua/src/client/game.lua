@@ -16,6 +16,23 @@ end
 function GetClockHours() return (native.clock()) end
 function GetClockMinutes() return (select(2, native.clock())) end
 function GetClockSeconds() return 0 end
+-- The date is today's; months count from 0. The sky is always clear.
+local function today()
+  local left, year = os.time() // 86400, 1970
+  local function leap() return year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0) end
+  while left >= (leap() and 366 or 365) do left, year = left - (leap() and 366 or 365), year + 1 end
+  for month, days in ipairs({ 31, leap() and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }) do
+    if left < days then return year, month - 1, left + 1 end
+    left = left - days
+  end
+end
+function GetClockYear() return (today()) end
+function GetClockMonth() return (select(2, today())) end
+function GetClockDayOfMonth() return (select(3, today())) end
+function GetPrevWeatherTypeHashName() return GetHashKey('CLEAR') end
+GetNextWeatherTypeHashName = GetPrevWeatherTypeHashName
+function GetRainLevel() return 0.0 end
+GetWindSpeed, GetSnowLevel = GetRainLevel, GetRainLevel
 function IsPauseMenuActive() return native.paused() end
 function GetActiveScreenResolution()
   local size = native.screen()
@@ -748,6 +765,9 @@ for _, name in ipairs({
   'HideNumberOnBlip', 'SetMpGamerTagAlpha', 'SetMpGamerTagHealthBarColour', 'SetPedRandomComponentVariation',
   'SetBlipAlpha', 'DisableScreenblurFade', 'SetPedCurrentWeaponVisible', 'RemoveAllPedWeapons', 'SetPedInfiniteAmmo',
   'SetMouseCursorActiveThisFrame', 'SetMouseCursorSprite', 'SetCamViewModeForContext',
+  'SetFollowPedCamViewMode', 'SetFollowVehicleCamViewMode', 'SetBlipHiddenOnLegend', 'SetPedKeepTask',
+  'SetPedCanBeDraggedOut', 'SetPedStayInVehicleWhenJacked', 'SetDriverAbility', 'SetDriverAggressiveness',
+  'SetPedCanArmIk', 'SetIkTarget', 'DrawLightWithRange',
 }) do _G[name] = nothing end
 -- What a player would miss: it does nothing, and F8 says so once.
 local function missing(name, answer)
@@ -764,7 +784,7 @@ for _, name in ipairs({
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
   'DrawScaleformMovie', 'DrawScaleformMovieFullscreen', 'DrawScaleformMovie_3d', 'SetNightvision', 'SetSeethrough',
   'PlayEntityAnim', 'TaskRappelFromHeli', 'SetVehicleTyreBurst', 'SmashVehicleWindow',
-  'PlayPain', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
+  'PlayPain', 'SetEntityLocallyInvisible', 'SetVehicleCustomSecondaryColour', 'SetVehicleAlarm', 'SetVehicleAlarmTimeLeft', 'TaskReactAndFleePed', 'TaskSmartFleePed',
   'TaskGoStraightToCoord', 'TaskTurnPedToFaceEntity', 'TaskTurnPedToFaceCoord',
   'ShakeGameplayCam', 'StopGameplayCamShaking', 'AnimpostfxPlay', 'AnimpostfxStop', 'SetPlayerModel',
 }) do missing(name) end
@@ -818,7 +838,9 @@ for _, name in ipairs({
   'IsPedComponentVariationValid', 'IsPedCuffed', 'IsPedFalling', 'IsPedPerformingMeleeAction', 'IsPedPlantingBomb',
   'IsPedReloading', 'IsPedShooting', 'IsPedUsingActionMode', 'IsPlayerFreeAiming',
   'IsScreenblurFadeRunning', 'DoesExtraExist', 'IsVehicleExtraTurnedOn', 'IsVehicleTyreBurst',
-  'GetPlayerInvincible',
+  'GetPlayerInvincible', 'IsPedClimbing', 'IsPedInParachuteFreeFall', 'IsRadarHidden', 'GetUsingnightvision',
+  'GetUsingseethrough', 'IsThisModelABicycle', 'IsThisModelABike', 'IsThisModelABoat', 'IsThisModelAHeli',
+  'IsThisModelAPlane',
 }) do _G[name] = function() return false end end
 -- What SARE's cars do not tell.
 for _, name in ipairs({
@@ -877,6 +899,11 @@ function GetBlipFromEntity(entity)
 end
 function IsModelValid() return true end
 function IsModelInCdimage() return true end
+function RequestModel() end
+function HasModelLoaded() return true end
+function IsVehicleDriveable(vehicle) return DoesEntityExist(vehicle) and GetVehicleEngineHealth(vehicle) > 0.0 end
+function GetFollowPedCamViewMode() return 1 end
+GetFollowVehicleCamViewMode = GetFollowPedCamViewMode
 function NetworkGetPlayerIndexFromPed(ped)
   for _, player in ipairs(GetActivePlayers()) do
     if GetPlayerPed(player) == ped then return player end
@@ -1044,3 +1071,4 @@ local function moves(ped)
 end
 function IsPedSprinting(ped) return moves(ped) and IsControlPressed(0, 21) end
 function IsPedRunning(ped) return moves(ped) and not IsControlPressed(0, 21) end
+function IsPedWalking() return false end

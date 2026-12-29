@@ -12,7 +12,7 @@
 //! (`api.rs`), so it sees the same state as the console and uses the same
 //! commands. Both places check the caller's permissions on the server; the
 //! page only hides what would be refused.
-mod accounts;
+pub mod accounts;
 mod api;
 mod audit;
 mod config;

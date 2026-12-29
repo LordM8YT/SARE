@@ -299,6 +299,21 @@ fn translate(sql: &str) -> Cow<'_, str> {
     while at < sql.len() {
         let rest = &sql[at..];
         let first = rest.as_bytes()[0];
+        // `information_schema`.`tables`, in quotes.
+        if starts_with(rest, "`information_schema`.") {
+            let table = rest["`information_schema`.".len()..]
+                .trim_start_matches('`')
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or_default();
+            let quotes = 2 * rest["`information_schema`.".len()..].starts_with('`') as usize;
+            out.push_str(&sql[done..at]);
+            out.push_str("information_schema_");
+            out.push_str(&table.to_ascii_lowercase());
+            at += "`information_schema`.".len() + table.len() + quotes;
+            done = at;
+            continue;
+        }
         if matches!(first, b'\'' | b'"' | b'`') {
             at += rest[1..]
                 .find(first as char)

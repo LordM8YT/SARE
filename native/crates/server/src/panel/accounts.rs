@@ -86,14 +86,14 @@ fn default_roles() -> BTreeMap<String, BTreeSet<String>> {
         ("viewer".into(), set(&[])),
     ])
 }
-fn hash(password: &str) -> Result<String, String> {
+pub fn hash(password: &str) -> Result<String, String> {
     let mut salt = [0; 16];
     getrandom::fill(&mut salt).map_err(|e| format!("No random numbers: {e}"))?;
     let salt = SaltString::encode_b64(&salt).map_err(|e| e.to_string())?;
     let hash = Argon2::default().hash_password(password.as_bytes(), &salt);
     Ok(hash.map_err(|e| e.to_string())?.to_string())
 }
-fn matches(hash: &str, password: &str) -> bool {
+pub fn matches(hash: &str, password: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|hash| {
         Argon2::default()
             .verify_password(password.as_bytes(), &hash)

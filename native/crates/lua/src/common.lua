@@ -6,7 +6,9 @@ __sare = nil
 local type = type -- scripts get one that knows vectors, below
 local vector_meta = { __vector = true }
 
-local threads, now = {}, 0
+-- A resource that starts late starts with the clock everyone has: its first
+-- timers are set before its first tick.
+local threads, now = {}, GetGameTimer and GetGameTimer() or 0
 local handlers, net_safe, next_handler = {}, {}, 0
 local cancelled = false
 local resource_name = GetCurrentResourceName()

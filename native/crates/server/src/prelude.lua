@@ -2,6 +2,7 @@
 function TriggerClientEvent(name, target, ...) native.trigger_client(name, tonumber(target) or -1, pack(...)) end
 -- The same with arguments a script has packed itself, once for many players.
 function TriggerClientEventInternal(name, target, payload) TriggerClientEvent(name, target, table.unpack(msgpack.unpack(payload))) end
+function TriggerLatentClientEventInternal(name, target, payload) TriggerClientEventInternal(name, target, payload) end
 function TriggerLatentClientEvent(name, target, _bps, ...) TriggerClientEvent(name, target, ...) end
 
 -- State bags. Values set with replication on (`state.key = v` or

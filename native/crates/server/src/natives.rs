@@ -468,7 +468,20 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
     });
     func!(native, "readdir", shared, name, |_lua, path: String| {
         let root = shared.borrow().resources_dir.canonicalize().ok();
-        let dir = std::path::Path::new(&path).canonicalize().ok();
+        // `@resource/folder` is a folder in a resource.
+        let path = match path
+            .strip_prefix('@')
+            .map(|p| p.split_once('/').unwrap_or((p, "")))
+        {
+            Some((resource, folder)) => {
+                let Some(folder) = resource_file(&shared, resource, folder) else {
+                    return Ok(None);
+                };
+                folder
+            }
+            None => std::path::PathBuf::from(&path),
+        };
+        let dir = path.canonicalize().ok();
         let (Some(root), Some(dir)) = (root, dir) else {
             return Ok(None);
         };
@@ -815,7 +828,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             .map(str::to_string);
         Ok(value)
     });
-    func!(g, "LoadResourceFile", shared, name, |_lua,
+    func!(g, "LoadResourceFile", shared, name, |lua,
                                                 (resource, file): (
         String,
         String
@@ -823,10 +836,13 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         let Some(path) = resource_file(&shared, &resource, &file) else {
             return Ok(None);
         };
-        Ok(fs::metadata(&path)
+        fs::metadata(&path)
             .ok()
             .filter(|m| m.len() <= 16 * 1024 * 1024)
-            .and_then(|_| fs::read_to_string(path).ok()))
+            .and_then(|_| fs::read(path).ok())
+            // Any bytes, so that a script can read a sound or a picture too.
+            .map(|bytes| lua.create_string(bytes))
+            .transpose()
     });
     func!(g, "SaveResourceFile", shared, name, |_lua,
                                                 (
@@ -1080,6 +1096,25 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
         shared.borrow_mut().kvp.end_find(handle);
         Ok(())
     });
+    // For passwords that scripts keep, such as those of an account on a phone.
+    func!(
+        g,
+        "GetPasswordHash",
+        shared,
+        name,
+        |_lua, password: String| {
+            crate::panel::accounts::hash(&password).map_err(mlua::Error::runtime)
+        }
+    );
+    func!(
+        g,
+        "VerifyPasswordHash",
+        shared,
+        name,
+        |_lua, (password, hash): (String, String)| {
+            Ok(crate::panel::accounts::matches(&hash, &password))
+        }
+    );
     // Server database (see db.rs); `@oxmysql/lib/MySQL.lua` wraps these.
     func!(g, "SareDbExecute", shared, name, |lua,
                                              (mode, sql, params): (
