@@ -231,7 +231,11 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
 // A surface's vertices say how it leans, or keep their colour when they are
 // painted: see surface.rs in sa-scene.
 fn is_painted(surface: vec4<f32>) -> bool { return surface.a < 0.45; }
+// How much a spot shines at night: windows, shops and signs.
+fn night_glow_of(surface: vec4<f32>) -> f32 { return clamp((0.2 - surface.a) * 7.08, 0.0, 1.0); }
 fn metal_of(surface: vec4<f32>) -> f32 {
+    // By day a lit window's glass mirrors as the dark ones do.
+    if (surface.a < 0.2) { return 0.45 * night_glow_of(surface) * (1.0 - smoothstep(0.1, 0.3, surface.b)); }
     return clamp(select(surface.a * 2.0 - 1.0, surface.a * 5.0 - 1.0, is_painted(surface)), 0.0, 1.0);
 }
 fn bumpy_normal(input: VertexOut, face: vec3<f32>, surface: vec4<f32>) -> vec3<f32> {
@@ -279,6 +283,27 @@ fn surroundings(ray: vec3<f32>, rough: f32) -> vec3<f32> {
     let band = smoothstep(0.55 - blur, 0.55 + blur, ray.y) * (1.0 - smoothstep(0.85 - blur, 0.85 + blur, ray.y));
     return scene + vec3<f32>(0.9, 0.88, 0.84) * band * (1.0 - rough);
 }
+// The light behind windows and in signs from dusk to dawn.
+fn night_glow(texel: vec3<f32>, input: VertexOut, surface: vec4<f32>) -> vec3<f32> {
+    let level = night_glow_of(surface) * smoothstep(0.0, 0.6, 1.0 - camera.sun.w);
+    if (level <= 0.0) { return vec3<f32>(0.0); }
+    // Not glass: a sign, a curtain or a shop shows its own colours, in lamplight.
+    if (surface.b > 0.3) { return texel * vec3<f32>(1.1, 1.0, 0.82) * level; }
+    var lamp = vec3<f32>(1.0, 0.72, 0.40);
+    var on = 1.0;
+    if (any(floor(input.uv) != vec2<f32>(0.0))) {
+        // A picture that repeats, as on glass towers: a room is a quarter of
+        // it wide and an eighth high, and not every room is in use. Far away,
+        // where a room is smaller than a pixel, all shine a little.
+        let room = floor(input.uv * vec2<f32>(4.0, 8.0));
+        let pick = hash(room);
+        let far = smoothstep(300.0, 900.0, distance(input.world_position, camera.eye.xyz));
+        on = mix(step(pick, 0.33) * (0.35 + pick * 1.9), 0.2, far);
+        lamp = mix(lamp, vec3<f32>(0.85, 0.88, 0.88), step(0.7, hash(room + 31.0)) * 0.8);
+    }
+    let bright = dot(texel, vec3<f32>(0.3, 0.6, 0.1));
+    return lamp * (0.3 + 0.7 * bright) * level * on;
+}
 // Colour and how much of what is behind it a surface hides.
 fn material(picture: vec4<f32>, input: VertexOut, normal: vec3<f32>, surface: vec4<f32>, shadow: f32) -> vec4<f32> {
     let rough = clamp(surface.b, 0.06, 1.0);
@@ -322,6 +347,7 @@ fn material(picture: vec4<f32>, input: VertexOut, normal: vec3<f32>, surface: ve
         let near = smoothstep(0.0, 1.0, 1.0 - d / reach);
         gloss += gleam(normal, view, to_light / max(d, 0.001), base, rough) * colour.rgb * (near * near * colour.w);
     }
+    if (painted) { gloss += night_glow(texel.rgb, input, surface); }
     // Gloss is as bright on glass as on anything else.
     let alpha = texel.a * input.color.a;
     let hides = clamp(max(alpha, max(gloss.r, max(gloss.g, gloss.b))), 0.0, 1.0);
@@ -340,7 +366,7 @@ fn solid(input: VertexOut) -> vec4<f32> {
     let texel = textureSample(image, image_sampler, input.uv);
     let surface = textureSample(surface_image, image_sampler, input.uv);
     let bumpy = bumpy_normal(input, face, surface);
-    if (surface.a > 0.1) {
+    if (surface.a > 0.04) {
         if (texel.a * input.color.a < 0.5) { discard; }
         let color = material(vec4<f32>(texel.rgb, 1.0), input, bumpy, surface, shadow);
         return hazy(vec4<f32>(color.rgb * color.a, 1.0), input.world_position);
@@ -408,7 +434,7 @@ fn see_through(input: VertexOut) -> vec4<f32> {
     let texel = textureSample(image, image_sampler, input.uv);
     let surface = textureSample(surface_image, image_sampler, input.uv);
     let bumpy = bumpy_normal(input, face, surface);
-    if (surface.a > 0.1) {
+    if (surface.a > 0.04) {
         let color = material(texel, input, bumpy, surface, shadow);
         return hazy(color, input.world_position);
     }

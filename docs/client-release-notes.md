@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.93.0 — Lights on at night:
+- When it gets dark in Port Meridian, people turn on their lights: windows in homes and offices, shops, and the signs above them. Towers have a different pattern of lit rooms on every floor. Comes with version 0.2.0 of the town.
+- World creators: an *Emission* image makes a surface shine from dusk to dawn, on meshes exported without normals. See docs/content-packs.md.
+
 Version 0.92.0 — Real materials in Port Meridian:
 - Streets, pavements, brick, concrete, roofs, wood and stone in Port Meridian have real bumps and gloss, so low sun shows every stone and joint. You see it when you download version 0.2.0 of the town.
 - Windows and glass towers in the town mirror the sky and its clouds, in the shade too.

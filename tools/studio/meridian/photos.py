@@ -109,7 +109,53 @@ def _panes(name, drawn):
     return np.dstack([np.zeros(glass.shape), np.where(glass, 0.07, 0.7), np.where(glass, 0.45, 0)])
 
 
+# What shines from dusk to dawn: how much, and the cells (x, y, width, height in 1024ths of the sheet).
+# Windows with someone at home, shops, and signs with a lamp in them.
+GLOW = {
+    'dt_windows': (0.8, [(c * 128, 0, 128, 1024) for c in (2, 3, 6)]),
+    'dt_shops': (0.8, [(0, 0, 1024, 512), (0, 512, 768, 256), (256, 768, 768, 256)]),
+    'dt_signs': (0.8, [(0, 0, 1024, 1024)]),
+    'sh_panes': (0.8, [(256, 0, 256, 256), (768, 0, 256, 256), (0, 768, 1024, 256)]),
+    'sh_signs': (0.9, [(0, 0, 1024, 1024)]),
+    'ho_openings': (0.8, [(128, 0, 128, 192), (512, 0, 128, 192), (0, 192, 256, 256), (0, 448, 1024, 224), (800, 672, 224, 160)]),
+    'ho_signs': (0.8, [(0, 416, 1024, 340)]),
+    'wo_openings': (0.8, [(512, 0, 256, 256), (0, 640, 384, 128), (384, 512, 128, 128), (0, 768, 512, 256)]),
+    'wo_signs': (0.6, [(0, 0, 1024, 600)]),
+    'pl_signs': (0.8, [(0, 0, 1024, 510)]),
+}
+
+
+def _glow(name, drawn):
+    """The cells that shine, without the window frames: those are what the edge of a cell looks like."""
+    much, cells = GLOW[name]
+    out = np.zeros(drawn.shape[:2])
+    k = drawn.shape[0] // 1024 or 1
+    for x, y, w, h in cells:
+        step = 128 if name == 'dt_windows' else h
+        for top in range(y, y + h, step):
+            spot = np.s_[top * k:(top + step) * k, x * k:(x + w) * k]
+            out[spot] = much
+            if name in WINDOWS:
+                part = drawn[spot][..., :3]
+                frame = np.median(part[:, 1:4].reshape(-1, 3), 0)
+                out[spot] = np.where(np.abs(part - frame).max(2) < 0.09, 0, much)
+    return Image.fromarray((gaussian_filter(out, 0.7) * 255 + 0.5).astype(np.uint8)).quantize(16)
+
+
 def surface(name, make):
+    """`_surface`, and what shines at night: {file name: picture}."""
+    out = _surface(name, make)
+    if name in GLOW:
+        if not out:
+            out[f'{name}-gloss.png'] = Image.new('RGB', (4, 4), (0, 190, 0))
+        out[f'{name}-glow.png'] = _glow(name, np.clip(np.asarray(make(), float), 0, 1))
+    elif name in GLASS:
+        a = np.asarray(out[f'{name}-gloss.png'].convert('RGB'))
+        out[f'{name}-glow.png'] = Image.fromarray(np.where(a[..., 1] < 26, 255, 0).astype(np.uint8))
+    return out
+
+
+def _surface(name, make):
     """How a material takes light: {file name: picture}, bumps as in glTF and roughness (green) with
     metal (blue). Empty for one that is only drawn. Materials with the same photo share the files.
     make() draws its picture."""
