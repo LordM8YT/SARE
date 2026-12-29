@@ -11,3 +11,8 @@ jobs:
           mkdir e && (cd e && 7z x ../e.zip > /dev/null)
           powershell -c "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | Out-String"
           for a in "1 1000 600" "1 1920 1080" "1 2560 1440" "1.25 800 500 --force-device-scale-factor=1.25" "1.25 2048 1152 --force-device-scale-factor=1.25" "1.5 1706 960 --force-device-scale-factor=1.5"; do timeout 25 node t/drive.js e/electron.exe $a || true; done
+      - shell: bash
+        run: |
+          (sleep 4; powershell -c "Get-Process electron | Select-Object Id,MainWindowHandle,MainWindowTitle | Out-String") & timeout 25 node t/drive.js e/electron.exe 1 1920 1080 || true
+      - shell: bash
+        run: cd win && cargo build -q && ./target/debug/win && ./target/debug/win hide

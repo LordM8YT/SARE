@@ -1,0 +1,8 @@
+[package]
+name="win"
+version="0.1.0"
+edition="2021"
+[dependencies]
+winit="=0.30.13"
+[target.'cfg(windows)'.dependencies]
+windows-sys={version="0.59",features=["Win32_UI_WindowsAndMessaging","Win32_Foundation"]}
