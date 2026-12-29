@@ -504,7 +504,7 @@ impl Menu {
                 ("Color saturation", format!("{:.0}%", s.saturation * 100.0), "Adjusts world color intensity. 100% preserves the source saturation."),
                 ("Vignette", format!("{:.0}%", s.vignette * 100.0), "Subtle shading at the edges of the image. Set to zero for a uniform frame."),
                 ("Atmospheric haze", on(s.atmospheric_fog), "Distant outdoor scenery fades into the horizon. Interiors stay clear."),
-                ("Sun lighting", format!("{:.0}%", s.sun_lighting * 100.0), "Shades outdoor surfaces by how they face the sun, on top of the original baked lighting. Zero keeps the original look."),
+                ("Sun lighting", format!("{:.0}%", s.sun_lighting * 100.0), "Shades outdoor surfaces by how they face the sun, on top of the original baked lighting. Zero keeps the original look. Natural light uses its own sun instead."),
                 ("Sun shadows", on(s.sun_shadows), "Buildings, trees, cars and people cast shadows near you outdoors. Renders the nearby scene a second time; off in the Performance preset."),
                 ("Time of day", s.fixed_hour.map_or("Day/night cycle".into(), |hour| format!("{hour:02}:00")), "The cycle runs one game minute per real second. A fixed hour stops the clock."),
                 ("Texture filtering", if s.texture_anisotropy == 1 { "Trilinear".into() } else { format!("{}x anisotropic", s.texture_anisotropy) }, "Keeps road and building textures clearer at shallow angles. Mipmaps reduce distant texture shimmer. Requires restart."),
@@ -512,6 +512,7 @@ impl Menu {
                 ("Enhanced lighting", on(s.enhanced_lighting), "Rain leaves roads wet, with puddles that reflect cars, lights and buildings. Sun shadows get softer edges. Needs a strong graphics card; off by default."),
                 ("Temporal anti-aliasing", on(s.temporal_aa), "Blends several slightly shifted frames for smoother edges and less shimmer on fences, wires and distant buildings. Fast-moving objects can look softer. Off by default."),
                 ("Lamp lighting", on(s.lamp_lighting), "Lamps in worlds made in SARE Studio light the walls, ground and people near them at night. Off paints a simple pool of light on the ground instead, for slower graphics cards."),
+                ("Natural light", on(s.natural_light), "A sky with a sun, clouds, moon and stars, warm sunlight against cool shade, and shadows far down the street. For SARE worlds. Off gives the plain light of older versions."),
             ],
             SettingsTab::Gameplay => vec![
                 ("Look sensitivity", format!("{:.1}", s.sensitivity), "Adjusts mouse and right-stick camera movement."),
@@ -639,6 +640,7 @@ impl Menu {
             (SettingsTab::Graphics, 16) => s.enhanced_lighting = !s.enhanced_lighting,
             (SettingsTab::Graphics, 17) => s.temporal_aa = !s.temporal_aa,
             (SettingsTab::Graphics, 18) => s.lamp_lighting = !s.lamp_lighting,
+            (SettingsTab::Graphics, 19) => s.natural_light = !s.natural_light,
             (SettingsTab::Display, 5) => {
                 let limits = [0, 30, 60, 90, 120, 144, 165, 240];
                 let index = limits.iter().position(|v| *v == s.fps_limit).unwrap_or(0);

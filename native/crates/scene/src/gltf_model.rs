@@ -114,6 +114,16 @@ fn screen_key(material: &str) -> Option<String> {
         .then(|| format!("{SCREEN_KEY}{name}"))
 }
 
+/// How the texture key of a painted sky starts.
+pub const SKY_KEY: &str = "sky:";
+/// A material called `SKY` or `SKY_…`, or anything that ends in `_sky`: the
+/// inside of a painted sky. Natural light has a sky of its own and hides it.
+fn is_sky(material: &str) -> bool {
+    let name = material.to_ascii_lowercase();
+    let name = name.split('.').next().unwrap_or_default();
+    name == "sky" || name.starts_with("sky_") || name.ends_with("_sky")
+}
+
 /// A loaded model in glTF space (Y up, -Z north), already lit.
 #[derive(Default)]
 pub struct Model {
@@ -594,6 +604,12 @@ fn parse_sharing(
                 model.textures.insert(screen.clone(), picture);
                 key = screen;
             }
+            if material.name().is_some_and(is_sky) {
+                let sky = format!("{SKY_KEY}{key}");
+                let picture = model.textures[&key].clone();
+                model.textures.insert(sky.clone(), picture);
+                key = sky;
+            }
             let normals: Option<Vec<Vec3>> = reader.read_normals().map(|n| {
                 n.map(|n| {
                     normal_matrix
@@ -826,6 +842,15 @@ pub(crate) fn decode_image(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    #[test]
+    fn painted_skies_are_known_by_their_material() {
+        for name in ["SKY", "sky_evening", "bd_sky", "Sky.001"] {
+            assert!(is_sky(name), "{name}");
+        }
+        for name in ["skylight", "sky-blue wall", "whisky", "skyline_glass"] {
+            assert!(!is_sky(name), "{name}");
+        }
+    }
 
     /// Build a tiny .glb in memory: one quad, optionally named.
     pub(crate) fn quad_glb(node_name: &str, translation: [f32; 3]) -> Vec<u8> {

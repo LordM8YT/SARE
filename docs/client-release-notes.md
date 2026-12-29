@@ -1,5 +1,12 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.90.0 — A real sun:
+- SARE worlds have a real sky: a sun that rises and sets, drifting clouds, sunsets, a moon and stars. Rain and cloudy weather turn it grey.
+- Sunlight is warm and shade is cool, and evenings turn golden. Shadows close to you are twice as sharp, and buildings and trees now cast them about 280 m away instead of 90 m.
+- Rooms are lit softly when you walk in, and shiny things outdoors mirror the sky.
+- Turn it off with Graphics → Natural light if you want the old look or a little more speed.
+- World creators: name a painted sky's material `SKY`, `SKY_…` or `…_sky`, and SARE hides it when it draws its own.
+
 Version 0.89.0 — Lights on indoors:
 - World creators: tick *Always on* on a lamp in SARE Studio and it shines by day too, as in a shop or a room without windows.
 - World creators: call a material `GLOW` or `GLOW_…` in Blender and it shines day and night, for neon signs, screens and light tubes. Lamps and materials made before look the same as they did.

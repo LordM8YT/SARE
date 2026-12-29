@@ -18,6 +18,17 @@ live and persist, except renderer and texture-filter changes which require resta
 - FSR filtering happens after scene anti-aliasing and tone mapping, in sRGB
   space. EASU operates when upscaling; at native resolution or supersampling,
   linear scaling is followed by RCAS. A Linear option bypasses FSR.
+- Natural light (on by default, SARE worlds only): `natural.rs` works out the
+  sun, moon, sky colours and sky light from the hour and the weather. The sky
+  is one full-screen triangle behind everything solid, with clouds from five
+  octaves of noise; haze takes the sky's colour in the direction you look.
+  Shadows use two 2048² squares side by side in one depth map: 90 m wide near
+  the player each frame, and 560 m wide every third frame. Five short rays
+  against the collision tell whether the camera is in a room, which gets softer,
+  warmer light. Creator settings for sky colour, brightness, fog and weather
+  still work. On the software renderer (lavapipe, 1440x900, Port Meridian) a
+  frame takes about 9% longer; it has not been measured on a graphics card.
+  With it off, or in San Andreas, pictures are the same as before.
 - Sun lighting (0–100%, default 35%): outdoor surfaces are shaded by how they
   face a fixed sun direction, with a sky/ground ambient tint, multiplied on top
   of the original prelit vertex colors. Face normals come from screen-space

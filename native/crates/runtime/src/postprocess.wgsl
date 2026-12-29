@@ -24,7 +24,9 @@ struct Screen { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
 }
 fn read(uv: vec2<f32>) -> vec3<f32> { return textureSampleLevel(scene, linear_sampler, uv, 0.0).rgb; }
 fn luma(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.299, 0.587, 0.114)); }
-fn bright(c: vec3<f32>) -> vec3<f32> { return c * smoothstep(0.65, 1.0, luma(c)); }
+// The sun is far brighter than anything else: capped, or its few samples would
+// show as eight more suns.
+fn bright(c: vec3<f32>) -> vec3<f32> { return min(c, vec3<f32>(2.0)) * smoothstep(0.65, 1.0, luma(c)); }
 // Enhanced lighting: wet ground reflects the finished scene by marching the
 // reflected view ray through the depth buffer.
 fn depth_at(uv: vec2<f32>) -> f32 {

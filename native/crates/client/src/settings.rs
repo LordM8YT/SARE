@@ -97,6 +97,9 @@ pub struct Settings {
     pub atmospheric_fog: bool,
     pub sun_lighting: f32,
     pub sun_shadows: bool,
+    /// Worlds of their own get a sky with a sun and clouds, warm sunlight,
+    /// cool shade and shadows that reach far. San Andreas keeps its look.
+    pub natural_light: bool,
     /// Wet roads that reflect the scene, softer sun shadows and sun glints on
     /// wet ground. Costs more GPU time, so it stays off unless picked.
     pub enhanced_lighting: bool,
@@ -167,6 +170,7 @@ impl Default for Settings {
             atmospheric_fog: true,
             sun_lighting: 0.35,
             sun_shadows: true,
+            natural_light: true,
             enhanced_lighting: false,
             temporal_aa: false,
             lamp_lighting: true,

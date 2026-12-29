@@ -1351,9 +1351,11 @@ impl State {
         }
         if let Some(sky) = settings.sky {
             lighting.sky = Vec3::from_array(sky).clamp(Vec3::ZERO, Vec3::ONE);
+            lighting.own_sky = Some(lighting.sky);
         }
         if let Some(brightness) = settings.brightness {
-            lighting.ambient *= brightness.clamp(0.3, 1.5);
+            lighting.brightness = brightness.clamp(0.3, 1.5);
+            lighting.ambient *= lighting.brightness;
         }
     }
 

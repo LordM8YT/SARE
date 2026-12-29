@@ -9,8 +9,8 @@ use std::path::Path;
 
 /// Hours of the eight timecyc rows.
 const HOURS: [f32; 8] = [0.0, 5.0, 6.0, 7.0, 12.0, 19.0, 20.0, 22.0];
-const SUNRISE: f32 = 6.0;
-const SUNSET: f32 = 20.0;
+pub const SUNRISE: f32 = 6.0;
+pub const SUNSET: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -127,6 +127,10 @@ pub struct Lighting {
     /// Multiplier for the original prelit colours, which were baked for day.
     pub ambient: Vec3,
     pub sky: Vec3,
+    /// The sky colour the world's creator picked, when there is one.
+    pub own_sky: Option<Vec3>,
+    /// The world creator's brightness; 1 for none.
+    pub brightness: f32,
     /// Haze density multiplier; 1 for clear weather.
     pub fog: f32,
     /// Shadow strength multiplier; 1 for clear weather.
@@ -281,6 +285,8 @@ impl DayCycle {
             },
             ambient: ambient.clamp(Vec3::splat(0.22), Vec3::splat(1.25)),
             sky: (palette.sky_top * 0.35 + palette.sky_bottom * 0.65) / 255.0,
+            own_sky: None,
+            brightness: 1.0,
             fog: weather.fog,
             shadow: weather.sun,
             rain: weather.rain,

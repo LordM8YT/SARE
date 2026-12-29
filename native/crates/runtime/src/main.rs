@@ -26,6 +26,7 @@ mod metrics;
 mod mipmaps;
 mod multiplayer;
 mod music;
+mod natural;
 mod pack_actors;
 mod pickups;
 mod play_logic;
@@ -172,6 +173,54 @@ fn is_glow(batch: &GpuBatch) -> bool {
     batch.texture_key == sa_scene::lights::CORONA_KEY
         || batch.texture_key == sa_scene::lights::POOL_KEY
 }
+fn is_painted_sky(batch: &GpuBatch) -> bool {
+    batch.texture_key.starts_with(sa_scene::gltf_model::SKY_KEY)
+}
+/// The coarse shadow square of natural light, kept over a few frames.
+#[derive(Default)]
+struct FarShadow {
+    matrix: glam::Mat4,
+    frustum: culling::Frustum,
+    focus: Vec3,
+    age: u32,
+    /// Drawn again this frame.
+    due: bool,
+}
+/// Fills what no surface covers with the sky.
+fn sky_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sky"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_sky"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_sky"),
+            compilation_options: Default::default(),
+            targets: &[Some(postprocess::SCENE_FORMAT.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(false),
+            // Depth is reversed: the sky is at zero, the farthest there is.
+            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
 struct SpawnedPed {
     model: usize,
     feet: Vec3,
@@ -215,6 +264,14 @@ struct State {
     /// Soft round texture for smoke puffs.
     puff: wgpu::BindGroup,
     shadows: shadow::Shadows,
+    sky: wgpu::RenderPipeline,
+    /// Whether this frame has natural light, with a sky of its own.
+    natural: bool,
+    /// Seconds the clouds have drifted.
+    cloud_time: f32,
+    /// How much of a room the camera is in, 0 to 1.
+    indoors: f32,
+    far_shadow: FarShadow,
     pub(crate) daycycle: daycycle::DayCycle,
     zones: zones::Zones,
     lighting: daycycle::Lighting,
@@ -809,8 +866,8 @@ impl State {
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
             // The camera and lighting (224 bytes), then the object lights
-            // and the music.
-            size: 224 + 16 + (MAX_POINT_LIGHTS * 32) as u64 + 16,
+            // and the music, then the natural light.
+            size: 224 + 16 + (MAX_POINT_LIGHTS * 32) as u64 + 16 + (natural::FLOATS * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -901,6 +958,7 @@ impl State {
         let opaque = make_pipeline(false, "fs_main");
         let blended = make_pipeline(true, "fs_blended");
         let screen = make_pipeline(false, "fs_screen");
+        let sky = sky_pipeline(&device, &shader, &layout);
         let marker = make_pipeline(true, "fs_marker");
         let marker_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("script markers"),
@@ -1174,6 +1232,14 @@ impl State {
             smoke_buffer,
             puff,
             shadows,
+            sky,
+            natural: false,
+            cloud_time: 0.0,
+            indoors: 0.0,
+            far_shadow: FarShadow {
+                age: shadow::FAR_EVERY,
+                ..Default::default()
+            },
             daycycle: daycycle::DayCycle::default(),
             zones: zones::Zones::default(),
             lighting: daycycle::DayCycle::default().lighting(12.0),
@@ -2445,6 +2511,19 @@ impl State {
             lighting.fog = 1.0;
             lighting.rain = 0.0;
         }
+        self.natural = self.standalone && self.interior == 0 && self.draw_settings().natural_light;
+        let shadows = self.shadows_active();
+        if let Some(world) = self.collision.as_ref().filter(|_| self.natural) {
+            let roof = natural::roof_over(world, view_position);
+            // Eyes take a moment, but not after a jump to another place.
+            let jump = self.reflections.eye.distance(view_position) > 8.0;
+            let step = if jump { 1.0 } else { (dt * 2.0).min(1.0) };
+            self.indoors += (roof - self.indoors) * step;
+        }
+        let natural = self
+            .natural
+            .then(|| natural::light(&mut lighting, hour, shadows, self.indoors));
+        self.cloud_time += dt;
         self.lighting = lighting;
         self.wetness = dampen(self.wetness, lighting.rain, dt);
         let enhanced = self.draw_settings().enhanced_lighting;
@@ -2486,7 +2565,26 @@ impl State {
             jittered,
             look: self.world_look(),
         };
-        let light = shadow::light_matrix(self.position, lighting.sun);
+        let light = if self.natural {
+            // Mostly what lies ahead, where the player looks.
+            let ahead = (target - view_position).with_y(0.0).normalize_or_zero();
+            let focus = self.position + ahead * shadow::FAR_RADIUS * 0.35;
+            let far = &mut self.far_shadow;
+            far.age += 1;
+            // Without shadows nothing is drawn, so what the map holds is old.
+            far.due = !shadows || far.age >= shadow::FAR_EVERY || far.focus.distance(focus) > 40.0;
+            if far.due {
+                far.age = if shadows { 0 } else { shadow::FAR_EVERY };
+                far.focus = focus;
+                far.matrix = shadow::light_matrix(focus, lighting.sun, shadow::FAR_RADIUS);
+                far.frustum = culling::Frustum::new(far.matrix);
+            }
+            let focus = self.position + ahead * shadow::NEAR_RADIUS * 0.6;
+            shadow::light_matrix(focus, lighting.sun, shadow::NEAR_RADIUS)
+        } else {
+            self.far_shadow.age = shadow::FAR_EVERY;
+            shadow::light_matrix(self.position, lighting.sun, shadow::RADIUS)
+        };
         self.light_frustum = culling::Frustum::new(light);
         self.queue.write_buffer(
             &self.camera,
@@ -2536,6 +2634,9 @@ impl State {
         }
         data.resize(4 + MAX_POINT_LIGHTS * 8, 0.0);
         data.extend(music);
+        data.extend(natural.map_or([0.0; natural::FLOATS], |natural| {
+            natural.uniform(shadows.then_some(self.far_shadow.matrix), self.cloud_time)
+        }));
         self.queue
             .write_buffer(&self.camera, 224, bytemuck::cast_slice(&data));
     }
@@ -2566,7 +2667,7 @@ impl State {
     ) -> impl Iterator<Item = &'a GpuBatch> + 'a {
         self.batches
             .iter()
-            .filter(|batch| !is_glow(batch))
+            .filter(|batch| !is_glow(batch) && !(self.natural && is_painted_sky(batch)))
             .filter(|batch| self.mlo_batch_visible(batch))
             .filter(move |batch| !self.culling_enabled || frustum.visible(batch.bounds))
             .chain(
@@ -2652,6 +2753,11 @@ impl State {
             .collect();
         drawn.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         drawn.into_iter().map(|(_, _, b)| b).collect()
+    }
+    fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.sky);
+        pass.set_bind_group(1, &self.white, &[]);
+        pass.draw(0..3, 0..1);
     }
     fn shadows_active(&self) -> bool {
         self.interior == 0 && self.draw_settings().sun_shadows
@@ -3248,13 +3354,21 @@ impl State {
             &screen,
         );
         if self.shadows_active() {
+            // The far half of the map outlives the frame it was drawn in, so
+            // the near half is wiped by drawing over it.
+            let far = self.natural && self.far_shadow.due;
+            let keep = self.natural && !far;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sun shadow"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.shadows.view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: if keep {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(1.0)
+                        },
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
@@ -3263,8 +3377,24 @@ impl State {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.shadows.pipeline);
             pass.set_bind_group(0, &self.camera_group, &[]);
+            let size = shadow::SIZE as f32;
+            if far {
+                pass.set_viewport(size, 0.0, size, size, 0.0, 1.0);
+                pass.set_pipeline(&self.shadows.far_pipeline);
+                for b in self.drawn_batches(&self.far_shadow.frustum) {
+                    pass.set_bind_group(1, &b.texture, &[]);
+                    pass.set_vertex_buffer(0, b.buffer.slice(..));
+                    pass.draw(0..b.count, 0..1);
+                }
+            }
+            pass.set_viewport(0.0, 0.0, size, size, 0.0, 1.0);
+            if keep {
+                pass.set_pipeline(&self.shadows.wipe);
+                pass.set_bind_group(1, &self.white, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            pass.set_pipeline(&self.shadows.pipeline);
             for b in self.drawn_batches(&self.light_frustum) {
                 pass.set_bind_group(1, &b.texture, &[]);
                 pass.set_vertex_buffer(0, b.buffer.slice(..));
@@ -3303,8 +3433,14 @@ impl State {
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(2, &self.shadows.group, &[]);
             let mut alpha = false;
+            // The sky goes behind the solid things and before the see-through.
+            let mut sky = self.natural;
             pass.set_pipeline(&self.opaque);
             for b in self.nearest_first(self.reflections.eye) {
+                if b.alpha && std::mem::take(&mut sky) {
+                    self.draw_sky(&mut pass);
+                    pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
+                }
                 if let Some(picture) = self.screens.picture(&b.texture_key) {
                     pass.set_pipeline(&self.screen);
                     pass.set_bind_group(1, picture, &[]);
@@ -3320,6 +3456,9 @@ impl State {
                 pass.set_bind_group(1, &b.texture, &[]);
                 pass.set_vertex_buffer(0, b.buffer.slice(..));
                 pass.draw(0..b.count, 0..1);
+            }
+            if sky {
+                self.draw_sky(&mut pass);
             }
             if self.interior == 0 {
                 if std::mem::take(&mut self.skids.dirty) {

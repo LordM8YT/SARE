@@ -17,6 +17,20 @@ struct Camera {
     // How strong the bass, low mids, high mids and treble of the song that
     // plays are, 0 to 1.
     music: vec4<f32>,
+    // Natural light (natural.rs). xyz: towards the sun, also below the
+    // horizon, w: 1 when natural light is on.
+    sky_sun: vec4<f32>,
+    // w: how much of the sky is cloud.
+    zenith: vec4<f32>,
+    // w: seconds the clouds have drifted.
+    horizon: vec4<f32>,
+    // The warm sky on the sun's side, w: how clear the stars are.
+    glow: vec4<f32>,
+    // Light on what faces up, and down (w: 1 when it has far shadows).
+    sky_light: vec4<f32>,
+    ground_light: vec4<f32>,
+    moon: vec4<f32>,
+    light_far: mat4x4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(1) @binding(0) var image: texture_2d<f32>;
@@ -75,6 +89,26 @@ fn face_normal(world_position: vec3<f32>) -> vec3<f32> {
     if (dot(normal, camera.eye.xyz - world_position) < 0.0) { normal = -normal; }
     return normal;
 }
+fn natural() -> bool { return camera.sky_sun.w > 0.5; }
+// The sun's or moon's strength; natural light has it in the colour.
+fn key_strength() -> f32 { return select(camera.sun.w, 1.0, natural()); }
+// The sky without its clouds, sun and stars.
+fn sky_gradient(ray: vec3<f32>) -> vec3<f32> {
+    let up = max(ray.y, 0.0);
+    let side = dot(ray, camera.sky_sun.xyz) * 0.5 + 0.5;
+    let color = mix(camera.zenith.rgb, camera.horizon.rgb, exp(-up * 4.2));
+    let warm = side * side * side;
+    let glow = warm * (0.25 + 0.75 * warm) * exp(-up * 4.0);
+    // An orange evening takes the place of the blue instead of whitening it.
+    let evening = clamp(camera.glow.r - camera.glow.b, 0.0, 1.0) * min(glow * 1.6, 1.0);
+    return color * (1.0 - evening * vec3<f32>(0.35, 0.65, 0.8)) + camera.glow.rgb * glow;
+}
+// What far things fade into: the sky right behind them.
+fn haze_color(world_position: vec3<f32>) -> vec3<f32> {
+    if (!natural()) { return camera.sky.rgb; }
+    let ray = normalize(world_position - camera.eye.xyz);
+    return sky_gradient(vec3<f32>(ray.x, clamp(ray.y, 0.0, 0.3), ray.z));
+}
 // Enhanced lighting: wet ground is darker and catches a sharp sun glint;
 // the reflection itself is added by the finishing pass. sun_color.w carries
 // the wetness and is zero when enhanced lighting is off.
@@ -84,13 +118,13 @@ fn wet_ground(color: vec3<f32>, world_position: vec3<f32>, normal: vec3<f32>) ->
     let wet = puddles(world_position.xz, wetness) * smoothstep(0.85, 0.97, normal.y);
     let view = normalize(camera.eye.xyz - world_position);
     let half_way = normalize(view + camera.sun.xyz);
-    let glint = pow(max(dot(vec3<f32>(0.0, 1.0, 0.0), half_way), 0.0), 220.0) * camera.sun.w * sun_shadow(world_position);
+    let glint = pow(max(dot(vec3<f32>(0.0, 1.0, 0.0), half_way), 0.0), 220.0) * key_strength() * sun_shadow(world_position, normal);
     return color * (1.0 - 0.4 * wet) + camera.sun_color.rgb * glint * wet * 2.0;
 }
-fn sun_shadow(world_position: vec3<f32>) -> f32 {
-    let clip = camera.light * vec4<f32>(world_position, 1.0);
-    let uv = clip.xy * vec2<f32>(0.5, -0.5) + 0.5;
-    let texel = 1.0 / 2048.0;
+// One of the two squares in the shadow map: 0 near, 1 far.
+fn shadow_square(clip: vec3<f32>, square: f32, world_position: vec3<f32>) -> f32 {
+    let uv = vec2<f32>((clip.x * 0.5 + 0.5 + square) * 0.5, 0.5 - clip.y * 0.5);
+    let texel = vec2<f32>(0.5, 1.0) / 2048.0;
     var lit = 0.0;
     if (camera.eye.w > 0.5) {
         // Enhanced lighting: a wider, per-pixel rotated disc gives soft
@@ -101,22 +135,46 @@ fn sun_shadow(world_position: vec3<f32>) -> f32 {
             let offset = spin * DISC[i] * 2.5 * texel;
             lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, clip.z);
         }
-        lit *= 9.0 / 12.0;
-    } else {
-        for (var y = -1; y <= 1; y += 1) {
-            for (var x = -1; x <= 1; x += 1) {
-                lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + vec2<f32>(f32(x), f32(y)) * texel, clip.z);
-            }
+        return lit / 12.0;
+    }
+    for (var y = -1; y <= 1; y += 1) {
+        for (var x = -1; x <= 1; x += 1) {
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + vec2<f32>(f32(x), f32(y)) * texel, clip.z);
         }
     }
-    // Fade out towards the edge of the shadowed square instead of cutting off.
-    let edge = max(abs(clip.x), abs(clip.y));
-    let inside = 1.0 - smoothstep(0.85, 1.0, edge);
-    let covered = select(0.0, inside, clip.z > 0.0 && clip.z < 1.0);
-    return mix(1.0, lit / 9.0, covered);
+    return lit / 9.0;
+}
+// How far inside a square a point is: fades out towards the edge instead of
+// cutting off.
+fn inside_square(clip: vec3<f32>, end: f32) -> f32 {
+    let inside = 1.0 - smoothstep(0.85, end, max(abs(clip.x), abs(clip.y)));
+    return select(0.0, inside, clip.z > 0.0 && clip.z < 1.0);
+}
+fn sun_shadow(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if (!natural()) {
+        let clip = (camera.light * vec4<f32>(world_position, 1.0)).xyz;
+        return mix(1.0, shadow_square(clip, 0.0, world_position), inside_square(clip, 1.0));
+    }
+    // No shadow map: everything is in the sun.
+    if (camera.ground_light.w < 0.5) { return 1.0; }
+    // Looked up a little off the surface, so it does not shade itself.
+    let near = (camera.light * vec4<f32>(world_position + normal * 0.05, 1.0)).xyz;
+    let close = inside_square(near, 0.98);
+    var lit = 1.0;
+    if (close < 1.0) {
+        let far = (camera.light_far * vec4<f32>(world_position + normal * 0.3, 1.0)).xyz;
+        let covered = inside_square(far, 0.98);
+        if (covered > 0.0) { lit = mix(1.0, shadow_square(far, 1.0, world_position), covered); }
+    }
+    if (close > 0.0) { lit = mix(lit, shadow_square(near, 0.0, world_position), close); }
+    return lit;
 }
 fn sun_light(normal: vec3<f32>, shadow: f32) -> vec3<f32> {
     let facing = max(dot(normal, camera.sun.xyz), 0.0);
+    if (natural()) {
+        let around = mix(camera.ground_light.rgb, camera.sky_light.rgb, normal.y * 0.5 + 0.5);
+        return around + camera.sun_color.rgb * facing * shadow;
+    }
     let sky = mix(vec3<f32>(0.62, 0.60, 0.58), vec3<f32>(0.72, 0.76, 0.84), normal.y * 0.5 + 0.5);
     let lit = sky + camera.sun_color.rgb * 0.45 * facing * shadow * camera.sun.w;
     // Shadows also darken the original prelit colours, which already contain
@@ -157,7 +215,7 @@ fn music_glow(texel: vec4<f32>, input: VertexOut, see_through: bool) -> vec4<f32
     let density = 0.00045 * max(camera.environment.w, 0.2);
     let haze = (1.0 - exp(-distance(input.world_position, camera.eye.xyz) * density)) * camera.environment.x;
     let strength = select(0.04 + 1.7 * level, 0.6 + 1.1 * level, see_through);
-    let color = mix(texel.rgb * input.color.rgb * strength, camera.sky.rgb, haze);
+    let color = mix(texel.rgb * input.color.rgb * strength, haze_color(input.world_position), haze);
     let alpha = texel.a * music_alpha(input.color.a);
     return vec4<f32>(color, select(alpha, alpha * level, see_through));
 }
@@ -165,7 +223,7 @@ fn shade(color: vec4<f32>, input: VertexOut, light: vec3<f32>, normal: vec3<f32>
     let density = 0.00045 * max(camera.environment.w, 0.2);
     let haze = (1.0 - exp(-distance(input.world_position, camera.eye.xyz) * density)) * camera.environment.x;
     let lit = wet_ground(color.rgb * light, input.world_position, normal);
-    return vec4<f32>(mix(lit, camera.sky.rgb, haze), color.a);
+    return vec4<f32>(mix(lit, haze_color(input.world_position), haze), color.a);
 }
 // Surfaces with a picture of how they take light: smooth shapes, small bumps,
 // gloss and metal. Their vertex colour is not a colour but the lean of the
@@ -227,8 +285,18 @@ fn material(texel: vec4<f32>, input: VertexOut, normal: vec3<f32>, rough_in: f32
     let r = rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
     let edge = min(r.x * r.x, exp2(-9.28 * n_v)) * r.x + r.y;
     let shown = base * (-1.04 * edge + r.z) + 1.04 * edge + r.w;
-    var gloss = surroundings(reflect(-view, normal), rough) * shown * camera.ambient.rgb;
-    gloss += gleam(normal, view, camera.sun.xyz, base, rough) * camera.sun_color.rgb * shadow * camera.sun.w * 1.2;
+    let mirrored = reflect(-view, normal);
+    var around = surroundings(mirrored, rough) * camera.ambient.rgb;
+    if (natural()) {
+        // In the sun it is outdoors and mirrors the sky; in deep shade it may
+        // well be a room.
+        let ground = camera.ground_light.rgb * 0.6;
+        let blur = 0.04 + rough * 0.6;
+        let open = mix(ground, sky_gradient(mirrored), smoothstep(-blur, blur, mirrored.y));
+        around = mix(around * 0.7, open, 0.25 + 0.75 * shadow);
+    }
+    var gloss = around * shown;
+    gloss += gleam(normal, view, camera.sun.xyz, base, rough) * camera.sun_color.rgb * shadow * key_strength() * 1.2;
     let count = min(u32(camera.point.x), 32u);
     for (var i = 0u; i < count; i += 1u) {
         let to_light = camera.lights[i * 2u].xyz - input.world_position;
@@ -247,12 +315,12 @@ fn material(texel: vec4<f32>, input: VertexOut, normal: vec3<f32>, rough_in: f32
 fn hazy(color: vec4<f32>, world_position: vec3<f32>) -> vec4<f32> {
     let density = 0.00045 * max(camera.environment.w, 0.2);
     let haze = (1.0 - exp(-distance(world_position, camera.eye.xyz) * density)) * camera.environment.x;
-    return vec4<f32>(mix(color.rgb, camera.sky.rgb, haze), color.a);
+    return vec4<f32>(mix(color.rgb, haze_color(world_position), haze), color.a);
 }
 @fragment fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     // Derivatives are taken before any discard.
     let face = face_normal(input.world_position);
-    let shadow = sun_shadow(input.world_position);
+    let shadow = sun_shadow(input.world_position, face);
     let texel = textureSample(image, image_sampler, input.uv);
     let surface = textureSample(surface_image, image_sampler, input.uv);
     let bumpy = bumpy_normal(input, face, surface.rg * 2.0 - 1.0);
@@ -271,7 +339,7 @@ fn hazy(color: vec4<f32>, world_position: vec3<f32>) -> vec4<f32> {
 @fragment fn fs_blended(input: VertexOut) -> @location(0) vec4<f32> {
     // Derivatives are taken before any discard.
     let face = face_normal(input.world_position);
-    let shadow = sun_shadow(input.world_position);
+    let shadow = sun_shadow(input.world_position, face);
     let texel = textureSample(image, image_sampler, input.uv);
     let surface = textureSample(surface_image, image_sampler, input.uv);
     let bumpy = bumpy_normal(input, face, surface.rg * 2.0 - 1.0);
@@ -293,16 +361,96 @@ fn hazy(color: vec4<f32>, world_position: vec3<f32>) -> vec4<f32> {
     let color = textureSample(image, image_sampler, input.uv).bgr;
     let density = 0.00045 * max(camera.environment.w, 0.2);
     let haze = (1.0 - exp(-distance(input.world_position, camera.eye.xyz) * density)) * camera.environment.x;
-    return vec4<f32>(mix(color, camera.sky.rgb, haze), 1.0);
+    return vec4<f32>(mix(color, haze_color(input.world_position), haze), 1.0);
+}
+struct SkyOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) screen: vec2<f32>,
+};
+// One triangle over the whole view, as far away as there is.
+@vertex fn vs_sky(@builtin(vertex_index) index: u32) -> SkyOut {
+    let p = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    var out: SkyOut;
+    out.position = vec4<f32>(p, 0.0, 1.0);
+    out.screen = p;
+    return out;
+}
+// The way a point on the screen looks, from the rows of the camera matrix.
+fn view_ray(screen: vec2<f32>) -> vec3<f32> {
+    let m = transpose(camera.view_projection);
+    // Both planes hold every point seen at this spot; they cross in the ray.
+    let a = m[0].xyz - m[3].xyz * screen.x;
+    let b = m[1].xyz - m[3].xyz * screen.y;
+    let ray = normalize(cross(a, b));
+    return ray * select(-1.0, 1.0, dot(ray, m[3].xyz) > 0.0);
+}
+fn cloud_noise(at: vec2<f32>) -> f32 {
+    var p = at;
+    var sum = 0.0;
+    var size = 0.5;
+    for (var i = 0; i < 5; i += 1) {
+        sum += noise(p) * size;
+        p = mat2x2<f32>(1.6, 1.2, -1.2, 1.6) * p + 7.3;
+        size *= 0.5;
+    }
+    return sum;
+}
+@fragment fn fs_sky(input: SkyOut) -> @location(0) vec4<f32> {
+    let ray = view_ray(input.screen);
+    var color = sky_gradient(ray);
+    let to_sun = dot(ray, camera.sky_sun.xyz);
+    let clear = smoothstep(-0.02, 0.03, ray.y);
+    // Bright air round the sun, then the sun itself: far brighter than the
+    // screen can show, so it burns out as in a photograph.
+    let sunlight = camera.sun_color.rgb * f32(camera.sky_sun.y > 0.0);
+    let halo = pow(max(to_sun, 0.0), 24.0) * 0.16 + pow(max(to_sun, 0.0), 400.0) * 0.7;
+    var lamp = sunlight * smoothstep(0.99985, 0.99993, to_sun) * 24.0;
+    let to_moon = dot(ray, camera.moon.xyz);
+    let night = camera.glow.w;
+    let face = 0.75 + 0.35 * noise(ray.xy * 90.0);
+    lamp += vec3<f32>(0.85, 0.9, 1.0) * smoothstep(0.99975, 0.99985, to_moon) * face * night;
+    lamp += vec3<f32>(0.03, 0.04, 0.07) * pow(max(to_moon, 0.0), 60.0) * night;
+    if (night > 0.0 && ray.y > 0.0) {
+        // One star in a few of the cells of a cube round the camera.
+        let grid = ray * 160.0;
+        let cell = floor(grid);
+        let pick = hash(cell.xy + cell.z * 17.3);
+        let dot_size = length(fract(grid) - 0.5);
+        let star = f32(pick > 0.985) * smoothstep(0.32, 0.05, dot_size) * fract(pick * 731.0);
+        lamp += vec3<f32>(0.75, 0.82, 1.0) * star * night * smoothstep(0.0, 0.25, ray.y);
+    }
+    color += lamp * clear;
+    if (ray.y > 0.0) {
+        let at = ray.xz / (ray.y + 0.14) * 1.3 + camera.horizon.w * vec2<f32>(0.004, 0.0015);
+        let thick = cloud_noise(at);
+        let edge = 0.74 - camera.zenith.w * 0.62;
+        let cover = smoothstep(edge, edge + 0.26, thick) * smoothstep(0.0, 0.16, ray.y) * 0.93;
+        if (cover > 0.0) {
+            // Thinner towards the sun means the light comes through here.
+            let ahead = cloud_noise(at + camera.sky_sun.xz * 0.16);
+            let lit = clamp(0.55 + (thick - ahead) * 2.6 - (thick - edge) * 0.5, 0.0, 1.0);
+            let dark = mix(camera.zenith.rgb, camera.horizon.rgb, 0.65) * 0.85;
+            let light = camera.horizon.rgb * 0.75 + camera.glow.rgb * 0.35 + camera.sun_color.rgb * 0.5;
+            let rim = sunlight * pow(max(to_sun, 0.0), 12.0) * (1.0 - cover) * 0.8;
+            color = mix(color, mix(dark, light, lit) + rim, cover);
+        }
+    }
+    return vec4<f32>(color + sunlight * halo * clear, 1.0);
+}
+// Covers the part of the shadow map in the viewport with nothing.
+@vertex fn vs_wipe(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0, 1.0, 1.0);
 }
 struct ShadowOut {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) alpha: f32,
 };
-@vertex fn vs_shadow(input: VertexIn) -> ShadowOut {
+@vertex fn vs_shadow(input: VertexIn) -> ShadowOut { return shadow_vertex(input, camera.light); }
+@vertex fn vs_shadow_far(input: VertexIn) -> ShadowOut { return shadow_vertex(input, camera.light_far); }
+fn shadow_vertex(input: VertexIn, light: mat4x4<f32>) -> ShadowOut {
     var out: ShadowOut;
-    out.position = camera.light * vec4<f32>(input.position, 1.0);
+    out.position = light * vec4<f32>(input.position, 1.0);
     out.uv = input.uv;
     out.alpha = input.color.a;
     return out;
