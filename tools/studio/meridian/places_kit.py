@@ -419,6 +419,13 @@ def _b(m, x, y, z, w, d, h, colour, mat='plain', turn=0.0, k=(0.72, 1.0)):
     m.box(mat, (x, y, z), (w, d, h), turn, colour, NOCOL, faces='nsewt' if z < 0.3 else 'nsewtb', grade=k)
 
 
+def real(*things):
+    """Pieces from tools/furniture: (name, x, y, z, turn, scale). `SIMPLE` has what stands there farther off."""
+    m = Mesh()
+    m.things = [(name, (x, y, z), turn, scale) for name, x, y, z, turn, scale in things]
+    return m
+
+
 @piece
 def counter(length, colour=WOOD, top=DARK, glass=False, high=1.05):
     m = _solid(Mesh(), length, 0.75, high + (1.0 if glass else 0))
@@ -438,6 +445,10 @@ def counter(length, colour=WOOD, top=DARK, glass=False, high=1.05):
 
 @piece
 def chair(colour='#33475c'):
+    return real(('office-chair', 0, 0, 0, 0, 0.94))
+
+
+def simple_chair(colour='#33475c'):
     m = Mesh()
     for x in (-0.2, 0.2):
         for y in (-0.2, 0.2):
@@ -449,34 +460,32 @@ def chair(colour='#33475c'):
 
 @piece
 def chairs(count, colour='#2f7f86'):
-    m = _solid(Mesh(), count * 0.62, 0.5, 0.45)
-    for k in range(count):
-        x = (k - (count - 1) / 2) * 0.62
-        _b(m, x, 0, 0.38, 0.56, 0.5, 0.08, colour)
-        _b(m, x, 0.24, 0.48, 0.54, 0.06, 0.45, colour)
-    _b(m, 0, 0.05, 0.3, count * 0.62, 0.08, 0.07, STEEL)
-    for s in (-1, 1):
-        _b(m, s * (count * 0.31 - 0.2), 0, 0, 0.06, 0.4, 0.32, STEEL)
-    return m
+    """Waiting room chairs side by side, in the nearest colour there is."""
+    red, green, blue = rgb(colour)
+    kind = 'waiting-chair' if red > blue else 'waiting-chair-teal' if green > blue * 0.9 else 'waiting-chair-blue'
+    return real(*((kind, (k - (count - 1) / 2) * 0.62, 0, 0, 0, 1) for k in range(count)))
 
 
 @piece
 def desk(colour=OAK, wide=1.6):
-    """A desk with a screen, keyboard, papers and its chair (at the back)."""
-    m = _solid(Mesh(), wide, 0.8, 0.76)
-    _b(m, 0, 0, 0.72, wide, 0.8, 0.05, colour, 'pl_wood')
-    _b(m, -wide / 2 + 0.22, 0.02, 0, 0.42, 0.7, 0.72, '#d6d2c8')
-    _b(m, wide / 2 - 0.05, 0.02, 0, 0.06, 0.7, 0.72, '#d6d2c8')
-    _b(m, 0, -0.34, 0.25, wide - 0.1, 0.03, 0.47, colour, 'pl_wood')
-    _b(m, 0.1, -0.12, 0.77, 0.24, 0.16, 0.03, DARK)
-    _b(m, 0.1, -0.12, 0.8, 0.05, 0.05, 0.12, DARK)
-    _b(m, 0.1, -0.14, 0.9, 0.6, 0.05, 0.38, DARK)
-    picture(m, GOODS, 'screen', (0.38, -0.11), (-0.18, -0.11), 0.92, 1.26)
-    m.quad(GOODS.name, (0.32, 0.22, 0.78), (-0.12, 0.22, 0.78), (-0.12, 0.08, 0.79), (0.32, 0.08, 0.79), GOODS.uv('keys'), role=NOCOL)
-    _b(m, -0.5, 0.1, 0.77, 0.22, 0.3, 0.03, WHITE)
-    _b(m, 0.62, -0.15, 0.77, 0.09, 0.09, 0.11, '#c4302b')
-    m.add(chair(), (0.05, 0.75, 0))
+    """A desk with a screen, keyboard, telephone, papers and its chair (at the back)."""
+    m = real(('desk', 0, 0, 0, 180, wide / 1.55), ('office-chair', 0.05, 0.75, 0, 0, 0.94))
+    top = 0.75 * wide / 1.55
+    m.things += [(name, (x, y, top), turn, 1) for name, x, y, turn in (
+        ('monitor', 0.1, -0.14, 180), ('keyboard', 0.1, 0.14, 180), ('telephone', -0.42, 0.05, 170), ('papers', 0.55, 0.08, 195))]
     return m
+
+
+def simple_desk():
+    m = Mesh()
+    _b(m, 0, 0, 0.72, 1.5, 0.75, 0.03, WOOD, 'pl_wood')
+    for x in (-0.53, 0.53):
+        _b(m, x, -0.02, 0, 0.4, 0.66, 0.72, '#4b5054')
+    return m
+
+
+def block(wide, deep, high, colour):
+    return lambda: Mesh().box('plain', (0, 0, 0), (wide, deep, high), colour=colour, role=NOCOL)
 
 
 @piece
@@ -519,6 +528,8 @@ def wall_shelf(length, goods='shelf_b', high=2.1, colour='#d9dcdc', depth=0.45):
 @piece
 def cabinet(name, wide, high, depth=0.6, colour='#d9dcdc'):
     """A box with a picture for a front: fridges, lockers, machines."""
+    if name == 'vending':
+        return real(('vending-machine', 0, 0, 0, 0, high / 1.86))
     m = _solid(Mesh(), wide, depth, high)
     _b(m, 0, 0, 0, wide, depth, high, colour)
     n = max(1, round(wide / (high / GOODS.ratio(name))))
@@ -544,6 +555,8 @@ def clothes_rack(seed, length=2.0):
 
 @piece
 def table(wide=1.6, deep=0.9, colour=OAK):
+    if 1.4 <= wide <= 1.8:
+        return real(('table', 0, 0, 0, 0, 1.02))
     m = _solid(Mesh(), wide, deep, 0.75)
     _b(m, 0, 0, 0.7, wide, deep, 0.06, colour, 'pl_wood')
     for x in (-1, 1):
@@ -576,6 +589,10 @@ def stool(colour='#c8452f', high=0.75):
 
 @piece
 def sofa(colour='#8a5a44', wide=1.9):
+    return real(('sofa', 0, 0, 0, 0, wide / 1.81 if wide < 2.2 else 1.15))
+
+
+def simple_sofa(colour='#25211f', wide=1.8):
     m = _solid(Mesh(), wide, 0.85, 0.5)
     _b(m, 0, 0, 0.08, wide, 0.85, 0.3, colour)
     n = round(wide / 0.8)
@@ -589,6 +606,10 @@ def sofa(colour='#8a5a44', wide=1.9):
 
 @piece
 def plant(high=1.5, pot='#c9683f'):
+    return real(('plant', 0, 0, 0, high * 137 % 360, high * 0.85))
+
+
+def simple_plant(high=1.0, pot='#93502f'):
     """A pot with arching leaves."""
     m = _solid(Mesh(), 0.45, 0.45, 0.6)
     m.tube('plain', [(0, 0, 0), (0, 0, 0.42)], [0.17, 0.25], 8, pot)
@@ -684,6 +705,10 @@ def bunk():
 
 @piece
 def toilet():
+    return real(('toilet', 0, 0, 0, 0, 1))
+
+
+def simple_toilet():
     m = _solid(Mesh(), 0.4, 0.65, 0.42)
     m.tube('plain', [(0, -0.08, 0), (0, -0.08, 0.25), (0, -0.08, 0.42)], [0.13, 0.15, 0.21], 8, WHITE)
     _b(m, 0, 0.22, 0.35, 0.42, 0.18, 0.45, WHITE)
@@ -1016,6 +1041,17 @@ def arrow(m, x, y, turn=0.0, z=YARD, colour='#f0ece0'):
     m.poly('plain', translate(rotate(shape, turn, origin=(0, 0)), x, y), z + MARK, colour, NOCOL)
 
 
+# What each modelled piece looks like more than 60 m away.
+SIMPLE = {
+    'office-chair': lambda: simple_chair('#1d1f21'), 'desk': simple_desk, 'sofa': simple_sofa, 'plant': simple_plant,
+    'toilet': simple_toilet, 'waiting-chair': lambda: simple_chair('#5a1f1d'),
+    'waiting-chair-blue': lambda: simple_chair('#24405f'), 'waiting-chair-teal': lambda: simple_chair('#1f6b66'),
+    'table': block(1.4, 0.8, 0.75, '#8d6b45'), 'vending-machine': block(0.98, 0.8, 1.86, '#a32420'),
+    'monitor': block(0.54, 0.05, 0.45, '#1d1f21'), 'keyboard': block(0.44, 0.16, 0.02, '#1d1f21'),
+    'telephone': block(0.18, 0.2, 0.08, '#1d1f21'), 'papers': block(0.22, 0.3, 0.02, '#e8e4d8'),
+}
+
+
 class Site:
     """One lot being built: its meshes, its markers and its lamps."""
 
@@ -1081,6 +1117,8 @@ class Site:
             if mesh.parts:
                 model = self.world.model(f'pl_{self.key}_{name}', calm(mesh))
                 self.world.place(model, (self.x, self.y, self.z), self.turn, self.group, f'{self.title} {name}')
+            for thing, at, turn, scale in mesh.things:
+                self.world.prop(self.world.furniture(thing, calm(SIMPLE[thing]())), *self.at(*at), self.turn + turn, scale)
         for shape in footprint if isinstance(footprint, (list, tuple)) else [footprint]:
             self.world.footprints.append((translate(rotate(shape, self.turn, origin=(0, 0)), self.x, self.y), colour))
 

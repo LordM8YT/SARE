@@ -135,6 +135,7 @@ class Mesh:
 
     def __init__(self):
         self.parts = {}
+        self.things = []                # modelled furniture standing in it: (name, at, turn, scale)
 
     def tris(self, mat, points, uv, colour='#ffffff', role=SOLID):
         """The base of everything: points (n*3, 3), uv (n*3, 2) in texture
@@ -337,6 +338,9 @@ class Mesh:
                 if tint is not None:
                     c = np.column_stack([c[:, :3] * rgb(tint), c[:, 3]])
                 self.parts.setdefault((role or ro, mat), []).append((q, uv, c))
+        for name, p, t, k in other.things:
+            q = np.asarray(p) * s
+            self.things.append((name, (*(r @ q[:2] + at[:2]), q[2] + at[2]), t + turn, k * float(s[2])))
         return self
 
     def shade(self, function):
@@ -524,6 +528,21 @@ class World:
             files.append(f'models/prop_{name}-{k}.glb')
             mesh.save(os.path.join(OUT, files[-1]))
         self.prop_models[name] = (len(self.prop_models), files, [m.triangles() for m in levels])
+        return name
+
+    def furniture(self, name, simple):
+        """A piece from tools/furniture as a prop. simple: the mesh farther off."""
+        if name not in self.prop_models:
+            source = os.path.join(ROOT, 'tools', 'furniture', 'models', name + '.glb')
+            files = [f'models/prop_furniture_{name}-{k}.glb' for k in range(2)]
+            simple.save(os.path.join(OUT, files[1]))
+            shutil.copy(source, os.path.join(OUT, files[0]))
+            with open(source, 'rb') as f:
+                f.seek(12)
+                doc = json.loads(f.read(4 + struct.unpack('<I', f.read(4))[0])[4:])
+            count = sum(doc['accessors'][p['indices']]['count'] // 3 for n in doc['nodes'] if not n['name'].startswith('COL_')
+                        for p in doc['meshes'][n['mesh']]['primitives'])
+            self.prop_models[name] = (len(self.prop_models), files, [count, simple.triangles()])
         return name
 
     def prop(self, name, x, y, z, turn=0.0, scale=1.0):
