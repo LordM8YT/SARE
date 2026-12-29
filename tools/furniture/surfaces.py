@@ -46,6 +46,12 @@ def main():
         flat = Image.new('L', rough.size)
         Image.merge('RGB', (flat, rough, flat)).save(OUT / f'{name}-rough.png', optimize=True)
         fetch(source, 'nor_gl').resize((512, 512)).save(OUT / f'{name}-normal.png', optimize=True)
+        if name == 'wood':
+            # For doors: each is a file of its own, with these pictures in it.
+            for kind in ('colour', 'rough', 'normal'):
+                with Image.open(OUT / f'{name}-{kind}.png') as image:
+                    small = image.convert('RGB').resize((image.width // 4, image.height // 4))
+                    small.save(OUT / f'{name}-{kind}-small.png', optimize=True)
         print(name, sum(f.stat().st_size for f in OUT.glob(f'{name}-*.png')) // 1024, 'KB')
 
 

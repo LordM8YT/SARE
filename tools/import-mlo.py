@@ -239,14 +239,7 @@ class Look:
 
 
 def own_picture(name, kind, small):
-    path = FURNITURE / 'surfaces' / f'{name}-{kind}.png'
-    if not small:
-        return path.read_bytes()
-    from PIL import Image
-    out = io.BytesIO()
-    with Image.open(path) as image:
-        image.convert('RGB').resize((image.width // 4, image.height // 4)).save(out, 'PNG', optimize=True)
-    return out.getvalue()
+    return (FURNITURE / 'surfaces' / f"{name}-{kind}{'-small' * small}.png").read_bytes()
 
 
 def boxed(vertices, indices, metres):
