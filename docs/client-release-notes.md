@@ -3,6 +3,7 @@ SARE free-roam test client, built and tested from the linked commit.
 Version 0.89.0 — Lights on indoors:
 - World creators: tick *Always on* on a lamp in SARE Studio and it shines by day too, as in a shop or a room without windows.
 - World creators: call a material `GLOW` or `GLOW_…` in Blender and it shines day and night, for neon signs, screens and light tubes. Lamps and materials made before look the same as they did.
+- Joining a server with a newer copy of the world you are already in now gets the new one. Before, you stayed in the old world and missed what the server had added, until you closed SARE.
 
 Version 0.88.0 — Furnished interiors from FiveM:
 - World creators: `tools/import-mlo.py` puts SARE's own furniture where a FiveM interior (MLO) had GTA V's props: chairs, things for a desk, cabinets, shelves, vending machines, boxes, plants and more. Walls, floors and wood get real pictures instead of plain colours. `--no-furniture` leaves the rooms empty. See docs/blender-interiors.md.

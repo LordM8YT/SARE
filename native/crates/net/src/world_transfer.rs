@@ -251,6 +251,59 @@ fn prune(root: &Path, keep: &Path) {
     }
 }
 
+/// Ask the server on `wire` which files its world `id` has, and check the list.
+/// Also returns the list's hash.
+fn offered(
+    wire: &mut crate::Wire,
+    pending: &mut std::collections::VecDeque<crate::Message>,
+    cancel: &std::sync::atomic::AtomicBool,
+    id: &str,
+) -> io::Result<(String, WorldInventory)> {
+    use crate::{Message, VERSION};
+    wire.queue(&Message::WorldQuery { version: VERSION })?;
+    let Message::WorldOffer { sha256, bytes } = next_message(wire, pending, cancel)? else {
+        return Err(error("The server does not share its world"));
+    };
+    if !valid_hash(&sha256) || bytes == 0 || bytes > MAX_INVENTORY_BYTES {
+        return Err(error("Invalid world inventory"));
+    }
+    let listing = File {
+        path: "inventory.json".into(),
+        bytes,
+        sha256,
+    };
+    let data = fetch_file(wire, pending, cancel, &listing, |_| {})?;
+    if hash(&data) != listing.sha256 {
+        return Err(error("World inventory failed SHA-256 verification"));
+    }
+    let inventory: WorldInventory =
+        serde_json::from_slice(&data).map_err(|_| error("Invalid world inventory"))?;
+    inventory.validate()?;
+    if inventory.id != id {
+        return Err(error("The server offered a different world"));
+    }
+    Ok((listing.sha256, inventory))
+}
+
+/// Whether the copy of the world `id` in `folder` is the one the server at
+/// `address` plays on now. A server can change its world and keep the id.
+pub fn world_matches(
+    address: std::net::SocketAddr,
+    join_code: Option<&str>,
+    id: &str,
+    folder: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> io::Result<bool> {
+    let mut wire = open_wire(address, join_code)?;
+    let (_, inventory) = offered(&mut wire, &mut Default::default(), cancel, id)?;
+    for file in &inventory.files {
+        if verified(&folder.join(&file.path), file)?.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Make sure the world `id` the server at `address` plays on is on disk, and
 /// return its folder. Files the player already has in `local` (their own copy
 /// of the pack) are reused instead of downloaded when they are identical.
@@ -265,36 +318,13 @@ pub fn download_world(
     cancel: &std::sync::atomic::AtomicBool,
     mut progress: impl FnMut(usize, usize),
 ) -> io::Result<PathBuf> {
-    use crate::{Message, VERSION};
     let mut wire = open_wire(address, join_code)?;
     let mut pending = std::collections::VecDeque::new();
-    wire.queue(&Message::WorldQuery { version: VERSION })?;
-    let Message::WorldOffer { sha256, bytes } = next_message(&mut wire, &mut pending, cancel)?
-    else {
-        return Err(error("The server does not share its world"));
-    };
-    if !valid_hash(&sha256) || bytes == 0 || bytes > MAX_INVENTORY_BYTES {
-        return Err(error("Invalid world inventory"));
-    }
-    let listing = File {
-        path: "inventory.json".into(),
-        bytes,
-        sha256,
-    };
-    let data = fetch_file(&mut wire, &mut pending, cancel, &listing, |_| {})?;
-    if hash(&data) != listing.sha256 {
-        return Err(error("World inventory failed SHA-256 verification"));
-    }
-    let inventory: WorldInventory =
-        serde_json::from_slice(&data).map_err(|_| error("Invalid world inventory"))?;
-    inventory.validate()?;
-    if inventory.id != id {
-        return Err(error("The server offered a different world"));
-    }
+    let (listing, inventory) = offered(&mut wire, &mut pending, cancel, id)?;
     fs::create_dir_all(root)?;
     reject_link(root)?;
     let root = root.canonicalize()?;
-    let name = format!("{id}-{}", &listing.sha256[..16]);
+    let name = format!("{id}-{}", &listing[..16]);
     let folder = directory(&root, Path::new(&name))?;
     prune(&root, &folder);
     if complete(&folder, &inventory)? {
@@ -339,7 +369,7 @@ pub fn download_world(
         done += file.bytes;
         progress(done, total);
     }
-    fs::write(folder.join(COMPLETE), &listing.sha256)?;
+    fs::write(folder.join(COMPLETE), &listing)?;
     Ok(folder)
 }
 
@@ -423,6 +453,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(again, folder);
+        // The download is the server's world; the older copy is not.
+        let matches =
+            |folder: &Path| world_matches(host.address, None, "town", folder, &cancel).unwrap();
+        assert!(matches(&folder));
+        assert!(!matches(&local.0));
         // Another id than the server's world is refused.
         assert!(download_world(
             host.address,

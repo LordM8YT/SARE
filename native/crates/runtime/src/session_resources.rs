@@ -112,16 +112,42 @@ fn local_pack(id: &str) -> Option<PathBuf> {
         _ => None,
     }
 }
-/// Get the world `id` the server at `endpoint` plays on.
+/// The folder of the content pack that is open and can be swapped for the
+/// server's copy. `None` in Build Mode: the world there is being changed.
+fn open_pack() -> Option<PathBuf> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--build") {
+        return None;
+    }
+    match sa_scene::content::ContentSource::from_args(&args, None) {
+        Ok(sa_scene::content::ContentSource::Pack(folder)) => Some(folder),
+        _ => None,
+    }
+}
+/// Whether the server's world `id` has other files than the copy in `folder`:
+/// it was changed after the player got it. False when the server cannot say.
+fn world_changed(id: &str, folder: &Path, endpoint: &Endpoint, cancel: &AtomicBool) -> bool {
+    let (address, code) = match endpoint {
+        Endpoint::Join(address) => (*address, None),
+        Endpoint::RelayJoin(address, code) => (*address, Some(code.as_str())),
+        Endpoint::Host(_) | Endpoint::RelayHost(..) => return false,
+    };
+    matches!(
+        resources::world_matches(address, code, id, folder, cancel),
+        Ok(false)
+    )
+}
+/// Get the world `id` the server at `endpoint` plays on. `local` is a copy
+/// the player has; its files are reused where they are the same.
 fn fetch_world(
     id: String,
+    local: Option<PathBuf>,
     endpoint: &Endpoint,
     cache: &Path,
     allow_download: bool,
     cancel: &AtomicBool,
     progress: &Mutex<String>,
 ) -> PackSwitch {
-    let local = local_pack(&id);
     let (address, code) = match endpoint {
         Endpoint::Join(address) => (*address, None),
         Endpoint::RelayJoin(address, code) => (*address, Some(code.as_str())),
@@ -271,8 +297,31 @@ fn prepare(
     let switch_to = if endpoint.is_host() {
         None
     } else {
-        needs_pack(open, cached.manifest.content_pack.as_deref())
-            .map(|id| fetch_world(id, &endpoint, cache, allow_download, cancel, progress))
+        let server_pack = cached.manifest.content_pack.as_deref();
+        let fetch = |id: String, local| {
+            fetch_world(
+                id,
+                local,
+                &endpoint,
+                cache,
+                allow_download,
+                cancel,
+                progress,
+            )
+        };
+        match (needs_pack(open, server_pack), open, server_pack) {
+            (Some(id), ..) => {
+                let local = local_pack(&id);
+                Some(fetch(id, local))
+            }
+            // The right world is open, but maybe an older copy of it. When
+            // the newer one cannot be fetched, the player stays in this one.
+            (None, OpenWorld::Standalone(Some(_)), Some(id)) => open_pack()
+                .filter(|folder| world_changed(id, folder, &endpoint, cancel))
+                .map(|folder| fetch(id.to_owned(), Some(folder)))
+                .filter(|switch| switch.problem.is_none()),
+            _ => None,
+        }
     };
     cancelled(cancel)?;
     let game = match open {
@@ -1004,6 +1053,7 @@ mod standalone_tests {
         let cache = std::env::temp_dir().join(format!("sare-world-fetch-{}", std::process::id()));
         let switch = fetch_world(
             "no-such-world-here".into(),
+            None,
             &Endpoint::Join(address),
             &cache.join("server-cache"),
             true,
