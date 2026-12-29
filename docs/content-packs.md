@@ -158,6 +158,15 @@ each. Servers store and share the look (`SetPlayerAppearance`, see
   pieces a look wears are posed and uploaded each frame.
   [`tools/blender/meshy_outfits.py`](../tools/blender/meshy_outfits.py)
   turns Meshy characters into outfits (decimate, atlas, clips).
+- **Movements for scripts**: any other animation in the file is a clip that
+  `TaskPlayAnim(ped, 'sare', '<name>', …)` plays (letters, digits, `_` and `-`).
+  Bones under the one whose name ends in `Spine` play it while the legs walk.
+- **Things to hold**: a mesh `<body>.held.<name>.<part>` shows while a script
+  has that thing in the hand. SARE's names are box, clipboard, phone, cup, tool,
+  bag, cash, food and case.
+- **From afar**: a mesh whose name ends in `.lod1` replaces the rest of its style
+  from 8 metres away, `.lod2` from 25 metres. Make them for characters with more
+  than a few thousand triangles.
 
 [`tools/blender/make_rp_characters.py`](../tools/blender/make_rp_characters.py)
 builds the RP Town set from code and is a good starting point.

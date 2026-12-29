@@ -3742,8 +3742,11 @@ struct SmokeView {
     hour: Option<u8>,
     /// Somebody standing there: feet, which way (degrees) and their look.
     person: Option<(Vec3, f32, sa_net::appearance::Appearance)>,
-    /// What they do, and how far into it (seconds).
-    doing: sa_scene::character::Play,
+    /// The clips they do, such as `walk+carry`, how far into them (seconds),
+    /// and what they hold.
+    clips: String,
+    seconds: f32,
+    held: String,
 }
 /// The views of `--smoke-views FILE`, last first; empty without the option.
 fn smoke_views(args: &[String]) -> Vec<SmokeView> {
@@ -3756,13 +3759,8 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .filter(|fields| fields.first().is_some_and(|name| !name.starts_with('#')))
         .map(|mut fields| {
-            let clip = fields.last().and_then(|last| {
-                let clips = sa_scene::character::CLIPS;
-                clips.into_iter().find(|clip| clip == last)
-            });
-            if clip.is_some() {
-                fields.pop();
-            }
+            let words = fields[1..].iter().position(|f| f.parse::<f32>().is_err());
+            let words = words.map_or(Vec::new(), |first| fields.split_off(first + 1));
             let v: Vec<f32> = fields[1..]
                 .iter()
                 .map(|n| {
@@ -3773,7 +3771,7 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
             assert!(
                 [6, 7, 14].contains(&v.len()),
                 "--smoke-views: name, eye, target, maybe an hour, and maybe a person: \
-                 feet, degrees, body, outfit, seconds and a clip"
+                 feet, degrees, body, outfit, seconds, clips and a thing to hold"
             );
             SmokeView {
                 name: fields[0].to_owned(),
@@ -3788,11 +3786,9 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
                     };
                     (world(&p[..3]), p[3].to_radians(), look)
                 }),
-                doing: sa_scene::character::Play {
-                    clip: clip.unwrap_or("idle"),
-                    time: v.get(13).copied().unwrap_or(0.0),
-                    weight: 1.0,
-                },
+                clips: words.first().unwrap_or(&"idle").to_string(),
+                seconds: v.get(13).copied().unwrap_or(0.0),
+                held: words.get(1).unwrap_or(&"").to_string(),
             }
         })
         .rev()
@@ -5085,7 +5081,15 @@ impl ApplicationHandler for App {
                                 }
                                 state.pack.posed = view.person.is_some();
                                 if let Some((feet, yaw, look)) = &view.person {
-                                    state.pose_for_picture(*feet, *yaw, look, &view.doing);
+                                    let worn = sa_scene::character::Worn {
+                                        look: *look,
+                                        held: &view.held,
+                                        detail: sa_scene::character::Worn::detail_at(
+                                            feet.distance(view.eye),
+                                        ),
+                                    };
+                                    let doing = (view.clips.as_str(), view.seconds);
+                                    state.pose_for_picture(*feet, *yaw, &worn, doing);
                                 }
                             }
                             4 => {
@@ -6453,6 +6457,7 @@ fn probe_pack_actors(
                     clip,
                     time: 0.3,
                     weight: 1.0,
+                    over: Default::default(),
                 }];
                 model.pose_into(&plays, &look, &mut raw);
                 anyhow::ensure!(

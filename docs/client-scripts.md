@@ -318,7 +318,21 @@ Good to know:
 - Scripts can not give a player a weapon or clothes yet:
   `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`
   and `SetPedComponentVariation` do nothing.
-- Sounds, animations, particles, opening doors, wheels, neon and screen effects are
+- `TaskPlayAnim` and `TaskStartScenarioInPlace` play the movement of SARE's own
+  that looks most like the one asked for, by its name: `mp_common`/`givetake1_a`
+  hands something over, `WORLD_HUMAN_CLIPBOARD` writes on a clipboard. Everyone
+  sees it. Flag 1 goes round, 2 stays at its end, 16 leaves the legs free to walk.
+  The dict `sare` plays a clip by its own name:
+  `TaskPlayAnim(PlayerPedId(), 'sare', 'work', 8.0, 8.0, -1, 1, 0.0, false, false, false)`.
+  The clips are work, type, operate, carry, haul, pickup, give, kneel, cpr, write,
+  phone, call, drink, handsup, cuffed, wave, point, hammer, armscrossed, knock,
+  salute and clap, for character files that have them (see
+  [content packs](content-packs.md)). An unknown animation is named in F8.
+- A prop on a hand (`AttachEntityToEntity` with `GetPedBoneIndex(ped, 28422)`, 57005,
+  60309 or 18905) shows there for everyone, when it is one of the usual boxes,
+  clipboards, phones, cups, tools, bags, bank notes, snacks or cases. Its offset does
+  not matter: SARE's own thing sits right in the hand. Other props are not drawn.
+- Sounds, particles, opening doors, wheels, neon and screen effects are
   not there yet. Calling them does no harm: the F8 console says once which one does nothing.
 
 ## Script UI

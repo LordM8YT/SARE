@@ -265,7 +265,6 @@ function GetVehicleType(vehicle) return IsEntityAVehicle(vehicle) and 'automobil
 function GetVehicleNumberOfPassengers() return 0 end
 -- Bones have no names: every one is where the entity is.
 function GetEntityBoneIndexByName() return -1 end
-function GetPedBoneIndex() return 0 end
 function GetWorldPositionOfEntityBone(entity) return GetEntityCoords(entity) end
 GetEntityBonePosition_2 = GetWorldPositionOfEntityBone
 function HasEntityClearLosToEntity(entity, other) return DoesEntityExist(entity) and DoesEntityExist(other) end
@@ -787,7 +786,7 @@ end
 for _, name in ipairs({
   'PlaySound', 'PlaySoundFrontend', 'PlaySoundFromCoord', 'PlaySoundFromEntity', 'StopSound',
   'AttachEntityToEntity', 'DetachEntity', 'SetEntityCollision',
-  'SetEntityVisible', 'SetEntityAlpha', 'TaskStartScenarioInPlace',
+  'SetEntityVisible', 'SetEntityAlpha',
   'SetTimecycleModifier', 'SetTimecycleModifierStrength', 'ClearTimecycleModifier',
   'UseParticleFxAsset', 'StopParticleFxLooped', 'SetEntityDrawOutline', 'SetEntityDrawOutlineColor',
   'DrawScaleformMovie', 'DrawScaleformMovieFullscreen', 'DrawScaleformMovie_3d', 'SetNightvision', 'SetSeethrough',
@@ -979,49 +978,10 @@ function GetVehicleDoorAngleRatio() return 1.0 end
 missing('GetClosestObjectOfType', 0)
 function GetSoundId() return 0 end
 
--- Animations of GTA V are not in SARE. Scripts that wait for one see it play
--- for as long as they asked, or until they stop it.
--- One where the person lies down shows them lying on the ground.
-local playing
-local lying = {
-  ['dead'] = true, ['combat@damage@writhe'] = 'writhe_loop', ['anim@gangops@morgue@table@'] = true,
-  ['misslamar1dead_body'] = true, ['missarmenian2'] = true, ['mini@cpr@char_b@cpr_def'] = true,
-  ['timetable@tracy@sleep@'] = true, ['amb@world_human_sunbathe@male@back@base'] = true,
-}
-missing('TaskPlayAnim')
-local no_animation = TaskPlayAnim
-function RequestAnimDict() end
 function RequestStreamedTextureDict() end
 function GetNorthRadarBlip() return 0 end
 function HasStreamedTextureDictLoaded() return true end
 function SetStreamedTextureDictAsNoLongerNeeded() end
-function HasAnimDictLoaded() return true end
-function DoesAnimDictExist() return true end
-function GetAnimDuration() return 1.0 end
-function TaskPlayAnim(ped, dict, name, _in, _out, ms, flags)
-  local lies = lying[dict] == true or lying[dict] == name
-  if not lies then no_animation() end
-  if not me(ped) then return end
-  local lasts = whole(ms)
-  local loops = whole(flags) % 2 == 1
-  playing = { dict = dict, name = name, till = lasts > 0 and GetGameTimer() + lasts or not loops and GetGameTimer() + 1000 }
-  native.lie(lies and (lasts > 0 and lasts or math.maxinteger) or nil)
-end
-function TaskPlayAnimAdvanced(ped, dict, name, _x, _y, _z, _rx, _ry, _rz, blend_in, blend_out, ms, flags)
-  TaskPlayAnim(ped, dict, name, blend_in, blend_out, ms, flags)
-end
-function IsEntityPlayingAnim(ped, dict, name)
-  if playing and playing.till and GetGameTimer() > playing.till then playing = nil end
-  return playing ~= nil and me(ped) and playing.dict == dict and playing.name == name
-end
-local function stop_playing()
-  playing = nil
-  native.lie(nil)
-end
-function StopAnimTask(ped, dict, name) if IsEntityPlayingAnim(ped, dict, name) then stop_playing() end end
-StopEntityAnim = function(ped, name, dict) StopAnimTask(ped, dict, name) end
-function ClearPedTasks(ped) if me(ped) then stop_playing() end end
-ClearPedTasksImmediately, ClearPedSecondaryTask = ClearPedTasks, ClearPedTasks
 -- Falling over: on the ground for so long.
 do
   local up_at = 0

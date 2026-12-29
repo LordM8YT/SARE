@@ -166,12 +166,16 @@ class Part:
         self.normals = total[same]
         self.normals /= np.maximum(np.linalg.norm(self.normals, axis=1, keepdims=True), 1e-12)
 
+    def like(self, points, uvs, faces, near):
+        """A copy with other triangles; the rest as at the points `near`."""
+        out = object.__new__(Part)
+        out.__dict__.update(self.__dict__, points=points, uvs=uvs, faces=faces)
+        for key in ('joints', 'weights', 'normals', 'light'):
+            if hasattr(self, key):
+                setattr(out, key, getattr(self, key)[near])
+        return out
+
     def keep(self, faces):
         """A copy with only some of the triangles."""
         used, index = np.unique(self.faces[faces], return_inverse=True)
-        out = object.__new__(Part)
-        out.__dict__.update(self.__dict__)
-        out.faces = index.reshape(-1, 3)
-        for key in ('points', 'uvs', 'joints', 'weights', 'normals'):
-            setattr(out, key, getattr(self, key)[used])
-        return out
+        return self.like(self.points[used], self.uvs[used], index.reshape(-1, 3), used)

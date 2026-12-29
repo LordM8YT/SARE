@@ -19,7 +19,9 @@ from scipy import ndimage
 from scipy.spatial.transform import Rotation as R
 
 from human import Human
-from motion import Clip, retarget, standing
+from gestures import Body, gestures
+from held import held
+from motion import Clip, retarget
 
 SIZE = 2048
 
@@ -78,10 +80,15 @@ class Atlas:
         colour[..., :3] = colour[near[0], near[1], :3]
         if not cutout:
             normal, rough = normal[near[0], near[1]], rough[near[0], near[1]]
+        self.put(place, colour, normal, rough)
+        part.uvs = (part.uvs * (w, h) + (x, y)) / SIZE
+
+    def put(self, place, colour, normal, rough):
+        x, y = place
+        h, w = colour.shape[:2]
         self.colour[y:y + h, x:x + w] = colour
         self.normal[y:y + h, x:x + w] = normal
         self.rough[y:y + h, x:x + w] = rough
-        part.uvs = (part.uvs * (w, h) + (x, y)) / SIZE
 
 
 def islands(part):
@@ -95,34 +102,45 @@ def islands(part):
 def thin(part, share):
     """Fewer triangles, keeping the picture and the bones' hold."""
     import bpy
+    from scipy.spatial import cKDTree
     if share >= 1:
         return part
+    # Points on both sides of a picture's seam become one, or it would open.
+    _, first, same = np.unique(np.round(part.points, 5), axis=0, return_index=True, return_inverse=True)
+    faces = same.reshape(-1)[part.faces]
+    whole = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
+    whole &= np.isin(np.arange(len(faces)), np.unique(np.sort(faces, 1), axis=0, return_index=True)[1])
     mesh = bpy.data.meshes.new('thin')
-    mesh.from_pydata(part.points.tolist(), [], part.faces.tolist())
+    mesh.from_pydata(part.points[first].tolist(), [], faces[whole].tolist())
     layer = mesh.uv_layers.new(name='uv')
-    layer.data.foreach_set('uv', part.uvs[part.faces.reshape(-1)].astype(np.float32).reshape(-1))
+    layer.data.foreach_set('uv', part.uvs[part.faces[whole].reshape(-1)].astype(np.float32).reshape(-1))
     thing = bpy.data.objects.new('thin', mesh)
     bpy.context.scene.collection.objects.link(thing)
-    # Seams come apart when their two sides are thinned on their own.
-    pin = thing.vertex_groups.new(name='pin')
-    edges = np.sort(np.concatenate([part.faces[:, [0, 1]], part.faces[:, [1, 2]], part.faces[:, [2, 0]]]), 1)
-    edge, count = np.unique(edges, axis=0, return_counts=True)
-    border = np.zeros(len(part.points), bool)
-    border[edge[count == 1]] = True
-    pin.add(np.flatnonzero(~border).tolist(), 1.0, 'REPLACE')
     change = thing.modifiers.new('thin', 'DECIMATE')
-    change.ratio, change.vertex_group, change.vertex_group_factor = share, 'pin', 1.0
+    change.ratio = share
+    change.use_collapse_triangulate = True
     done = thing.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     points = np.array([v.co[:] for v in done.vertices])
-    faces = np.array([p.vertices[:] for p in done.polygons])
-    uv = np.zeros((len(points), 2))
-    uv[faces.reshape(-1)] = np.array([d.uv[:] for d in done.uv_layers[0].data])
+    corners = np.array([p.vertices[:] for p in done.polygons]).reshape(-1)
+    uv = np.array([d.uv[:] for d in done.uv_layers[0].data])
     bpy.data.objects.remove(thing)
-    from scipy.spatial import cKDTree
+    split, index = np.unique(np.column_stack([corners, np.round(uv, 5)]), axis=0, return_inverse=True)
+    points = points[split[:, 0].astype(int)]
     near = cKDTree(part.points).query(points)[1]
-    out = part.keep(np.arange(len(part.faces)))
-    out.points, out.uvs, out.faces = points, uv, faces
-    out.joints, out.weights, out.normals = part.joints[near], part.weights[near], part.normals[near]
+    return part.like(points, split[:, 1:], index.reshape(-1, 3), near)
+
+
+# How much of every part is left from 8 and from 25 metres away.
+FAR = ({'head': 0.22, 'uppr': 0.3, 'hair': 0.4, 'jbib': 0.35, 'lowr': 0.35, 'feet': 0.3},
+       {'head': 0.05, 'uppr': 0.09, 'hair': 0.12, 'jbib': 0.09, 'lowr': 0.09, 'feet': 0.08})
+
+
+def from_afar(slots):
+    """The same person with fewer triangles, for `.lod1` and `.lod2`."""
+    out = {}
+    for level, shares in enumerate(FAR, 1):
+        for slot, group in slots.items():
+            out[slot, level] = [thin(p, shares[slot]) for p in group if p.name != 'eyelashes01']
     return out
 
 
@@ -206,13 +224,15 @@ def write(path, human, parts, atlas, clips):
         nodes[0]['children'].append(len(nodes) - 1)
         meshes.append({'primitives': primitives})
     animations = []
+    once = w.add(np.zeros(1), 'SCALAR', edges=True)
     for name, (times, turns, place) in clips.items():
         t = w.add(times - times[0], 'SCALAR', edges=True)
-        samplers = [{'input': t, 'output': w.add(place, 'VEC3')}]
-        channels = [{'sampler': 0, 'target': {'node': 1, 'path': 'translation'}}]
-        for i, q in enumerate(turns):
-            samplers.append({'input': t, 'output': w.add(q, 'VEC4')})
-            channels.append({'sampler': i + 1, 'target': {'node': i + 1, 'path': 'rotation'}})
+        samplers, channels = [], []
+        for node, moves, values, kind in [(1, 'translation', place, 'VEC3')] + [(i + 1, 'rotation', q, 'VEC4') for i, q in enumerate(turns)]:
+            # Bones that keep still, fingers mostly, need one value.
+            still = np.ptp(values, 0).max() < 1e-5
+            channels.append({'sampler': len(samplers), 'target': {'node': node, 'path': moves}})
+            samplers.append({'input': once if still else t, 'output': w.add(values[:1] if still else values, kind)})
         animations.append({'name': name, 'samplers': samplers, 'channels': channels})
     orm = np.dstack([np.ones_like(atlas.rough), atlas.rough, np.zeros_like(atlas.rough)])
     images = [{'bufferView': w.view(png(a)), 'mimeType': 'image/png'} for a in (atlas.colour, atlas.normal, orm)]
@@ -310,7 +330,8 @@ def dressed(human, look):
     return slots, atlas
 
 
-def motions(human, folder):
+def curls(human):
+    """Which way fingers bend, and how much when nobody thinks of them."""
     bend = {}
     for side, sign in (('Left', 1), ('Right', -1)):
         for finger, amount in (('Index', 14), ('Middle', 20), ('Ring', 24), ('Pinky', 26)):
@@ -320,11 +341,15 @@ def motions(human, folder):
                 across = human.heads[j] - human.heads[i]
                 axis = across - along * (across @ along) / (along @ along)
                 bend[f'{side}Hand{finger}{k}'] = R.from_rotvec(sign * np.radians(amount) * axis / np.linalg.norm(axis))
-    out = {'idle': standing(human.bones, human.parents, human.heads, bend)}
+    return bend
+
+
+def motions(human, body, folder):
+    out = gestures(body)
     for name, file, step in (('walk', 'walking', 1), ('run', 'running', 1), ('sit', 'sit', 4), ('fall', 'fall', 2)):
         clip = Clip(Path(folder) / f'{file}.glb')
         yaw = np.arctan2(*clip.turns('Hips').apply([0, 0, 1]).mean(0)[[0, 2]])
-        times, turns, place = retarget(clip, human.bones, human.parents, human.heads, bend,
+        times, turns, place = retarget(clip, human.bones, human.parents, human.heads, body.curl,
                                        -yaw if name == 'sit' else 0.0, step)
         if name == 'sit':
             place[:, [0, 2]] -= place[:, [0, 2]].mean(0)
@@ -351,9 +376,15 @@ if __name__ == '__main__':
     args = ask.parse_args()
     human = Human(args.mpfb, args.wardrobe, LOOK['body'], LOOK['details'])
     slots, atlas = dressed(human, LOOK)
-    for slot, group in slots.items():
-        print(slot, sum(len(p.faces) for p in group))
-    write(args.out, human, {f'M.outfit.1.{k}': v for k, v in slots.items()}, atlas, motions(human, args.clips))
+    body = Body(human.bones, human.parents, human.heads, curls(human))
+    parts = {f'M.outfit.1.{slot}': group for slot, group in slots.items()}
+    parts |= {f'M.outfit.1.{slot}.lod{level}': group for (slot, level), group in from_afar(slots).items()}
+    things = held(human, body, atlas, thin)
+    openness(things.values())
+    parts |= {f'M.held.{name}.all': [part] for name, part in things.items()}
+    for name, group in parts.items():
+        print(name, sum(len(p.faces) for p in group))
+    write(args.out, human, parts, atlas, motions(human, body, args.clips))
     if args.atlas:
         Image.fromarray((np.clip(atlas.colour, 0, 1) * 255).astype(np.uint8)).save(args.atlas)
     print(args.out, args.out.stat().st_size // 1024, 'KB')

@@ -1127,6 +1127,23 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         .eval()
         .unwrap();
     assert_eq!(kind, "vector2(1.0, 2.0)");
+    // What a player's hands do is theirs to say, in names a file may have.
+    let hands = |value: Json| {
+        assert!(crate::doing::handle_event(
+            &shared,
+            alice,
+            "__sare:doing",
+            &[value]
+        ));
+        let state = shared.borrow();
+        let bag = state.bags.get(&format!("player:{alice}"));
+        bag.and_then(|b| b.get("sare:doing").cloned())
+    };
+    let works = json!({ "clip": "work", "turn": 1, "repeat": true, "upper": false });
+    assert_eq!(hands(works.clone()), Some(works.clone()));
+    assert_eq!(hands(json!({ "clip": "../work" })), Some(works.clone()));
+    assert_eq!(hands(json!("work")), Some(works));
+    assert_eq!(hands(Json::Null), None);
     // Scripts for GTA V count health from 100 to 200.
     let health: Vec<i64> = lua
         .load(format!(

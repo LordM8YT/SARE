@@ -17,9 +17,6 @@ MESHY = {
 LIMBS = {side + a: side + b for side in ('Left', 'Right') for a, b in (
     ('Shoulder', 'Arm'), ('Arm', 'ForeArm'), ('ForeArm', 'Hand'), ('UpLeg', 'Leg'), ('Leg', 'Foot'))}
 
-# How far hands turn in from the rest pose when the arms hang, in degrees.
-HAND_TURN = 35
-
 
 def between(a, b):
     a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
@@ -118,58 +115,3 @@ def retarget(clip, bones, parents, heads, curl=None, facing=0.0, step=1):
     place[:, 0] += heads[0][0]
     place[:, 2] += heads[0][2]
     return clip.times[::step], [np.broadcast_to(q.as_quat(), (n, 4))[::step] for q in local], place[::step]
-
-
-def standing(bones, parents, heads, curl, seconds=6.0, rate=10):
-    """At ease: arms down, breathing, and the weight drifting from one foot to
-    the other while the feet stay where they are."""
-    at = {b: heads[i] for i, b in enumerate(bones)}
-    n = int(seconds * rate) + 1
-    times = np.linspace(0, seconds, n)
-    turns, place = [[] for _ in bones], []
-    for t in times:
-        slow, breath = np.sin(2 * np.pi * t / seconds), np.sin(2 * np.pi * t / seconds * 2)
-        # Relaxed knees: the hips hang a little lower than in the rest pose.
-        hips = at['Hips'] + [0.012 * slow, -0.012 - 0.002 * breath, 0]
-        world = {'Hips': R.from_euler('yz', [2 * slow, 1.2 * slow], degrees=True)}
-        world['Spine'] = R.from_euler('xz', [1.0, -0.6 * slow], degrees=True)
-        world['Spine1'] = R.from_euler('xz', [0.5 - 0.6 * breath, -0.8 * slow], degrees=True)
-        world['Spine2'] = R.from_euler('xz', [-0.5 - 1.0 * breath, -0.6 * slow], degrees=True)
-        world['Neck'] = R.from_euler('xy', [2.0, 2 * slow], degrees=True)
-        world['Head'] = R.from_euler('xy', [0.5, 5 * slow], degrees=True)
-        for side, out in (('Left', 1), ('Right', -1)):
-            chest = world['Spine2']
-            for bone, end, way in (
-                    ('Shoulder', 'Arm', at[side + 'Arm'] - at[side + 'Shoulder'] + [0, -0.012 + 0.004 * breath, 0]),
-                    ('Arm', 'ForeArm', [out * (0.21 + 0.01 * breath), -1, -0.06]),
-                    ('ForeArm', 'Hand', [out * 0.03, -1, 0.24 + 0.02 * slow])):
-                lay = between(at[side + end] - at[side + bone], np.array(way, float))
-                world[side + bone] = chest * lay
-            # Palms face the thighs, not the back.
-            along = world[side + 'ForeArm'].apply(at[side + 'Hand'] - at[side + 'ForeArm'])
-            along /= np.linalg.norm(along)
-            world[side + 'Hand'] = R.from_rotvec(along * np.radians(out * HAND_TURN)) * world[side + 'ForeArm']
-            world[side + 'ForeArm'] = R.from_rotvec(along * np.radians(out * HAND_TURN / 2)) * world[side + 'ForeArm']
-            hip = hips + world['Hips'].apply(at[side + 'UpLeg'] - at['Hips'])
-            foot = at[side + 'Foot'] * [0.62, 1, 1]
-            thigh = at[side + 'Leg'] - at[side + 'UpLeg']
-            shin = at[side + 'Foot'] - at[side + 'Leg']
-            a, b = np.linalg.norm(thigh), np.linalg.norm(shin)
-            line = foot - hip
-            far = min(np.linalg.norm(line), (a + b) * 0.9999)
-            down = line / np.linalg.norm(line)
-            ahead = np.array([out * 0.12, 0, 1.0])
-            ahead -= down * (ahead @ down)
-            ahead /= np.linalg.norm(ahead)
-            cos = (a * a + far * far - b * b) / (2 * a * far)
-            knee = hip + down * a * cos + ahead * a * np.sqrt(max(1 - cos * cos, 0))
-            world[side + 'UpLeg'] = between(thigh, knee - hip)
-            world[side + 'Leg'] = between(shin, foot - knee)
-            world[side + 'Foot'] = world[side + 'ToeBase'] = R.from_euler('y', out * 6, degrees=True)
-        for i, bone in enumerate(bones):
-            if bone not in world:
-                world[bone] = world[bones[parents[i]]] * curl.get(bone, R.identity())
-            own = world[bone] if parents[i] < 0 else world[bones[parents[i]]].inv() * world[bone]
-            turns[i].append(own.as_quat())
-        place.append(hips)
-    return times, [np.array(q) for q in turns], np.array(place)

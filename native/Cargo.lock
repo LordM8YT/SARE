@@ -3731,6 +3731,7 @@ dependencies = [
  "mlua",
  "rmp-serde",
  "rquickjs",
+ "sa-net",
  "serde",
  "serde_json",
 ]

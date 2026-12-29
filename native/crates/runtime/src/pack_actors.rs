@@ -6,7 +6,7 @@
 use super::{GpuBatch, State, ORIGIN};
 use glam::{Quat, Vec3};
 use sa_net::appearance::Appearance;
-use sa_scene::character::{Animator, CharacterModel, Motion, Play};
+use sa_scene::character::{Animator, CharacterModel, Doing, Motion, Over, Play, Worn, CLIPS};
 use sa_scene::content_pack::VehicleSpec;
 use sa_scene::Scene;
 use serde_json::Value as Json;
@@ -148,13 +148,22 @@ pub fn standing(yaw: f32, tilt: f32, feet: Vec3) -> (Quat, Vec3) {
 pub fn pose_character(
     model: &CharacterModel,
     animator: &Animator,
-    look: &Appearance,
+    worn: &Worn,
     rotation: Quat,
     offset: Vec3,
     out: &mut Vec<f32>,
 ) {
-    model.pose_shown_into(&animator.plays(model), look, out);
+    model.pose_shown_into(&animator.plays(model), worn, out);
     place(out, rotation, offset);
+}
+
+/// A look with what its hands hold, seen from near by.
+pub fn worn(look: Appearance, doing: Option<&Doing>) -> Worn<'_> {
+    Worn {
+        look,
+        held: doing.map_or("", |doing| &doing.held),
+        detail: 0,
+    }
 }
 
 fn place(out: &mut [f32], rotation: Quat, offset: Vec3) {
@@ -221,6 +230,8 @@ impl State {
             return;
         }
         let look = self.local_look();
+        let doing = self.script_view.wishes.doing.as_ref();
+        self.pack.animator.act(doing, &model, dt);
         self.pack.animator.update(
             Motion {
                 speed,
@@ -231,7 +242,8 @@ impl State {
         );
         let mut raw = std::mem::take(&mut self.pack.scratch);
         let (rotation, feet) = standing(self.ped_yaw, self.tilt, feet);
-        pose_character(&model, &self.pack.animator, &look, rotation, feet, &mut raw);
+        let worn = worn(look, doing);
+        pose_character(&model, &self.pack.animator, &worn, rotation, feet, &mut raw);
         self.upload_local_character(raw);
     }
     /// Put the local character somewhere for a picture.
@@ -239,14 +251,25 @@ impl State {
         &mut self,
         feet: Vec3,
         yaw: f32,
-        look: &Appearance,
-        doing: &Play,
+        worn: &Worn,
+        (clips, time): (&str, f32),
     ) {
         let Some(model) = self.pack.characters.clone() else {
             return;
         };
         let mut raw = Vec::new();
-        model.pose_shown_into(std::slice::from_ref(doing), look, &mut raw);
+        let (base, over): (Vec<&str>, Vec<&str>) =
+            clips.split('+').partition(|clip| CLIPS.contains(clip));
+        let legs = if base.is_empty() { 1.0 } else { 0.0 };
+        let play = |clip, over| Play {
+            clip,
+            time,
+            weight: 1.0,
+            over,
+        };
+        let base = base.into_iter().map(|clip| play(clip, Over::Mixed));
+        let over = over.into_iter().map(|clip| play(clip, Over::Laid(legs)));
+        model.pose_shown_into(&base.chain(over).collect::<Vec<_>>(), worn, &mut raw);
         place(&mut raw, Quat::from_rotation_y(yaw), feet);
         self.upload_local_character(raw);
     }
@@ -274,6 +297,8 @@ impl State {
         let rotation = car.model_orientation();
         let offset = car.position + rotation * seat;
         let look = self.local_look();
+        let doing = self.script_view.wishes.doing.as_ref();
+        self.pack.animator.act(doing, &model, dt);
         self.pack.animator.update(
             Motion {
                 seated: true,
@@ -285,7 +310,7 @@ impl State {
         pose_character(
             &model,
             &self.pack.animator,
-            &look,
+            &worn(look, doing),
             rotation * Quat::from_rotation_y(std::f32::consts::PI),
             offset,
             &mut raw,

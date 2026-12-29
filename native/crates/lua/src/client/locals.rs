@@ -8,6 +8,7 @@
 use super::{Shared, SharedRef};
 use crate::vehicle::{self, Side};
 use mlua::{Lua, Table};
+use sa_net::doing::Doing;
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 
@@ -29,6 +30,10 @@ struct Local {
     on: Option<(i64, [f32; 3])>,
     /// Its seat, when that entity is a car it sits in.
     seat: Option<i64>,
+    /// What the character file shows in the hands of the one it hangs on.
+    held: Option<String>,
+    /// What it does, for a ped.
+    act: Option<super::game::Act>,
     shown: bool,
     /// Stands on the ground nearest to where it is.
     grounded: bool,
@@ -49,7 +54,7 @@ impl Local {
     }
 }
 /// A ped, a car or a prop to draw, in San Andreas world coordinates.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LocalActor {
     /// Counts from 1 and is never used again.
     pub id: u32,
@@ -61,6 +66,8 @@ pub struct LocalActor {
     pub moving: bool,
     /// It belongs on the ground, which scripts only know roughly.
     pub grounded: bool,
+    /// What a ped does with its hands.
+    pub doing: Option<Doing>,
     /// A car's paint, if it is not the model's own.
     pub color: Option<[u8; 3]>,
 }
@@ -83,6 +90,17 @@ impl Locals {
             vehicle::change(&mut l.car, Side::Server, field, value);
         }
     }
+    /// What hangs in the hands of this ped.
+    pub(super) fn held(&self, by: i64) -> Option<&str> {
+        let mut hanging = self.all.values().filter(|l| l.shown);
+        let holds = |l: &&Local| l.held.is_some() && l.on.is_some_and(|(on, _)| on == by);
+        hanging.find(holds)?.held.as_deref()
+    }
+    pub(super) fn act(&mut self, handle: i64, act: Option<super::game::Act>) {
+        if let Some(l) = self.all.get_mut(&handle) {
+            l.act = act;
+        }
+    }
     pub(super) fn actors(&self, now: i64) -> Vec<LocalActor> {
         let shown = |l: &&Local| l.shown && l.on.is_none();
         let actors = self.all.iter().filter(|(_, l)| shown(l));
@@ -96,6 +114,7 @@ impl Locals {
                 heading: l.heading,
                 moving: l.to.is_some_and(|(_, _, till)| now < till),
                 grounded: l.grounded,
+                doing: super::game::doing(l.act.as_ref(), self.held(*handle), now),
                 color: paint(l),
             })
             .collect()
@@ -134,6 +153,8 @@ pub(super) fn natives(
                     to: None,
                     on: None,
                     seat: None,
+                    held: None,
+                    act: None,
                     shown: true,
                     grounded: kind == 2,
                     car: match kind {
@@ -233,8 +254,10 @@ pub(super) fn natives(
             }
         }
     );
+    change!("local_held", |l, _now, thing => String| l.held = Some(thing));
     change!("local_free", |l, _now, [x, y, z] => Place| {
         if finite(&[x, y, z]) {
+            l.held = None;
             (l.at, l.on, l.seat) = ([x, y, z], None, None);
             l.grounded = l.kind < 3;
         }

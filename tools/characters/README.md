@@ -15,9 +15,12 @@ python tools/characters/build.py --mpfb mpfb2/src/mpfb/data \
 ```
 
 - `human.py` shapes the body and fits hair and clothes to it.
-- `motion.py` moves walk, run and sit clips over from another skeleton, and
-  makes the standing one.
+- `motion.py` moves walk, run and sit clips over from another skeleton.
+- `gestures.py` makes what hands do (working, carrying, picking up …) and the
+  standing clip, from places for hands and feet.
+- `held.py` puts things in the hands, most of them from `tools/furniture/models`.
 - `build.py` holds the look (`LOOK`), and packs pictures, bumps and gloss.
 
 See a character in the engine with `--smoke-views FILE`; a line may end with a
-person: feet, degrees, body, outfit, seconds and a clip.
+person: feet, degrees, body, outfit, seconds, clips (`walk+carry`) and a thing
+to hold.

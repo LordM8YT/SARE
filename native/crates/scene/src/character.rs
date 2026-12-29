@@ -18,11 +18,16 @@
 //! may be skinned (glTF skins with up to four weights per vertex, posed on
 //! the CPU) and textured; every textured material in the file shares one
 //! base colour image (an atlas, PNG, at most 2048 px).
+//!
+//! `<body>.held.<name>.<part>` is a thing in somebody's hands ([`Doing`]).
+//! A name that ends in `.lod1` or `.lod2` replaces the rest of its style for
+//! who is seen from afar ([`Worn::detail`]).
 use crate::{gltf_model, surface::Tilt, Batch, Scene, Vertex};
 use anyhow::{ensure, Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use sa_assets::Texture;
 pub use sa_net::appearance::Appearance;
+pub use sa_net::doing::Doing;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -45,6 +50,7 @@ pub enum Slot {
     Pants,
     Shoes,
     Outfit,
+    Held,
 }
 impl Slot {
     fn parse(text: &str) -> Option<Self> {
@@ -55,12 +61,13 @@ impl Slot {
             "pants" => Self::Pants,
             "shoes" => Self::Shoes,
             "outfit" => Self::Outfit,
+            "held" => Self::Held,
             _ => return None,
         })
     }
     fn style(self, look: &Appearance) -> u8 {
         match self {
-            Self::Base => 0,
+            Self::Base | Self::Held => 0,
             Self::Hair => look.hair,
             Self::Top => look.top,
             Self::Pants => look.pants,
@@ -114,7 +121,10 @@ struct Piece {
     node: usize,
     body: u8,
     slot: Slot,
+    /// For what is held, its number in `CharacterModel::held`.
     style: u8,
+    /// 0 is for who stands near.
+    detail: u8,
     /// Node-space positions and normals, three per triangle (bind space
     /// for skinned pieces).
     positions: Vec<Vec3>,
@@ -156,12 +166,37 @@ struct Clip {
     channels: Vec<Channel>,
 }
 
+/// How a clip goes together with the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Over {
+    /// Mixed with the others that are.
+    #[default]
+    Mixed,
+    /// Laid over them from the waist up; the legs do this share of it.
+    Laid(f32),
+}
 /// One clip to blend in: its name, time in seconds and weight.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Play {
-    pub clip: &'static str,
+pub struct Play<'a> {
+    pub clip: &'a str,
     pub time: f32,
     pub weight: f32,
+    pub over: Over,
+}
+/// Everything of a character that shows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Worn<'a> {
+    pub look: Appearance,
+    /// The thing in its hands; empty for none.
+    pub held: &'a str,
+    /// 0 up close; 1 and 2 are simpler, where the file has them.
+    pub detail: u8,
+}
+impl Worn<'_> {
+    /// How much detail somebody `metres` away needs.
+    pub fn detail_at(metres: f32) -> u8 {
+        u8::from(metres > 8.0) + u8::from(metres > 25.0)
+    }
 }
 
 /// A loaded character file.
@@ -169,6 +204,12 @@ pub struct CharacterModel {
     nodes: Vec<Node>,
     pieces: Vec<Piece>,
     clips: Vec<Clip>,
+    /// Which nodes move with the spine.
+    upper: Vec<bool>,
+    /// Names of the things to hold.
+    held: Vec<String>,
+    /// The simplest version of each style.
+    details: HashMap<(u8, Slot, u8), u8>,
     vertex_count: usize,
     /// Styles available per body and slot, to fall back to style 0.
     styles: HashMap<(u8, Slot), Vec<u8>>,
@@ -235,6 +276,29 @@ fn finish_texture(atlas: Option<Texture>, pieces: &mut [Piece]) -> Texture {
     texture
 }
 
+/// The most vertices that any one look can show.
+fn most_shown(pieces: &[Piece]) -> usize {
+    let mut styles: HashMap<(u8, Slot, u8, u8), usize> = HashMap::new();
+    for p in pieces {
+        *styles
+            .entry((p.body, p.slot, p.style, p.detail))
+            .or_default() += p.positions.len();
+    }
+    let most = |body: u8, slot: Slot| {
+        let of_slot = styles.iter().filter(|(k, _)| (k.0, k.1) == (body, slot));
+        of_slot.map(|(_, count)| *count).max().unwrap_or(0)
+    };
+    let look = |body: u8| {
+        use Slot::*;
+        let modular: usize = [Base, Hair, Top, Pants, Shoes]
+            .iter()
+            .map(|slot| most(body, *slot))
+            .sum();
+        modular.max(most(body, Outfit)) + most(body, Held)
+    };
+    look(0).max(look(1))
+}
+
 impl CharacterModel {
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = gltf_model::read_file(path)?;
@@ -277,9 +341,19 @@ impl CharacterModel {
             }
         }
 
-        let mut pieces = Vec::new();
+        let names: Vec<&str> = document.nodes().map(|n| n.name().unwrap_or("")).collect();
+        let upper = (0..nodes.len())
+            .map(|node| {
+                let mut line = std::iter::successors(Some(node), |&n| nodes[n].parent);
+                line.any(|n| names[n].ends_with("Spine"))
+            })
+            .collect();
+
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut held: Vec<String> = Vec::new();
+        let mut details = HashMap::new();
+        let mut total = 0;
         let mut styles: HashMap<(u8, Slot), Vec<u8>> = HashMap::new();
-        let mut vertex_count = 0;
         // The one base colour image textured materials may use.
         let mut atlas: Option<(usize, Texture)> = None;
         let mut glossy = None;
@@ -295,14 +369,32 @@ impl CharacterModel {
             let Some(slot) = parts.next().and_then(Slot::parse) else {
                 continue;
             };
-            let Some(style) = parts.next().and_then(|s| s.parse::<u8>().ok()) else {
+            let Some(style) = parts.next().and_then(|style| {
+                if slot != Slot::Held {
+                    return style.parse::<u8>().ok();
+                }
+                let known = held.iter().position(|name| name == style);
+                let number = known.unwrap_or_else(|| {
+                    held.push(style.to_string());
+                    held.len() - 1
+                });
+                u8::try_from(number).ok()
+            }) else {
                 continue;
             };
+            let detail = match parts.next_back() {
+                Some("lod1") => 1,
+                Some("lod2") => 2,
+                _ => 0,
+            };
+            let simplest = details.entry((body, slot, style)).or_insert(detail);
+            *simplest = detail.max(*simplest);
             let mut piece = Piece {
                 node: node.index(),
                 body,
                 slot,
                 style,
+                detail,
                 positions: Vec::new(),
                 normals: Vec::new(),
                 paints: Vec::new(),
@@ -463,11 +555,8 @@ impl CharacterModel {
             {
                 piece.skin = None;
             }
-            vertex_count += piece.positions.len();
-            ensure!(
-                vertex_count <= 600_000,
-                "the characters have too many triangles"
-            );
+            total += piece.positions.len();
+            ensure!(total <= 600_000, "the characters have too many triangles");
             let list = styles.entry((body, slot)).or_default();
             if !list.contains(&style) {
                 list.push(style);
@@ -551,17 +640,21 @@ impl CharacterModel {
             }
             clips.push(clip);
         }
+        let vertex_count = most_shown(&pieces);
         Ok(Self {
             nodes,
             pieces,
             clips,
+            upper,
+            held,
+            details,
             vertex_count,
             styles,
             texture,
         })
     }
 
-    /// Vertices of every posed character; the count never changes.
+    /// Room that any posed character needs, in vertices.
     pub fn vertex_count(&self) -> usize {
         self.vertex_count
     }
@@ -582,59 +675,80 @@ impl CharacterModel {
             .map_or(0, |&s| s as usize + 1)
     }
 
+    /// Where one clip has every node.
+    fn sample(&self, play: &Play) -> Vec<Trs> {
+        let mut sample: Vec<Trs> = self.nodes.iter().map(|n| n.rest).collect();
+        let Some(clip) = self.clips.iter().find(|c| c.name == play.clip) else {
+            return sample;
+        };
+        let time = if clip.duration <= 0.0 {
+            0.0
+        } else if play.over == Over::Mixed {
+            play.time.rem_euclid(clip.duration)
+        } else {
+            // The animator takes these round itself.
+            play.time
+        };
+        for channel in &clip.channels {
+            let Some(target) = sample.get_mut(channel.node) else {
+                continue;
+            };
+            let (a, b, f) = lerp_index(&channel.times, time);
+            match &channel.track {
+                Track::Rotation(v) => target.r = v[a].slerp(v[b], f),
+                Track::Translation(v) => target.t = v[a].lerp(v[b], f),
+                Track::Scale(v) => target.s = v[a].lerp(v[b], f),
+            }
+        }
+        sample
+    }
+
     fn local_poses(&self, plays: &[Play]) -> Vec<Trs> {
         let mut out: Vec<Trs> = self.nodes.iter().map(|n| n.rest).collect();
-        let total: f32 = plays.iter().map(|p| p.weight.max(0.0)).sum();
-        if total <= 1e-4 {
-            return out;
-        }
-        // Weighted sums per node, seeded from the rest pose for clips that
-        // do not animate a node.
-        let mut t = vec![Vec3::ZERO; out.len()];
-        let mut s = vec![Vec3::ZERO; out.len()];
-        let mut r = vec![glam::Vec4::ZERO; out.len()];
-        for play in plays {
-            let w = play.weight.max(0.0) / total;
-            if w <= 0.0 {
-                continue;
-            }
-            let mut sample: Vec<Trs> = self.nodes.iter().map(|n| n.rest).collect();
-            if let Some(clip) = self.clips.iter().find(|c| c.name == play.clip) {
-                let time = if clip.duration > 0.0 {
-                    play.time.rem_euclid(clip.duration)
-                } else {
-                    0.0
-                };
-                for channel in &clip.channels {
-                    let Some(target) = sample.get_mut(channel.node) else {
-                        continue;
-                    };
-                    let (a, b, f) = lerp_index(&channel.times, time);
-                    match &channel.track {
-                        Track::Rotation(v) => target.r = v[a].slerp(v[b], f),
-                        Track::Translation(v) => target.t = v[a].lerp(v[b], f),
-                        Track::Scale(v) => target.s = v[a].lerp(v[b], f),
-                    }
+        let mixed = || plays.iter().filter(|p| p.over == Over::Mixed);
+        let total: f32 = mixed().map(|p| p.weight.max(0.0)).sum();
+        if total > 1e-4 {
+            // Weighted sums per node, seeded from the rest pose for clips
+            // that do not animate a node.
+            let mut t = vec![Vec3::ZERO; out.len()];
+            let mut s = vec![Vec3::ZERO; out.len()];
+            let mut r = vec![glam::Vec4::ZERO; out.len()];
+            for play in mixed() {
+                let w = play.weight.max(0.0) / total;
+                if w <= 0.0 {
+                    continue;
+                }
+                for (i, pose) in self.sample(play).iter().enumerate() {
+                    t[i] += pose.t * w;
+                    s[i] += pose.s * w;
+                    let q = glam::Vec4::from(pose.r);
+                    // Keep quaternions in one hemisphere before summing.
+                    let sign = if r[i].dot(q) < 0.0 { -1.0 } else { 1.0 };
+                    r[i] += q * (w * sign);
                 }
             }
-            for (i, pose) in sample.iter().enumerate() {
-                t[i] += pose.t * w;
-                s[i] += pose.s * w;
-                let q = glam::Vec4::from(pose.r);
-                // Keep quaternions in one hemisphere before summing.
-                let sign = if r[i].dot(q) < 0.0 { -1.0 } else { 1.0 };
-                r[i] += q * (w * sign);
+            for (i, pose) in out.iter_mut().enumerate() {
+                let q = r[i];
+                pose.t = t[i];
+                pose.s = s[i];
+                pose.r = if q.length_squared() > 1e-8 {
+                    Quat::from_vec4(q).normalize()
+                } else {
+                    pose.r
+                };
             }
         }
-        for (i, pose) in out.iter_mut().enumerate() {
-            let q = r[i];
-            pose.t = t[i];
-            pose.s = s[i];
-            pose.r = if q.length_squared() > 1e-8 {
-                Quat::from_vec4(q).normalize()
-            } else {
-                pose.r
+        for play in plays {
+            let Over::Laid(legs) = play.over else {
+                continue;
             };
+            for (i, pose) in self.sample(play).iter().enumerate() {
+                let share = if self.upper[i] { 1.0 } else { legs };
+                let w = (play.weight * share).clamp(0.0, 1.0);
+                out[i].t = out[i].t.lerp(pose.t, w);
+                out[i].s = out[i].s.lerp(pose.s, w);
+                out[i].r = out[i].r.slerp(pose.r, w);
+            }
         }
         out
     }
@@ -679,9 +793,17 @@ impl CharacterModel {
         &self.texture
     }
 
-    fn shown(&self, piece: &Piece, look: &Appearance) -> bool {
+    fn shown(&self, piece: &Piece, worn: &Worn) -> bool {
+        let look = &worn.look;
         if piece.body != look.body.min(1) {
             return false;
+        }
+        let simplest = self.details.get(&(piece.body, piece.slot, piece.style));
+        if piece.detail != worn.detail.min(simplest.copied().unwrap_or(0)) {
+            return false;
+        }
+        if piece.slot == Slot::Held {
+            return self.held[usize::from(piece.style)] == worn.held;
         }
         // A whole outfit replaces the modular slots; a missing one shows
         // the modular look instead.
@@ -702,24 +824,28 @@ impl CharacterModel {
     /// The shown pieces come first; the rest is zeros (invisible) so the
     /// length is always [`Self::vertex_count`].
     pub fn pose_into(&self, plays: &[Play], look: &Appearance, out: &mut Vec<f32>) {
-        self.pose_shown_into(plays, look, out);
+        let worn = Worn {
+            look: *look,
+            ..Default::default()
+        };
+        self.pose_shown_into(plays, &worn, out);
         out.resize(self.vertex_count * 9, 0.0);
     }
 
     /// Only the shown pieces of [`Self::pose_into`]: a short buffer to upload
     /// and draw (`out.len() / 9` vertices), so the pieces a look does not
     /// wear cost nothing per frame.
-    pub fn pose_shown_into(&self, plays: &[Play], look: &Appearance, out: &mut Vec<f32>) {
+    pub fn pose_shown_into(&self, plays: &[Play], worn: &Worn, out: &mut Vec<f32>) {
         out.clear();
-        out.reserve(self.vertex_count * 9);
         let world = self.world_matrices(plays);
         let light = Vec3::new(0.35, 1.0, 0.25).normalize();
         let glossy = !self.texture.surface.is_empty();
         let mut joints: Vec<Mat4> = Vec::new();
         for piece in &self.pieces {
-            if !self.shown(piece, look) {
+            if !self.shown(piece, worn) {
                 continue;
             }
+            out.reserve(piece.positions.len() * 9);
             let matrix = match &piece.skin {
                 Some(skin) => skin.joints.first().map_or(Mat4::IDENTITY, |&j| world[j]),
                 None => world[piece.node],
@@ -768,7 +894,7 @@ impl CharacterModel {
                     piece.leans[i]
                 } else {
                     let shade = 0.62 + 0.38 * n.normalize_or_zero().dot(light).max(0.0);
-                    paint.color(look).map(|c| c * shade)
+                    paint.color(&worn.look).map(|c| c * shade)
                 };
                 let uv = piece.uvs[i];
                 out.extend_from_slice(&[p.x, p.y, p.z, uv[0], uv[1], c[0], c[1], c[2], 1.0]);
@@ -785,6 +911,7 @@ impl CharacterModel {
                 clip: "idle",
                 time: 0.0,
                 weight: 1.0,
+                over: Over::Mixed,
             }],
             look,
             &mut raw,
@@ -838,13 +965,24 @@ pub struct Animator {
     /// Shared walk/run cycle position, 0..1.
     phase: f32,
     weights: [f32; 5],
+    /// What the hands do, and after it what they did, until it faded.
+    acts: Vec<Act>,
 }
+#[derive(Clone, Debug)]
+struct Act {
+    doing: Doing,
+    time: f32,
+    weight: f32,
+}
+/// Seconds that hands take to get to what they do, and back.
+const REACH: f32 = 0.22;
 impl Default for Animator {
     fn default() -> Self {
         Self {
             clock: 0.0,
             phase: 0.0,
             weights: [1.0, 0.0, 0.0, 0.0, 0.0],
+            acts: Vec::new(),
         }
     }
 }
@@ -875,8 +1013,46 @@ impl Animator {
         // Walk in place a little when nearly stopped, so feet settle.
         self.phase = (self.phase + dt * speed.max(0.3 * moving) / stride).rem_euclid(1.0);
     }
-    /// Clips to blend now; `durations` gives each clip's length.
-    pub fn plays(&self, model: &CharacterModel) -> Vec<Play> {
+    /// What the hands do from now on, `dt` seconds after the last time.
+    /// Clips that the file does not have are left out.
+    pub fn act(&mut self, doing: Option<&Doing>, model: &CharacterModel, dt: f32) {
+        let doing = doing.filter(|d| model.clip_duration(&d.clip).is_some());
+        for act in &mut self.acts {
+            act.time += dt;
+            let on = doing == Some(&act.doing);
+            let step = if on { dt } else { -dt };
+            act.weight = (act.weight + step / REACH).clamp(0.0, 1.0);
+        }
+        self.acts
+            .retain(|act| act.weight > 0.0 || doing == Some(&act.doing));
+        if let Some(doing) = doing.filter(|d| self.acts.iter().all(|act| act.doing != **d)) {
+            self.acts.push(Act {
+                doing: doing.clone(),
+                time: 0.0,
+                weight: 0.0,
+            });
+        }
+    }
+    /// Clips to blend now.
+    pub fn plays<'a>(&'a self, model: &CharacterModel) -> Vec<Play<'a>> {
+        let acts = self.acts.iter().map(|act| {
+            let duration = model.clip_duration(&act.doing.clip).unwrap_or(0.0);
+            Play {
+                clip: &act.doing.clip,
+                time: if act.doing.repeat && duration > 0.0 {
+                    act.time % duration
+                } else {
+                    act.time
+                },
+                weight: act.weight * act.weight * (3.0 - 2.0 * act.weight),
+                // Legs that walk or sit have their own to do.
+                over: Over::Laid(if act.doing.upper {
+                    0.0
+                } else {
+                    self.weights[0]
+                }),
+            }
+        });
         CLIPS
             .iter()
             .zip(self.weights)
@@ -887,8 +1063,14 @@ impl Animator {
                     "walk" | "run" => self.phase * duration,
                     _ => self.clock,
                 };
-                Play { clip, time, weight }
+                Play {
+                    clip,
+                    time,
+                    weight,
+                    over: Over::Mixed,
+                }
             })
+            .chain(acts)
             .collect()
     }
 }
@@ -910,11 +1092,12 @@ mod tests {
             },
         )
     }
-    fn play(clip: &'static str, time: f32) -> Vec<Play> {
+    fn play(clip: &str, time: f32) -> Vec<Play<'_>> {
         vec![Play {
             clip,
             time,
             weight: 1.0,
+            over: Over::Mixed,
         }]
     }
     #[test]
@@ -1117,7 +1300,11 @@ mod tests {
         assert!((bounds(&raw).1.y - 2.0).abs() < 1e-4);
         // Uploads only carry what a look wears.
         let mut shown = Vec::new();
-        model.pose_shown_into(&play("idle", 0.0), &dressed, &mut shown);
+        let worn = Worn {
+            look: dressed,
+            ..Default::default()
+        };
+        model.pose_shown_into(&play("idle", 0.0), &worn, &mut shown);
         assert_eq!(shown.len(), 6 * 9);
         // Bending the knee 90 degrees lays the upper half flat: its corners
         // land at 0.5 and 1.5 m, a metre out to the side.
@@ -1127,13 +1314,50 @@ mod tests {
         assert!((bounds(&raw).0.x + 1.0).abs() < 1e-3);
     }
     #[test]
+    fn hands_do_one_thing_while_the_legs_walk() {
+        let mut model = town();
+        // The town's file has no gestures: sitting stands in for one.
+        let upper = model.nodes.iter().position(|n| n.parent.is_none());
+        model.upper = (0..model.nodes.len()).map(|n| Some(n) != upper).collect();
+        let doing = Doing {
+            clip: "sit".into(),
+            upper: true,
+            ..Default::default()
+        };
+        let mut anim = Animator::default();
+        for _ in 0..10 {
+            anim.act(Some(&doing), &model, 0.05);
+        }
+        let laid = |anim: &Animator| -> Vec<(f32, Over)> {
+            let mut plays = anim.plays(&model);
+            plays.retain(|p| p.clip == "sit");
+            plays.iter().map(|p| (p.weight, p.over)).collect()
+        };
+        assert_eq!(laid(&anim), [(1.0, Over::Laid(0.0))]);
+        let poses = model.local_poses(&anim.plays(&model));
+        let sits = model.local_poses(&play("sit", 0.45));
+        let same = |i: usize| poses[i].r.dot(sits[i].r).abs() > 0.999;
+        assert!((0..poses.len()).all(same));
+        // It fades when it is over, and a clip the file lacks does nothing.
+        anim.act(None, &model, 0.1);
+        assert!(laid(&anim)[0].0 < 1.0);
+        anim.act(None, &model, 0.2);
+        assert_eq!(laid(&anim), []);
+        let missing = Doing {
+            clip: "juggle".into(),
+            ..doing
+        };
+        anim.act(Some(&missing), &model, 0.1);
+        assert_eq!(anim.plays(&model).len(), 1);
+    }
+    #[test]
     fn the_animator_follows_speed_seat_and_air() {
         let model = town();
         let mut anim = Animator::default();
-        let clips = |anim: &Animator| -> Vec<&'static str> {
+        let clips = |anim: &Animator| -> Vec<String> {
             let mut plays = anim.plays(&model);
             plays.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-            plays.into_iter().map(|p| p.clip).collect()
+            plays.into_iter().map(|p| p.clip.to_string()).collect()
         };
         assert_eq!(clips(&anim)[0], "idle");
         for _ in 0..30 {

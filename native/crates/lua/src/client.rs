@@ -769,6 +769,7 @@ impl Host {
             state.follow_entities(seconds);
             state.follow_vehicles(seconds);
             state.ui.expire(now);
+            state.tell_doing();
         }
         let finished = self
             .shared
@@ -2060,6 +2061,7 @@ fn create_state(
         include_str!("client.lua"),
         crate::vehicle::PRELUDE,
         include_str!("client/game.lua"),
+        include_str!("client/animations.lua"),
         include_str!("client/local_entities.lua"),
         include_str!("client/voice.lua"),
     ]

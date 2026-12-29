@@ -2,6 +2,7 @@ use super::{GpuBatch, State, ORIGIN};
 use crate::server_entities::{entity_peer, resolve_model, stranger, LOCAL_ACTORS};
 use glam::{Quat, Vec3};
 use sa_net::{Peer, Pose, VehiclePose};
+use sa_scene::character::Worn;
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 
@@ -1004,12 +1005,16 @@ impl State {
             if let (Some(animator), Some(model)) =
                 (actor.character.as_mut(), self.pack.characters.as_ref())
             {
-                let look = self.pack.looks.get(&actor.id).copied().or_else(|| {
-                    let mut peds = self.script_view.wishes.actors.iter();
-                    let ped = peds.find(|p| LOCAL_ACTORS + p.id == actor.id)?;
-                    Some(stranger(ped.model))
-                });
+                let look = self.pack.looks.get(&actor.id).copied();
+                let mut peds = self.script_view.wishes.actors.iter();
+                let ped = peds.find(|p| LOCAL_ACTORS + p.id == actor.id);
+                let look = look.or_else(|| Some(stranger(ped?.model)));
                 let look = look.unwrap_or_default();
+                let doing = match ped {
+                    Some(ped) => ped.doing.clone(),
+                    None if actor.entity.is_none() => self.scripts.doing(actor.id),
+                    None => None,
+                };
                 let (dt, velocity) = match actor.animated {
                     Some((at, last)) => {
                         let dt = now.duration_since(at).as_secs_f32().max(1e-3);
@@ -1018,6 +1023,7 @@ impl State {
                     None => (0.0, Vec3::ZERO),
                 };
                 actor.animated = Some((now, feet));
+                animator.act(doing.as_ref(), model, dt);
                 let placed = if actor.ped_visible {
                     animator.update(
                         sa_scene::character::Motion {
@@ -1049,8 +1055,12 @@ impl State {
                 };
                 if let (Some((rotation, offset)), Some(batch)) = (placed, actor.ped.first_mut()) {
                     let mut raw = Vec::new();
+                    let worn = Worn {
+                        detail: Worn::detail_at(offset.distance(self.position)),
+                        ..crate::pack_actors::worn(look, doing.as_ref())
+                    };
                     crate::pack_actors::pose_character(
-                        model, animator, &look, rotation, offset, &mut raw,
+                        model, animator, &worn, rotation, offset, &mut raw,
                     );
                     // Only the worn pieces are uploaded and drawn.
                     if raw.len() <= batch.base.len() {
