@@ -27,6 +27,7 @@ Version 0.90.0 — A real sun:
 Version 0.89.0 — Lights on indoors:
 - World creators: tick *Always on* on a lamp in SARE Studio and it shines by day too, as in a shop or a room without windows.
 - World creators: call a material `GLOW` or `GLOW_…` in Blender and it shines day and night, for neon signs, screens and light tubes. Lamps and materials made before look the same as they did.
+- Joining a server with a newer copy of the world you are already in now gets the new one. Before, you stayed in the old world and missed what the server had added, until you closed SARE.
 
 Version 0.88.1 — Furniture for Port Meridian:
 - World creators: `tools/studio/meridian` builds Port Meridian with about 570 detailed chairs, desks, sofas, tables, plants and more in its public buildings, and with photographed surfaces (Poly Haven, CC0) on streets, walls and roofs. The town in Discover gets them in a later update.
