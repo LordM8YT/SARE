@@ -255,6 +255,7 @@ impl Ped {
                     height: 1,
                     rgba: vec![255; 4].into(),
                     has_alpha: false,
+                    surface: Default::default(),
                 }
             } else {
                 let (_, name) = key.split_once(':').context("ped material key")?;
@@ -498,6 +499,7 @@ mod tests {
                     height: 1,
                     rgba: vec![10, 20, 30, 255].into(),
                     has_alpha: false,
+                    surface: Default::default(),
                 },
             );
             let ped = Ped::from_source(source, Path::new("not-an-installation")).unwrap();

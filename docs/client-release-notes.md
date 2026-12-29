@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.87.0 — Surfaces that shine:
+- World creators: models can look like steel, chrome, glass, leather or worn paint. A material with a normal map, or an image for roughness and metal, now reflects light, shows small dents and has smooth round shapes. It works for worlds, props, interiors and models you bring into SARE Studio. See docs/content-packs.md.
+- Worlds made before look the same as they did.
+
 Version 0.86.0 — Clicks that land, and interiors from FiveM:
 - Fixed on Windows: clicks in a server's screens (phones, inventories, menus) landed beside what you pointed at in full screen.
 - Fixed on Windows: joining a server with a world of its own left a second, dead SARE window open.

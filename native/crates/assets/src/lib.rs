@@ -690,6 +690,10 @@ pub struct Texture {
     pub height: u32,
     pub rgba: SharedBytes,
     pub has_alpha: bool,
+    /// How the surface takes light, for pictures that say so (see
+    /// `sa_scene::surface`): as large as the picture, then its smaller
+    /// versions. Empty for a plain picture.
+    pub surface: SharedBytes,
 }
 
 /// A picture's bytes. Copies share them, so handing a texture to another model
@@ -1045,6 +1049,7 @@ pub fn decode_txd(data: &[u8], wanted: &str) -> Result<Texture> {
             height: h as u32,
             rgba: rgba.into(),
             has_alpha,
+            surface: Default::default(),
         });
     }
     bail!("material texture {wanted} absent from TXD")

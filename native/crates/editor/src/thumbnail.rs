@@ -41,6 +41,7 @@ pub fn render(model: &Model, size: usize) -> Thumbnail {
             height: t.height as usize,
             rgba: &t.rgba,
         });
+        let surface = (model.textures.get(&batch.key)).is_some_and(|t| !t.surface.is_empty());
         for t in batch.vertices.as_chunks::<3>().0 {
             let world = t.each_ref().map(|v| Vec3::from_array(v.position));
             let normal = (world[1] - world[0]).cross(world[2] - world[0]);
@@ -53,7 +54,11 @@ pub fn render(model: &Model, size: usize) -> Thumbnail {
             let corners = [0, 1, 2].map(|i| Corner {
                 p: view.transform_point3(world[i]),
                 uv: Vec2::from_array(t[i].uv),
-                color: t[i].color,
+                color: match surface {
+                    // Its colours say how it leans, and how bright it is.
+                    true => [t[i].color[2], t[i].color[2], t[i].color[2], t[i].color[3]],
+                    false => t[i].color,
+                },
             });
             triangles.push((corners, texture, shade));
         }

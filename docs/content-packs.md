@@ -99,14 +99,21 @@ The game's map and compass treat Blender +Y as north.
 - **Textures:** the *Base Color* image texture, **PNG only**, up to
   4096 × 4096. Pack it into the `.glb` (the default) or keep the `.png` next
   to a `.gltf` file. JPEG is not read yet: convert those images to PNG.
+- **Gloss, metal and bumps:** a *Roughness* and *Metallic* image and a
+  *Normal Map* make a surface shine, look like metal and show small dents.
+  Round shapes are then drawn smooth too. Only images count: a material with
+  plain numbers for roughness and metal is drawn matt. Connect the images as
+  Blender's glTF exporter wants them (roughness in green, metal in blue). They
+  are drawn at the size of the base colour image. Vertex colours only make
+  such a surface brighter or darker, they do not colour it.
 - **Transparency:** materials with *Blend Mode* Alpha Blend or Alpha Clip are
   drawn see-through and are not solid.
 - **Lighting:** SARE bakes soft light from the normals when it loads the
   world. You do not need to bake lighting yourself, but painted vertex
   colours (for dirt or shadow) are kept.
 
-Not read in the world: armatures/skins, animations, shape keys, emission,
-normal maps and other material channels. They are ignored, not an error.
+Not read in the world: armatures/skins, animations, shape keys, emission
+and other material channels. They are ignored, not an error.
 
 ## Characters
 

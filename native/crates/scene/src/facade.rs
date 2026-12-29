@@ -357,6 +357,7 @@ impl Img {
             height: PIXELS as u32,
             rgba,
             has_alpha: false,
+            surface: Default::default(),
         }
     }
 }

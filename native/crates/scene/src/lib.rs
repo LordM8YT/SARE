@@ -24,6 +24,7 @@ pub mod ped_list;
 pub mod road;
 pub mod roads;
 mod roadsign;
+mod surface;
 pub mod terrain;
 pub mod testbed;
 mod texture;
@@ -810,6 +811,7 @@ fn car_scene(
                 height: 1,
                 rgba: vec![255; 4].into(),
                 has_alpha: false,
+                surface: Default::default(),
             }
         } else {
             let (_, name) = base_key.split_once(':').context("car texture key")?;
@@ -1242,6 +1244,7 @@ impl WorldLoader {
                 height: 1,
                 rgba: vec![255; 4].into(),
                 has_alpha: false,
+                surface: Default::default(),
             },
         );
         let mut fallback_textures = 0;
@@ -1322,6 +1325,7 @@ impl WorldLoader {
                             height: 1,
                             rgba: vec![190, 175, 160, 255].into(),
                             has_alpha: false,
+                            surface: Default::default(),
                         }
                     }
                 }
@@ -1459,6 +1463,7 @@ pub fn load_weapon_model(game: &Path, model: &str, txd: &str) -> Result<Scene> {
                 height: 1,
                 rgba: vec![255; 4].into(),
                 has_alpha: false,
+                surface: Default::default(),
             },
         };
         textures.insert(key.clone(), image);
@@ -1583,6 +1588,7 @@ pub fn load_prologue(game: &Path) -> Result<Scene> {
                     height: 1,
                     rgba: vec![255; 4].into(),
                     has_alpha: false,
+                    surface: Default::default(),
                 },
             );
         } else {
@@ -1782,6 +1788,7 @@ mod streaming_tests {
                 height: 1,
                 rgba: vec![255; 4].into(),
                 has_alpha: false,
+                surface: Default::default(),
             },
         );
         loader.rows[0].mlo_entity = Some((0, 1));
@@ -1925,6 +1932,7 @@ mod streaming_tests {
                             height: 1,
                             rgba: vec![255; 4].into(),
                             has_alpha: false,
+                            surface: Default::default(),
                         },
                     );
                 }
@@ -1992,6 +2000,7 @@ mod streaming_tests {
                             height: 1,
                             rgba: vec![10, 20, 30, 64].into(),
                             has_alpha: true,
+                            surface: Default::default(),
                         })
                     },
                 )

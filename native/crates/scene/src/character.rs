@@ -199,6 +199,7 @@ fn finish_texture(atlas: Option<Texture>, pieces: &mut [Piece]) -> Texture {
             height: 1,
             rgba: vec![255; 4].into(),
             has_alpha: false,
+            surface: Default::default(),
         };
     };
     let height = texture.height;

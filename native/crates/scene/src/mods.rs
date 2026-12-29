@@ -567,7 +567,14 @@ impl crate::WorldLoader {
             }
         }
         let geometry = parsed.to_geometry(key);
-        self.resources.textures.extend(parsed.textures);
+        // Mod models are drawn through the original format, which has no place
+        // for how a surface takes light.
+        self.resources
+            .textures
+            .extend(parsed.textures.into_iter().map(|(key, mut texture)| {
+                texture.surface = Default::default();
+                (key, texture)
+            }));
         self.resources
             .geometry
             .insert(format!("{key}.dff"), geometry);
@@ -637,6 +644,7 @@ pub(crate) fn png_texture(data: &[u8]) -> Result<Texture> {
         height: info.height,
         rgba: rgba.into(),
         has_alpha,
+        surface: Default::default(),
     })
 }
 impl WorldLoader {

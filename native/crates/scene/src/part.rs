@@ -476,6 +476,7 @@ pub fn texture(material: &PartMaterial) -> Texture {
         height: PIXELS,
         rgba: rgba.into(),
         has_alpha: false,
+        surface: Default::default(),
     }
 }
 

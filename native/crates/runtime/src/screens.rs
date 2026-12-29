@@ -543,22 +543,14 @@ impl State {
             None => {
                 let texture =
                     mipmaps::texture(&self.device, "video screen", frame.width, frame.height);
-                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("video screen"),
-                    layout: &self.image_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(
-                                &texture.create_view(&Default::default()),
-                            ),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                    ],
-                });
+                let group = self.mipmaps.group(
+                    &self.device,
+                    "video screen",
+                    &self.image_layout,
+                    &self.sampler,
+                    &texture.create_view(&Default::default()),
+                    None,
+                );
                 Live { texture, group }
             }
         };
