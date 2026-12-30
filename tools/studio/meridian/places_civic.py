@@ -68,21 +68,6 @@ def steel_name(m, name, x, y, z, wide, back):
     sign(m, name, x, y, z + 0.9 + wide * SIGNS.ratio(name) / 2, wide, back=back)
 
 
-def cell_block(m, x0, y0, count, wide, deep, high):
-    """Cells behind bars, their gates to the front."""
-    for k in range(count):
-        x = x0 + k * wide
-        bars(m, (x, y0), (x + wide, y0), high, (0.25, 1.75))
-        gate = Mesh()                               # the gate stands open, inside
-        bars(gate, (0, 0), (1.4, 0), 2.35)
-        gate.parts = {q: v for q, v in gate.parts.items() if q[0] != COL}
-        m.add(gate, (x + 0.22, y0 + 0.08, 0), 88)
-        m.add(bunk(), (x + wide - 0.6, y0 + deep - 1.2, FLOOR))
-        m.add(toilet(), (x + 0.75, y0 + deep - 0.45, FLOOR))
-        if k:
-            partition(m, (x, y0), (x, y0 + deep), high, finish=('pl_stucco', '#dcd8cc'))
-
-
 def police(world):
     s = Site(world, 'police', 'Police station')
     H, x0, y0, x1, y1 = 3.4, -46, -30, -2, -6
