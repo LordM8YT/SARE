@@ -85,8 +85,6 @@ def cell_block(m, x0, y0, count, wide, deep, high):
 
 def police(world):
     s = Site(world, 'police', 'Police station')
-    paint = ('pl_stucco', '#efe9dc', '#8fa0b0')
-    inner = functools.partial(partition, s.inside, finish=paint, back=paint)
     H, x0, y0, x1, y1 = 3.4, -46, -30, -2, -6
     wallc, trim = ('pl_stucco', '#f0dfbd'), '#7b4a2e'
     s.pave(box(-50, -42, 50, 42), '#c0bab0')
@@ -95,10 +93,10 @@ def police(world):
     s.approach(12, 24)
     m = s.shell
     # --- shell: long low mission building, its door behind an arcade
-    shell(m, x0, y0, x1, y1, H + 0.5, out=wallc, inn=paint, ceiling=H, foot=('pl_stucco', '#a8674a', 0.7),
-          front=[*row(1, 15.5, 4, 1.7, 1.0, 2.9), door(24, 2.4, kind='double'), *row(17, 21.5, 1, 2.2, 0.9, 2.9),
+    shell(m, x0, y0, x1, y1, H + 0.5, out=wallc, inn=None, foot=('pl_stucco', '#a8674a', 0.7),
+          front=[*row(1, 15.5, 4, 1.7, 1.0, 2.9), door(24, 2.4, kind='open'), *row(17, 21.5, 1, 2.2, 0.9, 2.9),
                  *row(26.5, 31, 1, 2.2, 0.9, 2.9), *row(33, 43, 2, 1.8, 1.0, 2.9)],
-          back=[(2.5, 7.5, FLOOR, 3.3, 'roller'), (9.5, 14.5, FLOOR, 3.3, 'roller'), door(18.7, 1.6),
+          back=[(2.5, 7.5, FLOOR, 3.3, 'roller'), (9.5, 14.5, FLOOR, 3.3, 'roller'), door(18.7, 1.6, kind='open'),
                 *[(a, a + 1.0, 2.5, 3.2, 'window') for a in (23.4, 27.6, 31.8)], *row(35, 43, 2, 1.4, 2.0, 3.1)],
           left=row(2, 22, 5, 1.5, 1.0, 2.9), right=row(1, 13, 2, 1.7, 1.0, 2.9))
     hip_roof(m, x0, y0, x1, y1, H + 0.5, 4.2, 0.9)
@@ -136,104 +134,8 @@ def police(world):
     m.poly('pl_concrete', tower, 11.7, '#a08a70')
     m.tube('plain', [(1.5, -27.5, 12.6), (1.5, -27.5, 13.0), (1.5, -27.5, 13.8), (1.5, -27.5, 14.3)], [0.85, 0.7, 0.5, 0.1], 10, '#a47b35')
     hip_roof(m, -2, -31, 5, -24, 15.6, 2.8, 0.7)
-    # --- rooms
-    i = s.inside
-    tile = ('pl_tile', '#c4b8a4')
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, -45.7, a, -30, -16, H, ('pl_wood', '#a98f76'), lamps=(3, 3))
-    room(i, -30, a, -14, -16, H, tile, lamps=(4, 3))
-    room(i, -14, a, -2.3, -23, H, ('pl_wood', '#a98f76'), lamps=(2, 1))
-    room(i, -14, -23, -2.3, -16, H, ('pl_tile', '#9aa3a6'), lamps=(1, 1))
-    room(i, -45.7, -16, -2.3, -13.4, H, tile, lamps=(8, 1))
-    room(i, -45.7, -13.4, -36, b, H, ('pl_concrete', '#a9aba8'), lamps=(2, 1))
-    room(i, -36, -13.4, -23.4, b, H, ('pl_concrete', '#b4b2ab'), lamps=(3, 1))
-    room(i, -23.4, -13.4, -18, b, H, tile, lamps=(1, 1))
-    room(i, -18, -13.4, -2.3, b, H, ('pl_concrete', '#9b9a96'), lamps=(3, 2))
-    inner((-30, a), (-30, -16), H, [door(6, 1.6)])
-    inner((-14, a), (-14, -16), H, [door(3, 1.6)])
-    inner((-14, -23), (-2.3, -23), H, [(6, 9.5, 1.0, 2.3, 'shop')])
-    inner((-45.7, -16), (-2.3, -16), H, [door(8, 1.6), door(19, 1.6), door(28, 1.6), door(36, 1.6)])
-    inner((-45.7, -13.4), (-36, -13.4), H, [door(5, 1.6)])
-    inner((-23.4, -13.4), (-2.3, -13.4), H, [door(2.7, 1.8, kind='open'), door(12, 1.6)])
-    for x in (-36, -23.4, -18):
-        inner((x, -13.4), (x, b), H)
-    cell_block(i, -36, -13.4, 3, 4.2, 7.1, H)
-    # reception
-    i.add(counter(6.5, '#4a5f80', '#22304a'), (-22, -20.5, FLOOR))
-    i.add(desk(), (-24, -18.4, FLOOR), 180)
-    panelling(i, -26.0, -18.0, -16.13, H - 0.1, '#5a4a3c')
-    poster(i, 'star', -22, -16.3, 2.25, 1.5, atlas=SIGNS)
-    sign(i, 'reception', -22, -20.55, 3.08, 2.2)
-    i.add(chairs(4, '#3b5a83'), (-16, -28.9, FLOOR), 180)
-    i.add(chairs(3, '#3b5a83'), (-28, -28.9, FLOOR), 180)
-    i.add(plant(1.7), (-29.3, -17, FLOOR))
-    i.add(plant(1.7), (-14.8, -17, FLOOR))
-    for x in (-25.4, -18.6):                        # posts and a dark carpet lead to the desk
-        i.box('pl_stucco', (x, -24.6, 0), (0.5, 0.5, H), colour='#e6dcc6', grade=(0.7, 1))
-        i.box('pl_wood', (x, -24.6, 0), (0.6, 0.6, 1.15), colour='#7a5638', role=NOCOL, grade=(0.7, 1))
-        i.box('pl_wood', (x, -24.6, H - 0.5), (0.7, 0.7, 0.24), colour='#7a5638', role=NOCOL, faces='nsewb')
-    i.poly('plain', box(-23.6, -29.6, -20.4, -21.4), FLOOR + 0.02, '#3c4c62', NOCOL)
-    i.add(cabinet('vending', 0.98, 1.95, 0.8), (-14.6, -19, FLOOR), -90)
-    poster(i, 'notices', -29.88, -21, 1.8, 2.0, 90)
-    for k in range(5):                              # officers of the year, by the briefing room
-        poster(i, f'art{k % 4}', -29.88, -28.9 + k * 0.75, 1.75, 0.5, 90)
-    i.add(table(0.9, 0.9, '#5a4a3c'), (-18.6, -28.9, FLOOR))
-    for u in (-24.7, -19.3):                        # a queue rail to the desk
-        for v in (-27.6, -25.0, -22.4):
-            i.tube('plain', [(u, v, FLOOR), (u, v, 1.0)], 0.03, 5, '#c9a64e')
-        i.tube('plain', [(u, -27.6, 0.95), (u, -26.3, 0.78), (u, -25.0, 0.95), (u, -23.7, 0.78), (u, -22.4, 0.95)], 0.025, 4, '#22304a')
-    poster(i, 'map', -14.12, -22, 1.8, 2.2, -90)
-    for v in np.arange(-28.6, -16.5, 2.4):          # beams of an old mission hall under the ceiling
-        i.box('pl_wood', (-22, v, H - 0.3), (15.8, 0.24, 0.3), colour='#7a5638', role=NOCOL, faces='nsb')
-    hall = box(-29.4, -29.2, -14.5, -21.2)          # a tiled border and a badge in the floor
-    i.poly('pl_tile', hall.difference(hall.buffer(-0.5, join_style='mitre')), FLOOR + 0.015, '#8a4a34', NOCOL)
-    for x in (-27.0, -17.0):                        # islands of seats, back to back, on dark rugs
-        i.poly('plain', box(x - 1.7, -26.6, x + 1.7, -22.6), FLOOR + 0.02, '#7d7468', NOCOL)
-        i.add(chairs(4, '#3b5a83'), (x - 0.3, -24.6, FLOOR), 90)
-        i.add(chairs(4, '#3b5a83'), (x + 0.3, -24.6, FLOOR), -90)
-    wall_painting(i, (-29.86, -19.9), (-29.86, -16.5), 1.3, 2.95, dt.mural_sunset, 3)
-    i.add(wall_shelf(2, 'books', 2.1, WOOD), (-14.4, -28.4, FLOOR), -90)
-    i.add(plant(1.5), (-14.8, -24.6, FLOOR))
-    for x, colour in ((-25.3, '#1d2f52'), (-18.7, '#1d6f7a')):          # flags beside the badge
-        i.tube('plain', [(x, -16.5, FLOOR), (x, -16.5, 2.7)], 0.03, 5, '#c9a64e')
-        i.box('plain', (x + 0.16, -16.5, 1.2), (0.34, 0.1, 1.35), 12, colour, NOCOL, faces='nsew', grade=(0.7, 1.05))
-    for v in (-22.6, -17.4):                        # frames of a walk-through scanner at the inner way
-        i.box('plain', (-15.6, v, FLOOR), (0.12, 0.7, 2.2), colour='#c9ccc8', role=NOCOL)
-    i.add(cabinet('atm', 0.7, 1.5, 0.4), (-28.9, -21.9, FLOOR), 90)     # take a number
-    # offices
-    for x in (-42.5, -38.5, -34.5):
-        for y in (-26.5, -21.5):
-            i.add(desk(), (x, y, FLOOR), 180)
-    i.add(wall_shelf(3, 'books', 2.1, WOOD), (-43.6, -16.35, FLOOR))
-    i.add(cabinet('lockers', 2.4, 1.9), (-34, -16.45, FLOOR))
-    poster(i, 'map', -45.65, -23, 2.0, 2.6, 90)
-    for x in (-42.5, -38.5, -34.5):                 # low screens between the desks
-        i.box('pl_stucco', (x + 1.6, -24, 0), (0.08, 9, 1.4), colour='#8fa0b0')
-    i.add(cabinet('vending', 0.98, 1.95, 0.8), (-31, -28.9, FLOOR), 180)
-    i.add(plant(1.6), (-45, -16.8, FLOOR))
-    sign(i, 'offices', -29.88, -26.5, 2.85, 1.3, 90)
-    # briefing and interview
-    for y in (-28.4, -26.8, -25.2):
-        i.add(chairs(5, '#3b5a83'), (-7.2, y, FLOOR), 180 + 90)
-    i.add(table(1.8, 0.9), (-11.3, -26.6, FLOOR), 90)
-    poster(i, 'map', -13.88, -28.7, 2.0, 1.5, 90)
-    i.add(table(1.8, 0.9, '#8f969b'), (-8, -19.6, FLOOR))
-    i.add(chair(), (-8, -18.7, FLOOR))
-    i.add(chair(), (-8.5, -20.5, FLOOR), 180)
-    i.add(chair(), (-7.4, -20.5, FLOOR), 180)
-    # corridor, armoury, cells, garage
-    for name, x, y, turn in (('interview', -9.7, -15.88, 180), ('cells', -29.7, -13.6, 0), ('armoury', -40.7, -13.52, 0),
-                             ('exit', -20.7, -13.52, 0), ('reception', -26.7, -15.88, 180)):
-        sign(i, name, x, y, 2.85, 1.5, turn)
-    poster(i, 'art1', -33, -15.88, 1.8, 1.0, 180)
-    poster(i, 'art2', -14.5, -13.52, 1.8, 1.0)
-    i.add(bench(), (-14.5, -13.85, FLOOR))
-    i.add(cabinet('lockers', 6, 2.0), (-41, b - 0.35, FLOOR))
-    i.add(wall_shelf(4, 'tools', 1.8, '#4b545b'), (-45.4, -9.7, FLOOR), 90)
-    i.add(counter(2.6, '#4a5f80'), (-38.0, -9.6, FLOOR), 90)
-    i.add(workbench(3), (-3.0, -11.5, FLOOR), -90)
-    i.add(tyres(4), (-17.3, -12.7, FLOOR))
-    i.add(car('police', '#f2f2ee'), (-12.2 + 0.2, -9.4, FLOOR), 0)
+    # --- rooms: rooms/police.py
+    s.rooms('police')
     # --- the gated yard
     wallh = [(-49.5, -30), (-49.5, 41.5), (49.5, 41.5), (49.5, -30), (27, -30)]
     for p, q in zip(wallh, wallh[1:]):
@@ -317,8 +219,6 @@ def police(world):
     s.mark('police.garage', 20, -8, 0, YARD)
     s.mark('police.cell', -29.9, -9.6, 180)
     s.mark('police.release', -22, -37.5, 180, YARD)
-    for u, v in ((-22, -23), (-29.7, -14.6), (-38, -23), (-10, -9.6)):
-        s.lamp(u, v, H)
     s.lamp(20, 10, 6, '#fff0d0', 12)
     s.lamp(-22, -36.5, 3.2, '#a8c4ff', 10)
     s.camera('police_street', (-4, -58, 1.9), (-20, -28, 5.0), 16)

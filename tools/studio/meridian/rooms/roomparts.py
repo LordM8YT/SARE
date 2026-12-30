@@ -1,0 +1,467 @@
+"""What detailed rooms are put together from: walls with openings, doors, lamps, and small things for offices."""
+
+from roomkit import *
+
+NAVY, OAK, CREAM, WHITE = '#1b3150', 'wood:#c9955c', '#efe8d8', '#f1efe8'
+BRASS, STEEL, IRON, DARK = 'metal:#d9b36a:.8', 'metal:#cfd3d6:1', 'steel:#3b4046:1', 'smooth:#17191c:.8'
+GLOW = 'glow:#fff4e0'
+OPEN = []  # every hole in a wall: axis, where, from, to, bottom, top
+
+
+def opening(axis, at_, u0, u1, z0, z1):
+    OPEN.append((axis, at_, u0, u1, z0, z1))
+
+
+def holes(axis, at_, a, b):
+    return [o[2:] for o in OPEN if o[0] == axis and abs(o[1] - at_) < 0.24 and o[2] < b and o[3] > a]
+
+
+def bands(axis, at_, a, b, look, walls, rail=OAK, skirting='wood:#7d5a38'):
+    """One side of a room. walls: [(top, surface), ...] from the floor up; rails go where the surface changes."""
+    gaps, low = holes(axis, at_, a, b), 0.0
+    for top, mat in walls:
+        cut = [(h[0], h[1], h[2], h[3]) for h in gaps]
+        wall(axis, at_, a, b, low, top, mat, look, cut, step=0.42, col=False)
+        low = top
+    for a0, b0, c0, d0 in _solid_parts(gaps, a, b, walls[-1][0]):
+        mid = at_ - look * 0.07
+        solid(
+            (mid, (a0 + b0) / 2, (c0 + d0) / 2) if axis == 'x' else ((a0 + b0) / 2, mid, (c0 + d0) / 2),
+            (0.14, b0 - a0, d0 - c0) if axis == 'x' else (b0 - a0, 0.14, d0 - c0),
+        )
+
+    def strip(z, high, deep, mat):
+        s = a
+        for h in sorted(g for g in gaps if g[2] < z + high / 2 and g[3] > z - high / 2) + [(b, b)]:
+            if h[0] - s > 0.02:
+                m, w = (s + h[0]) / 2, h[0] - s
+                c, q = at_ + look * deep / 2, ((deep, w, high) if axis == 'x' else (w, deep, high))
+                box((c, m, z) if axis == 'x' else (m, c, z), q, mat, 0.006)
+            s = max(s, h[1])
+
+    if skirting:
+        strip(0.06, 0.12, 0.02, skirting)
+    if rail:
+        for top, _ in walls[:-1]:
+            strip(top, 0.07, 0.03, rail)
+
+
+def _solid_parts(gaps, a, b, top):
+    us = sorted({a, b, *(min(max(v, a), b) for g in gaps for v in g[:2])})
+    for u, v in zip(us, us[1:]):
+        inside = [g for g in gaps if g[0] < (u + v) / 2 < g[1]]
+        if not inside:
+            yield u, v, 0, top
+        for g in inside:
+            if g[2] > 0.05:
+                yield u, v, 0, g[2]
+            if g[3] < top - 0.05:
+                yield u, v, g[3], top
+
+
+def room(name, x0, y0, x1, y1, high, floor, walls, ceiling='ceiling:#f4f2ea', rail=OAK, skirting='wood:#7d5a38', sides='nsew'):
+    walls = [(min(t, high), m) for t, m in walls] if isinstance(walls, list) else [(high, walls)]
+    with into(name + '_shell'):
+        slab(x0, x1, y0, y1, 0, floor, 1, step=0.42)
+        if ceiling:
+            slab(x0, x1, y0, y1, high, ceiling, -1, step=0.6, col=False)
+        for side, (axis, at_, a, b, look) in dict(w=('x', x0, y0, y1, 1), e=('x', x1, y0, y1, -1), s=('y', y0, x0, x1, 1), n=('y', y1, x0, x1, -1)).items():
+            if side in sides:
+                bands(axis, at_, a, b, look, walls, rail, skirting)
+
+
+def casing(axis, at_, u0, u1, high, thick=0.16, mat=OAK, wide=0.09, floor=None):
+    """The lining of a doorway, and the frame round it on both sides."""
+
+    def b(u, d, z, w, t, h):
+        box((at_ + d, u, z) if axis == 'x' else (u, at_ + d, z), (t, w, h) if axis == 'x' else (w, t, h), mat, 0.006)
+
+    for u in (u0 + 0.015, u1 - 0.015):
+        b(u, 0, high / 2, 0.03, thick + 0.02, high)
+    b((u0 + u1) / 2, 0, high - 0.015, u1 - u0, thick + 0.02, 0.03)
+    for s in (-1, 1):
+        d = s * (thick / 2 + 0.015)
+        for u in (u0 - wide / 2 + 0.02, u1 + wide / 2 - 0.02):
+            b(u, d, (high + wide) / 2, wide, 0.03, high + wide)
+        b((u0 + u1) / 2, d, high + wide / 2 - 0.01, u1 - u0, 0.03, wide)
+    w = u1 - u0
+    if floor:
+        slab(*((at_ - thick / 2, at_ + thick / 2, u0, u1) if axis == 'x' else (u0, u1, at_ - thick / 2, at_ + thick / 2)), 0.002, floor, step=2)
+    else:
+        box((at_, (u0 + u1) / 2, 0) if axis == 'x' else ((u0 + u1) / 2, at_, 0), (thick, w, 0.012) if axis == 'x' else (w, thick, 0.012), STEEL, 0.003)
+    solid((at_, (u0 + u1) / 2, -0.06) if axis == 'x' else ((u0 + u1) / 2, at_, -0.06), (thick + 0.02, w, 0.12) if axis == 'x' else (w, thick + 0.02, 0.12))
+
+
+def window_in(axis, at_, u0, u1, z0, z1, look, deep=0.165, blind=0.4, frame='wood:#b98a56', bars=False):
+    """The inside of a window of the shell: lining, sill, and blinds let down `blind` of the way. at_: the wall's inner face."""
+    turn = {('y', 1): 180, ('y', -1): 0, ('x', 1): 90, ('x', -1): -90}[axis, look]  # -y is into the room
+    c = ((u0 + u1) / 2, at_) if axis == 'y' else (at_, (u0 + u1) / 2)
+    w, h = u1 - u0, z1 - z0
+    with at(*c, z0, turn):
+        for s in (-1, 1):
+            box((s * (w / 2 - 0.012), deep / 2, h / 2), (0.024, deep, h), frame, 0.003)
+            box((s * (w / 2 + 0.035), -0.012, h / 2), (0.09, 0.024, h + 0.16), frame, 0.006)
+        box((0, deep / 2, h - 0.012), (w, deep, 0.024), frame, 0.003)
+        box((0, -0.012, h + 0.035), (w + 0.16, 0.024, 0.09), frame, 0.006)
+        box((0, deep / 2 - 0.05, 0.012), (w + 0.2, deep + 0.12, 0.035), frame, 0.008)
+        if blind:
+            box((0, 0.05, h - 0.05), (w - 0.06, 0.05, 0.05), 'smooth:#e6e0d2:1', 0.006)
+            n = int(h * blind / 0.05)
+            for k in range(n):
+                box((0, 0.05, h - 0.1 - k * 0.05), (w - 0.07, 0.044, 0.003), 'smooth:#e6e0d2:1', 0, rot=(28, 0, 0))
+            for s in (-0.3, 0.3):
+                tube([(s * w, 0.05, h - 0.06), (s * w, 0.05, h - 0.1 - n * 0.05)], 0.003, 'smooth:#cfc8b8:1', 4)
+        if bars:
+            for k in range(int(w / 0.12)):
+                x = -w / 2 + (k + 0.5) * w / int(w / 0.12)
+                cyl((x, 0.11, h / 2), 0.011, h, IRON, seg=8)
+
+
+# --- Doors: each is made once, at the origin with its hinge on the z axis, and reaches along +x --------------------
+
+
+def leaf_wood(name, wide, high=2.28, glass=True, mat='wood:#b9854f'):
+    with into(name):
+        t, a, b = 0.045, 0.012, wide - 0.012
+        if glass:
+            for x0, x1, z0, z1 in ((a, b, 0.01, 1.05), (a, b, 1.95, high), (a, a + 0.16, 1.05, 1.95), (b - 0.16, b, 1.05, 1.95)):
+                box(((x0 + x1) / 2, 0, (z0 + z1) / 2), (x1 - x0, t, z1 - z0), mat, 0.002)
+            box(((a + b) / 2, 0, 1.5), (b - a - 0.3, 0.008, 0.92), 'glass:#b8cdd2:.10', 0)
+            for s in (-1, 1):
+                for x0, x1, z0, z1 in (
+                    (a + 0.15, b - 0.15, 1.04, 1.07),
+                    (a + 0.15, b - 0.15, 1.93, 1.96),
+                    (a + 0.15, a + 0.18, 1.04, 1.96),
+                    (b - 0.18, b - 0.15, 1.04, 1.96),
+                ):
+                    box(((x0 + x1) / 2, s * 0.024, (z0 + z1) / 2), (x1 - x0, 0.012, z1 - z0), 'wood:#7d5a38', 0.003)
+        else:
+            box(((a + b) / 2, 0, high / 2 + 0.005), (b - a, t, high - 0.01), mat, 0.003)
+        for s in (-1, 1):
+            box(((a + b) / 2, s * 0.024, 0.14), (b - a - 0.04, 0.003, 0.24), STEEL, 0)
+            handle(b - 0.07, s)
+
+
+def handle(x, s, z=1.02):
+    box((x, s * 0.027, z), (0.045, 0.008, 0.2), STEEL, 0.003)
+    tube([(x, s * 0.03, z + 0.03), (x, s * 0.075, z + 0.03), (x - 0.12, s * 0.075, z + 0.03)], 0.010, STEEL, 8)
+    cyl((x, s * 0.034, z - 0.055), 0.012, 0.012, BRASS, 'y', 10)
+
+
+def leaf_steel(name, wide, high=2.28, colour='#41566e'):
+    m = f'steel:{colour}:1'
+    with into(name):
+        box((wide / 2, 0, high / 2 + 0.005), (wide - 0.024, 0.055, high - 0.01), m, 0.004)
+        for s in (-1, 1):
+            for z0, z1 in ((0.2, 1.0), (1.15, 2.1)):
+                box((wide / 2, s * 0.029, (z0 + z1) / 2), (wide - 0.24, 0.008, z1 - z0), m, 0.004)
+            box((wide / 2, s * 0.036, 1.62), (0.36, 0.012, 0.2), 'steel:#2b3a4b:1', 0.004)
+            box((wide / 2, s * 0.040, 1.62), (0.28, 0.008, 0.12), 'gloss:#0f1418:1', 0)
+            for k in range(6):
+                for x in (0.05, wide - 0.05):
+                    cyl((x, s * 0.03, 0.2 + k * 0.38), 0.011, 0.008, STEEL, 'y', 8)
+            handle(wide - 0.09, s)
+        box((wide - 0.14, -0.045, 1.25), (0.14, 0.03, 0.2), DARK, 0.006)
+        box((wide - 0.14, -0.062, 1.30), (0.09, 0.004, 0.05), 'glow:#5fe08a', 0)
+
+
+def leaf_glass(name, wide, high=2.28, mat='steel:#1d3557:1'):
+    with into(name):
+        a, b = 0.012, wide - 0.006
+        for x0, x1, z0, z1 in (
+            (a, b, 0.01, 0.24),
+            (a, b, high - 0.1, high),
+            (a, a + 0.08, 0.24, high - 0.1),
+            (b - 0.08, b, 0.24, high - 0.1),
+            (a, b, 0.98, 1.05),
+        ):
+            box(((x0 + x1) / 2, 0, (z0 + z1) / 2), (x1 - x0, 0.045, z1 - z0), mat, 0.004)
+        box(((a + b) / 2, 0, 1.2), (b - a - 0.14, 0.010, high - 0.32), 'glass:#b8cdd2:.09', 0)
+        for s in (-1, 1):
+            tube([(b - 0.12, s * 0.022, 0.75), (b - 0.12, s * 0.075, 0.75), (b - 0.12, s * 0.075, 1.5), (b - 0.12, s * 0.022, 1.5)], 0.013, BRASS, 10)
+
+
+def leaf_bars(name, wide, high=2.3):
+    m = 'steel:#59626b:1'
+    with into(name):
+        for x in (0.03, wide - 0.03):
+            box((x, 0, high / 2 + 0.02), (0.05, 0.05, high - 0.02), m, 0.005)
+        for z in (0.06, 1.05, high - 0.02):
+            box((wide / 2, 0, z), (wide - 0.06, 0.04, 0.055), m, 0.005)
+        n = round((wide - 0.1) / 0.11)
+        for k in range(1, n):
+            cyl((0.03 + (wide - 0.06) * k / n, 0, high / 2 + 0.02), 0.012, high - 0.06, m, seg=8, bevel=0)
+        box((wide - 0.12, 0, 1.05), (0.16, 0.075, 0.24), m, 0.008)
+        for s in (-1, 1):
+            cyl((wide - 0.12, s * 0.04, 1.07), 0.014, 0.008, BRASS, 'y', 10)
+
+
+# --- Lamps --------------------------------------------------------------------------------------------------------
+
+
+def panel(x, y, z, turn=0, wide=1.2, deep=0.6, power=60, name=None, strength=0.55, radius=5):
+    """A light panel set in a ceiling at z. name: also a lamp in the game."""
+    with at(x, y, z, turn):
+        for s in (-1, 1):
+            box((s * (wide / 2 - 0.015), 0, -0.012), (0.03, deep, 0.03), WHITE_, 0.004)
+            box((0, s * (deep / 2 - 0.015), -0.012), (wide, 0.03, 0.03), WHITE_, 0.004)
+        box((0, 0, -0.004), (wide - 0.05, deep - 0.05, 0.008), GLOW, 0)
+        light((0, 0, -0.03), power, (wide - 0.1, deep - 0.1))
+        if name:
+            lamp(name, (0, 0, -0.25), radius=radius, strength=strength, power=0)
+
+
+WHITE_ = 'smooth:#eceae2:1'
+
+
+def tube_lamp(x, y, z, top, turn=0, length=1.5, power=60, name=None, strength=0.55, radius=5):
+    """A tube on wires under a high ceiling."""
+    with at(x, y, z, turn):
+        box((0, 0, 0.035), (length, 0.12, 0.05), WHITE_, 0.008)
+        for s in (-1, 1):
+            cyl((0, s * 0.03, 0.0), 0.013, length - 0.08, GLOW, 'x', 8, 0)
+            tube([(s * (length / 2 - 0.2), 0, 0.06), (s * (length / 2 - 0.2), 0, top - z)], 0.004, DARK, 5)
+        light((0, 0, -0.03), power, (length, 0.1))
+        if name:
+            lamp(name, (0, 0, -0.2), radius=radius, strength=strength, power=0)
+
+
+def spot(x, y, z, power=12):
+    lathe([(0.055, -0.004), (0.06, -0.012), (0.05, -0.014), (0.045, 0.0)], WHITE_, 14, (x, y, z))
+    lathe([(0, -0.003), (0.046, -0.003)][::-1], GLOW, 14, (x, y, z))
+    if power:
+        light((x, y, z - 0.03), power, (0.1, 0.1))
+
+
+# --- Things ---------------------------------------------------------------------------------------------------------
+
+
+def disc(name, c, r, face='-y', seg=40, edge=BRASS, thick=0.03):
+    """The round picture inside a square one."""
+    u0, v0, u1, v1 = rect(name)
+    R = Matrix.Rotation(math.radians(-90), 4, 'X') if face == 'up' else Matrix.Rotation(math.radians(FACE[face]), 4, 'Z')
+    with at(m=Matrix.Translation(c) @ R):
+        p, uv = [(0, -thick, 0)], [((u0 + u1) / 2, (v0 + v1) / 2)]
+        for k in range(seg):
+            a = 2 * math.pi * k / seg
+            x, z = math.cos(a), math.sin(a)
+            p.append((r * x, -thick, r * z))
+            uv.append(((u0 + u1) / 2 + (u1 - u0) * 0.485 * x, (v0 + v1) / 2 + (v1 - v0) * 0.485 * z))
+        f = [[0, k + 1, (k + 1) % seg + 1] for k in range(seg)]
+        emit(p, [(0, -1, 0)] * len(p), f, 'sign:' + SHEET['name'], uvs=[[uv[i] for i in q] for q in f])
+        if edge:
+            lathe([(r * 1.04, 0), (r * 1.04, thick + 0.008), (r * 0.995, thick + 0.008), (r * 0.995, thick)], edge, seg, axis='y', rot=(180, 0, 0))
+
+
+def framed(name, x, y, z, w, face='-y', mat='wood:#5d4128', border=0.03):
+    h = w / shape(name)
+    with at(x, y, z, FACE[face]):
+        for s in (-1, 1):
+            box((s * (w / 2 + border / 2 - 0.004), -0.012, 0), (border, 0.024, h + 2 * border - 0.008), mat, 0.004)
+            box((0, -0.012, s * (h / 2 + border / 2 - 0.004)), (w, 0.024, border), mat, 0.004)
+        pic(name, (0, -0.008, 0), w, h)
+
+
+def plate(name, x, y, z, w, face='-y'):
+    with at(x, y, z, FACE[face]):
+        box((0, -0.006, 0), (w + 0.02, 0.012, w / shape(name) + 0.02), STEEL, 0.003)
+        pic(name, (0, -0.0135, 0), w)
+
+
+def board(x, y, z, w, h, face='-y', mat='card:#c9a070', frame='wood:#8b633c'):
+    with at(x, y, z, FACE[face]):
+        box((0, -0.008, 0), (w, 0.016, h), mat, 0)
+        for s in (-1, 1):
+            box((s * w / 2, -0.014, 0), (0.035, 0.028, h + 0.035), frame, 0.004)
+            box((0, -0.014, s * h / 2), (w, 0.028, 0.035), frame, 0.004)
+
+
+def pinned(names, x, y, z, w, h, face='-y', each=0.21, seed=1):
+    """Papers pinned on a board, not quite straight."""
+    r = random.Random(seed)
+    cols = max(1, int(w / (each * 1.25)))
+    rows = max(1, int(h / (each * 1.62)))
+    with at(x, y, z, FACE[face]):
+        for k in range(cols * rows):
+            n = names[(k * 5 + seed) % len(names)] if len(names) > 1 else names[0]
+            u, v = (k % cols + 0.5) * w / cols - w / 2 + r.uniform(-0.02, 0.02), h / 2 - (k // cols + 0.5) * h / rows + r.uniform(-0.02, 0.02)
+            s = min(each, h / rows * 0.92 * shape(n))
+            pic(n, (u, -0.018 - 0.001 * (k % 3), v), s, tilt=r.uniform(-4, 4))
+            cyl((u, -0.024, v + s / shape(n) / 2 - 0.02), 0.008, 0.012, ('gloss:#c22f28:1', 'gloss:#2c62b8:1', 'gloss:#e0b526:1')[k % 3], 'y', 8, 0)
+
+
+def lockers(x, y, count, turn=0, wide=0.38, high=1.9, deep=0.48, colour='#5d7890', z=0, tag=True):
+    m = f'steel:{colour}:1'
+    with at(x, y, z, turn):
+        w = count * wide
+        box((0, 0, high / 2 + 0.05), (w, deep, high - 0.1), m, 0.004, col=True)
+        box((0, 0.02, 0.05), (w - 0.04, deep - 0.06, 0.1), DARK, 0)
+        for k in range(count):
+            u = -w / 2 + (k + 0.5) * wide
+            box((u, -deep / 2 - 0.006, high / 2 + 0.05), (wide - 0.016, 0.014, high - 0.14), m, 0.005)
+            for j in range(5):
+                box((u, -deep / 2 - 0.014, high - 0.16 - j * 0.035), (wide * 0.5, 0.004, 0.012), DARK, 0)
+            box((u + wide * 0.34, -deep / 2 - 0.022, high * 0.52), (0.022, 0.02, 0.1), STEEL, 0.004)
+            if tag:
+                box((u - 0.02, -deep / 2 - 0.0145, high * 0.72), (0.09, 0.003, 0.035), 'smooth:#f3efe2:1', 0)
+
+
+def bench(x, y, turn=0, wide=1.8, mat=OAK, back=True):
+    """A slatted bench on cast iron legs."""
+    with at(x, y, 0, turn):
+        for k in range(4):
+            box((0, -0.2 + k * 0.125, 0.45), (wide, 0.105, 0.035), mat, 0.008)
+        if back:
+            for k in range(3):
+                box((0, 0.245 + k * 0.012, 0.6 + k * 0.125), (wide, 0.03, 0.105), mat, 0.008, rot=(-6, 0, 0))
+        for s in (-1, 1):
+            u = s * (wide / 2 - 0.18)
+            tube([(u, -0.19, 0), (u, -0.17, 0.42), (u, 0.17, 0.42), (u, 0.21, 0)], 0.02, IRON, 8)
+            if back:
+                tube([(u, 0.19, 0.4), (u, 0.262, 0.6), (u, 0.29, 0.9)], 0.018, IRON, 8)
+        solid((0, 0, 0.23), (wide, 0.5, 0.46))
+
+
+def bin_(x, y, r=0.16, h=0.4, mat='steel:#3b4046:1'):
+    lathe([(0, 0), (r * 0.85, 0), (r, h), (r + 0.01, h + 0.006), (r - 0.012, h), (r * 0.8, 0.03), (0, 0.03)], mat, 18, (x, y, 0))
+    solid((x, y, h / 2), (2 * r, 2 * r, h))
+    for k in range(6):
+        a = k * 2.4
+        q = r * 0.5 * (k % 3) / 2
+        lathe(
+            [(0, -0.045), (0.04, -0.02), (0.05, 0.01), (0.03, 0.04), (0, 0.045)],
+            'paper:#f3efe6',
+            6,
+            (x + q * math.cos(a), y + q * math.sin(a), h - 0.08 + 0.015 * k),
+            rot=(k * 40, k * 25, 0),
+        )
+
+
+def extinguisher(x, y, z, face):
+    """On a wall, with its red sign."""
+    with at(x, y, z, FACE[face]):
+        box((0, -0.01, 0.3), (0.06, 0.02, 0.2), IRON, 0.003)
+        with at(0, -0.1, 0):
+            lathe([(0, 0), (0.07, 0), (0.078, 0.02), (0.078, 0.40), (0.05, 0.47), (0.024, 0.49), (0, 0.49)], 'gloss:#c1201c:1', 20)
+            cyl((0, 0, 0.51), 0.018, 0.05, STEEL, seg=10)
+            box((0, -0.03, 0.545), (0.02, 0.1, 0.014), DARK, 0.003)
+            tube([(0.02, 0, 0.51), (0.085, 0, 0.47), (0.095, 0, 0.25), (0.088, -0.01, 0.12)], 0.009, DARK, 6)
+            box((0, -0.0785, 0.25), (0.08, 0.002, 0.14), 'smooth:#f3f0e6:1', 0)
+        box((0, -0.004, 0.86), (0.2, 0.006, 0.2), 'smooth:#c1201c:1', 0.002)
+        box((0, -0.009, 0.86), (0.035, 0.004, 0.12), 'smooth:#f6f4ee:1', 0)
+
+
+def camera(x, y, z, face, turn=0):
+    with at(x, y, z, FACE[face] + turn):
+        tube([(0, 0, 0.08), (0, -0.1, 0.08), (0, -0.12, 0.02)], 0.012, WHITE_, 8)
+        with at(m=Matrix.Translation((0, -0.14, 0)) @ Matrix.Rotation(math.radians(18), 4, 'X')):
+            box((0, -0.04, 0), (0.08, 0.22, 0.075), WHITE_, 0.012)
+            cyl((0, -0.152, 0), 0.028, 0.012, 'gloss:#0c0e10:1', 'y', 14)
+            box((0.028, -0.153, 0.025), (0.008, 0.004, 0.008), 'glow:#ff4030', 0)
+
+
+def mug(x, y, z, c='#f2efe6'):
+    m = f'gloss:{c}:1'
+    lathe([(0, 0), (0.034, 0), (0.04, 0.01), (0.04, 0.092), (0.035, 0.092), (0.034, 0.075), (0, 0.075)], m, 14, (x, y, z))
+    lathe([(0.033, 0.077), (0, 0.077)], 'gloss:#2a1a10:1', 12, (x, y, z))
+    tube([(x + 0.038, y, z + 0.075), (x + 0.066, y, z + 0.066), (x + 0.066, y, z + 0.034), (x + 0.038, y, z + 0.022)], 0.006, m, 6)
+
+
+def folders(x, y, z, count, turn=0, seed=1):
+    r = random.Random(seed)
+    with at(x, y, z, turn):
+        h = 0
+        for k in range(count):
+            t = r.uniform(0.012, 0.03)
+            box(
+                (r.uniform(-0.012, 0.012), r.uniform(-0.01, 0.01), h + t / 2),
+                (0.24, 0.32, t),
+                ('card:#e3c592', 'paper:#f1ece0', 'card:#c7d0c0', 'card:#dcb7a0')[r.randrange(4)],
+                0.002,
+                rot=(0, 0, r.uniform(-6, 6)),
+            )
+            h += t
+
+
+def screen(name, x, y, z, w, face='-y', stand=0.12, tilt=0):
+    """A flat screen that is on. stand: height of its foot, 0 on a wall."""
+    h = w / shape(name)
+    with at(x, y, z, FACE[face]):
+        with at(m=Matrix.Translation((0, 0, stand + h / 2)) @ Matrix.Rotation(math.radians(tilt), 4, 'X')):
+            box((0, 0.014, 0), (w + 0.03, 0.03, h + 0.03), DARK, 0.006)
+            pic(name, (0, -0.0025, 0), w, glow=1)
+        if stand:
+            box((0, 0.05, stand / 2 + 0.05), (0.05, 0.02, stand + 0.1), DARK, 0.004)
+            box((0, 0.03, 0.008), (0.24, 0.18, 0.016), DARK, 0.005)
+
+
+def flag(x, y, colour, turn=0, high=2.4):
+    """An indoor flag on a pole, hanging in folds."""
+    with at(x, y, 0, turn):
+        lathe([(0, 0), (0.16, 0), (0.165, 0.02), (0.05, 0.05), (0.03, 0.09)], BRASS, 20)
+        cyl((0, 0, high / 2), 0.014, high, 'wood:#7d5a38', seg=10)
+        lathe([(0, 0), (0.022, 0.01), (0.03, 0.04), (0.012, 0.075), (0, 0.13)], BRASS, 12, (0, 0, high))
+        n, rows, p, nn, f = 18, 8, [], [], []
+        for j in range(rows + 1):
+            v = j / rows
+            for k in range(n + 1):
+                u = k / n
+                d = 0.05 * math.sin(u * 19 + v * 0.8) * (0.35 + 0.65 * v)
+                p.append((0.015 + u * (0.20 + 0.16 * v), d, high - 0.08 - v * 1.25 - u * 0.22 * (1 - v * 0.4)))
+                g = 0.05 * 19 * math.cos(u * 19 + v * 0.8) / 0.3
+                q = Vector((g, -1, 0)).normalized()
+                nn.append(tuple(q))
+        for j in range(rows):
+            for k in range(n):
+                o = j * (n + 1) + k
+                f += [[o + n + 1, o + n + 2, o + 1, o], [o, o + 1, o + n + 2, o + n + 1]]
+        # Two sides of one cloth, the back a hair behind.
+        front = [q for i, q in enumerate(f) if i % 2 == 0]
+        back = [q for i, q in enumerate(f) if i % 2 == 1]
+        emit(p, nn, front, f'cloth:{colour}', round=True)
+        emit([(a, b + 0.004, c) for a, b, c in p], [tuple(-Vector(q)) for q in nn], back, f'cloth:{colour}', round=True)
+
+
+def cooler(x, y, turn=0):
+    with at(x, y, 0, turn):
+        box((0, 0, 0.5), (0.31, 0.32, 1.0), WHITE_, 0.02, col=True)
+        box((0, -0.162, 0.72), (0.24, 0.01, 0.26), DARK, 0.004)
+        for s, c in ((-1, '#2f6fd0'), (1, '#c1201c')):
+            box((s * 0.06, -0.18, 0.76), (0.03, 0.04, 0.03), f'gloss:{c}:1', 0.005)
+        box((0, -0.18, 0.61), (0.2, 0.06, 0.012), STEEL, 0.003)
+        lathe(
+            [(0.05, 0), (0.06, 0.04), (0.135, 0.10), (0.137, 0.2), (0.13, 0.22), (0.137, 0.24), (0.137, 0.38), (0.12, 0.42), (0, 0.425)],
+            'glass:#5aa0d8:.45',
+            20,
+            (0, 0, 1.0),
+        )
+
+
+def radiator(x, y, face, wide=1.3, z=0.12):
+    with at(x, y, z, FACE[face]):
+        n = int(wide / 0.075)
+        for k in range(n):
+            box((-wide / 2 + (k + 0.5) * wide / n, -0.09, 0.28), (wide / n - 0.014, 0.09, 0.54), WHITE_, 0.02)
+        for zz in (0.05, 0.5):
+            cyl((0, -0.09, zz), 0.018, wide, WHITE_, 'x', 8, 0)
+        tube([(-wide / 2 - 0.05, -0.09, -z), (-wide / 2 - 0.05, -0.09, 0.05), (-wide / 2, -0.09, 0.05)], 0.012, STEEL, 6)
+        solid((0, -0.08, 0.28), (wide, 0.14, 0.56))
+
+
+def switch(x, y, face, z=1.12):
+    with at(x, y, z, FACE[face]):
+        box((0, -0.006, 0), (0.08, 0.012, 0.08), WHITE_, 0.003)
+        box((0, -0.014, 0), (0.035, 0.008, 0.045), WHITE_, 0.002, rot=(6, 0, 0))
+
+
+def shelf(x, y, turn=0, wide=1.0, deep=0.4, high=2.0, levels=5, mat='steel:#6d7780:1'):
+    """Open steel shelving; gives the height of each board."""
+    with at(x, y, 0, turn):
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                box((sx * (wide / 2 - 0.018), sy * (deep / 2 - 0.018), high / 2), (0.036, 0.036, high), mat, 0.003)
+        zs = [0.1 + (high - 0.13) * k / (levels - 1) for k in range(levels)]
+        for z in zs:
+            box((0, 0, z), (wide, deep, 0.03), mat, 0.004)
+        solid((0, 0, high / 2), (wide, deep, high))
+    return [z + 0.015 for z in zs]

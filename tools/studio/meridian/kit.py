@@ -516,9 +516,14 @@ class World:
             if node['id'] in paths:                     # folders with the same path become one
                 ids[node['id']] = self.group(paths[node['id']])
                 continue
+            other_id = node['id']
             node = {**node, 'id': len(self.nodes) + 1}
             if 'parent' in node:
                 node['parent'] = ids[node['parent']]
+            if 'gameplay' in node:                      # doors come before what opens them
+                actions = [{**a, 'node': ids[a['node']]} for a in node['gameplay']['actions']]
+                node['gameplay'] = {**node['gameplay'], 'actions': actions}
+            ids[other_id] = node['id']
             self.nodes.append(node)
         for name in other.models.keys() & self.models.keys() | other.prop_models.keys() & self.prop_models.keys():
             raise ValueError(f'two parts made a model called {name}')
