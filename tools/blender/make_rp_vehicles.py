@@ -421,6 +421,8 @@ def sports(car, spec):
     bumpers(car, spec, 0.3, 0.12)
 
 
+DETAILED = ('sedan', 'police', 'taxi')
+
 # id, name, builder, spec, default colour (sRGB 0-255), handling overrides
 VEHICLES = [
     ('sedan', 'Sedan', sedan, dict(length=4.6, width=1.82, wheel=0.33, axles=(1.38, -1.32), origin=0.55),
@@ -553,8 +555,8 @@ def main():
     if opts['export']:
         os.makedirs(opts['dir'], exist_ok=True)
         for entry in VEHICLES:
-            # The sedan's model is made by tools/vehicles.
-            if entry[0] != 'sedan':
+            # The models tools/vehicles makes are better.
+            if entry[0] not in DETAILED:
                 export(entry, opts['dir'])
         update_manifest(opts['manifest'])
     if opts['render']:

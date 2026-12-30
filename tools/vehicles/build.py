@@ -1,8 +1,10 @@
-"""Build a car: `python build.py --out content/sare-rp-town/vehicles/sedan.glb`.
+"""Build cars: `python build.py sedan police --to content/sare-rp-town/vehicles`
+(all of them with no name).
 
 Needs numpy, scipy, shapely and bpy (only for its triangulation).
 """
 import argparse
+import importlib
 import json
 import struct
 from pathlib import Path
@@ -11,9 +13,10 @@ import numpy as np
 
 import bpy  # noqa: F401  (gives mathutils)
 import parts
-import sedan as car
 from parts import about, block, turned
 from skin import Mesh, Skin
+
+CARS = ['sedan', 'police', 'taxi']
 
 # Colour (sRGB), roughness, metal, opacity.
 MATERIALS = {
@@ -21,12 +24,17 @@ MATERIALS = {
     'glass': ((16, 20, 22), 0.06, 0.0, 0.42),
     'lens': ((235, 240, 245), 0.06, 0.0, 0.10),
     'red lens': ((150, 8, 10), 0.06, 0.0, 0.62),
+    'red dome': ((235, 22, 20), 0.08, 0.0, 0.8),
+    'blue dome': ((24, 84, 255), 0.08, 0.0, 0.8),
+    'amber dome': ((255, 140, 10), 0.08, 0.0, 0.8),
+    'white': ((236, 237, 236), 0.12, 0.1, 1),
     'gloss': ((9, 9, 10), 0.08, 0.0, 1),
     'black': ((20, 20, 21), 0.62, 0.0, 1),
     'dark': ((5, 5, 5), 0.95, 0.0, 1),
     'chrome': ((205, 207, 210), 0.12, 1.0, 1),
     'satin': ((150, 152, 156), 0.38, 1.0, 1),
     'rim': ((168, 171, 176), 0.24, 0.95, 1),
+    'steel': ((30, 31, 33), 0.42, 0.5, 1),
     'barrel': ((62, 63, 66), 0.35, 0.8, 1),
     'disc': ((130, 128, 126), 0.36, 0.9, 1),
     'caliper': ((60, 61, 64), 0.4, 0.3, 1),
@@ -34,6 +42,7 @@ MATERIALS = {
     'mirror': ((190, 196, 200), 0.06, 1.0, 1),
     'lamp': ((250, 250, 245), 0.25, 0.0, 1),
     'red': ((190, 12, 14), 0.22, 0.0, 1),
+    'blue': ((14, 60, 215), 0.22, 0.0, 1),
     'amber': ((215, 105, 20), 0.25, 0.0, 1),
     'plate': ((228, 229, 226), 0.45, 0.0, 1),
     'ink': ((28, 32, 60), 0.5, 0.0, 1),
@@ -44,7 +53,7 @@ MATERIALS = {
 }
 
 
-def shell(near):
+def shell(car, near):
     """The right half of the body with what is drawn on it."""
     step, fine = [(0.05, 0.034), (0.115, 0.075), (0.27, 0.2)][near]
     skin = Skin(car.shape, car.SPINE, car.HEIGHT, step, fine)
@@ -58,6 +67,7 @@ def shell(near):
     put('glass', 'window', 0.003 if near == 0 else 0)
     put('gloss', 'gloss')
     put('chrome', 'chrome')
+    put('white', 'white')
     put('black', 'black')
     if near:
         for name, material in [('grille', 'gloss'), ('intake', 'black'), ('vent', 'black'), ('headlamp', 'satin'),
@@ -87,95 +97,48 @@ def shell(near):
     return skin, out
 
 
-def strip(skin, mesh, material, view, line, sink, radius, sides=6, flat=1.0):
-    """A bar along a line on the surface, `sink` metres in."""
-    p = skin.seen(view, line)
-    parts.tube(mesh, material, p - skin.normal(p) * sink, radius, sides, flat=flat)
-
-
-def lamps(skin, out):
-    """What is behind the lenses, and the bars of the grille (right half)."""
-    # Running light: a bright line under the lamp that turns up at its end.
-    t = np.linspace(0, 1, 24)
-    strip(skin, out, 'lamp', 'nose', np.stack([32 + 43 * t, 0.664 + 0.002 * t + 0.072 * t ** 2.4], 1), 0.016, 0.0055)
-    for degrees, z in ((38, 0.693), (48, 0.701), (57.5, 0.713)):
-        p = skin.seen('nose', [(degrees, z)])
-        one = Mesh()
-        parts.lathe(one, 'chrome', [(-0.02, 0.012), (0.0, 0.024), (0.003, 0.0255), (0.0, 0.027), (-0.02, 0.027)], 20)
-        parts.lathe(one, 'screen', [(-0.02, 0.022), (-0.008, 0.021), (0.0, 0.015), (0.004, 0.0)], 20)
-        way = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])  # +x to +y
-        out.merge(turned(one, about('z', -(degrees - 34) * 0.7) @ way, (p - skin.normal(p) * 0.036)[0]))
-    strip(skin, out, 'amber', 'nose', [(66, 0.722), (76, 0.744)], 0.014, 0.005)
-    # Grille: thin bars, each a little deeper than the frame.
-    for z in np.linspace(0.462, 0.675, 11):
-        wide = np.interp(z, [0.45, 0.62, 0.69], [18.5, 26.8, 26.5])
-        strip(skin, out, 'satin', 'nose',
-              np.stack([np.linspace(-0.5, wide, 8), np.full(8, z)], 1), 0.018, 0.0036, 6, 1.8)
-    ring = car.GRILLE[car.GRILLE[:, 0] > 1]
-    first = np.argmin(np.where(ring[:, 1] > 0.6, ring[:, 0], 99))
-    ring = np.roll(ring, -first, 0)
-    ring = np.concatenate([[(-0.5, ring[0, 1])], ring, [(-0.5, ring[-1, 1])]])
-    strip(skin, out, 'chrome', 'nose', ring, -0.001, 0.0055, 8)
-    for z in (0.288, 0.306, 0.324):
-        strip(skin, out, 'black', 'nose', np.stack([np.linspace(-0.5, 25, 8), np.full(8, z)], 1), 0.03, 0.005, 5)
-    # Rear: a light line around each lamp and two bars in it.
-    t = np.linspace(0, 1, 20)
-    strip(skin, out, 'red', 'tail', np.stack([27 + 48 * t, 0.892 + 0.012 * np.sin(t * 3)], 1), 0.014, 0.0055)
-    strip(skin, out, 'red', 'tail', np.stack([30 + 44 * t, 0.835 - 0.020 * np.sin(t * 2.6) + 0.035 * t ** 3], 1), 0.014, 0.0055)
-    strip(skin, out, 'lamp', 'tail', [(36, 0.862), (46, 0.864)], 0.016, 0.006)
-    strip(skin, out, 'amber', 'tail', [(50, 0.864), (64, 0.868)], 0.016, 0.006)
-    # Reflectors low in the bumper, and the exhaust.
-    strip(skin, out, 'red', 'tail', [(46, 0.42), (56, 0.425)], -0.001, 0.007, 6, 0.5)
-    pipe = Mesh()
-    parts.lathe(pipe, 'chrome', [(-0.12, 0.034), (0.0, 0.036), (0.002, 0.034), (0.0, 0.031), (-0.03, 0.030)], 20)
-    parts.lathe(pipe, 'dark', [(-0.03, 0.030), (-0.03, 0.0)], 20)
-    out.merge(turned(pipe, [[0, 1.4, 0], [-1, 0, 0], [0, 0, 1]], (0.52, -2.305, 0.262)))
-
-
-def under(near):
+def under(car, near):
     """Floor and wheel wells (right half)."""
     out = Mesh()
     z = car.BOTTOM + (0.004 if near == 0 else 0)
-    half = 0.86
-    ys = [-2.18, *[a + s * 0.40 for a in reversed(car.AXLES) for s in (-1, 1)], 2.05]
-    for a, b, x in [(ys[0], ys[1], half - 0.1), (ys[1], ys[2], 0.58), (ys[2], ys[3], half), (ys[3], ys[4], 0.58),
+    half = car.TRACK + 0.065
+    inner = car.TRACK - 0.215
+    wide = car.ARCH + 0.015
+    ys = [car.FLOOR[0], *[a + s * wide for a in reversed(car.AXLES) for s in (-1, 1)], car.FLOOR[1]]
+    for a, b, x in [(ys[0], ys[1], half - 0.1), (ys[1], ys[2], inner), (ys[2], ys[3], half), (ys[3], ys[4], inner),
                     (ys[4], ys[5], half - 0.14)]:
         q = [(0, a, z), (x, a, z), (x, b, z), (0, b, z)]
         out.add('dark', [[q[0], q[1], q[2]], [q[0], q[2], q[3]]], np.broadcast_to([0, 0, -1.0], (2, 3, 3)))
     t = np.linspace(-0.35, np.pi + 0.35, [18, 9, 6][near])
     for axle in car.AXLES:
         r = car.ARCH + 0.012
-        rows = [[(x, axle + np.cos(a) * r, car.HUB + np.sin(a) * r) for a in t] for x in (0.58, 0.885)]
+        rows = [[(x, axle + np.cos(a) * r, car.HUB + np.sin(a) * r) for a in t] for x in (inner, half + 0.025)]
         parts.sheet(out, 'dark', rows)
-        middle = np.array([0.58, axle, car.HUB])
+        middle = np.array([inner, axle, car.HUB])
         ring = np.array(rows[0])
         fan = np.stack([np.repeat(middle[None], len(t) - 1, 0), ring[:-1], ring[1:]], 1)
         out.add('dark', fan, np.broadcast_to([1.0, 0, 0], fan.shape))
     return out
 
 
-def details(skin, near):
+def details(car, skin, near):
     """Mirrors, handles and small things (right half)."""
     out = Mesh()
-    foot = skin.seen('side', [(0.66, 0.935)])[0]
-    out.merge(turned(parts.mirror(near), about('z', -6), foot + [0.0, 0.0, 0.0]))
+    foot = skin.seen('side', [car.MIRROR])[0]
+    out.merge(turned(parts.mirror(near), about('z', -6), foot))
     if near:
         return out
-    for y in (-0.02, -1.0):
-        p = skin.seen('side', [(y, 0.795 if y > -0.5 else 0.815)])[0]
-        lean = about('y', 6) @ about('z', 0)
-        out.merge(turned(parts.handle(), lean, p))
+    for at in car.HANDLES:
+        out.merge(turned(parts.handle(), about('y', 6), skin.seen('side', [at])[0]))
     for axle in car.AXLES:
-        out.merge(turned(parts.caliper(), about('x', 0 if axle > 0 else 180), (car.TRACK, axle, car.HUB)))
+        out.merge(turned(parts.caliper(car.WHEEL / 0.342), about('x', 0 if axle > 0 else 180), (car.TRACK, axle, car.HUB)))
     return out
 
 
-def middle():
+def middle(car, skin):
     """What is not the same on both sides."""
     out = Mesh()
-    # Wipers.
-    skin = Skin(car.shape, car.SPINE, car.HEIGHT, 1, 1)
-    for a, b in [((-0.60, 0.985), (0.02, 0.972)), ((0.0, 0.985), (0.58, 0.985))]:
+    for a, b in car.WIPERS:
         x = np.linspace(a[0], b[0], 9)
         line = np.stack([np.abs(x), np.linspace(a[1], b[1], 9)], 1)
         p = skin.seen('ahead', line)
@@ -185,68 +148,70 @@ def middle():
         parts.tube(out, 'black', p + n * 0.008, 0.006, 5)
         parts.tube(out, 'black', [p[4] + n[4] * 0.018, p[1] + n[1] * 0.025 + [0, 0.03, -0.02]], 0.007, 5)
     # Number plate with made-up letters, and a shark fin.
-    p = skin.seen('tail', [(0, 0.717)])[0]
+    p = skin.seen('tail', [(0, car.PLATE_AT)])[0]
     block(out, 'plate', (0.36, 0.008, 0.095), p + [0, -0.006, 0], 0.003, about('x', 3), n=2)
-    place = {'a': (0, 1, 1), 'b': (1, 0.5, 0), 'c': (1, -0.5, 0), 'd': (0, -1, 1), 'e': (-1, -0.5, 0), 'f': (-1, 0.5, 0), 'g': (0, 0, 1)}
-    text = {'S': 'afgcd', 'E': 'adefg', '4': 'bcfg', '2': 'abged', '0': 'abcdef', '7': 'abc'}
-    for i, letter in enumerate('SE4207'):
-        x = (i - 2.5) * 0.052 + (0.008 if i > 1 else -0.004)
-        for s in text[letter]:
-            dx, dz, flat = place[s]
-            size = (0.030, 0.003, 0.008) if flat else (0.008, 0.003, 0.032)
-            # Read from behind the car.
-            block(out, 'ink', size, p + [x + dx * 0.012, -0.0115, dz * 0.026], 0, n=2)
-    t = np.linspace(0, 1, 8)
-    fin = [[(w * (0.024 * (1 - s) ** 0.7 + 0.001) * (1 - (2 * u - 1) ** 4 * 0.9), -0.80 - 0.15 * u - 0.035 * s * (1 - u),
-             1.408 + 0.052 * s * np.sin(min(u * 1.25, 1) * np.pi / 2) - 0.02 * u)
-            for s in (0, 0.5, 1)] for u in t for w in (1,)]
-    fin = np.array(fin)
-    parts.sheet(out, 'paint', fin)
-    parts.sheet(out, 'paint', fin * [-1, 1, 1])
-    out.merge(cabin())
+    parts.cut_out(out, 'ink', parts.lettering(car.PLATE_TEXT, 0.062), lambda q: (
+        np.stack([q[:, 0], 0 * q[:, 0] + p[1] - 0.0115, q[:, 1] + p[2]], 1), np.tile([0, -1.0, 0], (len(q), 1))))
+    if car.FIN:
+        t = np.linspace(0, 1, 8)
+        fin = np.array([[(0.024 * (1 - s) ** 0.7 + 0.001, car.FIN[0] - 0.15 * u - 0.035 * s * (1 - u),
+                          car.FIN[1] + 0.052 * s * np.sin(min(u * 1.25, 1) * np.pi / 2) - 0.02 * u)
+                         for s in (0, 0.5, 1)] for u in t])
+        fin[..., 0] *= (1 - (2 * t - 1) ** 4 * 0.9)[:, None]
+        parts.sheet(out, 'paint', fin)
+        parts.sheet(out, 'paint', fin * [-1, 1, 1])
+    out.merge(cabin(**car.CABIN))
     return out
 
 
-def cabin():
+def cabin(floor, front, back, dash, half, doors, shelf, glass):
     out = Mesh()
-    floor = 0.30
     for x in (-0.38, 0.38):
-        out.merge(turned(parts.seat(), np.eye(3), (x, -0.36, floor + 0.12)))
-    out.merge(turned(parts.bench(), np.eye(3), (0, -1.22, floor + 0.14)))
-    block(out, 'carpet', (1.62, 2.7, 0.02), (0, -0.25, floor - 0.02), 0, n=2)
+        out.merge(turned(parts.seat(), np.eye(3), (x, front, floor + 0.12)))
+    if back:
+        out.merge(turned(parts.bench(), np.diag([half / 0.8, 1, 1]), (0, back, floor + 0.14)))
+    ends = np.array(doors)
+    low, high = ends.min() - 0.35, 0.97 + dash[0]
+    block(out, 'carpet', (2 * half + 0.02, high - low, 0.02), (0, (high + low) / 2, floor - 0.02), 0, n=2)
     # Dashboard: a long soft roll with a screen, instruments and vents.
+    board = Mesh()
     y = np.array([[1.02, 0.93], [0.80, 0.955], [0.64, 0.93], [0.60, 0.88], [0.615, 0.80], [0.70, 0.66], [0.72, 0.36]])
-    xs = np.linspace(-0.76, 0.76, 13)
-    parts.sheet(out, 'leather', [[(x, a - 0.05 * (x / 0.76) ** 2, b - 0.02 * (x / 0.76) ** 2) for a, b in y] for x in xs], sharp=50)
-    parts.sheet(out, 'satin', [[(x, a, b) for a, b in ((0.606, 0.835), (0.603, 0.825))] for x in xs])
-    block(out, 'screen', (0.30, 0.016, 0.15), (0.0, 0.60, 0.955), 0.008, about('x', -12))
-    block(out, 'black', (0.34, 0.16, 0.06), (-0.38, 0.66, 0.945), 0.03, about('x', -8))
-    block(out, 'screen', (0.29, 0.01, 0.08), (-0.38, 0.590, 0.925), 0.004, about('x', -15), n=2)
-    out.merge(turned(parts.steering_wheel(), about('x', -24), (-0.38, 0.45, 0.83)))
-    block(out, 'leather', (0.20, 0.95, 0.26), (0, 0.12, floor + 0.12), 0.04)
-    block(out, 'gloss', (0.13, 0.42, 0.01), (0, 0.24, floor + 0.253), 0.004, n=2)
-    block(out, 'leather', (0.045, 0.045, 0.09), (0, 0.32, floor + 0.29), 0.02)
-    block(out, 'leather', (0.17, 0.32, 0.06), (0, -0.16, floor + 0.28), 0.03)
+    xs = np.linspace(-0.76, 0.76, 13) * half / 0.8
+    parts.sheet(board, 'leather', [[(x, a - 0.05 * (x / 0.76) ** 2, b - 0.02 * (x / 0.76) ** 2) for a, b in y] for x in xs], sharp=50)
+    parts.sheet(board, 'satin', [[(x, a, b) for a, b in ((0.606, 0.835), (0.603, 0.825))] for x in xs])
+    block(board, 'screen', (0.30, 0.016, 0.15), (0.0, 0.60, 0.955), 0.008, about('x', -12))
+    block(board, 'black', (0.34, 0.16, 0.06), (-0.38, 0.66, 0.945), 0.03, about('x', -8))
+    block(board, 'screen', (0.29, 0.01, 0.08), (-0.38, 0.590, 0.925), 0.004, about('x', -15), n=2)
+    board.merge(turned(parts.steering_wheel(), about('x', -24), (-0.38, 0.45, 0.83)))
+    out.merge(turned(board, np.eye(3), (0, *dash)))
+    at = front + 0.36
+    block(out, 'leather', (0.20, 0.95, 0.26), (0, at + 0.12, floor + 0.12), 0.04)
+    block(out, 'gloss', (0.13, 0.42, 0.01), (0, at + 0.24, floor + 0.253), 0.004, n=2)
+    block(out, 'leather', (0.045, 0.045, 0.09), (0, at + 0.32, floor + 0.29), 0.02)
+    block(out, 'leather', (0.17, 0.32, 0.06), (0, at - 0.16, floor + 0.28), 0.03)
     # Door cards, and the shelf behind the back seat.
     for side in (-1, 1):
-        for a, b in ((-0.19, 0.95), (-1.25, -0.22)):
-            block(out, 'leather', (0.05, b - a, 0.62), (side * 0.80, (a + b) / 2, 0.635), 0.025)
-            block(out, 'leather', (0.08, (b - a) * 0.6, 0.05), (side * 0.765, (a + b) / 2 - 0.05, 0.72), 0.022)
-            block(out, 'satin', (0.012, 0.10, 0.018), (side * 0.772, (a + b) / 2 + 0.25, 0.83), 0.006, n=2)
-    block(out, 'leather', (1.28, 0.42, 0.03), (0, -1.56, 1.005), 0.01, n=2)
-    block(out, 'carpet', (1.30, 0.03, 0.70), (0, -1.40, 0.66), 0, n=2)
-    block(out, 'black', (0.22, 0.03, 0.065), (0, 0.32, 1.31), 0.015, about('x', 10))
+        for a, b in doors:
+            block(out, 'leather', (0.05, b - a, 0.62), (side * half, (a + b) / 2, floor + 0.335), 0.025)
+            block(out, 'leather', (0.08, (b - a) * 0.6, 0.05), (side * (half - 0.035), (a + b) / 2 - 0.05, floor + 0.42), 0.022)
+            block(out, 'satin', (0.012, 0.10, 0.018), (side * (half - 0.028), (a + b) / 2 + 0.25, floor + 0.53), 0.006, n=2)
+    if shelf:
+        block(out, 'leather', (1.28, 0.42, 0.03), (0, *shelf), 0.01, n=2)
+        block(out, 'carpet', (1.30, 0.03, 0.70), (0, shelf[0] + 0.16, shelf[1] - 0.345), 0, n=2)
+    block(out, 'black', (0.22, 0.03, 0.065), (0, 0.32 + dash[0], glass), 0.015, about('x', 10))
     return out
 
 
-def simple_middle(near):
-    out = Mesh()
+def simple_middle(car, near):
+    out, c = Mesh(), car.CABIN
+    up, wide = c['floor'] - 0.30, c['half'] / 0.8
     if near == 1:
-        block(out, 'leather', (1.45, 0.5, 0.35), (0, 0.80, 0.78), 0, n=2)
+        block(out, 'leather', (1.45 * wide, 0.5, 0.35), (0, 0.80 + c['dash'][0], 0.78 + c['dash'][1]), 0, n=2)
         for x in (-0.38, 0.38):
-            block(out, 'leather', (0.46, 0.14, 0.70), (x, -0.45, 0.80), 0, about('x', 24), n=2)
-        block(out, 'leather', (1.2, 0.14, 0.55), (0, -1.33, 0.75), 0, about('x', 26), n=2)
-    block(out, 'dark', (1.6, 2.5, 0.05), (0, -0.25, 0.62), 0, n=2)
+            block(out, 'leather', (0.46, 0.14, 0.70), (x, c['front'] - 0.09, 0.80 + up), 0, about('x', 24), n=2)
+        if c['back']:
+            block(out, 'leather', (1.2 * wide, 0.14, 0.55), (0, c['back'] - 0.11, 0.75 + up), 0, about('x', 26), n=2)
+    block(out, 'dark', (1.6 * wide, 2.5, 0.05), (0, -0.25 + c['dash'][0], 0.62 + up), 0, n=2)
     return out
 
 
@@ -304,32 +269,41 @@ def write(path, nodes):
     Path(path).write_bytes(struct.pack('<III', 0x46546C67, 2, 12 + len(body)) + body)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--out', required=True)
-    out = parser.parse_args().out
+def build(car, path):
     drop = np.array([0, 0, car.ORIGIN])
     nodes = []
     for near, tag in enumerate(['', '.lod1', '.lod2']):
-        skin, half = shell(near)
+        skin, half = shell(car, near)
         if near == 0:
-            lamps(skin, half)
-        half.merge(under(near))
+            car.lamps(skin, half)
+        half.merge(under(car, near))
         if near < 2:
-            half.merge(details(skin, near))
+            half.merge(details(car, skin, near))
         body = half.mirrored()
-        body.merge(middle() if near == 0 else simple_middle(near))
+        body.merge(middle(car, skin) if near == 0 else simple_middle(car, near))
+        # What only this car has.
+        car.extras(skin, body, near)
         nodes.append((f'body{tag}', -drop, body))
         count = body.triangles()
-        wheel = parts.wheel(car.WHEEL, near)
+        wheel = parts.wheel(car.WHEEL, near, car.RIMS)
         for name, side, axle in [('lf', -1, 0), ('rf', 1, 0), ('lb', -1, 1), ('rb', 1, 1)]:
             hub = np.array([side * car.TRACK, car.AXLES[axle], car.HUB]) - drop
             one = wheel if side > 0 else turned(wheel, about('z', 180))
             nodes.append((f'wheel_{name}{tag}', hub, one))
             count += one.triangles()
-        print(f'{tag or "near"}: {count} triangles')
-    write(out, nodes)
-    print(f'{Path(out).stat().st_size / 1e6:.2f} MB')
+        print(f'  {tag or "near"}: {count} triangles')
+    write(path, nodes)
+    print(f'  {path.stat().st_size / 1e6:.2f} MB')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('cars', nargs='*', default=CARS)
+    parser.add_argument('--to', required=True, type=Path)
+    args = parser.parse_args()
+    for name in args.cars:
+        print(name)
+        build(importlib.import_module(name), args.to / f'{name}.glb')
 
 
 if __name__ == '__main__':

@@ -8,6 +8,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+import parts
 from skin import hill, ramp, smax, smin
 
 SPINE, HEIGHT = (-1.8, 1.6), 0.62
@@ -17,6 +18,17 @@ ORIGIN = 0.55  # the model's origin above the ground
 SEAT = (-0.4, -0.05, -0.53)
 ARCH = 0.385
 BOTTOM = 0.2
+RIMS = 'pairs'
+PLATE_TEXT = 'SE4207'
+# Where the parts go. From the side: y, z.
+MIRROR, HANDLES = (0.66, 0.935), [(-0.02, 0.795), (-1.0, 0.815)]
+WIPERS = [((-0.60, 0.985), (0.02, 0.972)), ((0.0, 0.985), (0.58, 0.985))]
+FIN = (-0.80, 1.408)
+PLATE_AT = 0.717
+FLOOR = (-2.18, 2.05)
+# Inside: heights and places along the car, and half its width.
+CABIN = dict(floor=0.30, front=-0.36, back=-1.22, dash=(0.0, 0.0), half=0.80,
+             doors=((-0.19, 0.95), (-1.25, -0.22)), shelf=(-1.56, 1.005), glass=1.31)
 
 hood = CubicSpline(
     [-2.6, -2.3, -1.9, -1.5, -0.5, 0.5, 1.0, 1.5, 1.9, 2.2, 2.5],
@@ -94,7 +106,7 @@ def smooth(points, n=8, closed=True):
     for _ in range(3):
         q = np.roll(p, -1, 0) if closed else p[1:]
         a = p if closed else p[:-1]
-        cut = np.stack([a * 0.8 + q * 0.2, a * 0.2 + q * 0.8], 1).reshape(-1, 2)
+        cut = np.stack([a * 0.8 + q * 0.2, a * 0.2 + q * 0.8], 1).reshape(-1, p.shape[1])
         p = cut if closed else np.concatenate([p[:1], cut, p[-1:]])
     return p
 
@@ -182,3 +194,38 @@ def draw(skin, near):
         fold = np.linspace(1.0, 2.0, 20)
         for out in (-0.02, 0.0, 0.02, 0.04, 0.06):
             skin.line('top', np.stack([out + 0.34 + 0.13 * ramp(fold, 2.2, 0.9), fold], 1))
+
+
+def lamps(skin, out):
+    """What is behind the lenses, and the bars of the grille (right half)."""
+    # Running light: a bright line under the lamp that turns up at its end.
+    t = np.linspace(0, 1, 24)
+    parts.strip(skin, out, 'lamp', 'nose', np.stack([32 + 43 * t, 0.664 + 0.002 * t + 0.072 * t ** 2.4], 1), 0.016, 0.0055)
+    for degrees, z in ((38, 0.693), (48, 0.701), (57.5, 0.713)):
+        parts.projector(skin, out, degrees, z)
+    parts.strip(skin, out, 'amber', 'nose', [(66, 0.722), (76, 0.744)], 0.014, 0.005)
+    # Grille: thin bars, each a little deeper than the frame.
+    for z in np.linspace(0.462, 0.675, 11):
+        wide = np.interp(z, [0.45, 0.62, 0.69], [18.5, 26.8, 26.5])
+        parts.strip(skin, out, 'satin', 'nose',
+              np.stack([np.linspace(-0.5, wide, 8), np.full(8, z)], 1), 0.018, 0.0036, 6, 1.8)
+    ring = GRILLE[GRILLE[:, 0] > 1]
+    first = np.argmin(np.where(ring[:, 1] > 0.6, ring[:, 0], 99))
+    ring = np.roll(ring, -first, 0)
+    ring = np.concatenate([[(-0.5, ring[0, 1])], ring, [(-0.5, ring[-1, 1])]])
+    parts.strip(skin, out, 'chrome', 'nose', ring, -0.001, 0.0055, 8)
+    for z in (0.288, 0.306, 0.324):
+        parts.strip(skin, out, 'black', 'nose', np.stack([np.linspace(-0.5, 25, 8), np.full(8, z)], 1), 0.03, 0.005, 5)
+    # Rear: a light line around each lamp and two bars in it.
+    t = np.linspace(0, 1, 20)
+    parts.strip(skin, out, 'red', 'tail', np.stack([27 + 48 * t, 0.892 + 0.012 * np.sin(t * 3)], 1), 0.014, 0.0055)
+    parts.strip(skin, out, 'red', 'tail', np.stack([30 + 44 * t, 0.835 - 0.020 * np.sin(t * 2.6) + 0.035 * t ** 3], 1), 0.014, 0.0055)
+    parts.strip(skin, out, 'lamp', 'tail', [(36, 0.862), (46, 0.864)], 0.016, 0.006)
+    parts.strip(skin, out, 'amber', 'tail', [(50, 0.864), (64, 0.868)], 0.016, 0.006)
+    # Reflectors low in the bumper, and the exhaust.
+    parts.strip(skin, out, 'red', 'tail', [(46, 0.42), (56, 0.425)], -0.001, 0.007, 6, 0.5)
+    out.merge(parts.exhaust((0.52, -2.305, 0.262)))
+
+
+def extras(skin, body, near):
+    pass
