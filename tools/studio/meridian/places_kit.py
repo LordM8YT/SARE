@@ -689,20 +689,6 @@ def rack(length, seed, levels=3, high=3.6, depth=1.1):
 
 
 @piece
-def car_lift(raised=1.7):
-    m = Mesh()
-    for s in (-1, 1):
-        _b(m, s * 1.55, 0, 0, 0.35, 0.45, 2.9, '#c8481f')
-        m.box('plain', (s * 1.55, 0, 0), (0.4, 0.5, 2.9), role=COL)
-        _b(m, s * 1.55, 0, 0, 0.7, 0.8, 0.05, DARK)
-        for y in (-0.8, 0.8):
-            _b(m, s * 1.05, y, raised - 0.12, 0.9, 0.14, 0.1, '#f2c51d', turn=s * y * 35)
-    _b(m, 0, 0, 2.86, 3.3, 0.3, 0.14, '#c8481f')
-    m.add(car('compact', '#4d86a8', False), (0, 0, raised))
-    return m
-
-
-@piece
 def tyres(count=4):
     m = _solid(Mesh(), 0.66, 0.66, count * 0.21)
     for k in range(count):

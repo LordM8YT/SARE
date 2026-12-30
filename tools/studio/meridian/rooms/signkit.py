@@ -109,6 +109,40 @@ def plate(name, words, back=NAVY, front=CREAM, wide=256, high=56, kind='bold'):
         text(d, (w / 2, h / 2), words, front, kind, h * .52, most=w * .86)
 
 
+ROOFS = {                                                   # the outline over the wheels, nose to the right: 0-1 along, 0-1 up
+    'compact': [(0, .3), (.01, .62), (.08, .72), (.16, .98), (.3, 1), (.56, .98), (.74, .66), (.95, .56), (1, .44), (1, .26)],
+    'sedan': [(0, .3), (0, .56), (.05, .64), (.17, .66), (.32, .97), (.42, 1), (.55, .98), (.7, .67), (.95, .56), (1, .44), (1, .26)],
+    'pickup': [(0, .34), (0, .64), (.4, .64), (.42, .98), (.5, 1), (.63, .98), (.74, .68), (.96, .62), (1, .5), (1, .3)],
+    'suv': [(0, .32), (0, .66), (.05, .98), (.2, 1), (.55, .99), (.7, .7), (.95, .63), (1, .5), (1, .3)],
+    'sports': [(0, .28), (0, .55), (.04, .6), (.2, .64), (.38, .86), (.48, .88), (.6, .8), (.72, .57), (.94, .44), (1, .34), (1, .22)],
+}
+
+
+def auto(d, kind, x, y, long, colour, glass='#22303a'):
+    """A car from the side, its wheels standing on y."""
+    high = long * (.38 if kind in ('suv', 'pickup') else .35 if kind == 'compact' else .32)
+    p = [(x + u * long, y - v * high) for u, v in ROOFS[kind]]
+    d.polygon([(x + .02 * long, y - .16 * high), *p, (x + .98 * long, y - .16 * high)], colour)
+    top = [(u, v) for u, v in ROOFS[kind] if v > .74]
+    a, b = min(u for u, _ in top), max(u for u, _ in top)
+    lid = max(v for _, v in top)
+    d.polygon([(x + (a + .02) * long, y - .68 * high), (x + (a + .07) * long, y - (lid - .07) * high), (x + (b - .04) * long, y - (lid - .07) * high), (x + (b + .09) * long, y - .68 * high)], glass)
+    m = x + (a + b + .06) / 2 * long
+    d.rectangle((m - long * .008, y - lid * high, m + long * .008, y - .6 * high), colour)
+    d.line((x + .02 * long, y - .44 * high, x + .98 * long, y - .42 * high), '#ffffff', max(1, int(long * .004)))
+    d.polygon([(x + .93 * long, y - .5 * high), (x + .995 * long, y - .42 * high), (x + .92 * long, y - .4 * high)], '#fff6d0')
+    d.rectangle((x, y - .52 * high, x + .025 * long, y - .4 * high), '#e0352c')
+    for u in (.19, .8):
+        r = high * .27
+        c = x + u * long
+        d.ellipse((c - r * 1.13, y - 2.1 * r, c + r * 1.13, y + r * .1), '#0e1013')
+        d.ellipse((c - r, y - 2 * r, c + r, y), '#1c1e21')
+        d.ellipse((c - r * .62, y - 1.62 * r, c + r * .62, y - .38 * r), '#c9ced2')
+        for k in range(5):
+            t = math.tau * k / 5
+            d.line((c, y - r, c + r * .58 * math.cos(t), y - r + r * .58 * math.sin(t)), '#54595f', max(2, int(r * .14)))
+
+
 def save(name):
     """Lay the pictures out and write tex/<name>.png and .json."""
     used = pack()

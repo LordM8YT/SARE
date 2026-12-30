@@ -452,21 +452,25 @@ def club(world):
 
 def mechanic(world):
     s = Site(world, 'mechanic', 'Torque & Sons')
-    m, i = s.shell, s.inside
+    m = s.shell
     orange, tin = '#c8481f', ('pl_metal', '#c9c2b2')
-    paint = ('pl_stucco', '#ece6d8', '#a7a49b')
-    inner = functools.partial(partition, i, finish=paint, back=paint)
     s.pave(box(-42, -35, 42, 35), '#95928b')
     s.approach(-26, -2, colour='#95928b')
-    x0, y0, x1, y1, H = -32, -6, 4, 14, 5.2
+    x0, y0, x1, y1 = -32, -6, 4, 14
     gates = [(1.4 + k * 9, 7.4 + k * 9, FLOOR, 4.2, 'roller') for k in range(3)]
-    shell(m, x0, y0, x1, y1, 6.0, out=tin, inn=paint, ceiling=None, frame=orange, foot=('pl_brick', '#ffffff', 1.2),
-          front=[*gates, door(31.5, 1.6), (33, 35.2, 1.0, 2.6, 'window')], back=row(2, 34, 6, 3.0, 3.0, 4.6), left=row(3, 17, 3, 2.6, 3.0, 4.6))
+    shell(m, x0, y0, x1, y1, 6.0, out=tin, inn=None, frame=orange, foot=('pl_brick', '#ffffff', 1.2),
+          front=[*gates, door(31.5, 1.6, kind='open'), (33, 35.2, 1.0, 2.6, 'window')], right=[(3, 6.4, 1.0, 2.6, 'window'), (13, 14.8, 1.0, 2.6, 'window')],
+          back=[door(2, 1.6, kind='open'), *row(10, 35, 5, 3.0, 3.0, 4.6)], left=row(3, 17, 3, 2.6, 3.0, 4.6))
     # saw-tooth roof with north lights
     for k in range(4):
         a, b = x0 + k * 9, x0 + (k + 1) * 9
         slope(m, 'pl_metal', [(a, y0 - 0.5, 5.95), (a, y1 + 0.5, 5.95), (b, y1 + 0.5, 8.4), (b, y0 - 0.5, 8.4)], '#a9aca6')
-        picture(m, GOODS, 'glass0', (b, y0), (b, y1), 6.3, 8.2)
+        if k < 3:                                   # clear glass over the workshop, painted over the rooms beside it
+            m.wall('plain_glass', (b, y0), (b, y1), 6.1, 8.2, colour=(0.5, 0.68, 0.74, 0.2), role=NOCOL)
+            for v in range(y0, y1 + 1, 2):
+                m.box('plain', (b, v, 6.1), (0.08, 0.08, 2.1), colour=DARK, role=NOCOL)
+        else:
+            picture(m, GOODS, 'glass0', (b, y0), (b, y1), 6.3, 8.2)
         m.box('plain', (b, (y0 + y1) / 2, 8.3), (0.3, y1 - y0 + 1, 0.2), colour=orange, role=NOCOL)
         m.box('plain', (b, (y0 + y1) / 2, 5.9), (0.3, y1 - y0 + 1, 0.42), colour=orange, role=NOCOL)
         for v in (y0, y1):
@@ -475,44 +479,7 @@ def mechanic(world):
     sign(m, 'mechanic', -14, y0 - 0.5, 5.3, 13, back=orange)
     for k in (0, 1, 2):                             # bay numbers between the gates
         poster(m, '123'[k], x0 + 8.4 + k * 9, y0 - 0.06, 3.2, 0.9, atlas=SIGNS)
-    # --- workshop: two lifts, a pit, benches; the office at the right end
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, -5, b, 5.7, ('pl_concrete', '#a09d95'), None)
-    room(i, -5, a, x1 - 0.3, 4, 3.2, ('pl_tile', '#bcb5a6'), lamps=(1, 2))
-    room(i, -5, 4, x1 - 0.3, b, 3.2, ('pl_tile', '#bcb5a6'), lamps=(1, 2))
-    inner((-5, a), (-5, b), 6.0, [(1.5, 6, 1.0, 2.6, 'shop'), door(8, 1.6), door(14.5, 1.6)])
-    inner((-5, 4), (x1 - 0.3, 4), 3.2)
-    for k in range(9):
-        i.box('plain', (-18.4, y0 + 2 + k * 2.1, 5.5), (26, 0.14, 0.35), colour='#8b8f90', role=NOCOL, faces='nsb')
-    for x in (-27.6, -18.6, -9.6):
-        i.box('plain', (x, 2, 5.0), (0.35, 8, 0.1), colour='#fffff4', role=NOCOL)
-        for d in (-3.6, 3.6):
-            i.poly('plain', box(x + d - 0.06, a, x + d + 0.06, 10), FLOOR + MARK, '#e2b52c', NOCOL)
-    i.add(car_lift(1.75), (-27.6, 4, FLOOR))
-    i.add(car_lift(0.25), (-18.6, 4, FLOOR))
-    # the pit is boarded over with grating, dark below, so nobody falls into the ground
-    i.poly('plain', box(-10.4, -1, -8.8, 7.5), FLOOR + 0.02, '#17191b', NOCOL)
-    i.prism('plain', ring(box(-10.4, -1, -8.8, 7.5), 0.14, 0), FLOOR, FLOOR + 0.05, 'plain', '#e2b52c', '#e2b52c', NOCOL)
-    for k in range(27):
-        i.box('plain', (-9.6, -0.8 + k * 0.32, FLOOR + 0.02), (1.6, 0.05, 0.03), colour='#6d7478', role=NOCOL, faces='nst')
-    i.add(car('pickup', '#8c4a34'), (-9.6, 3.2, FLOOR + 0.04), 0)
-    for x in (-28, -19, -9.5):
-        i.add(workbench(4.5), (x, b - 0.5, FLOOR))
-    for k in range(3):
-        i.add(tyres(5), (x0 + 0.8, -4.5 + k * 0.8, FLOOR))
-        i.add(tyres(3 + k), (-23.1, 11.8 - k * 0.8, FLOOR))
-    for x, c in ((-14.1, '#3c6f8a'), (-13.4, '#a8432f'), (-14.1 + 0.3, '#3c6f8a')):
-        i.tube('plain', [(x, 11.6 if x < -13.9 else 12.2, FLOOR), (x, 11.6 if x < -13.9 else 12.2, FLOOR + 0.9)], 0.29, 10, c)
-    i.add(cabinet('lockers', 3.2, 2.0), (0.5, b - 0.35, FLOOR))
-    i.add(table(1.6, 0.9), (-0.6, 8.8, FLOOR))
-    for v, t in ((8.0, 180), (9.7, 0)):
-        i.add(chair('#a8432f'), (-0.6, v, FLOOR), t)
-    i.add(counter(3.2, orange, DARK), (-0.6, 0.4, FLOOR))
-    i.add(desk(), (-0.8, 2.3, FLOOR), 180)
-    i.add(chairs(3, '#a8432f'), (3.2, -2.6, FLOOR), -90)
-    poster(i, 'notices', 3.66, 1.6, 1.9, 1.5, -90)
-    poster(i, 'art0', -0.6, 3.9, 2.1, 1.0)
-    poster(i, 'tools', x0 + 0.33, 6, 2.4, 3.0, 90)
+    s.rooms('mechanic')
     # --- yard
     y = s.yard
     fence(y, [(4.2, 13.8), (41.6, 13.8), (41.6, 34.6), (-41.6, 34.6), (-41.6, 13.8), (-32, 13.8)], 2.2)
@@ -542,10 +509,9 @@ def mechanic(world):
     s.mark('duty.mechanic', -0.6, -1.0)
     s.mark('mechanic.workshop', -14.2, -2.5)
     s.mark('mechanic.vehicle', 26, -16, 90, YARD)
-    for u, v, h in ((-27, 2, 5.4), (-18, 2, 5.4), (-9.6, 2, 5.4), (-0.6, -2, 3.2), (24, -8, 5)):
-        s.lamp(u, v, h, '#fff0d4', 12)
+    s.lamp(24, -8, 5, '#fff0d4', 12)
     s.camera('mechanic_bays', (-2, -27, 1.8), (-18, -2, 3.2), 16)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish(box(x0, y0, x1, y1), '#d08a63')
 
 
