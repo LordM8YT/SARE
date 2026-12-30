@@ -44,14 +44,6 @@ def wall_painting(m, a, b, z0, z1, design, seed=1):
     dt.mural(F, 'pl_stucco', 0, F.length, z0, z1, random.Random(seed), 0.07, design)
 
 
-def panelling(m, x0, x1, y, z1, colour=WOOD, step=0.32):
-    """Upright timber slats in front of a wall that looks to -y."""
-    m.box('pl_wood', ((x0 + x1) / 2, y, FLOOR), (x1 - x0, 0.06, z1 - FLOOR), colour=rgb(colour) * 0.55, role=NOCOL, faces='nsewt')
-    n = int((x1 - x0) / step)
-    for k in range(n):
-        m.box('pl_wood', (x0 + (k + 0.5) * (x1 - x0) / n, y - 0.06, FLOOR), (step * 0.62, 0.08, z1 - FLOOR), colour=colour, role=NOCOL, faces='sew', grade=(0.85, 1.1))
-
-
 def lamp_post(m, x, y, colour='#fff3d0', high=3.2, iron='#2b3438'):
     """A post with a globe."""
     m.tube('plain', [(x, y, -0.2), (x, y, 0.3), (x, y, 0.5), (x, y, high)], [0.2, 0.17, 0.07, 0.05], 8, iron)
@@ -346,11 +338,9 @@ def hospital(world):
 
 def city_hall(world):
     s = Site(world, 'city_hall', 'City Hall')
-    paint = ('pl_stucco', '#f0e6d0', '#a58a70')
-    inner = functools.partial(partition, s.inside, finish=paint, back=paint)
     stone, lime = ('pl_stone', '#efe4cc'), '#e9dec6'
     s.pave(box(-48, -42, 48, 42), '#c2b8a4', 'pl_tile')
-    y, m, i = s.yard, s.shell, s.inside
+    y, m = s.yard, s.shell
     # the forecourt: a banded walk to the portico and a compass in the stone
     for x in (-5.2, 5.2):
         y.poly('pl_tile', box(x - 0.5, -41.4, x + 0.5, -27.0), YARD + 0.03, '#a8674a', NOCOL)
@@ -384,15 +374,17 @@ def city_hall(world):
                    [0.12, 0.09, 0.06], 5, '#efe6d2', NOCOL, False)
         y.box('plain', ((x0 + x1) / 2, -41.7, 0), (x1 - x0, 0.4, 1.0), role=COL)
     # --- body
-    X0, Y0, X1, Y1, H = -30, -20, 30, 12, 6.0
+    X0, Y0, X1, Y1 = -30, -20, 30, 12
     tall = lambda a, b, n: row(a, b, n, 1.6, 1.0, 4.6)
-    shell(m, X0, Y0, X1, Y1, 9.0, t=0.5, out=stone, inn=paint, ceiling=H, foot=('pl_stone', '#b8ab92', 0.9), frame='#4b3a28',
-          front=[*tall(1.5, 17, 4), door(24.4, 1.7, 3.2, 'double'), door(30, 2.6, 3.8, 'double'), door(35.6, 1.7, 3.2, 'double'), *tall(43, 58.5, 4)],
-          back=tall(2, 58, 11), left=tall(2, 30, 6), right=tall(2, 30, 6))
+    shell(m, X0, Y0, X1, Y1, 9.0, t=0.5, out=stone, inn=None, foot=('pl_stone', '#b8ab92', 0.9), frame='#4b3a28',
+          front=[*tall(1.5, 17, 4), *(o for at, w in ((24.4, 1.7), (30, 2.6), (35.6, 1.7)) for o in (door(at, w, kind='open'), (at - w / 2, at + w / 2, 2.75, 3.9, 'shop'))),
+                 *tall(43, 58.5, 4)],
+          back=[*tall(2, 58, 11), door(43.4, 1.1, kind='open')], left=tall(2, 30, 6), right=tall(2, 30, 6))
     for x in np.arange(X0 + 1.4, X1, 3.875):        # pilasters between the windows
         if abs(x) > 12:
             m.box('pl_stone', (x, Y0 - 0.12, -0.5), (0.6, 0.3, 8.7), colour='#f6ecd6', role=NOCOL, grade=(0.6, 1))
-    flat_roof(m, box(X0, Y0, X1, Y1), 9.0, 1.1, stone, cornice='#f0e6d0')
+    eye = Point(0, -4).buffer(5.6, quad_segs=6)     # the hall is open up into the dome
+    flat_roof(m, box(X0, Y0, X1, Y1), 9.0, 1.1, stone, cornice='#f0e6d0', hole=eye)
     # portico
     y.box('pl_stone', (0, -23.4, -0.5), (25, 7.0, 0.5 + FLOOR), colour=lime)
     for k in range(6):
@@ -404,8 +396,8 @@ def city_hall(world):
             (0, -26.75, 9.4), 0, 0.5, '#f6eeda', NOCOL)
     poster(m, 'clock', 0, -26.5, 10.7, 1.9)
     # dome on a drum with windows
-    cylinder(m, 'pl_stone', 0, -4, 9.0, 10.6, 7.4, stone[1], segs=6)
-    cylinder(m, 'pl_stone', 0, -4, 10.6, 13.6, 6.7, '#f0e4ca', segs=6)
+    for z0, z1, r, c in ((9.0, 10.6, 7.4, stone[1]), (10.6, 13.6, 6.7, '#f0e4ca')):
+        m.prism('pl_stone', Point(0, -4).buffer(r, quad_segs=6).difference(eye), z0, z1, 'pl_stone', c, c)
     cylinder(m, 'pl_stucco', 0, -4, 13.6, 18.4, 6.0, '#f3e8d0', segs=6)
     for k in range(12):
         a = math.tau * (k + 0.5) / 12
@@ -420,82 +412,8 @@ def city_hall(world):
         m.box('plain', (x, -20.42, 4.0), (1.3, 0.05, 3.6), colour=c, role=NOCOL)
         m.box('plain', (x, -20.47, 4.3), (0.9, 0.04, 0.9), colour='#f4ead0', role=NOCOL)
         m.box('plain', (x, -20.47, 6.3), (0.9, 0.04, 0.35), colour='#f4ead0', role=NOCOL)
-    # --- rooms: hall in the middle, wings at the sides
-    a, b = Y0 + 0.5, Y1 - 0.5
-    marble = ('pl_tile', '#e4d6bb')
-    room(i, -12, a, 12, b, H, marble)
-    room(i, X0 + 0.5, a, -12, b, H, ('pl_wood', '#8f7560'), lamps=(3, 4))
-    room(i, 12, a, X1 - 0.5, b, H, ('pl_wood', '#8f7560'), lamps=(3, 4))
-    inner((-12, a), (-12, b), H, [(4, 6.4, FLOOR, 3.0, 'double'), (14, 16.4, FLOOR, 3.0, 'open')])
-    inner((12, a), (12, b), H, [(4, 6.4, FLOOR, 3.0, 'double'), (14, 16.4, FLOOR, 3.0, 'open')])
-    for x in (-8, 8):
-        for v in (-13, -5, 3):
-            column(i, x, v, FLOOR, H - 0.4, 0.45, 'pl_stucco', '#f1e3c6')
-    # dark borders and a compass rose in the marble
-    floor = box(-12, a, 12, b)
-    i.poly('pl_tile', ring(floor, -1.2, 0.5), FLOOR + 0.02, '#8f6a50', NOCOL)
-    rose = Point(0, -9.2)
-    i.poly('pl_tile', rose.buffer(3.6, quad_segs=6).difference(rose.buffer(3.2, quad_segs=6)), FLOOR + 0.03, '#8f6a50', NOCOL)
-    for k in range(8):
-        far, t = (3.1 if k % 2 == 0 else 2.0), k * math.tau / 8
-        for side, c in ((-1, '#2f6f74'), (1, '#c99a4a')):
-            q = [(0, 0), (far * math.sin(t), far * math.cos(t)), (0.75 * math.sin(t + side * 0.39), 0.75 * math.cos(t + side * 0.39))]
-            i.poly('plain', translate(Polygon(q), 0, -9.2), FLOOR + 0.03 + 0.02 * (k % 2 == 0), c, NOCOL)
-    # wall pillars, a skirting and a moulding break the long walls
-    for side in (-1, 1):
-        for v in (-17.6, -9.9, -2.9, 3.6, 9.6):
-            i.box('pl_stucco', (side * 11.8, v, 0), (0.28, 0.8, H), colour='#f6ead0', role=NOCOL, grade=(0.75, 1))
-            i.box('plain', (side * 11.75, v, H - 0.9), (0.42, 1.0, 0.25), colour='#c9a95e', role=NOCOL)
-        i.box('plain', (side * 11.84, (a + b) / 2, H - 0.42), (0.3, b - a, 0.3), colour='#f8eed8', role=NOCOL)
-    wall_painting(i, (-11.9, -9.2), (-11.9, -6.0), 1.6, 3.9, dt.mural_arcs)
-    wall_painting(i, (11.9, -6.0), (11.9, -9.2), 1.6, 3.9, dt.mural_whale)
-    # daylight from the dome falls through a glass ceiling
-    i.box('plain', (0, -9.2, H - 0.12), (7.0, 6.4, 0.1), colour='#fffdf0', role=NOCOL, faces='b')
-    for k in range(6):
-        i.box('plain', (-3.5 + 1.4 * k, -9.2, H - 0.2), (0.09, 6.4, 0.1), colour='#7a6a48', role=NOCOL)
-    for k in range(5):
-        i.box('plain', (0, -12.4 + 1.6 * k, H - 0.2), (7.0, 0.09, 0.1), colour='#7a6a48', role=NOCOL)
-    for v in (-13, -5, 3):                          # beams, and brass lamps on chains
-        i.box('pl_stucco', (0, v, H - 0.45), (24, 0.6, 0.46), colour='#e2d3b2', role=NOCOL, faces='nsb', grade=(0.8, 0.7))
-    for v in (-1,):
-        i.tube('plain', [(0, v, H), (0, v, 4.4)], 0.03, 4, '#8a7440')
-        i.tube('plain', [(0, v, 3.95), (0, v, 4.05), (0, v, 4.4)], [0.75, 0.95, 0.3], 12, '#fff2d0')
-    i.add(counter(9, WOOD, '#e9dfc8', high=1.1), (0, 2.2, FLOOR))
-    for x in (-3, 0, 3):
-        i.add(desk(WOOD), (x, 4.6, FLOOR), 180)
-    panelling(i, -6.2, 6.2, b - 0.05, H - 0.3, '#7a5a42')
-    wall_painting(i, (-4.6, b - 0.2), (4.6, b - 0.2), 1.7, 4.9, dt.mural_sunset, 5)
-    for x in (-5.5, 5.5):
-        i.add(plant(2.2), (x * 1.9, b - 0.7, FLOOR))
-        i.add(plant(2.2), (x * 1.9, a + 0.8, FLOOR))
-        i.add(bench(), (x * 1.75, -9, FLOOR), -90 if x > 0 else 90)
-        i.add(bench(), (x * 1.75, -1, FLOOR), -90 if x > 0 else 90)
-    sign(i, 'reception', 0, 2.2, 3.4, 2.8, back=WOOD)
-    sign(i, 'jobs', -11.88, -14.3, 3.4, 2.4, 90, back=WOOD)
-    sign(i, 'permits', -11.88, -4.3, 3.4, 2.4, 90, back=WOOD)
-    sign(i, 'council', 11.88, -14.3, 3.4, 2.4, -90, back=WOOD)
-    # west wing: job centre
-    for v in (-12, -7.5, -3, 1.5):
-        i.add(desk(WOOD, 1.8), (-19.5, v, FLOOR), -90)
-        i.add(chair('#7a4a2e'), (-20.8, v, FLOOR), -90)
-    for v in (-10, -1):
-        i.add(gondola(5, 'books', 'books', 1.9), (-22.2, v, FLOOR), 90)
-    i.poly('plain', box(-29, -16, -14.5, 8), FLOOR + 0.02, '#6f7f78', NOCOL)
-    for v in (-14, -9.5, -5, 0, 5):
-        i.add(desk(WOOD, 1.8), (-25, v, FLOOR), 90)
-        i.add(chair('#7a4a2e'), (-23.7, v, FLOOR), 90)
-        i.add(wall_shelf(2.4, 'books', 2.4, WOOD), (X0 + 0.75, v + 2.2, FLOOR), 90)
-    i.add(chairs(5, '#7a4a2e'), (-18, a + 0.6, FLOOR), 180)
-    poster(i, 'notices', -12.12, -9.5, 1.9, 2.6, -90)
-    # east wing: council chamber
-    for k in range(3):
-        for x in (17.5, 23.5):
-            i.add(chairs(7, '#7a2f2a'), (x, -4 - k * 2.4, FLOOR), 180)
-    i.add(table(7.0, 1.1, WOOD), (20.5, 5.5, FLOOR))
-    for x in np.arange(17.8, 23.5, 1.35):
-        i.add(chair('#7a2f2a'), (x, 6.6, FLOOR))
-    for k in range(3):
-        poster(i, f'art{k + 1}', 15.5 + k * 5, b - 0.04, 3.3, 2.0)
+    # --- rooms: rooms/city.py
+    s.rooms('city')
     # --- terrace
     for x in (-20, 20):
         y.add(flagpole('#1d6f7a' if x < 0 else '#b8863a', 11), (x, -36, YARD))
@@ -515,12 +433,10 @@ def city_hall(world):
         for k in range(4):
             y.add(planter(3.0, 0.8, '#6e5a3c'), (x + (-1.8, 1.8)[k % 2], -33.5 + (k // 2) * 5, 0.05))
         y.add(bench(), (x, -37.0, YARD))
-    s.mark('city_hall', 0, 0.9)
-    for u, v in ((0, -12), (0, 0), (-21, -4), (21, -4)):
-        s.lamp(u, v, H, '#ffe0ac', 12)
+    s.mark('city_hall', 0, 0.3)
     s.lamp(0, -23.5, 8.0, '#ffdca0', 12, 0.6)
     s.camera('city_hall_steps', (15, -66, 1.8), (-1, -20, 7.5), 16)
-    s.camera('city_hall_inside', (6, -18, 1.8), (-3, 8, 2.8), 15)
+    s.camera('city_hall_inside', (4, -18, 1.8), (-1.5, 4, 3.4), 15)
     s.finish(box(X0, Y0, X1, Y1).union(box(-12, -26, 12, -20)), '#e3cf9f')
 
 
