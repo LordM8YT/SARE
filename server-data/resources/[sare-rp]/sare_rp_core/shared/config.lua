@@ -91,26 +91,37 @@ RPConfig.CarColours = {
   { label = 'Sunset orange', rgb = { 230, 120, 30 } }, { label = 'Canary yellow', rgb = { 240, 200, 40 } },
   { label = 'Plum', rgb = { 105, 50, 120 } }, { label = 'Sand', rgb = { 200, 180, 140 } },
 }
--- Characters (content packs with characters, like SARE RP Town). Style
--- numbers match the pack's characters.glb; see tools/blender/make_rp_characters.py.
+-- What the character creator and the clothes shop offer: the styles of SARE's
+-- people (native/assets/characters/sare-default.glb), numbered from 0. Lists
+-- with [0] and [1] are for the male and the female body.
 RPConfig.Looks = {
   bodies = { 'Male', 'Female' },
-  hair = { 'Buzz cut', 'Short', 'Quiff', 'Long', 'Ponytail', 'Afro', 'Bun' },
-  top = { 'T-shirt', 'Long sleeve', 'Hoodie', 'Tank top', 'Jacket', 'Suit' },
-  pants = { 'Jeans', 'Shorts', 'Cargo', 'Skirt' },
-  shoes = { 'Sneakers', 'Boots', 'Dress shoes' },
-  -- Whole ready-made outfits per body (0 = male, 1 = female). The first
-  -- entry is the mix-and-match look above; entry N wears the pack's
-  -- `<body>.outfit.N` model (SARE RP Town: rigged Meshy characters).
-  outfits = {
-    [0] = { 'Own style', 'Casual', 'Police', 'Mechanic' },
-    [1] = { 'Own style', 'Casual', 'Paramedic', 'Business' },
+  face = {
+    [0] = { 'Adam', 'Marcus', 'Kenji', 'Walter', 'Darius', 'Wei', 'Erik', 'Samuel' },
+    [1] = { 'Emma', 'Naomi', 'Yuki', 'Margaret', 'Denise', 'Lin', 'Ingrid', 'Teresa' },
   },
-  skin = {
-    { label = 'Porcelain', rgb = { 245, 215, 190 } }, { label = 'Light', rgb = { 232, 190, 155 } },
-    { label = 'Tan', rgb = { 214, 160, 120 } }, { label = 'Olive', rgb = { 190, 140, 95 } },
-    { label = 'Brown', rgb = { 150, 100, 65 } }, { label = 'Dark', rgb = { 105, 70, 45 } },
-    { label = 'Deep', rgb = { 70, 45, 30 } },
+  hair = { 'Buzz cut', 'Short', 'Quiff', 'Long', 'Ponytail', 'Afro', 'Bun', 'Bob', 'Braid', 'Side parting',
+    'Fringe', 'Blunt bob', 'Wild', 'Curled bob' },
+  top = {
+    [0] = { 'T-shirt', 'Long sleeve', 'Sweater', 'Tank top', 'Field jacket', 'Black suit jacket', 'Denim shirt',
+      'Striped shirt', 'Navy suit jacket', 'Double-breasted jacket', 'Dinner jacket', 'Dungarees',
+      'Police shirt', 'Paramedic shirt', 'Work overalls' },
+    [1] = { 'T-shirt', 'Long sleeve', 'Sweater', 'Sports top', 'Field jacket', 'Black suit jacket', 'Striped shirt',
+      'Dress suit', 'Suit jacket and tie', 'Shift dress', 'Tiered dress', 'Halter dress', 'Cut-out dress',
+      'Camisole dress', 'Dungarees', 'Denim shirt', 'Police shirt', 'Paramedic shirt', 'Work overalls' },
+  },
+  pants = {
+    [0] = { 'Jeans', 'Shorts', 'Chinos', 'Black suit trousers', 'Grey jeans', 'Navy suit trousers',
+      'Double-breasted trousers', 'Dungarees', 'Uniform trousers', 'Paramedic trousers', 'Work overalls' },
+    [1] = { 'Jeans', 'Denim shorts', 'Leggings', 'Skirt', 'Black suit trousers', 'Tight shorts',
+      'Suit trousers', 'Grey jeans', 'Dungarees', 'Uniform trousers', 'Paramedic trousers', 'Work overalls' },
+  },
+  shoes = { 'Trainers', 'Black shoes', 'Dress shoes', 'Brown shoes', 'Blue trainers', 'Outdoor shoes', 'Barefoot' },
+  -- Whole sets of clothes. The first entry is the mix-and-match look above;
+  -- entry N is the character file's `<body>.outfit.N`.
+  outfits = {
+    [0] = { 'Own style', 'Casual', 'Police', 'Mechanic', 'Paramedic', 'Business' },
+    [1] = { 'Own style', 'Casual', 'Paramedic', 'Business', 'Police', 'Mechanic' },
   },
   hairColours = {
     { label = 'Black', rgb = { 22, 20, 18 } }, { label = 'Dark brown', rgb = { 58, 40, 28 } },

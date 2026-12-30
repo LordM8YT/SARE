@@ -24,6 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod clothes;
 mod entities;
 mod game;
 mod keys;
@@ -147,6 +148,7 @@ struct WebCall {
 #[derive(Default)]
 struct Shared {
     view: View,
+    clothes: clothes::Clothes,
     /// Requests of pages that were ready before their resource's scripts.
     early_calls: Vec<WebCall>,
     /// `view.keys` of the frame before.
@@ -769,6 +771,8 @@ impl Host {
             state.follow_entities(seconds);
             state.follow_vehicles(seconds);
             state.ui.expire(now);
+            state.tell_doing();
+            state.tell_clothes();
         }
         let finished = self
             .shared
@@ -1597,6 +1601,7 @@ fn create_state(
     });
     game::natives(&lua, &native, shared, resource)?;
     locals::natives(&lua, &native, shared, resource)?;
+    clothes::natives(&lua, &native, shared)?;
     voice::natives(&lua, &native, shared, resource)?;
     vehicles::natives(&lua, &native, shared)?;
     g.set("__sare", native)?;
@@ -2060,7 +2065,9 @@ fn create_state(
         include_str!("client.lua"),
         crate::vehicle::PRELUDE,
         include_str!("client/game.lua"),
+        include_str!("client/animations.lua"),
         include_str!("client/local_entities.lua"),
+        include_str!("client/clothes.lua"),
         include_str!("client/voice.lua"),
     ]
     .join("\n");

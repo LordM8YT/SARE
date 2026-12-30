@@ -3,10 +3,12 @@
 //! characters with the look the server sent, pack vehicle paint, and
 //! getting in and out of server vehicles. See sa_scene::character,
 //! sa_scene::pack_vehicle and the server's vehicles.rs.
-use super::{GpuBatch, State, ORIGIN};
+use super::{wardrobe::Wardrobe, GpuBatch, State, ORIGIN};
 use glam::{Quat, Vec3};
 use sa_net::appearance::Appearance;
-use sa_scene::character::{Animator, CharacterModel, Motion};
+use sa_scene::character::{
+    Animator, CharacterModel, Doing, Motion, Over, Play, Posed, Worn, CLIPS,
+};
 use sa_scene::content_pack::VehicleSpec;
 use sa_scene::Scene;
 use serde_json::Value as Json;
@@ -25,20 +27,16 @@ pub const REVOKED: &str = "__sare:vehicleRevoked";
 const REACH: f32 = 4.5;
 
 /// SARE's own player character, used by every world that does not bring
-/// its own `characters` (instead of the blocky stand-in): male and female
-/// bodies with hair, tops, trousers and shoes to pick and colour, and idle,
-/// walk, run, sit and fall clips. Generated from code by
-/// `tools/blender/make_rp_characters.py` (CC0), the same set as SARE RP Town.
+/// its own `characters` (instead of the blocky stand-in): men and women with
+/// faces, hair, clothes and props to pick, and all the animations. Made by
+/// tools/characters (CC0).
 pub const DEFAULT_CHARACTERS: &[u8] = include_bytes!("../../../assets/characters/sare-default.glb");
 
 /// The built-in character set; None (with a log line) if it does not load.
 pub fn default_characters() -> Option<CharacterModel> {
     match CharacterModel::parse(DEFAULT_CHARACTERS, Path::new(".")) {
         Ok(model) => {
-            crate::runtime_log::line(format!(
-                "Characters: SARE default ({} vertices)",
-                model.vertex_count()
-            ));
+            crate::runtime_log::line("Characters: SARE default");
             Some(model)
         }
         Err(error) => {
@@ -48,6 +46,17 @@ pub fn default_characters() -> Option<CharacterModel> {
             None
         }
     }
+}
+
+/// Is this SARE's own character file from before 0.94? Worlds shared until then
+/// hold a copy of it; they get the new people too.
+fn former_characters(folder: &Path, name: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    const SIZE: u64 = 4_504_504;
+    const HASH: &str = "62e0fd56d21f9b9769cd4c0c335c2ca0ed9752991bb1093bcbe77bad5e5f5a37";
+    let file = folder.join(name);
+    std::fs::metadata(&file).is_ok_and(|m| m.len() == SIZE)
+        && std::fs::read(&file).is_ok_and(|b| format!("{:x}", Sha256::digest(b)) == HASH)
 }
 
 /// What a content pack adds besides its world.
@@ -67,19 +76,21 @@ impl PackAssets {
 
     pub fn load(folder: &Path) -> Self {
         use crate::runtime_log::line;
-        let manifest = match sa_scene::content_pack::Manifest::read(folder) {
+        let mut manifest = match sa_scene::content_pack::Manifest::read(folder) {
             Ok(manifest) => manifest,
             Err(error) => {
                 line(format!("Content pack manifest unreadable: {error:#}"));
                 return Self::default();
             }
         };
+        if (manifest.characters.as_deref()).is_some_and(|name| former_characters(folder, name)) {
+            manifest.characters = None;
+        }
         let characters = match sa_scene::content_pack::load_characters(folder, &manifest) {
             Ok(Some(model)) => {
                 line(format!(
-                    "Characters loaded: {} ({} vertices, clips {:?})",
+                    "Characters loaded: {} (clips {:?})",
                     manifest.characters.as_deref().unwrap_or_default(),
-                    model.vertex_count(),
                     model.clip_names()
                 ));
                 Some(model)
@@ -113,10 +124,12 @@ impl PackAssets {
 #[derive(Default)]
 pub struct PackActors {
     pub characters: Option<Arc<CharacterModel>>,
-    /// The local player's character mesh (one animated batch).
+    /// The local player's character, one batch for each picture it wears.
     pub batches: Vec<GpuBatch>,
+    /// There when `characters` is.
+    pub wardrobe: Option<Wardrobe>,
     pub animator: Animator,
-    scratch: Vec<f32>,
+    pub scratch: Posed,
     /// Looks the server sent, by player id.
     pub looks: HashMap<u32, Appearance>,
     /// Driver seat per car menu name (model space).
@@ -128,6 +141,8 @@ pub struct PackActors {
     pub rendered_paint: Option<[u8; 3]>,
     /// The personal car is put away (after leaving a server vehicle).
     pub car_stowed: bool,
+    /// The local character stands still for a picture (`--smoke-views`).
+    pub posed: bool,
     pub asked: Option<Instant>,
 }
 
@@ -141,18 +156,32 @@ pub fn standing(yaw: f32, tilt: f32, feet: Vec3) -> (Quat, Vec3) {
 }
 
 /// Write a posed character into `out` (only the pieces its look wears, see
-/// `CharacterModel::pose_shown_into`), turned by `rotation` and moved to
+/// `CharacterModel::pose`), turned by `rotation` and moved to
 /// `offset`.
 pub fn pose_character(
     model: &CharacterModel,
     animator: &Animator,
-    look: &Appearance,
+    worn: &Worn,
     rotation: Quat,
     offset: Vec3,
-    out: &mut Vec<f32>,
+    out: &mut Posed,
 ) {
-    model.pose_shown_into(&animator.plays(model), look, out);
-    for v in out.as_chunks_mut::<9>().0.iter_mut() {
+    model.pose(&animator.plays(model), worn, out);
+    place(out, rotation, offset);
+}
+
+/// A look with what its hands hold, seen from near by.
+pub fn worn(look: Appearance, doing: Option<&Doing>) -> Worn<'_> {
+    Worn {
+        look,
+        held: doing.map_or("", |doing| &doing.held),
+        detail: 0,
+    }
+}
+
+fn place(out: &mut Posed, rotation: Quat, offset: Vec3) {
+    let parts = out.parts.iter_mut();
+    for v in parts.flat_map(|(_, raw)| raw.as_chunks_mut::<9>().0) {
         let p = rotation * Vec3::new(v[0], v[1], v[2]) + offset;
         v[..3].copy_from_slice(&p.to_array());
     }
@@ -208,10 +237,12 @@ impl State {
         let Some(model) = self.pack.characters.clone() else {
             return;
         };
-        if self.pack.batches.is_empty() {
+        if self.pack.posed {
             return;
         }
         let look = self.local_look();
+        let doing = self.script_view.wishes.doing.as_ref();
+        self.pack.animator.act(doing, &model, dt);
         self.pack.animator.update(
             Motion {
                 speed,
@@ -222,17 +253,46 @@ impl State {
         );
         let mut raw = std::mem::take(&mut self.pack.scratch);
         let (rotation, feet) = standing(self.ped_yaw, self.tilt, feet);
-        pose_character(&model, &self.pack.animator, &look, rotation, feet, &mut raw);
+        let worn = worn(look, doing);
+        pose_character(&model, &self.pack.animator, &worn, rotation, feet, &mut raw);
         self.upload_local_character(raw);
     }
-    /// Upload a posed local character and draw just its worn vertices.
-    fn upload_local_character(&mut self, raw: Vec<f32>) {
-        let batch = &mut self.pack.batches[0];
-        if raw.len() <= batch.base.len() {
-            self.queue
-                .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
-            batch.count = (raw.len() / 9) as u32;
+    /// Put the local character somewhere for a picture.
+    pub(super) fn pose_for_picture(
+        &mut self,
+        feet: Vec3,
+        yaw: f32,
+        worn: &Worn,
+        (clips, time): (&str, f32),
+    ) {
+        let Some(model) = self.pack.characters.clone() else {
+            return;
+        };
+        let mut raw = Posed::default();
+        let (base, over): (Vec<&str>, Vec<&str>) =
+            clips.split('+').partition(|clip| CLIPS.contains(clip));
+        let legs = if base.is_empty() { 1.0 } else { 0.0 };
+        let play = |clip, over| Play {
+            clip,
+            time,
+            weight: 1.0,
+            over,
+        };
+        let base = base.into_iter().map(|clip| play(clip, Over::Mixed));
+        let over = over.into_iter().map(|clip| play(clip, Over::Laid(legs)));
+        model.pose(&base.chain(over).collect::<Vec<_>>(), worn, &mut raw);
+        place(&mut raw, Quat::from_rotation_y(yaw), feet);
+        self.upload_local_character(raw);
+    }
+    /// Draw the local character like this.
+    fn upload_local_character(&mut self, raw: Posed) {
+        let mut batches = std::mem::take(&mut self.pack.batches);
+        if let Some(mut wardrobe) = self.pack.wardrobe.take() {
+            wardrobe.at_once = self.pack.posed;
+            wardrobe.dress(&self.card(), &mut batches, &raw);
+            self.pack.wardrobe = Some(wardrobe);
         }
+        self.pack.batches = batches;
         self.pack.scratch = raw;
     }
     /// Pose the local character in the driver seat of the player's car.
@@ -243,12 +303,11 @@ impl State {
         let Some((car, _)) = &self.car else {
             return;
         };
-        if self.pack.batches.is_empty() {
-            return;
-        }
         let rotation = car.model_orientation();
         let offset = car.position + rotation * seat;
         let look = self.local_look();
+        let doing = self.script_view.wishes.doing.as_ref();
+        self.pack.animator.act(doing, &model, dt);
         self.pack.animator.update(
             Motion {
                 seated: true,
@@ -260,7 +319,7 @@ impl State {
         pose_character(
             &model,
             &self.pack.animator,
-            &look,
+            &worn(look, doing),
             rotation * Quat::from_rotation_y(std::f32::consts::PI),
             offset,
             &mut raw,
@@ -269,8 +328,11 @@ impl State {
     }
     /// Is the local character drawn this frame?
     pub(super) fn character_drawn(&self) -> bool {
+        if self.pack.posed {
+            return true;
+        }
         self.ped.is_none()
-            && !self.pack.batches.is_empty()
+            && self.pack.characters.is_some()
             && self.third_person
             && self.ped_visible
             && ((self.walking && !self.driving) || (self.driving && self.active_seat().is_some()))
@@ -442,6 +504,7 @@ impl State {
         match name {
             sa_net::appearance::APPEARANCE_EVENT => {
                 for (id, look) in sa_net::appearance::parse_event(payload) {
+                    self.scripts.looks(id, look);
                     match look {
                         Some(look) => {
                             self.pack.looks.insert(id, look);

@@ -275,9 +275,11 @@ Distance is 0.5–50 m.
 In content packs with [characters](content-packs.md#characters),
 `SetPlayerAppearance(source, look)` sets a player's look for everyone and
 `GetPlayerAppearance(source)` reads it. `look` is a table: `body` (0 male,
-1 female); the styles `hair`, `top`, `pants`, `shoes` (numbers from 0); and
+1 female); the styles `face`, `hair`, `top`, `pants`, `shoes` (numbers from 0);
 the colours `skin`, `hairColor`, `topColor`, `pantsColor`, `shoesColor`
-(`{r, g, b}`, 0–255); and `outfit`, a whole ready-made character from 1
+(`{r, g, b}`, 0–255; without one a garment has its own colour); `components` and
+`props` by FiveM's numbers, such as `components = { ['9'] = { 1, 0 } }` for style
+1 and texture 0 of the vest; and `outfit`, a whole set of clothes from 1
 (0, the default, is the mix-and-match look). The server keeps it until the player leaves; save it
 yourself (`sare_rp_identity` keeps it in character metadata).
 

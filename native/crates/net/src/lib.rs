@@ -7,6 +7,7 @@ mod client;
 pub mod conditioner;
 mod delivery;
 pub mod directory;
+pub mod doing;
 pub mod entities;
 mod host;
 pub mod identity;

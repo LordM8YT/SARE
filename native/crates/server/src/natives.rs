@@ -150,6 +150,13 @@ pub fn send_client(shared: &Shared, target: Option<u32>, name: &str, args: &[Jso
         }
     }
 }
+/// Dress a player, and let everyone know.
+pub fn set_appearance(shared: &Shared, id: u32, look: sa_net::appearance::Appearance) {
+    let changed = shared.borrow_mut().appearances.insert(id, look) != Some(look);
+    if changed {
+        broadcast_appearance(shared, id, Some(look));
+    }
+}
 /// Tell everyone about one player's look; `None` forgets it.
 pub fn broadcast_appearance(
     shared: &Shared,
@@ -164,6 +171,21 @@ pub fn broadcast_appearance(
         sa_net::appearance::APPEARANCE_EVENT,
         &[Json::Object(map)],
     );
+}
+/// Put one piece of clothing on a player; a drawable below 0 is none.
+fn dress(shared: &Shared, ped: &Value, prop: bool, place: usize, drawable: i64, texture: u8) {
+    use sa_net::appearance::{Wear, MAX_STYLE};
+    let (Some(id), Some(_)) = (player_id(ped), peer(shared, ped)) else {
+        return;
+    };
+    let known = shared.borrow().appearances.get(&id).copied();
+    let mut look = known.unwrap_or_default();
+    let wear = (drawable >= 0).then(|| Wear {
+        drawable: drawable.min(MAX_STYLE.into()) as u16,
+        texture,
+    });
+    look.wear(prop, place, wear);
+    set_appearance(shared, id, look);
 }
 /// Send a joining player everyone's look, a few players per event.
 pub fn send_appearances(shared: &Shared, target: u32) {
@@ -1400,10 +1422,7 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             let Some(look) = sa_net::appearance::Appearance::from_json(&json) else {
                 return Err(mlua::Error::runtime("SetPlayerAppearance needs a table"));
             };
-            let changed = shared.borrow_mut().appearances.insert(id, look) != Some(look);
-            if changed {
-                broadcast_appearance(&shared, id, Some(look));
-            }
+            set_appearance(&shared, id, look);
             Ok(true)
         }
     );
@@ -1421,6 +1440,30 @@ pub fn create_state(shared: &Shared, resource: &str) -> Result<Lua> {
             }
         }
     );
+    for (native, prop) in [
+        ("SetPedComponentVariation", false),
+        ("SetPedPropIndex", true),
+    ] {
+        type Put = (Value, usize, i64, Option<u8>);
+        func!(g, native, shared, name, |_lua,
+                                        (
+            ped,
+            place,
+            drawable,
+            texture,
+        ): Put| {
+            dress(&shared, &ped, prop, place, drawable, texture.unwrap_or(0));
+            Ok(())
+        });
+    }
+    func!(g, "ClearPedProp", shared, name, |_lua,
+                                            (ped, place): (
+        Value,
+        usize
+    )| {
+        dress(&shared, &ped, true, place, -1, 0);
+        Ok(())
+    });
     // Driving server vehicles; see vehicles.rs.
     func!(g, "GetVehiclePedIsIn", shared, name, |_lua,
                                                  (ped, _last): (

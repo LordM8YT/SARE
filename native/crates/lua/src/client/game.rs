@@ -4,6 +4,8 @@
 //! [`Host::game`]. Nothing here leaves the player's machine.
 use super::{Host, Shared, SharedRef};
 use mlua::{Lua, Table};
+use sa_net::doing::Doing;
+use serde::Deserialize;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -149,6 +151,12 @@ pub(super) struct Game {
     faster: Held<f32>,
     /// Until this moment, in the game's milliseconds.
     lying: Held<i64>,
+    /// What the player's hands do.
+    act: Held<Act>,
+    /// Counts the animations, so that the same one can start again.
+    acts: u32,
+    /// What the server knows of it.
+    told: Option<Doing>,
     /// The player hangs on this one: metres to the right, ahead and up.
     carried: Held<(u32, [f32; 3])>,
     /// A script puts the player in this vehicle, unless it takes too long.
@@ -200,6 +208,7 @@ impl Game {
         drop_of(&mut self.no_sprint, resource);
         drop_of(&mut self.faster, resource);
         drop_of(&mut self.lying, resource);
+        drop_of(&mut self.act, resource);
         drop_of(&mut self.carried, resource);
         drop_of(&mut self.boarding, resource);
         drop_of(&mut self.fade, resource);
@@ -244,6 +253,8 @@ pub struct Wishes {
     pub faster: f32,
     /// The player lies on the ground and cannot walk.
     pub lying: bool,
+    /// What the player does with their hands.
+    pub doing: Option<Doing>,
     /// Another player takes them along: the place in the world, and the heading.
     pub carried: Option<([f32; 3], f32)>,
     /// Become a passenger of this player.
@@ -283,7 +294,55 @@ pub type RayHit = (f32, [f32; 3]);
 const MAX_RAYS: usize = 64;
 /// Rays end after this many metres.
 const RAY_RANGE: f32 = 300.0;
+/// An animation until this moment, in the game's milliseconds.
+#[derive(Clone, Debug)]
+pub(super) struct Act {
+    doing: Doing,
+    till: i64,
+}
+/// What someone does now, with what they hold.
+pub(super) fn doing(act: Option<&Act>, held: Option<&str>, now: i64) -> Option<Doing> {
+    let act = act.filter(|act| now < act.till).map(|act| &act.doing);
+    let mut doing = act.cloned().unwrap_or_default();
+    if let Some(held) = held {
+        doing.held = held.to_string();
+    }
+    // Nobody holds a box with one hand, or swings a full bag.
+    let clip = match doing.held.as_str() {
+        "box" => "carry",
+        "bag" | "case" => "haul",
+        _ => "",
+    };
+    if doing.clip.is_empty() && !clip.is_empty() {
+        (doing.clip, doing.repeat, doing.upper) = (clip.into(), true, true);
+    }
+    (!doing.clip.is_empty() || !doing.held.is_empty()).then_some(doing)
+}
+impl Shared {
+    fn doing(&self) -> Option<Doing> {
+        let held = self.locals.held(self.view.local_id.into());
+        let act = self.game.act.as_ref().map(|(_, act)| act);
+        doing(act, held, self.now_ms)
+    }
+    /// Let the server, and through it everyone, know when it changed.
+    pub(super) fn tell_doing(&mut self) {
+        let doing = self.doing();
+        if doing != self.game.told {
+            self.outputs.push(super::Output::ServerEvent {
+                name: sa_net::doing::EVENT.into(),
+                payload: serde_json::json!([doing]).to_string(),
+            });
+            self.game.told = doing;
+        }
+    }
+}
 impl Host {
+    /// What another player does with their hands, as the server says.
+    pub fn doing(&self, player: u32) -> Option<Doing> {
+        let state = self.shared.borrow();
+        let bag = state.bags.get(&format!("player:{player}"))?;
+        Doing::deserialize(bag.get(sa_net::doing::KEY)?).ok()
+    }
     pub fn wishes(&self) -> Wishes {
         let state = self.shared.borrow();
         let (game, now) = (&state.game, state.now_ms);
@@ -300,6 +359,7 @@ impl Host {
             ride,
             faster: game.faster.as_ref().map_or(0.0, |(_, share)| *share),
             lying: game.lying.as_ref().is_some_and(|(_, till)| now < *till),
+            doing: state.doing(),
             carried: game
                 .carried
                 .as_ref()
@@ -426,6 +486,40 @@ pub(super) fn natives(
         let till = ms.map(|ms| state.now_ms.saturating_add(ms));
         hold(&mut state.game.lying, name, till)
     });
+    // Clip, how long (ms, below zero for until it stops), whether it goes
+    // round, whether it is for the upper body, and a thing that comes with it.
+    type Asked = (
+        i64,
+        Option<String>,
+        Option<i64>,
+        Option<bool>,
+        Option<bool>,
+        Option<String>,
+    );
+    native!(
+        "act",
+        |state, name, (ped, clip, ms, repeat, upper, held): Asked| {
+            state.game.acts += 1;
+            let doing = Doing {
+                clip: clip.unwrap_or_default(),
+                turn: state.game.acts,
+                repeat: repeat.unwrap_or(false),
+                upper: upper.unwrap_or(false),
+                held: held.unwrap_or_default(),
+            };
+            let some = doing.valid() && !(doing.clip.is_empty() && doing.held.is_empty());
+            let till = match ms {
+                Some(ms) if ms >= 0 => state.now_ms.saturating_add(ms),
+                _ => i64::MAX,
+            };
+            let act = some.then_some(Act { doing, till });
+            if ped == 0 {
+                hold(&mut state.game.act, name, act);
+            } else {
+                state.locals.act(ped, act);
+            }
+        }
+    );
     native!("carried", |state,
                         name,
                         (to, right, ahead, up): (
@@ -842,6 +936,53 @@ mod tests {
         assert!(said.contains("forgotten\\tfalse"), "{said}");
         assert_eq!(said.matches("__sare:life").count(), 2, "{said}");
         assert!(host.wishes().lying);
+    }
+    #[test]
+    fn animations_and_props_in_the_hand_reach_the_server() {
+        let mut host = Host::new();
+        frame(&mut host);
+        let me = "local ped = PlayerPedId() ";
+        run(
+            &mut host,
+            &format!(
+                "{me} TaskPlayAnim(ped, 'mp_common', 'givetake1_a', 8.0, 8.0, -1, 0, 0, false, false, false)
+                 assert(IsEntityPlayingAnim(ped, 'mp_common', 'givetake1_a', 3))
+                 RegisterCommand('box', function()
+                   ClearPedTasks(ped)
+                   Box = CreateObject(`prop_cs_cardbox_01`, 0.0, 0.0, 0.0, true, true, false)
+                   AttachEntityToEntity(Box, ped, GetPedBoneIndex(ped, 60309), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, true, true, false, true, 1, true)
+                 end)
+                 RegisterCommand('write', function()
+                   DeleteEntity(Box)
+                   TaskStartScenarioInPlace(ped, 'WORLD_HUMAN_CLIPBOARD', 0, true)
+                   assert(IsPedUsingScenario(ped, 'WORLD_HUMAN_CLIPBOARD'))
+                 end)
+                 RegisterCommand('stop', function() ClearPedTasks(ped) end)"
+            ),
+        );
+        let does = |host: &mut Host| {
+            let doing = frame(host).doing.unwrap_or_default();
+            (doing.clip, doing.upper, doing.held)
+        };
+        let is = |clip: &str, upper, held: &str| (clip.to_string(), upper, held.to_string());
+        assert_eq!(does(&mut host), is("give", false, ""));
+        let told = format!("{:?}", host.take_outputs());
+        assert!(told.contains("__sare:doing"), "{told}");
+        frame(&mut host);
+        let told = format!("{:?}", host.take_outputs());
+        assert!(!told.contains("__sare:doing"), "said once: {told}");
+        host.command("box");
+        assert_eq!(does(&mut host), is("carry", true, "box"));
+        host.command("write");
+        assert_eq!(does(&mut host), is("write", false, "clipboard"));
+        host.command("stop");
+        assert_eq!(does(&mut host), is("", false, ""));
+        host.handle_event(
+            "__sare:bags",
+            r#"[["player:9","sare:doing",{"clip":"work","turn":3,"repeat":true}]]"#,
+        );
+        assert_eq!(host.doing(9).unwrap().clip, "work");
+        assert_eq!(host.doing(8), None);
     }
     #[test]
     fn a_script_makes_the_player_faster_within_reason() {

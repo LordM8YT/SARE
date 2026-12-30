@@ -66,7 +66,7 @@ do
   extend('SetEntityHeading', function(entity, _, heading) native.local_turn(entity, real(heading)) end)
   extend('SetEntityVisible', function(entity, _, shown) native.local_show(entity, on(shown)) end)
   extend('SetEntityAlpha', function(entity, _, alpha) native.local_show(entity, whole(alpha) > 0) end)
-  for _, name in ipairs({ 'FreezeEntityPosition', 'SetEntityInvincible', 'SetEntityCollision', 'TaskStartScenarioInPlace' }) do
+  for _, name in ipairs({ 'FreezeEntityPosition', 'SetEntityInvincible', 'SetEntityCollision' }) do
     extend(name, function() end)
   end
 
@@ -100,8 +100,10 @@ do
     local hangs = shared(entity) and Entity(entity).state['sare:attached']
     return hangs and hangs.to or 0
   end
-  extend('AttachEntityToEntity', function(entity, _, to, _bone, ...)
-    native.local_hang(entity, to, point(...))
+  extend('AttachEntityToEntity', function(entity, about, to, bone, ...)
+    native.local_hang(entity, me(to) and PlayerPedId() or to, point(...))
+    local thing = about.kind == 3 and __sare_thing(about.model, bone)
+    if thing then native.local_held(entity, thing) end
   end)
   extend('DetachEntity', function(entity, about) if about.on then free(entity, place(about)) end end)
   extend('GetEntityAttachedTo', function(_, about) return about.on or 0 end)
@@ -146,8 +148,9 @@ do
   end)
   extend('TaskGoToCoordAnyMeans', function(entity, _, ...) TaskGoStraightToCoord(entity, ...) end)
   local function stop(entity) native.local_stop(entity) end
-  extend('ClearPedTasks', stop)
-  extend('ClearPedTasksImmediately', stop)
+  local clear = ClearPedTasks
+  extend('ClearPedTasks', function(entity) clear(entity) stop(entity) end)
+  ClearPedTasksImmediately = ClearPedTasks
   extend('TaskStandStill', stop)
 
   local pool = GetGamePool

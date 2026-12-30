@@ -1,6 +1,5 @@
 """Checks the committed SARE RP Town pack and server data against the
-Blender generators (tools/blender/make_rp_town.py, make_rp_characters.py and
-make_rp_vehicles.py) without running Blender."""
+Blender generators (tools/blender/make_rp_town.py and make_rp_vehicles.py) without running Blender."""
 import ast
 import json
 import re
@@ -14,7 +13,6 @@ PACK = REPO / 'content/sare-rp-town'
 RP = REPO / 'server-data/resources/[sare-rp]'
 
 
-CHARACTERS = REPO / 'tools/blender/make_rp_characters.py'
 VEHICLES = REPO / 'tools/blender/make_rp_vehicles.py'
 
 
@@ -25,12 +23,6 @@ def glb_document(path):
     json_length, kind = struct.unpack_from('<I4s', data, 12)
     assert kind == b'JSON', path
     return json.loads(data[20:20 + json_length]), len(data)
-
-
-def lua_list(text, name):
-    """The quoted strings of `name = { 'a', 'b' }` in a Lua table."""
-    match = re.search(r'\b' + name + r' = \{([^}]*)\}', text)
-    return re.findall(r"'([^']*)'", match.group(1))
 
 
 def generator_constant(name, script=SCRIPT):
@@ -96,27 +88,20 @@ class RpTownPackTests(unittest.TestCase):
         self.assertLessEqual(set(places), set(generator_constant('LOCATIONS')))
 
 
-    def test_characters_have_both_bodies_every_style_and_the_clips(self):
-        manifest = json.loads((PACK / 'content.json').read_text(encoding='utf-8'))
-        document, size = glb_document(PACK / manifest['characters'])
-        # Mix-and-match bodies plus six rigged, textured outfits (Meshy),
-        # with a 256-colour atlas and 15 fps clips.
-        self.assertLess(size, 5_000_000)
-        names = [n.get('name', '') for n in document['nodes'] if 'mesh' in n]
+    def test_the_menus_name_every_style_of_sares_people(self):
+        document, _ = glb_document(REPO / 'native/assets/characters/sare-default.glb')
+        names = [n.get('name', '').split('.') for n in document['nodes']]
         config = (RP / 'sare_rp_core/shared/config.lua').read_text(encoding='utf-8')
-        for slot, constant in (('hair', 'HAIR'), ('top', 'TOPS'), ('pants', 'PANTS'), ('shoes', 'SHOES')):
-            styles = generator_constant(constant, CHARACTERS)
-            # The RP menus name the same styles in the same order.
-            self.assertEqual(lua_list(config, slot), styles, slot)
-            for body in 'MF':
-                found = {int(n.split('.')[2]) for n in names if n.startswith(f'{body}.{slot}.')}
-                self.assertEqual(found, set(range(len(styles))), f'{body} {slot}')
-        self.assertTrue(any(n.startswith('M.base.0.') for n in names))
-        self.assertTrue(any(n.startswith('F.base.0.') for n in names))
-        clips = sorted(a['name'] for a in document['animations'])
-        self.assertEqual(clips, sorted(generator_constant('CLIPS', CHARACTERS)))
-        materials = {m['name'] for m in document['materials']}
-        self.assertLessEqual({'skin', 'hair', 'top', 'pants', 'shoes'}, materials)
+        looks = config.split('RPConfig.Looks = {', 1)[1].split('\n}', 1)[0]
+        for name, slot in (('face', 'head'), ('hair', 'hair'), ('top', 'jbib'), ('pants', 'lowr'), ('shoes', 'feet'),
+                           ('outfits', 'outfit')):
+            lists = re.search(rf'^  {name} = \{{(.*?)\}},?$\n(?=  \w|  --|\Z)', looks + '\n', re.M | re.S).group(1)
+            for index, body in enumerate('MF'):
+                own = re.search(rf'\[{index}\] = \{{(.*?)\}}', lists, re.S)
+                labels = re.findall(r"'(.*?)'", own.group(1) if own else lists)
+                found = {int(n[2]) for n in names if n[:2] == [body, slot]}
+                # Outfit 0 is the player's own style.
+                self.assertEqual(found | ({0} if slot == 'outfit' else set()), set(range(len(labels))), f'{body} {name}')
 
     def test_vehicles_have_four_wheels_paint_and_match_the_rp_config(self):
         manifest = json.loads((PACK / 'content.json').read_text(encoding='utf-8'))

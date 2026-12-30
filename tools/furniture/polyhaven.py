@@ -33,6 +33,8 @@ PIECES = {
     'wooden-crate': ('wooden_crate_02', 512, 90, True),
     'cleaner': ('all_purpose_cleaner', 512, 0, False),
     'bleach': ('bleach_bottle', 512, 0, False),
+    'wrench': ('adjustable_wrench', 512, 0, False),
+    'croissant': ('croissant', 512, 0, False),
     'metal-desk': ('metal_office_desk', 1024, 0, True),
     'sofa': ('sofa_02', 1024, 0, True),
     'armchair': ('modern_arm_chair_01', 1024, 0, True),

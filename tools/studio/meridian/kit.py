@@ -598,7 +598,6 @@ class World:
         town = os.path.join(ROOT, 'content', 'sare-rp-town')
         with open(os.path.join(town, 'content.json'), encoding='utf-8') as f:
             town_manifest = json.load(f)
-        shutil.copy(os.path.join(town, town_manifest['characters']), OUT)
         shutil.copytree(os.path.join(town, 'vehicles'), os.path.join(OUT, 'vehicles'), dirs_exist_ok=True)
         world = {'layout': 'layout.json', 'props': 'props.json', 'spawn': [round(v, 2) for v in spawn]}
         if scene:
@@ -609,7 +608,7 @@ class World:
                        'description': 'A sunny coast city for roleplay: downtown towers, a beach with a pier, a port, '
                                       'villas in the hills and a dry edge of town. Made for SARE Studio: open it '
                                       'there and change anything.',
-                       'world': world, 'characters': town_manifest['characters'],
+                       'world': world,
                        'vehicles': town_manifest['vehicles']}, f, indent=2)
 
     def report(self):

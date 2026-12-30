@@ -315,10 +315,32 @@ Good to know:
   tank does not start.
 - A wide ray (`StartShapeTestCapsule`) that starts against a vehicle or a person
   hits the nearest one.
-- Scripts can not give a player a weapon or clothes yet:
-  `GetSelectedPedWeapon` is always `WEAPON_UNARMED`, and `GiveWeaponToPed`
-  and `SetPedComponentVariation` do nothing.
-- Sounds, animations, particles, opening doors, wheels, neon and screen effects are
+- Scripts can not give a player a weapon yet: `GetSelectedPedWeapon` is always
+  `WEAPON_UNARMED`, and `GiveWeaponToPed` does nothing.
+- Clothes work as in FiveM, one by one, on the player and on the server's
+  pedestrians, and everyone sees them: `SetPedComponentVariation`,
+  `SetPedPropIndex`, `ClearPedProp`, the `Get…` and `GetNumberOf…` natives,
+  `SetPedHairColor` and `SetPlayerModel` with `mp_m_freemode_01` or
+  `mp_f_freemode_01`. Components are 0 face, 1 mask, 2 hair, 3 hands, 4 trousers,
+  5 bag, 6 shoes, 9 vest and 11 top; props are 0 hat, 1 glasses and 6 watch.
+  Texture 0 is the garment's own colour and 1 to 16 are dyes. The numbers mean
+  SARE's clothes, not GTA's, so a wardrobe script needs a list of its own:
+  `RPConfig.Looks` in `sare_rp_core` names them all.
+- `TaskPlayAnim` and `TaskStartScenarioInPlace` play the movement of SARE's own
+  that looks most like the one asked for, by its name: `mp_common`/`givetake1_a`
+  hands something over, `WORLD_HUMAN_CLIPBOARD` writes on a clipboard. Everyone
+  sees it. Flag 1 goes round, 2 stays at its end, 16 leaves the legs free to walk.
+  The dict `sare` plays a clip by its own name:
+  `TaskPlayAnim(PlayerPedId(), 'sare', 'work', 8.0, 8.0, -1, 1, 0.0, false, false, false)`.
+  The clips are work, type, operate, carry, haul, pickup, give, kneel, cpr, write,
+  phone, call, drink, handsup, cuffed, wave, point, hammer, armscrossed, knock,
+  salute and clap, for character files that have them (see
+  [content packs](content-packs.md)). An unknown animation is named in F8.
+- A prop on a hand (`AttachEntityToEntity` with `GetPedBoneIndex(ped, 28422)`, 57005,
+  60309 or 18905) shows there for everyone, when it is one of the usual boxes,
+  clipboards, phones, cups, tools, bags, bank notes, snacks or cases. Its offset does
+  not matter: SARE's own thing sits right in the hand. Other props are not drawn.
+- Sounds, particles, opening doors, wheels, neon and screen effects are
   not there yet. Calling them does no harm: the F8 console says once which one does nothing.
 
 ## Script UI

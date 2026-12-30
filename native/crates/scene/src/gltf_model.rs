@@ -8,22 +8,23 @@
 //! Blender X = east, Blender Y = north, Blender Z = up.
 //!
 //! Supported: triangle meshes with node transforms, vertex colours, the base
-//! colour factor and base colour texture (PNG) of each material, its normal and
-//! roughness/metal textures (PNG, see [`crate::surface`]), and the
+//! colour factor and base colour texture of each material, its normal and
+//! roughness/metal textures (see [`crate::surface`]; PNG or JPEG), and the
 //! OPAQUE/MASK/BLEND alpha modes. Lighting is baked into vertex colours from
 //! the normals, as the renderer expects pre-lit geometry. Not supported yet:
-//! skins, animation, morph targets, JPEG/KTX2 textures and data: URIs.
+//! skins, animation, morph targets, KTX2 textures and data: URIs.
 use crate::{
     lights::MusicBand,
     surface::{self, Tilt},
     Batch, Vertex,
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use glam::{Mat4, Vec3};
 use sa_assets::Texture;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Largest model file read, in bytes.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -863,7 +864,7 @@ fn surface_files(material: &gltf::Material, folder: &Path, painted: bool) -> Opt
 /// How a material's surface takes light, when it brings pictures of that. One
 /// without them is drawn flat, whatever its roughness says: most modelling
 /// programs write a roughness nobody chose.
-fn surface_of(
+pub(crate) fn surface_of(
     material: &gltf::Material,
     buffers: &[Vec<u8>],
     folder: &Path,
@@ -903,32 +904,54 @@ fn surface_of(
     })
 }
 
+/// A material's pictures as they are in the file, to unpack later.
+pub(crate) fn packed(
+    material: &gltf::Material,
+    buffers: &[Vec<u8>],
+    folder: &Path,
+) -> Result<surface::Packed> {
+    let pbr = material.pbr_metallic_roughness();
+    let read = |texture: gltf::Texture| image_bytes(&texture.source(), buffers, folder);
+    let file = |texture: Option<gltf::Texture>| -> Result<Option<Arc<[u8]>>> {
+        Ok(texture.map(read).transpose()?.map(Into::into))
+    };
+    let [r, g, b, _] = pbr.base_color_factor();
+    Ok(surface::Packed {
+        color: file(pbr.base_color_texture().map(|t| t.texture()))?,
+        normal: file(material.normal_texture().map(|t| t.texture()))?,
+        rough_metal: file(pbr.metallic_roughness_texture().map(|t| t.texture()))?,
+        normal_scale: material.normal_texture().map_or(1.0, |t| t.scale()),
+        roughness: pbr.roughness_factor(),
+        metallic: pbr.metallic_factor(),
+        tint: [r, g, b],
+    })
+}
+
+pub(crate) fn image_bytes(
+    image: &gltf::Image,
+    buffers: &[Vec<u8>],
+    folder: &Path,
+) -> Result<Vec<u8>> {
+    match image.source() {
+        gltf::image::Source::View { view, .. } => {
+            let buffer = buffers
+                .get(view.buffer().index())
+                .context("image buffer missing")?;
+            let end = view.offset().checked_add(view.length());
+            let end = end.filter(|&end| end <= buffer.len());
+            let end = end.context("image data is out of range")?;
+            Ok(buffer[view.offset()..end].to_vec())
+        }
+        gltf::image::Source::Uri { uri, .. } => sibling(folder, uri),
+    }
+}
+
 pub(crate) fn decode_image(
     image: &gltf::Image,
     buffers: &[Vec<u8>],
     folder: &Path,
 ) -> Result<Texture> {
-    let (data, mime): (Vec<u8>, Option<&str>) = match image.source() {
-        gltf::image::Source::View { view, mime_type } => {
-            let buffer = buffers
-                .get(view.buffer().index())
-                .context("image buffer missing")?;
-            let end = view
-                .offset()
-                .checked_add(view.length())
-                .filter(|&end| end <= buffer.len())
-                .context("image data is out of range")?;
-            (buffer[view.offset()..end].to_vec(), Some(mime_type))
-        }
-        gltf::image::Source::Uri { uri, mime_type } => (sibling(folder, uri)?, mime_type),
-    };
-    if !data.starts_with(b"\x89PNG") {
-        bail!(
-            "only PNG textures are supported (got {}); re-export textures as PNG",
-            mime.unwrap_or("an unknown format")
-        );
-    }
-    crate::mods::png_texture(&data)
+    surface::picture(&image_bytes(image, buffers, folder)?)
 }
 
 #[cfg(test)]

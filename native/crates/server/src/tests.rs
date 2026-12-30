@@ -1127,6 +1127,41 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         .eval()
         .unwrap();
     assert_eq!(kind, "vector2(1.0, 2.0)");
+    // What a player's hands do is theirs to say, in names a file may have.
+    let hands = |value: Json| {
+        assert!(crate::doing::handle_event(
+            &shared,
+            alice,
+            "__sare:doing",
+            &[value]
+        ));
+        let state = shared.borrow();
+        let bag = state.bags.get(&format!("player:{alice}"));
+        bag.and_then(|b| b.get("sare:doing").cloned())
+    };
+    let works = json!({ "clip": "work", "turn": 1, "repeat": true, "upper": false });
+    assert_eq!(hands(works.clone()), Some(works.clone()));
+    assert_eq!(hands(json!({ "clip": "../work" })), Some(works.clone()));
+    assert_eq!(hands(json!("work")), Some(works));
+    assert_eq!(hands(Json::Null), None);
+    // So are their clothes, and the server's scripts change those too.
+    let look = json!({ "body": 1, "outfit": 2, "pants": 3 });
+    assert!(crate::doing::handle_event(
+        &shared,
+        alice,
+        "__sare:wear",
+        &[look]
+    ));
+    lua.load(format!(
+        "SetPedComponentVariation({alice}, 11, 5, 2, 0) SetPedPropIndex({alice}, 1, 4, 0, true)
+         local look = GetPlayerAppearance({alice})
+         assert(look.body == 1 and look.outfit == 0 and look.pants == 3 and look.top == 5)
+         assert(look.components['11'][2] == 2 and look.props['1'][1] == 4)
+         ClearPedProp({alice}, 1)
+         assert(not GetPlayerAppearance({alice}).props)"
+    ))
+    .exec()
+    .unwrap();
     // Scripts for GTA V count health from 100 to 200.
     let health: Vec<i64> = lua
         .load(format!(
