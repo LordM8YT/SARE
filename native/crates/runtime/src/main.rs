@@ -79,10 +79,27 @@ struct GpuBatch {
     animated: bool,
     uv_animation: Option<Arc<sa_assets::uvanim::UvAnimation>>,
     base: Vec<f32>,
+    /// Where a car's part is, as its vertices stay where they were made.
+    place: Option<wgpu::Buffer>,
     /// The door, wheel or panel of a car this batch draws.
     piece: Option<sa_scene::vehicle::RigPiece>,
+    /// How simple a shape this is, for cars that have more than one.
+    level: u8,
     /// A named custom-map door, independent of the car rig.
     map_door: Option<MapDoorState>,
+}
+impl GpuBatch {
+    /// `still` is the place of all that is not a car.
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, still: &wgpu::Buffer) {
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        if let Some(place) = &self.place {
+            pass.set_vertex_buffer(1, place.slice(..));
+        }
+        pass.draw(0..self.count, 0..1);
+        if self.place.is_some() {
+            pass.set_vertex_buffer(1, still.slice(..));
+        }
+    }
 }
 struct MapDoorState {
     id: String,
@@ -535,6 +552,8 @@ struct State {
     world_name: String,
     /// The blocky stand-in drawn for the player when no ped model exists.
     placeholder_player: Vec<GpuBatch>,
+    /// The place of all that is not a car.
+    still: wgpu::Buffer,
     ped_animator: animation::Animator,
     ped_yaw: f32,
     /// Content-pack characters and server vehicles.
@@ -643,7 +662,7 @@ impl State {
                 .flat_map(|b| &b.vertices)
                 .map(|v| v.position),
         );
-        let batches = Self::upload_scene(
+        let mut batches = Self::upload_scene(
             &self.device,
             &self.queue,
             &self.image_layout,
@@ -651,6 +670,7 @@ impl State {
             &self.mipmaps,
             scene,
         )?;
+        car_damage::movable(&self.device, &mut batches);
         Ok((
             sa_scene::vehicle::Car::new(Vec3::ZERO, clearance)
                 .with_handling(handling)
@@ -957,7 +977,7 @@ impl State {
                     module: &shader,
                     entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(vertex.clone())],
+                    buffers: &[Some(vertex.clone()), Some(car_damage::place_layout())],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -1017,7 +1037,7 @@ impl State {
                     module: &shader,
                     entry_point: Some(vertex_entry),
                     compilation_options: Default::default(),
-                    buffers: &[Some(vertex.clone())],
+                    buffers: &[Some(vertex.clone()), Some(car_damage::place_layout())],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -1049,6 +1069,7 @@ impl State {
             })
         };
         let corona = make_glow("vs_corona", "fs_corona");
+        let still = car_damage::place_buffer(&device);
         let rain_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rain"),
             size: (rain::VERTICES * std::mem::size_of::<sa_scene::Vertex>()) as u64,
@@ -1470,6 +1491,7 @@ impl State {
             standalone: false,
             world_name: String::new(),
             placeholder_player: Vec::new(),
+            still,
             ped_animator: animation::Animator::default(),
             ped_yaw: 0.0,
             pack: Default::default(),
@@ -1571,7 +1593,9 @@ impl State {
                 } else {
                     Vec::new()
                 },
+                place: None,
                 piece: pieces.get(&batch.key).copied(),
+                level: sa_scene::pack_vehicle::level(&batch.key),
                 map_door: batch.map_door.map(Into::into),
             });
         }
@@ -2305,11 +2329,9 @@ impl State {
                         locomotion::turn_toward(self.ped_yaw, horizontal.x.atan2(horizontal.z), dt);
                 }
                 let rotation = Quat::from_rotation_y(self.ped_yaw);
+                let place = (rotation, player.feet);
                 for batch in &self.placeholder_player {
-                    let raw =
-                        car_damage::pose_car(batch, &Default::default(), rotation, player.feet);
-                    self.queue
-                        .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
+                    car_damage::place_car(&self.queue, batch, &Default::default(), place, None);
                 }
             }
         }
@@ -2359,12 +2381,10 @@ impl State {
                 self.car_uploads += 1;
                 self.car_render_rotation = rotation;
                 self.pack.rendered_paint = self.pack.paint;
-                for batch in batches {
-                    let mut raw = car_damage::pose_car(batch, &look, rotation, car.position);
-                    pack_actors::repaint(batch, &mut raw, self.pack.paint);
-                    self.queue
-                        .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
-                    self.car_uploaded_bytes += (raw.len() * std::mem::size_of::<f32>()) as u64;
+                for batch in batches.iter().filter(|b| b.level == 0) {
+                    let place = (rotation, car.position);
+                    car_damage::place_car(&self.queue, batch, &look, place, self.pack.paint);
+                    self.car_uploaded_bytes += std::mem::size_of::<car_damage::Place>() as u64;
                 }
                 self.car_render_pose = Some(pose);
                 self.car_render_look = look;
@@ -2511,8 +2531,13 @@ impl State {
         let (view_position, target, fov) = self.concert_camera(dt, view_position, target, fov);
         let (view_position, target, up, fov) = self.scripted_camera(view_position, target, fov);
         // Not in the way of the player's own view, but a script's camera wants them.
+        // At the wheel `position` is the camera, and they sit in the car.
+        let body = match &self.car {
+            Some((car, _)) if self.driving => car.position,
+            _ => self.position - Vec3::Y * 0.5,
+        };
         self.ped_visible = self.script_view.wishes.camera.is_some()
-            || view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
+            || view_position.distance_squared(body) >= 1.5f32.powi(2);
         let view = Mat4::look_at_rh(view_position, target, up);
         let projection = Mat4::perspective_rh(
             fov.to_radians(),
@@ -2784,11 +2809,11 @@ impl State {
                 self.car
                     .iter()
                     .filter(|_| !self.pack.car_stowed && !self.build_mode_editing())
-                    .flat_map(|(_, b)| b),
+                    .flat_map(|(_, b)| b.iter().filter(|b| b.level == 0)),
             )
             .chain(self.spawned_peds.iter().flat_map(|p| &p.batches))
-            .chain(self.traffic_meshes.iter().flat_map(|m| &m.batches))
-            .chain(self.remote_traffic.iter().flat_map(|c| &c.batches))
+            .chain(self.traffic_meshes.iter().flat_map(|m| m.drawn()))
+            .chain(self.remote_traffic.iter().flat_map(|c| c.drawn()))
             .chain(self.crowd_meshes.iter().flat_map(|m| &m.batches))
             .chain(
                 self.remote_actors
@@ -2797,7 +2822,7 @@ impl State {
                     .flat_map(|a| {
                         a.car
                             .iter()
-                            .filter(|_| a.car_visible)
+                            .filter(|b| a.car_visible && b.level == a.car_level)
                             .chain(a.ped.iter().filter(|_| a.ped_visible || a.seated_visible))
                     }),
             )
@@ -2976,6 +3001,21 @@ impl State {
         self.pickups.nitro = 0.0;
         self.network_car_spawned = true;
     }
+    /// Put a car there and leave it, for `--smoke-views`.
+    fn park_for_picture(&mut self, index: usize, ground: Vec3, yaw: f32) {
+        if index != self.active_car {
+            let next = self.car_catalog[index].take();
+            self.car_catalog[self.active_car] = self.car.take();
+            self.car = next;
+            self.active_car = index;
+        }
+        if let Some((car, _)) = &mut self.car {
+            car.position = ground + Vec3::Y * car.clearance;
+            car.yaw = yaw;
+            self.pack.car_stowed = false;
+            self.car_render_pose = None;
+        }
+    }
     fn recover_car(&mut self) -> bool {
         let (Some(world), Some((car, _))) = (&self.collision, &mut self.car) else {
             return false;
@@ -3056,7 +3096,9 @@ impl State {
                     animated: true,
                     uv_animation: None,
                     base: Vec::new(),
+                    place: None,
                     piece: None,
+                    level: 0,
                     map_door: None,
                 }
             })
@@ -3492,14 +3534,14 @@ impl State {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.camera_group, &[]);
+            pass.set_vertex_buffer(1, self.still.slice(..));
             let size = shadow::SIZE as f32;
             if far {
                 pass.set_viewport(size, 0.0, size, size, 0.0, 1.0);
                 pass.set_pipeline(&self.shadows.far_pipeline);
                 for b in self.shadow_casters(&self.far_shadow.frustum) {
                     pass.set_bind_group(1, &b.texture, &[]);
-                    pass.set_vertex_buffer(0, b.buffer.slice(..));
-                    pass.draw(0..b.count, 0..1);
+                    b.draw(&mut pass, &self.still);
                 }
             }
             pass.set_viewport(0.0, 0.0, size, size, 0.0, 1.0);
@@ -3511,8 +3553,7 @@ impl State {
             pass.set_pipeline(&self.shadows.pipeline);
             for b in self.shadow_casters(&self.light_frustum) {
                 pass.set_bind_group(1, &b.texture, &[]);
-                pass.set_vertex_buffer(0, b.buffer.slice(..));
-                pass.draw(0..b.count, 0..1);
+                b.draw(&mut pass, &self.still);
             }
         }
         {
@@ -3546,6 +3587,7 @@ impl State {
             });
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(2, &self.shadows.group, &[]);
+            pass.set_vertex_buffer(1, self.still.slice(..));
             let mut alpha = false;
             // The sky goes behind the solid things and before the see-through.
             let mut sky = self.natural;
@@ -3558,8 +3600,7 @@ impl State {
                 if let Some(picture) = self.screens.picture(&b.texture_key) {
                     pass.set_pipeline(&self.screen);
                     pass.set_bind_group(1, picture, &[]);
-                    pass.set_vertex_buffer(0, b.buffer.slice(..));
-                    pass.draw(0..b.count, 0..1);
+                    b.draw(&mut pass, &self.still);
                     pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
                     continue;
                 }
@@ -3573,8 +3614,7 @@ impl State {
                     pass.set_pipeline(&self.water_pipelines[usize::from(b.alpha)]);
                 }
                 pass.set_bind_group(1, &b.texture, &[]);
-                pass.set_vertex_buffer(0, b.buffer.slice(..));
-                pass.draw(0..b.count, 0..1);
+                b.draw(&mut pass, &self.still);
                 if water {
                     pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
                 }
@@ -3657,6 +3697,7 @@ impl State {
             });
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(2, &self.shadows.group, &[]);
+            pass.set_vertex_buffer(1, self.still.slice(..));
             if !self.beams.is_empty() {
                 let vertices: Vec<_> = self.beams.iter().flat_map(headlight_vertices).collect();
                 self.queue
@@ -3698,8 +3739,7 @@ impl State {
                     &self.light_pool
                 });
                 pass.set_bind_group(1, &b.texture, &[]);
-                pass.set_vertex_buffer(0, b.buffer.slice(..));
-                pass.draw(0..b.count, 0..1);
+                b.draw(&mut pass, &self.still);
             }
         }
         let settings = self.draw_settings().into_owned();
@@ -3813,6 +3853,8 @@ struct SmokeView {
     eye: Vec3,
     target: Vec3,
     hour: Option<u8>,
+    /// A car of the world's, by its number, where the person would stand.
+    car: Option<(usize, Vec3, f32)>,
     /// Somebody standing there: feet, which way (degrees) and their look.
     person: Option<(Vec3, f32, sa_net::appearance::Appearance)>,
     /// The clips they do, such as `walk+carry`, how far into them (seconds),
@@ -3842,16 +3884,19 @@ fn smoke_views(args: &[String]) -> Vec<SmokeView> {
                 })
                 .collect();
             assert!(
-                [6, 7, 14].contains(&v.len()),
+                [6, 7, 12, 14].contains(&v.len()),
                 "--smoke-views: name, eye, target, maybe an hour, and maybe a person: \
                  feet, degrees, body, outfit, seconds, clips, a thing to hold (- for \
-                 none) and a look as JSON without spaces"
+                 none) and a look as JSON without spaces, or a car: ground, degrees \
+                 and its number in the world's list"
             );
             SmokeView {
                 name: fields[0].to_owned(),
                 eye: world(&v[..3]),
                 target: world(&v[3..6]),
                 hour: v.get(6).map(|hour| (*hour as u8).min(23)),
+                car: (v.len() == 12)
+                    .then(|| (v[11] as usize, world(&v[7..10]), v[10].to_radians())),
                 person: v.get(7..13).map(|p| {
                     let json = words.get(2).map(|look| serde_json::from_str(look).unwrap());
                     let look = json.and_then(|j| sa_net::appearance::Appearance::from_json(&j));
@@ -4292,7 +4337,10 @@ impl ApplicationHandler for App {
                         &state.mipmaps,
                         sa_scene::testbed::placeholder_player(),
                     ) {
-                        Ok(batches) => state.placeholder_player = batches,
+                        Ok(mut batches) => {
+                            car_damage::movable(&state.device, &mut batches);
+                            state.placeholder_player = batches;
+                        }
                         Err(error) => eprintln!("Placeholder player upload failed: {error:#}"),
                     }
                 }
@@ -5144,6 +5192,9 @@ impl ApplicationHandler for App {
                                 state.pitch = forward.y.asin();
                                 if view.hour.is_some() {
                                     state.menu.settings.fixed_hour = view.hour;
+                                }
+                                if let Some((index, ground, yaw)) = view.car {
+                                    state.park_for_picture(index, ground, yaw);
                                 }
                                 state.pack.posed = view.person.is_some();
                                 if let Some((feet, yaw, look)) = &view.person {
