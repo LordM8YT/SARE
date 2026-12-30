@@ -8,6 +8,14 @@ Version 0.95.0 — Street lights that light the street:
 - Turn it off with Graphics → Lamp lighting if you want more speed at night.
 - World creators: props can have `lights`. See docs/content-packs.md.
 
+Version 0.94.0 — New people:
+- SARE has new people: a realistic man and woman with eight faces each, old and young, and 14 hairstyles. They are in every world without characters of its own, and in the worlds shared before too.
+- Clothes come one by one: 15 tops for men and 19 for women, trousers, skirts, dresses, shoes, hats, glasses, masks, a vest and a backpack, and uniforms for police, paramedics and mechanics. RP Town's look creator and clothes shop offer the new faces and clothes, and every colour row starts with the garment's own colour.
+- People move more like people: they carry, work, type, kneel, wave, talk on the phone, drink and more when a script asks for it, with the thing in their hand, and everyone sees it. `TaskPlayAnim` and `TaskStartScenarioInPlace` pick the movement that looks most like the one asked for.
+- For servers: `SetPedComponentVariation`, `SetPedPropIndex` and the rest of FiveM's clothing natives work, with FiveM's component numbers. The clothes are SARE's own, so their numbers mean other garments than in GTA. See docs/client-scripts.md.
+- World creators: characters may have clothing slots, a picture for each garment and simpler shapes from afar, and models may use JPEG pictures. See docs/content-packs.md.
+- The download is about 20 MB larger, and SARE uses about 110 MB more memory in a town.
+
 Version 0.93.1 — Less memory for shiny worlds:
 - Worlds with bumps and gloss need less memory, on the PC and on the graphics card: about 90 MB less of each in the new Port Meridian. They look the same.
 - Discover offers a world's update only when your SARE is new enough to run it. World creators: see `newer` in community/README.md.

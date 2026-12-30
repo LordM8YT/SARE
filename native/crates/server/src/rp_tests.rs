@@ -2,6 +2,7 @@
 //! client connections and the client scripts in the game's sandbox.
 use super::sarebox_tests::{Player, Sarebox};
 use super::*;
+use sa_net::appearance::{HAIR, TOP};
 use serde_json::json;
 
 // Places from resources/[sare-rp]/sare_rp_core/shared/locations.lua.
@@ -528,7 +529,9 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
     assert_eq!(start.body, 1);
     pick(&mut server, &mut anna, "Hair:");
     server.until(&mut [&mut anna], "the hair change", |s, _| {
-        look_of(s, anna_id).is_some_and(|l| l.hair == (start.hair + 1) % 7)
+        look_of(s, anna_id).is_some_and(|l| {
+            l.components[HAIR].drawable == (start.components[HAIR].drawable + 1) % 14
+        })
     });
     server.until(&mut [&mut anna], "the reopened creator", |_, p| {
         p[0].host
@@ -537,22 +540,22 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
             .as_ref()
             .is_some_and(|c| c.options.iter().any(|o| o.title == "Hair: Ponytail"))
     });
-    // A whole outfit hides hair and clothes; cycling on returns to them.
+    // A whole outfit hides the clothes; cycling on returns to them.
     pick(&mut server, &mut anna, "Outfit:");
     server.until(&mut [&mut anna], "the outfit", |s, p| {
         look_of(s, anna_id).is_some_and(|l| l.outfit == 1)
             && p[0].host.ui().context.as_ref().is_some_and(|c| {
                 c.options.iter().any(|o| o.title == "Outfit: Casual")
-                    && !c.options.iter().any(|o| o.title.starts_with("Hair:"))
+                    && !c.options.iter().any(|o| o.title.starts_with("Top:"))
             })
     });
-    for outfit in [2, 3, 0] {
+    for outfit in [2, 3, 4, 5, 0] {
         pick(&mut server, &mut anna, "Outfit:");
         server.until(&mut [&mut anna], "the next outfit", |s, p| {
             look_of(s, anna_id).is_some_and(|l| l.outfit == outfit)
                 && p[0].host.ui().context.as_ref().is_some_and(|c| {
                     c.options.iter().any(|o| o.title.starts_with("Outfit:"))
-                        && c.options.iter().any(|o| o.title.starts_with("Hair:")) == (outfit == 0)
+                        && c.options.iter().any(|o| o.title.starts_with("Top:")) == (outfit == 0)
                 })
         });
     }
@@ -563,7 +566,7 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
         notified(p[0], "Welcome to town.")
     });
     let chosen = look_of(&server, anna_id).unwrap();
-    assert_eq!(chosen.hair, 4);
+    assert_eq!(chosen.components[HAIR].drawable, 4);
     assert_ne!(chosen.top_color, start.top_color);
 
     // Another player gets the look from the server when they join.
@@ -604,7 +607,10 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
         notified(p[0], "Looking sharp!") && hud(p[0]).starts_with("$380")
     });
     let dressed = look_of(&server, anna_id).unwrap();
-    assert_eq!(dressed.top, (chosen.top + 1) % 6);
+    assert_eq!(
+        dressed.components[TOP].drawable,
+        (chosen.components[TOP].drawable + 1) % 19
+    );
     server.until(&mut [&mut anna, &mut bob], "the new top at bob", |_, p| {
         sent_look(p[1], anna_id, dressed)
     });
@@ -618,7 +624,7 @@ fn rp_town_looks_persist_and_sync_and_server_vehicles_drive() {
     interact(&mut server, &mut anna, "Clothes shop");
     pick(&mut server, &mut anna, "Top:");
     server.until(&mut [&mut anna], "the preview", |s, _| {
-        look_of(s, anna_id).is_some_and(|l| l.top != dressed.top)
+        look_of(s, anna_id).is_some_and(|l| l.components[TOP] != dressed.components[TOP])
     });
     go(&mut server, &mut anna, DEALER);
     server.until(&mut [&mut anna], "the fitting to end", |s, p| {

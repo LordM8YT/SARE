@@ -27,23 +27,13 @@ blender -b --factory-startup --python tools/blender/make_rp_town.py
 rebuilds `world.glb` and the server's `locations.lua` and spawn points.
 Signs are `NOCOL_` (not solid); glass is see-through and not solid.
 
-The pack also has (version 1.1.0):
+The pack also has (version 1.2.0):
 
-- `characters.glb`: male and female bodies with hair, tops, trousers and
-  shoes in several styles, plus `idle`, `walk`, `run`, `sit` and `fall`
-  animations. Players pick a style and colour for each part; see
-  [content packs](../../docs/content-packs.md#characters). Rebuild with
-  `tools/blender/make_rp_characters.py`.
-  It also has six whole outfits: original rigged characters made with
-  [Meshy](https://www.meshy.ai) (men: casual, police, mechanic; women:
-  casual, paramedic, business), cleaned up by
-  `tools/blender/meshy_outfits.py` (`--outfits DIR` with the raw Meshy
-  files) to 3 000 triangles each and one shared 2048 x 1024 texture (256 colours).
-  Credit: character models created with Meshy (meshy.ai).
+- Players and pedestrians are SARE's own people (`native/assets/characters`).
 - `vehicles/*.glb`: nine cars (compact, sedan, pickup, SUV, sports, police,
   ambulance, taxi, tow truck) with separate wheels and a paintable body,
   listed under `vehicles` in `content.json` with name, default colour,
   driver's seat and handling. Rebuild with `tools/blender/make_rp_vehicles.py`
   (it also updates `content.json`).
 
-`tools/blender/render_rp_showcase.py` renders a street scene with all three.
+`tools/blender/render_rp_showcase.py` renders a street scene with them.

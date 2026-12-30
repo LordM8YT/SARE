@@ -9,6 +9,7 @@ mod cfg;
 mod combat;
 mod console;
 mod db;
+mod doing;
 mod entities;
 mod http;
 mod manifest;
@@ -559,6 +560,9 @@ fn pump(
             continue;
         }
         if attach::handle_event(shared, event.source, &event.name, &args) {
+            continue;
+        }
+        if doing::handle_event(shared, event.source, &event.name, &args) {
             continue;
         }
         if networking::handle_event(shared, event.source, &event.name, &args) {
