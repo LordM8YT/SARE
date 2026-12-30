@@ -210,25 +210,7 @@ def overbed(x, y, turn=0):
 
 
 def curtain(x0, y0, x1, y1, seed=0, shut=0.6, end=0):
-    """A curtain on a rail from the ceiling. shut: how much of the rail it covers, counted from the first end."""
-    L = math.hypot(x1 - x0, y1 - y0)
-    colour = CLOTHS[seed % 4]
-    with at(x0, y0, 0, math.degrees(math.atan2(y1 - y0, x1 - x0))):
-        box((L / 2, 0, 2.5), (L, 0.03, 0.025), WHITE_, 0.004)
-        for k in range(max(2, round(L / 1.2) + 1)):
-            cyl((0.05 + (L - 0.1) * k / max(1, round(L / 1.2)), 0, (2.5 + H) / 2), 0.008, H - 2.5, WHITE_, seg=6, bevel=0)
-        a, w = 0.03 + end * (1 - shut) * L, L * shut - 0.06
-        n = max(12, int(w / 0.045))
-        rows = ((2.47, 0.6), (2.2, 0.9), (1.2, 1.0), (0.32, 1.25))
-        p, nn = [], []
-        for z, k in rows:
-            for i in range(n + 1):
-                t = i * math.tau / 5.2
-                p.append((a + w * i / n, 0.045 * k * math.sin(t), z))
-                nn.append(tuple(Vector((0.045 * k * math.cos(t) * math.tau / 5.2 * n / w, -1, 0)).normalized()))
-        front = [[j * (n + 1) + i + q for q in (n + 1, n + 2, 1, 0)] for j in range(len(rows) - 1) for i in range(n)]
-        emit(p, nn, front, colour, round=True)
-        emit([(u, v + 0.004, z) for u, v, z in p], [tuple(-Vector(q)) for q in nn], [q[::-1] for q in front], colour, round=True)
+    drape(H, CLOTHS[seed % 4], x0, y0, x1, y1, shut, end)
 
 
 def wheelchair(x, y, turn=0):
