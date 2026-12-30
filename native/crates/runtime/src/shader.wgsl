@@ -640,6 +640,7 @@ fn glow_visibility(alpha: f32) -> f32 {
     let edge = max(1.0 - dot(input.uv, input.uv), 0.0);
     // Where the lamp itself lights the ground per pixel, no pool is painted.
     let far = distance(input.world_position, camera.eye.xyz) / max(camera.point.y, 0.001);
-    let painted = clamp(far * 4.0 - 3.0, 0.0, 1.0);
+    // Pools of the original map's lights, which never do, have less alpha.
+    let painted = select(clamp(far * 4.0 - 3.0, 0.0, 1.0), 1.0, input.color.a < 0.95);
     return vec4<f32>(input.color.rgb * edge * edge * glow_visibility(input.color.a) * 0.45 * painted, 1.0);
 }
