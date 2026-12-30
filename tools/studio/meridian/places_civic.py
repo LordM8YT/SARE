@@ -4,7 +4,6 @@ import random
 import downtown as dt
 import places_kit
 from places_kit import *
-from shapely.geometry import LineString
 
 
 # --- Shared by the five: brighter rooms, forecourts, wall paintings ------------------
@@ -212,8 +211,6 @@ def police(world):
 
 def hospital(world):
     s = Site(world, 'hospital', 'Hospital')
-    paint = ('pl_stucco', '#f3f2ec', '#a9ccc6')
-    inner = functools.partial(partition, s.inside, finish=paint, back=paint)
     H, white, teal = 3.6, ('pl_stucco', '#f4f3ee'), '#0f8288'
     x0, y0, x1, y1 = -36, -24, 32, 8
     s.pave(box(-56, -50, 56, 50), '#b9b7b1')
@@ -222,11 +219,13 @@ def hospital(world):
     for a, b in ((-34, -24), (-14, 18), (28, 38)):
         s.approach(a, b)
     m = s.shell
-    shell(m, x0, y0, x1, y1, H + 0.6, out=white, inn=paint, ceiling=H, frame='#e9eeee', foot=('pl_stone', '#b9b3a6', 0.5),
-          front=[(3, 6.4, FLOOR, 2.7, 'double'), *row(8, 25, 5, 2.4, 0.7, 3.0, 'shop'), (27, 32.5, 0.4, 3.2, 'shop'),
-                 (33, 35.6, FLOOR, 2.7, 'double'), (36, 44.5, 0.4, 3.2, 'shop'), (46.5, 66.5, 0.5, 3.2, 'shop')],
-          right=[*row(1, 12, 3, 2.4, 0.7, 3.0, 'shop'), *row(16, 31, 4, 1.8, 1.0, 2.9)],
-          back=[*row(2, 18, 4, 1.8, 1.0, 2.9), *row(36, 67, 8, 1.8, 1.0, 2.9)], left=row(16, 31, 3, 1.8, 1.0, 2.9))
+    at = lambda c, w, lo, hi, kind='shop': (c - w / 2, c + w / 2, lo, hi, kind)
+    shell(m, x0, y0, x1, y1, H + 0.6, out=white, inn=None, frame='#e9eeee', foot=('pl_stone', '#b9b3a6', 0.5),
+          front=[door(4.7, 2.4, kind='open'), *[at(c, 2.4, 0.7, 3.0) for c in (9.5, 13, 20)], at(29.75, 5.5, 0.4, 3.2),
+                 door(34.3, 2.4, kind='open'), at(40.25, 8.5, 0.4, 3.2), *row(46.5, 66.5, 5, 2.4, 0.5, 3.2, 'shop')],
+          right=[*[at(c, 2.4, 0.7, 3.0) for c in (2.83, 6.5, 10.17)], *[at(c, 1.8, 1.0, 2.9, 'window') for c in (18.4, 23.9, 28.6)]],
+          back=[*row(2, 10, 2, 1.8, 1.0, 2.9), *row(10, 18, 2, 1.8, 2.3, 3.0), *row(36, 67, 8, 1.8, 1.0, 2.9)],
+          left=[at(c, 1.8, 1.0, 2.9, 'window') for c in (18, 23.5, 28.5)])
     # podium roof with a garden edge, then five floors of rooms
     flat_roof(m, box(x0, y0, x1, y1), H + 0.6, 0.7, white, cornice=teal)
     tx0, ty0, tx1, ty1 = -32, -12, 28, 8
@@ -269,120 +268,8 @@ def hospital(world):
     m.prism('plain', box(-6, -31, 8, -24), 3.7, 4.1, 'plain', teal, teal, SOLID, bottom=True)
     for x in (-5, 7):
         cylinder(m, 'plain', x, -30, -0.5, 3.7, 0.2, WHITE)
-    # --- rooms
-    i, floor = s.inside, ('pl_tile', '#dfe3df')
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, -12, -11.4, H, floor, lamps=(4, 2))
-    room(i, -12, a, 10, -11.4, H, ('pl_tile', '#e6dcc6'), lamps=(4, 2))
-    room(i, 10, a, x1 - 0.3, -11.4, H, ('pl_tile', '#cfdcd8'), lamps=(4, 2))
-    room(i, x0 + 0.3, -11.4, x1 - 0.3, -8.6, H, floor, lamps=(12, 1))
-    room(i, x0 + 0.3, -8.6, -4, b, H, floor, lamps=(5, 3))
-    room(i, -4, -8.6, 13, b, H, ('pl_tile', '#a9cfc9'), lamps=(3, 3))
-    room(i, 13, -8.6, x1 - 0.3, b, H, ('pl_wood', '#b39d84'), lamps=(3, 2))
-    inner((-12, a), (-12, -11.4), H, [door(6, 1.8)])
-    inner((10, a), (10, -11.4), H, [(3, 9, FLOOR, 2.9, 'open')])
-    inner((x0 + 0.3, -11.4), (x1 - 0.3, -11.4), H,
-              [door(5, 2.0, kind='open'), door(27, 2.0, kind='open'), door(42.5, 2.0, kind='open'), door(58, 1.8, kind='open')])
-    inner((x0 + 0.3, -8.6), (x1 - 0.3, -8.6), H,
-              [door(8, 2.0, kind='double'), (13, 19, 1.0, 2.4, 'shop'), door(24, 2.0, kind='double'), door(40, 2.0, kind='double'), door(58, 1.6)])
-    inner((-4, -8.6), (-4, b), H)
-    inner((13, -8.6), (13, b), H)
-    i.add(counter(7, '#c79a6c', teal), (-1, -16.2, FLOOR))
-    panelling(i, -5.4, 3.4, -11.53, H - 0.1, '#b98a5e')
-    poster(i, 'H', -1, -11.72, 2.35, 1.5, atlas=SIGNS)
-    # lines on the floor lead to the wards, as in every hospital
-    for colour, line in (('#c8202a', [(-2.3, -23.4), (-2.3, -18.2), (-9.3, -18.2), (-9.3, -10.4), (-27.4, -10.4), (-27.4, -8.8)]),
-                         ('#2f7fc0', [(4.2, -23.4), (4.2, -18.2), (6.8, -18.2), (6.8, -10.3), (4.3, -10.3), (4.3, -8.8)]),
-                         ('#e0a92c', [(-2.0, -23.4), (-2.0, -17.9), (-9.0, -17.9), (-9.0, -10.0), (-11.7, -10.0), (-11.7, -8.8)])):
-        i.poly('plain', LineString(line).buffer(0.09, cap_style='flat', join_style='mitre'), FLOOR + 0.045, colour, NOCOL)
-    wall_painting(i, (9.88, -21.2), (9.88, -23.4), 0.9, 3.0, dt.mural_blooms)
-    for x in (-2.8, 1.2):
-        i.add(desk('#e9e4d8'), (x, -14.3, FLOOR), 180)
-    sign(i, 'reception', -1, -16.2, 3.2, 2.6, back=teal)
-    poster(i, 'map', -11.88, -14, 2.0, 2.0, 90)
-    i.add(plant(1.9), (-10.8, -22.8, FLOOR))
-    i.add(plant(1.9), (8.9, -22.8, FLOOR))
-    i.add(cabinet('vending', 0.98, 1.95, 0.8), (9.4, -12.3, FLOOR), -90)
-    for x, v in ((-8.4, -12.1), (6.9, -12.1)):      # wheelchairs wait by the wall
-        for d in (-0.3, 0.3):
-            i.tube('plain', [(x + d - 0.03, v, FLOOR + 0.3), (x + d + 0.03, v, FLOOR + 0.3)], 0.3, 10, '#30363a')
-        i.box('plain', (x, v, FLOOR + 0.42), (0.5, 0.48, 0.08), colour='#2f7f86', role=NOCOL)
-        i.box('plain', (x, v + 0.24, FLOOR + 0.45), (0.5, 0.06, 0.5), colour='#2f7f86', role=NOCOL)
-    # waiting room
-    for y, turn in ((-21.8, 180), (-18.2, 0), (-17.2, 180), (-13.4, 0)):
-        for x in (16.5, 21, 25.5):
-            i.add(chairs(5, '#3a9a92' if x != 21 else '#e58a4e'), (x, y, FLOOR), turn)
-    i.add(table(1.2, 0.6), (30.6, -20, FLOOR), 90)
-    i.add(plant(1.7), (31, -23, FLOOR))
-    wall_painting(i, (27.3, -11.52), (31.3, -11.52), 0.9, 3.1, dt.mural_whale)
-    for k, x in enumerate((13.5, 18, 26)):
-        poster(i, f'art{k + 1}', x, -11.55, 1.95, 1.3)
-    sign(i, 'waiting', 9.88, -18, 3.22, 2.4, -90)
-    for x in (-6.5, 4.5):
-        i.box('pl_stucco', (x, -18.5, 0), (0.6, 0.6, H), colour='#a9ccc6', grade=(0.7, 1))
-        i.add(chairs(4, '#e58a4e'), (x, -19.2, FLOOR), 180)
-    i.poly('plain', box(-1.6, -23.2, 3.6, -18.8), FLOOR + 0.02, '#5f8f8e', NOCOL)
-    # examination bays by the ambulance door
-    for k, x in enumerate((-24.5, -20, -15.5)):
-        i.add(bed(), (x, -20.8, FLOOR), 180)
-        i.add(curtain(3.4), (x - 2.0, -20.8, FLOOR), 90)
-    i.add(wall_shelf(4, 'bottles', 2.0), (-20, -11.75, FLOOR))
-    i.add(counter(3, '#e9e4d8', teal), (-26, -13.6, FLOOR))
-    sign(i, 'exam', -12.12, -16.4, 2.95, 1.6, -90)
-    # ward
-    for k in range(6):
-        x = -33 + k * 5.2
-        i.add(bed(), (x, 6.2, FLOOR))
-        if k:
-            i.add(curtain(2.6), (x - 2.6, 6.0, FLOOR), 90)
-        poster(i, f'art{k % 4}', x + 2.0 if k < 5 else x + 1.8, 7.62, 2.3, 0.6)
-    for x in (-25.2, -20, -14.8, -7.2):
-        i.add(bed(), (x, -7.2 + 0.1, FLOOR), 180)
-        i.add(curtain(2.6), (x - 1.6, -7.0, FLOOR), 90)
-    # coloured floor under the beds, linen and trolleys between them
-    for v0, v1 in ((3.4, b - 0.1), (-8.4, -5.0)):
-        i.poly('pl_tile', box(x0 + 0.4, v0, -4.2, v1), FLOOR + 0.02, '#a9cfc9', NOCOL)
-    for x, v, c in ((-24.5, 1.6, '#e58a4e'), (-8.4, 1.0, '#3a9a92'), (-9.0, -3.0, '#e9e4d8'), (-27.0, -2.0, '#3a9a92')):
-        i.box('plain', (x, v, FLOOR + 0.12), (0.9, 0.55, 0.75), colour=c, role=NOCOL, grade=(0.75, 1))
-        i.box('plain', (x, v, FLOOR + 0.92), (0.95, 0.6, 0.05), colour=STEEL, role=NOCOL)
-        i.box('plain', (x, v, FLOOR + 0.97), (0.5, 0.4, 0.2), colour=WHITE, role=NOCOL)
-        i.box('plain', (x, v, 0), (0.95, 0.6, 1.0), role=COL)
-    i.add(chairs(4, '#e58a4e'), (-4.5, -0.5, FLOOR), -90)
-    wall_painting(i, (-4.12, 5.6), (-4.12, 2.2), 1.2, 3.1, dt.mural_blooms, 4)
-    wall_painting(i, (x0 + 0.42, -2.9), (x0 + 0.42, 2.6), 1.0, 3.1, dt.mural_sunset, 6)
-    # the nurses' island
-    i.add(counter(6, '#e9e4d8', teal), (-16, -2.2, FLOOR))
-    i.add(counter(6, '#e9e4d8', teal), (-16, 1.2, FLOOR), 180)
-    for x in (-17.4, -14.6):
-        i.add(desk('#e9e4d8'), (x, -0.8, FLOOR), 180)
-    for x in (-19.6, -12.4):
-        i.box('pl_stucco', (x, -0.5, 0), (0.5, 0.5, H), colour='#a9ccc6', grade=(0.7, 1))
-    i.add(counter(3.4, '#e9e4d8', teal), (-30, -3.2, FLOOR), 90)
-    i.add(desk('#e9e4d8'), (-32.5, -3.2, FLOOR), 90)
-    sign(i, 'ward', -27.7, -8.72, 2.9, 1.6)
-    sign(i, 'ward', -11.7, -8.72, 2.9, 1.6)
-    # operating room
-    i.add(surgery(), (4, 0.4, FLOOR))
-    i.add(cabinet('bottles', 4, 2.0, 0.5), (0.5, b - 0.3, FLOOR))
-    i.add(cabinet('screen', 1.2, 0.85, 0.5), (8, 3.5, FLOOR), 0)
-    for k in range(3):
-        poster(i, 'xray', 12.86, -3 + k * 1.3, 1.9, 0.9, -90)
-    i.add(counter(4, '#dfe6e4', STEEL), (-3.4, 1, FLOOR), 90)
-    sign(i, 'operating', 4.3, -8.72, 2.9, 2.2)
-    for k, x in enumerate((-1.5, 10.5)):            # scrub sinks and gas bottles
-        i.add(cabinet('lockers', 1.9, 1.9, 0.5), (x, -8.2, FLOOR), 180)
-    i.box('plain', (4, 0.4, FLOOR), (5.6, 5.6, 0.02), colour='#7fb0a8', role=NOCOL)
-    for v in (-4.6, -3.9, -3.2):
-        i.tube('plain', [(12.5, v, FLOOR), (12.5, v, 1.3), (12.5, v, 1.45)], [0.16, 0.16, 0.05], 8, '#4e8f5e' if v == -3.9 else '#dfe6e6')
-    # staff room: duty and lockers
-    i.add(cabinet('lockers', 7, 2.0), (18, b - 0.35, FLOOR))
-    i.add(table(2.2, 1.0), (26, 1, FLOOR))
-    for x, y, t in ((25.4, 0, 180), (26.6, 0, 180), (25.4, 2, 0), (26.6, 2, 0)):
-        i.add(chair('#3a9a92'), (x, y, FLOOR), t)
-    i.add(sofa('#3a7f86', 2.6), (31.1, -4, FLOOR), -90)
-    i.add(counter(3, '#e9e4d8', DARK), (16, -5, FLOOR), 90)
-    poster(i, 'notices', 13.12, 2, 1.9, 1.8, 90)
-    sign(i, 'staff', 22.3, -8.72, 2.9, 1.6)
+    # --- rooms: rooms/hospital.py
+    s.rooms('hospital')
     # --- grounds
     y = s.yard
     for q in (box(-55, 13, 39.5, 47.5), box(33.4, -23, 39.5, 13), box(39.5, 9, 55, 47.5)):      # the drive round the back
@@ -452,8 +339,7 @@ def hospital(world):
     for k in range(8):
         s.mark(f'spawn.hospital_{k + 1}', -6 + 4.5 * (k % 4), -38 - 4 * (k // 4), 180, YARD + 0.02)
     s.mark('ems.garage', -31, -34, 180, YARD)
-    for u, v in ((-1, -19), (21, -17), (-20, -17), (-20, -1), (4, 0), (21, 0), (-31, -34)):
-        s.lamp(u, v, H, '#f4f3e2' if v > -30 else '#ffd9b0')
+    s.lamp(-31, -34, H, '#ffd9b0')
     s.camera('hospital_front', (24, -62, 1.8), (-8, -24, 7), 16)
     s.finish(box(x0, y0, x1, y1), '#cfe3e2')
 

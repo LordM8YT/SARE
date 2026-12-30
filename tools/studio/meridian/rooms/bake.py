@@ -235,9 +235,10 @@ class File:
                     way = spec
                 else:
                     way = f'round:{spec}' if soft and (kind in SMALL or kind == 'cloth') else kind
-                part = parts.setdefault((way, spec if way != kind else kind), ([], [], [], []))
+                part = parts.setdefault((way, spec if way != kind else kind), ([], [], [], [], [0]))
                 n = len(f)
-                o = sum(map(len, part[0]))
+                o = part[4][0]
+                part[4][0] += n
                 part[0].append(P[f])
                 part[1].append(g.uv[loop:loop + n])
                 b = light[name][f][:, None]
@@ -252,7 +253,7 @@ class File:
                 loop += n
         prims = []
         count = 0
-        for (way, spec), (p, uv, cn, tri) in sorted(parts.items()):
+        for (way, spec), (p, uv, cn, tri, _) in sorted(parts.items()):
             soft = way.startswith('round')
             tri = np.array(tri).ravel()
             count += len(tri) // 3
@@ -303,7 +304,8 @@ def main(building):
     f.solid(COL, shift)
     f.save(f'{out}/inside-0.glb')
     f = File()
-    count.append(f.groups({n: g for n, g in still.items() if n.endswith(('_shell', '_ceiling', '_lights', 'frames')) or n in module.FAR}, light, 'NOCOL_rooms', shift))
+    far = {n: g for n, g in still.items() if n in module.FAR or n.endswith(('_shell', '_ceiling', '_lights', 'frames')) and not n.startswith(getattr(module, 'HIDDEN', ()) or '-')}
+    count.append(f.groups(far, light, 'NOCOL_rooms', shift))
     f.save(f'{out}/inside-1.glb')
     f = File()
     f.solid([[Vector((x * 0.01, y * 0.01, z * 0.01 - 0.3)) for x in (0, 1) for y in (0, 1) for z in (0, 1)]], np.zeros(3))
