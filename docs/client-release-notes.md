@@ -1,6 +1,6 @@
 SARE free-roam test client, built and tested from the linked commit.
 
-Version 0.98.0 — Smoother on weak PCs:
+Version 0.99.0 — Smoother on weak PCs:
 - Detailed worlds like Port Meridian ask much less of the graphics card and look the same. It works out about 40% fewer corners of the town, its cars and its people, and shadows skip most of the work that nobody sees.
 - Being inside a detailed building is cheaper: walls and furniture hidden behind something are no longer lit and shaded.
 - Moving people cost the processor about half as much as before, so a crowded square leaves more for the rest.
