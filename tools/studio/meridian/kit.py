@@ -639,7 +639,7 @@ class World:
         if scene:
             world['scene'] = scene
         with open(os.path.join(OUT, 'content.json'), 'w', encoding='utf-8') as f:
-            json.dump({'id': PACK_ID, 'name': 'SARE RP Port Meridian', 'version': '0.2.0', 'license': 'CC0-1.0',
+            json.dump({'id': PACK_ID, 'name': 'SARE RP Port Meridian', 'version': '0.3.0', 'license': 'CC0-1.0',
                        'author': 'SARE contributors',
                        'description': 'A sunny coast city for roleplay: downtown towers, a beach with a pier, a port, '
                                       'villas in the hills and a dry edge of town. Made for SARE Studio: open it '
