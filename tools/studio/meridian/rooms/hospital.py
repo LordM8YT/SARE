@@ -1,4 +1,6 @@
 """The inside of the hospital, in the building's own metres (see places_civic.hospital), its floor at z = 0."""
+from functools import partial
+
 from roomparts import *
 
 H = 3.47
@@ -11,7 +13,7 @@ WARM = [(1.05, 'plaster:#d9b99a'), (H, CREAMY)]
 BLUE = [(1.05, 'plaster:#8fb2c9'), (H, CREAMY)]
 TILED = [(2.2, 'tile:#a9d0ca'), (H, 'plaster:#e6eeea')]
 STONE, VINYL = 'terrazzo:#ddd8cc', 'terrazzo:#c9d3d0'
-MAPLE, SHELL, RUBBER = 'wood:#d8ad78', 'smooth:#eef0ec:1', 'smooth:#2b3034:1'
+MAPLE = 'wood:#d8ad78'
 CLOTHS = ('cloth:#8fc0bd', 'cloth:#a9c4dc', 'cloth:#e3b79a', 'cloth:#c7d6b4')
 f = 0.13                             # the shell counts its heights from below the floor
 
@@ -265,42 +267,6 @@ def gurney(x, y, turn=0, seed=1):
             box((0, t, 0.89), (0.62, 0.05, 0.012), f'cloth:{c}', 0.003)
         box((0.02, -0.75, 0.92), (0.5, 0.3, 0.07), CLOTHS[seed % 4], 0.025)
         solid((0, 0, 0.5), (0.7, 2.0, 1.0))
-
-
-def counter(x, y, turn=0, wide=2.4, deep=0.6, colour='#2f8387', sink=None, high=0.86, top='smooth:#e9ebe6:1', uppers=False):
-    """Low cupboards under a worktop, their back towards +y."""
-    with at(x, y, 0, turn):
-        box((0, 0.02, high / 2 + 0.04), (wide, deep - 0.05, high - 0.08), SHELL, 0.004)
-        box((0, 0.05, 0.05), (wide - 0.02, deep - 0.1, 0.1), RUBBER, 0)
-        n = max(1, round(wide / 0.55))
-        for k in range(n):
-            u, w = -wide / 2 + (k + 0.5) * wide / n, wide / n - 0.012
-            if k % 3 == 1:
-                for j in range(3):
-                    h = (high - 0.16) / 3
-                    box((u, -deep / 2 + 0.036, 0.125 + (j + 0.5) * h), (w, 0.018, h - 0.012), f'smooth:{colour}:1', 0.004)
-                    box((u, -deep / 2 + 0.018, 0.125 + (j + 0.82) * h), (w * 0.4, 0.018, 0.012), STEEL, 0.003)
-            else:
-                box((u, -deep / 2 + 0.036, high / 2 + 0.045), (w, 0.018, high - 0.17), f'smooth:{colour}:1', 0.004)
-                box((u + w * 0.36, -deep / 2 + 0.018, high - 0.2), (0.014, 0.018, 0.16), STEEL, 0.003)
-        box((0, 0, high + 0.015), (wide + 0.02, deep, 0.035), top, 0.006)
-        box((0, deep / 2 - 0.008, high + 0.12), (wide, 0.016, 0.18), top, 0.003)
-        solid((0, 0, (high + 0.03) / 2), (wide, deep, high + 0.03))
-        if sink is not None:
-            z = high + 0.034
-            box((sink, -0.02, z), (0.5, 0.38, 0.006), STEEL, 0.002)
-            box((sink, -0.02, z + 0.0035), (0.42, 0.3, 0.003), 'steel:#7f898d:1', 0.001)
-            cyl((sink, -0.02, z + 0.006), 0.03, 0.003, DARK, seg=12, bevel=0)
-            tube([(sink, 0.2, z), (sink, 0.2, z + 0.24), (sink, 0.12, z + 0.29), (sink, 0.02, z + 0.26), (sink, 0.02, z + 0.22)], 0.011, STEEL, 8)
-            box((sink + 0.08, 0.2, z + 0.05), (0.08, 0.016, 0.014), STEEL, 0.004)
-        if uppers:
-            box((0, deep / 2 - 0.17, 1.85), (wide, 0.33, 0.66), SHELL, 0.004)
-            for k in range(n):
-                u, w = -wide / 2 + (k + 0.5) * wide / n, wide / n - 0.012
-                box((u, deep / 2 - 0.344, 1.85), (w, 0.018, 0.64), f'smooth:{colour}:1', 0.004)
-                box((u + w * 0.36, deep / 2 - 0.36, 1.62), (0.014, 0.018, 0.12), STEEL, 0.003)
-            box((0, deep / 2 - 0.2, 1.512), (wide - 0.1, 0.05, 0.012), GLOW, 0)
-            light((0, deep / 2 - 0.25, 1.49), 10, (wide - 0.2, 0.05))
 
 
 def sanitizer(x, y, face):
@@ -565,13 +531,7 @@ def line_on_floor(points, colour, w=0.09):
         slab(min(x0, x1) - w / 2, max(x0, x1) + w / 2, min(y0, y1) - w / 2, max(y0, y1) + w / 2, 0.004, f'terrazzo:{colour}', step=0.8, col=False)
 
 
-def lights(name, xs, ys, turn=0, power=62, lamps=()):
-    with into(name + '_lights'):
-        for x in xs:
-            for y in ys:
-                panel(x, y, H, turn, power=power, bevel=0)
-        for k, (x, y) in enumerate(lamps):
-            lamp(f'{name}_{k}', (x, y, H - 0.3), '#fff2dc', 7, 0.5, 0)
+lights = partial(panels, H)
 
 
 # --- Rooms ------------------------------------------------------------------------------------------------------------------

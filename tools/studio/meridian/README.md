@@ -28,7 +28,7 @@ you want to keep your own changes.
 | `works.py` | Port, industry and the dry flats |
 | `street.py` | Trees, lamps, parked cars and street furniture |
 | `places*.py` | Roleplay places with interiors: police, hospital, bank, garage, shops |
-| `rooms/` | Detailed rooms with swinging doors, made in Blender: `police.py` and `hospital.py` are the plans, `*_signs.py` draw their signs (`signkit.py`), `bake.py` works out the light and writes `police/` and `hospital/`, which the build copies |
+| `rooms/` | Detailed rooms with swinging doors, made in Blender: `police.py`, `hospital.py` and `shop.py` are the plans, `*_signs.py` draw their signs (`signkit.py`), `bake.py` works out the light and writes a folder for each, which the build copies |
 | `radar.py`, `server.py` | The map players see, and the places in the SARE RP scripts |
 | `settle.py` | Moves plants and small things onto the ground that was really built |
 | `check_roads.py` | Finds anything that lies on a road, and holes in it |
