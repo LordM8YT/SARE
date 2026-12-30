@@ -2309,7 +2309,8 @@ mod tests {
     #[test]
     fn a_late_resource_starts_with_the_same_clock() {
         let mut host = Host::new();
-        std::thread::sleep(Duration::from_millis(60));
+        // Ten seconds into the game; a slow machine may use some between two frames.
+        host.started -= Duration::from_secs(10);
         host.tick(view());
         start(
             &mut host,
@@ -2317,7 +2318,7 @@ mod tests {
             "late",
             &[(
                 "client.lua",
-                "SetTimeout(50, function() print('too soon') end)
+                "SetTimeout(9000, function() print('too soon') end)
                  print(GetClockYear() >= 2026, GetClockMonth() < 12, GetClockDayOfMonth() > 0)",
             )],
         );
