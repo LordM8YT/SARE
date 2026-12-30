@@ -201,6 +201,12 @@ SetStreetNames({
 After that `GetStreetNameAtCoord` gives the nearest street, and the one it crosses
 within 30 metres, to every script. `GetStreetNameFromHashKey` gives the name.
 
+The GPS line to a waypoint or a route blip follows the same streets. They meet
+where they cross, and where one ends within 15 metres of the middle of another.
+The line runs straight from point to point, so give a bend several. Streets have
+no heights, so leave out a bridge or a freeway that passes over others. In a
+world without street names the GPS follows the roads drawn in SARE Studio.
+
 ### The player's own game
 
 These have FiveM's names and arguments:
