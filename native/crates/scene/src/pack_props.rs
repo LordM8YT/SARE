@@ -33,7 +33,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// Most props one pack may list.
-pub const MAX_MODELS: usize = 256;
+pub const MAX_MODELS: usize = 512;
 /// Most levels of detail per prop.
 pub const MAX_LODS: usize = 4;
 /// Most placed copies in one pack.

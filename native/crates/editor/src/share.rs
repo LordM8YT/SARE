@@ -36,8 +36,8 @@ pub const LICENSES: &[(&str, &str)] = &[
 ];
 
 /// Discover's limits (the client refuses bigger worlds).
-pub const MAX_FILES: usize = 1024;
-pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_FILES: usize = sa_net::resources::MAX_WORLD_FILES;
+pub const MAX_BYTES: u64 = sa_net::resources::MAX_WORLD_BYTES as u64;
 
 /// What an export made.
 #[derive(Debug)]

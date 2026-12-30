@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.97.0 — Room for bigger worlds:
+- A world can now be 512 MB unpacked (was 256) and have 512 different props (was 256), in Studio, in Discover and on servers. The ZIP you share is still at most 256 MB.
+- Studio exports worlds with up to 4096 files, the same number Discover and servers take. It stopped at 1024 before.
+- For servers: players need SARE 0.97.0 or newer to join a server whose world is larger than the old limits.
+
 Version 0.95.0 — Street lights that light the street:
 - Lamps in SARE worlds light the road, the walls, the cars and the people around them. Before, most only painted a circle on the ground. Those far away still do, so it costs little.
 - In Port Meridian every street lamp works, on the freeway, the pier and in the hills too, and shops have lanterns that light the pavement. Comes with version 0.2.0 of the town.

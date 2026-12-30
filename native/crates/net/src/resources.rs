@@ -16,7 +16,7 @@ pub use admin::{cleanup_cache, inspect_cache, CachePack, CachePlan};
 mod world;
 pub use world::{
     cached_worlds, clear_worlds, download_world, world_matches, worlds_dir, CachedWorld,
-    WorldInventory,
+    WorldInventory, MAX_WORLD_BYTES, MAX_WORLD_FILES,
 };
 
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
