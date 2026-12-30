@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.96.2 — The GPS follows the road:
+- In SARE worlds the GPS line on the radar and the map follows the streets, round every corner. Before, it was a straight line through the houses.
+- It works on servers whose scripts name the streets with `SetStreetNames`, such as Port Meridian with Qbox, and in worlds with roads drawn in SARE Studio. Elsewhere it is still a straight line.
+- Script authors: give a bend in `SetStreetNames` as many points as it needs, because the GPS line goes through them. See docs/client-scripts.md.
+
 Version 0.96.1 — Lamps without a lamp:
 - Fixed lamps that are only a light, as many interiors have, and lamps inside saved models. They were dark in 0.95.0.
 - Mac: packages now come a little after the Windows and Linux ones. SARE on a Mac updates to the newest version that has a Mac package, instead of saying that the update is unavailable.
