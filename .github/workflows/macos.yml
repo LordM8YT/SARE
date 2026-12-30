@@ -1,0 +1,111 @@
+# The Mac packages follow each release on their own. GitHub has few Mac runners,
+# and waiting for one must not hold back Windows and Linux.
+name: macOS packages
+on:
+  workflow_run:
+    workflows: [Native Windows and Linux]
+    types: [completed]
+    branches: [main]
+  # Tries this workflow itself. Nothing is published from a pull request.
+  pull_request:
+    paths: [.github/workflows/macos.yml]
+permissions:
+  contents: read
+jobs:
+  release:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - name: Find the release this commit was published as
+        id: find
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: client-${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "false" ]; then
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$TAG was not published, so it gets no Mac packages."
+          fi
+  build:
+    needs: release
+    if: github.event_name == 'pull_request' || needs.release.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-aarch64
+          - os: macos-15-intel
+            platform: macos-x86_64
+    concurrency:
+      # When several releases come close together, only the newest waiting one is
+      # built. On the job, so that a commit without a release takes no turn.
+      group: ${{ matrix.platform }}-${{ github.event.pull_request.number || 'main' }}
+      cancel-in-progress: false
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: cargo build --release --workspace
+      - name: Standalone worlds load without game files
+        run: |
+          cargo run --release -p sa-runtime -- --probe-standalone --content testbed
+          cargo run --release -p sa-runtime -- --probe-standalone --content ../content/example-town
+      - name: Package client
+        working-directory: .
+        # The manifest must name the released commit, not the one that started this run.
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: GITHUB_SHA="$RELEASE_SHA" python tools/package-client.py --platform ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SARE-${{ matrix.platform }}-test
+          path: native/target/packages/*.zip
+          if-no-files-found: error
+  publish:
+    needs: [release, build]
+    # Also when one of the two Macs failed: the other package is still good.
+    if: always() && needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SARE-macos-*-test
+          merge-multiple: true
+          path: client-packages
+      - name: Add the Mac packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          published=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for platform in macos-aarch64 macos-x86_64; do
+            name="SARE-$platform-test.zip"
+            if grep -qxF "$name" <<< "$published"; then
+              # A rerun must not change a package that players may already have.
+              echo "$name is already in $TAG."
+            elif [ -f "client-packages/$name" ]; then
+              gh release upload "$TAG" "client-packages/$name" --repo "$GITHUB_REPOSITORY"
+            else
+              echo "::warning::$TAG has no $name."
+            fi
+          done

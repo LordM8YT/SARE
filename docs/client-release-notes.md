@@ -7,6 +7,7 @@ Version 0.96.2 — The GPS follows the road:
 
 Version 0.96.1 — Lamps without a lamp:
 - Fixed lamps that are only a light, as many interiors have, and lamps inside saved models. They were dark in 0.95.0.
+- Mac: packages now come a little after the Windows and Linux ones. SARE on a Mac updates to the newest version that has a Mac package, instead of saying that the update is unavailable.
 
 Version 0.96.0 — Cars that look like cars:
 - Six cars in SARE's worlds are new: the sedan, the compact, the SUV, the sports car, the police cruiser and the taxi. They are detailed cars of our own design, with doors, glass lamps, grilles, wheels with brake discs, seats and a dashboard. The pickup, the ambulance and the tow truck follow.
