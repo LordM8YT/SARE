@@ -326,7 +326,7 @@ everything in the world that follows music lights up with it. [`music-stage`](..
   light the ground and the people near them, by day too.
 - In multiplayer everyone hears the song and sees the lights at the same
   moment, and `sv_videoScreens` decides who may choose. Players get the songs
-  with the world: each file may be 64 MB, the whole world 256 MB.
+  with the world: each file may be 64 MB, the whole world 512 MB.
 - While nothing plays, the lights go through a slow show of their own.
 - The lights read the song file itself and cannot follow YouTube or Twitch. In
   a world without songs they go dark during a video.
@@ -407,11 +407,11 @@ of times go in a **props file** instead of the world model. Set
 Each prop is loaded once. In a streamed world SARE builds the copies within
 700 m of the player only, each at the level for its distance, so a map can
 hold tens of thousands of trees. Small worlds draw every copy,
-each at the level for its distance too. Limits: 256 props, 4 levels each, a million copies.
+each at the level for its distance too. Limits: 512 props, 4 levels each, a million copies.
 
 A big world can be a `.gltf` with several `.bin` files and PNG textures
 beside it instead of one `.glb`. Each file then stays small enough for
-servers to send to joining players (at most 64 MB per file, 256 MB per
+servers to send to joining players (at most 64 MB per file, 512 MB per
 pack).
 
 ## Licences and what you may include

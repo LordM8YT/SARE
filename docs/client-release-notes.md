@@ -1,5 +1,11 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.98.0 — Room for bigger worlds:
+- A world can now be 512 MB unpacked (was 256) and have 512 different props (was 256), in Studio, in Discover and on servers. The ZIP you share is still at most 256 MB.
+- Studio exports worlds with up to 4096 files, the same number Discover and servers take. It stopped at 1024 before.
+- Furnished rooms are always complete when you walk in. A building between 60 and 140 metres from where you started could stay half empty.
+- For servers: players need SARE 0.98.0 or newer to join a server whose world is larger than the old limits.
+
 Version 0.97.0 — The last three cars:
 - The pickup, the ambulance and the tow truck are detailed cars too, so all nine in SARE's worlds are new. The pickup has an open bed, the ambulance a tall body with warning lamps on the roof and sides, and the tow truck a crane with cable and hook, tool lockers and a lifting fork.
 - The paint over the wheels of the sedan, the taxi, the police cruiser and the SUV mirrors the sky evenly, without pale spots.

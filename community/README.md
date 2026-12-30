@@ -68,7 +68,8 @@ for you: it makes the ZIP, its size and SHA-256, and copies the entry below
 with only the download link left to fill in.
 
 1. Zip the world folder (the folder with `content.json`; the ZIP may hold the
-   folder itself or its contents). Up to 256 MiB, 4096 files.
+   folder itself or its contents). Up to 256 MiB as a ZIP, 512 MiB and 4096
+   files unpacked.
 2. Upload the ZIP somewhere that serves it over `https://` without a login,
    for example as a file on a GitHub release of your own repository.
 3. Get its size in bytes and SHA-256 (`sha256sum world.zip` on Linux and

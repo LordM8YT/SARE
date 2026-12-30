@@ -24,8 +24,8 @@ pub const PUBLISHED_URL: &str =
 const MAX_WORLDS: usize = 1000;
 const MAX_LIST_BYTES: u64 = 512 * 1024;
 const MAX_ZIP_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_ENTRIES: usize = 4096;
+const MAX_UNPACKED_BYTES: u64 = sa_net::resources::MAX_WORLD_BYTES as u64;
+const MAX_ENTRIES: usize = sa_net::resources::MAX_WORLD_FILES;
 /// Written into a world installed from the catalog, so an update may replace
 /// it. Folders without it belong to the player and are left alone.
 pub const MARKER: &str = ".sare-catalog";
