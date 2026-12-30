@@ -106,7 +106,10 @@ impl Shadows {
                     module: shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    buffers: &[Some(vertex.clone())],
+                    buffers: &[
+                        Some(vertex.clone()),
+                        Some(crate::car_damage::place_layout()),
+                    ],
                 },
                 // Alpha-tested so palm leaves and fences cast shaped shadows.
                 fragment: Some(wgpu::FragmentState {
@@ -216,6 +219,7 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
         entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
     });
     let image_layout = crate::mipmaps::image_layout(&device);
+    let still = crate::car_damage::place_buffer(&device);
     let vertex = wgpu::VertexBufferLayout {
         array_stride: 36,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -245,7 +249,7 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
             module: &shader,
             entry_point: Some("vs_main"),
             compilation_options: Default::default(),
-            buffers: &[Some(vertex)],
+            buffers: &[Some(vertex), Some(crate::car_damage::place_layout())],
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
@@ -395,6 +399,7 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
         pass.set_bind_group(0, &camera_group, &[]);
         pass.set_bind_group(1, &image, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.set_vertex_buffer(1, still.slice(..));
         pass.draw(0..12, 0..1);
     }
     {
@@ -426,6 +431,7 @@ pub(super) async fn probe(backends: wgpu::Backends) -> anyhow::Result<(f32, f32)
         pass.set_bind_group(1, &image, &[]);
         pass.set_bind_group(2, &shadows.group, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.set_vertex_buffer(1, still.slice(..));
         pass.draw(0..12, 0..1);
     }
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
