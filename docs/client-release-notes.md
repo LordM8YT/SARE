@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.97.0 — The last three cars:
+- The pickup, the ambulance and the tow truck are detailed cars too, so all nine in SARE's worlds are new. The pickup has an open bed, the ambulance a tall body with warning lamps on the roof and sides, and the tow truck a crane with cable and hook, tool lockers and a lifting fork.
+- The paint over the wheels of the sedan, the taxi, the police cruiser and the SUV mirrors the sky evenly, without pale spots.
+
 Version 0.96.0 — Cars that look like cars:
 - Six cars in SARE's worlds are new: the sedan, the compact, the SUV, the sports car, the police cruiser and the taxi. They are detailed cars of our own design, with doors, glass lamps, grilles, wheels with brake discs, seats and a dashboard. The pickup, the ambulance and the tow truck follow.
 - Drivers hold the wheel, lean back in the seat and have their feet inside the car. You see your own character at the wheel again.
