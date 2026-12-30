@@ -895,3 +895,24 @@ def oval_table():
     for s in (-1, 1):
         box((s * 1.1, 0, 0.36), (0.14, 0.7, 0.72), WALNUT, 0.012)
     solid((0, 0, 0.38), (3.9, 1.3, 0.77))
+
+
+def planter(x, y, s=1.4):
+    """A plant in a brass pot of its own."""
+    lathe([(0.26, 0), (0.33, 0.4), (0.35, 0.42), (0.33, 0.44), (0.29, 0.42), (0, 0.38)], GILT, 24, (x, y, 0))
+    thing('plant', x, y, 0.3, 50 * x + 20 * y, s)
+    solid((x, y, 0.5), (0.6, 0.6, 1.0))
+
+
+def rack(x, y, face):
+    """Leaflets to take home, on the wall."""
+    with at(x, y, 0, FACE[face]):
+        box((0, -0.06, 0.95), (1.1, 0.08, 1.8), WALNUT, 0.012)
+        box((0, -0.16, 0.05), (1.14, 0.32, 0.1), WALNUT, 0.012)
+        for j in range(3):
+            box((0, -0.17, 0.42 + 0.42 * j), (1.02, 0.12, 0.03), GILT, 0.004)
+            for k in range(4):
+                with at(m=Matrix.Translation((-0.375 + 0.25 * k, -0.17, 0.6 + 0.42 * j)) @ Matrix.Rotation(math.radians(-10), 4, 'X')):
+                    box((0, 0.012, 0), (0.2, 0.022, 0.29), 'paper:#fbf8f0', 0)
+                    pic(f'leaflet{(k + j) % 3}', (0, 0, 0), 0.2)
+        solid((0, -0.12, 0.9), (1.14, 0.3, 1.8))

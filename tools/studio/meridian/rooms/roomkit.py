@@ -551,10 +551,11 @@ def door(name, model, hinge, turn, swing, prompt='Open / close the door', pair=N
 THINGS = []
 SIZES = {}
 FURNITURE = os.path.normpath(os.path.join(HERE, '../../../furniture/models'))
+CARS = os.path.normpath(os.path.join(HERE, '../../../../content/sare-rp-town/vehicles'))
 
 
 def thing(name, x, y, z=0, turn=0, scale=1.0):
-    """A piece from tools/furniture; the town places it as a prop. It only throws shadow here."""
+    """A piece from tools/furniture, or a car as 'sports#b8322b'; the town places it as a prop. It only throws shadow here."""
     p = T[-1] @ Vector((x, y, z))
     q = math.degrees(T[-1].to_euler().z)
     THINGS.append((name, tuple(p), turn + q, scale))
