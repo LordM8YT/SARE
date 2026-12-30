@@ -219,9 +219,17 @@ can be spawned by servers. In the `.glb`:
 - Parts using a material named `paint` take the car's colour (make it
   white or the default colour). Glass with *Alpha Blend* is drawn
   see-through.
+- Every material shines as its *Roughness* and *Metallic* say: about 0.1 rough
+  for paint and glass, 0.9 for tyres. Pictures on materials are not used, but a
+  colour attribute darkens a car's corners, such as beside a gap.
+- Objects whose name ends in `.lod1` or `.lod2` (`body.lod1`, `wheel_lf.lod1`)
+  are simpler shapes that are drawn instead of the others more than 15 and 45
+  metres away. A car up close may then have about 80,000 triangles; give it one
+  with under 12,000 and one with under 3,000.
 
 [`tools/blender/make_rp_vehicles.py`](../tools/blender/make_rp_vehicles.py)
-builds the nine RP Town cars and writes their `vehicles` entries.
+builds the RP Town cars and writes their `vehicles` entries;
+[`tools/vehicles`](../tools/vehicles/README.md) makes the detailed sedan.
 
 In SARE Studio, Workspace › Vehicles writes these entries for you.
 Servers can add more cars to any world without changing it: see

@@ -957,8 +957,15 @@ fn place(car: &mut TrafficCar, roads: &RoadGraph) {
 /// A traffic car's own copy of its mesh, moved on the CPU like remote players.
 pub(super) struct TrafficMesh {
     id: u64,
-    pub batches: Vec<GpuBatch>,
+    batches: Vec<GpuBatch>,
+    /// Which of its shapes is drawn.
+    level: u8,
     clearance: f32,
+}
+impl TrafficMesh {
+    pub fn drawn(&self) -> impl Iterator<Item = &GpuBatch> {
+        self.batches.iter().filter(|b| b.level == self.level)
+    }
 }
 
 impl State {
@@ -1073,6 +1080,7 @@ impl State {
                 self.traffic_meshes.push(TrafficMesh {
                     id,
                     batches: crate::multiplayer::duplicate(&self.device, batches),
+                    level: 0,
                     clearance: car.clearance,
                 })
             }
@@ -1084,17 +1092,17 @@ impl State {
 
     /// Move every traffic car's mesh to where the car is now.
     pub(super) fn pose_traffic(&mut self) {
-        for mesh in &self.traffic_meshes {
+        for mesh in &mut self.traffic_meshes {
             let Some(car) = self.traffic.cars.iter().find(|c| c.id == mesh.id) else {
                 continue;
             };
             let rotation = sa_scene::vehicle::model_rotation(car.yaw, car.pitch, car.roll);
             let offset = car.position + Vec3::Y * mesh.clearance;
             let look = car.look();
-            for batch in &mesh.batches {
-                let raw = crate::car_damage::pose_car(batch, &look, rotation, offset);
-                self.queue
-                    .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
+            let far = self.position.distance(car.position);
+            mesh.level = crate::pack_actors::car_level(&mesh.batches, far);
+            for batch in mesh.drawn() {
+                crate::car_damage::place_car(&self.queue, batch, &look, (rotation, offset), None);
             }
         }
     }

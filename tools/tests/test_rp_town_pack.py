@@ -110,7 +110,8 @@ class RpTownPackTests(unittest.TestCase):
                                   'ambulance', 'towtruck'])
         for vehicle in manifest['vehicles']:
             document, size = glb_document(PACK / vehicle['scene'])
-            self.assertLess(size, 400_000, vehicle['model'])
+            # The sedan is a detailed one (tools/vehicles).
+            self.assertLess(size, 4_000_000 if vehicle['model'] == 'sedan' else 400_000, vehicle['model'])
             names = {n.get('name', '') for n in document['nodes']}
             self.assertLessEqual({'wheel_lf', 'wheel_rf', 'wheel_lb', 'wheel_rb'}, names, vehicle['model'])
             materials = {m['name']: m for m in document['materials']}

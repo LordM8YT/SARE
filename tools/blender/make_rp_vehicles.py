@@ -553,7 +553,9 @@ def main():
     if opts['export']:
         os.makedirs(opts['dir'], exist_ok=True)
         for entry in VEHICLES:
-            export(entry, opts['dir'])
+            # The sedan's model is made by tools/vehicles.
+            if entry[0] != 'sedan':
+                export(entry, opts['dir'])
         update_manifest(opts['manifest'])
     if opts['render']:
         render_lineup(opts['render'])

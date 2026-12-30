@@ -1,5 +1,11 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.96.0 — A car that looks like a car:
+- The sedan in SARE's worlds is new: a detailed car of our own design, with doors, glass lamps, a grille, alloy wheels with brake discs, seats and a dashboard. The other cars follow.
+- Paint, glass and metal on cars shine and mirror the sky, also on cars made by the community.
+- The graphics card moves the cars now, so a detailed car costs your processor no more than a plain one, and cars far away are drawn with simpler shapes.
+- World creators: a vehicle's *Roughness* and *Metallic* now count, a colour attribute darkens its corners, and `.lod1` and `.lod2` name simpler shapes for afar. See "Vehicles" in docs/content-packs.md.
+
 Version 0.95.0 — Street lights that light the street:
 - Lamps in SARE worlds light the road, the walls, the cars and the people around them. Before, most only painted a circle on the ground. Those far away still do, so it costs little.
 - In Port Meridian every street lamp works, on the freeway, the pier and in the hills too, and shops have lanterns that light the pavement. Comes with version 0.2.0 of the town.
