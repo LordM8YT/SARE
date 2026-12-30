@@ -517,17 +517,15 @@ def mechanic(world):
 
 def courier(world):
     s = Site(world, 'courier', 'Swiftgull depot')
-    m, i = s.shell, s.inside
+    m = s.shell
     red, tin = '#c4302b', ('pl_metal', '#e3e2dc')
-    paint = ('pl_stucco', '#eeebe2', '#b9b6ad')
-    inner = functools.partial(partition, i, finish=paint, back=paint)
     s.pave(box(-48, -38, 48, 38), '#9c9a96')
     s.approach(-8, 8, colour='#9c9a96')
     s.approach(4, 16, 'left', '#9c9a96')
-    x0, y0, x1, y1, H = -30, -4, 26, 24, 7.0
+    x0, y0, x1, y1 = -30, -4, 26, 24
     docks = [(3 + k * 7.6, 7.4 + k * 7.6, FLOOR, 4.0, 'roller') for k in range(5)]
-    shell(m, x0, y0, x1, y1, 7.6, out=tin, inn=paint, ceiling=None, frame=red, foot=('pl_concrete', '#b5b0a6', 1.0),
-          front=docks, back=[*row(2, 54, 9, 3.0, 4.8, 6.2), door(4, 1.6)], left=row(2, 26, 4, 3.0, 4.8, 6.2), right=row(12, 26, 2, 3.0, 4.8, 6.2))
+    shell(m, x0, y0, x1, y1, 7.6, out=tin, inn=None, frame=red, foot=('pl_concrete', '#b5b0a6', 1.0),
+          front=docks, back=[*row(2, 54, 9, 3.0, 4.8, 6.2), door(4, 1.6, kind='open')], left=row(2, 26, 4, 3.0, 4.8, 6.2), right=[door(8, 1.0, kind='open'), *row(12, 26, 2, 3.0, 4.8, 6.2)])
     hip_roof(m, x0, y0, x1, y1, 7.6, 2.6, 0.5, 'pl_metal', '#b9bdb9', True, '#8b9092')
     for x in (x0, x1):
         m.tris('pl_metal', [(x, y0, 7.6), (x, y1, 7.6), (x, (y0 + y1) / 2, 10.1)], [(0, 0), (14, 0), (7, -1.2)], '#e3e2dc')
@@ -544,40 +542,11 @@ def courier(world):
             s.yard.poly('plain', box(c + d - 0.06, -18, c + d + 0.06, y0 - 0.7), YARD + MARK, '#f0ece0', NOCOL)
     # --- customer office, a glass box on the corner
     ox0, ox1, oy0, oy1 = 26, 38, -6, 8
-    shell(m, ox0, oy0, ox1, oy1, 4.0, out=('pl_stucco', '#f3f1ea'), inn=paint, ceiling=3.3, frame=red,
-          front=[(0.6, 7.0, 0.5, 2.9, 'shop'), door(9, 1.8, 2.6, 'double'), (10.3, 11.6, 0.5, 2.9, 'shop')], right=[(1, 9, 0.5, 2.9, 'shop')])
+    shell(m, ox0, oy0, ox1, oy1, 4.0, out=('pl_stucco', '#f3f1ea'), inn=None, frame=red,
+          front=[(0.6, 7.0, 0.5, 2.9, 'shop'), door(9, 1.6, kind='open'), (10.3, 11.6, 0.5, 2.9, 'shop')], right=[(1, 9, 0.5, 2.9, 'shop')], left=[door(4, 1.0, kind='open')])
     flat_roof(m, box(ox0, oy0, ox1, oy1), 4.0, 0.5, ('pl_stucco', '#c4302b'))
     sign(m, 'parcels', 32, oy0 - 0.1, 3.5, 4.2, back=red)
-    # --- halls
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, x1 - 0.3, b, 7.5, ('pl_concrete', '#aaa79f'), None)
-    room(i, ox0 + 0.3, oy0 + 0.3, ox1 - 0.3, oy1 - 0.3, 3.3, ('pl_tile', '#d3cec2'), lamps=(2, 3))
-    for k in range(7):                              # roof trusses and lights
-        x = x0 + 4 + k * 8
-        i.box('plain', (x, (y0 + y1) / 2, 7.0), (0.2, y1 - y0 - 0.8, 0.35), colour='#8b9092', role=NOCOL, faces='ewb')
-        i.box('plain', (x + 3.4, 8, 6.7), (0.4, 9, 0.1), colour='#fffff4', role=NOCOL)
-    for k in range(4):
-        i.add(rack(16, 40 + k, 4, 4.6), (-18.6, 10.4 + k * 3.7, FLOOR))
-        i.add(rack(14, 60 + k, 4, 4.6), (1.8, 10.4 + k * 3.7, FLOOR))
-    # sorting belt from the docks to the racks
-    i.box('plain', (-4, 5.2, FLOOR), (34, 1.1, 0.8), role=COL)
-    i.box('plain', (-4, 5.2, FLOOR + 0.62), (34, 1.0, 0.12), colour='#2a2d30', role=NOCOL)
-    for s_ in (-0.55, 0.55):
-        i.box('plain', (-4, 5.2 + s_, FLOOR + 0.58), (34, 0.08, 0.28), colour=red, role=NOCOL)
-    r = np.random.default_rng(3)
-    for k in range(12):
-        i.box('plain', (-20 + k * 2.9, 5.2, FLOOR), (0.12, 0.9, 0.62), colour='#7b8286', role=NOCOL)
-        if r.random() < 0.8:
-            parcel(i, -19.4 + k * 2.9, 5.2, FLOOR + 0.74, r.uniform(0.4, 0.8), r.uniform(0.4, 0.7), r.uniform(0.25, 0.5), r.uniform(-25, 25))
-    for k in range(5):
-        i.add(pallet(k, 1.0 + 0.2 * (k % 3)), (-28.6 + k * 7.6, 1.6, FLOOR), 5 * k)
-    i.add(counter(5, '#e9e5da', red), (31.0, 1.4, FLOOR))
-    i.add(desk(), (30, 3.4, FLOOR), 180)
-    i.add(desk(), (33, 3.4, FLOOR), 180)
-    i.add(wall_shelf(6, 'shelf_b', 2.2), (31.5, oy1 - 0.55, FLOOR))
-    i.add(chairs(3, red), (27.0, -3.5, FLOOR), 90)
-    i.add(plant(1.8), (37.2, -5, FLOOR))
-    poster(i, 'map', 26.34, 0.6, 1.9, 2.2, 90)
+    s.rooms('courier')
     # --- yard: stalls for vans, containers
     y = s.yard
     stalls(y, -42, -36.4, 12, 0, 3.2, 6)
@@ -598,10 +567,9 @@ def courier(world):
     wear(s, [(-2, -37), (-3, -24), (-14, -14), (-22, -4)], [(2, -37), (0, -22), (-8, -12), (-12, -4)], [(4, -37), (4, -22), (18, -18), (42, -18)], [(-44, -20), (-24, -21), (-6, -24), (1, -36)])
     s.mark('duty.courier', 31, 0.2)
     s.mark('courier.pickup', x0 + 5.2 + 7.6, y0 - 3.4, 0, YARD)
-    for u, v, h in ((-20, 2, 6.5), (4, 2, 6.5), (32, 0, 3.3), (-10, -10, 6)):
-        s.lamp(u, v, h, '#fff2dc', 12)
+    s.lamp(-10, -10, 6, '#fff2dc', 12)
     s.camera('courier_docks', (24, -28, 1.8), (-8, -2, 4), 10)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish([box(x0, y0, x1, y1), box(ox0, oy0, ox1, oy1)], '#cfcac0')
 
 

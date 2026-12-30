@@ -1,0 +1,497 @@
+{
+ "at": [
+  4.08,
+  9.0,
+  0.0
+ ],
+ "triangles": [
+  197016,
+  117070,
+  12
+ ],
+ "wings": {
+  "wing_back": 2236,
+  "wing_glass": 352,
+  "wing_steel": 2236,
+  "wing_wood": 876
+ },
+ "pictures": [
+  "courier_signs.png",
+  "rm_card-colour.png",
+  "rm_card-normal.png",
+  "rm_card-rough.png",
+  "rm_ceiling-colour.jpg",
+  "rm_ceiling-normal.png",
+  "rm_ceiling-rough.png",
+  "rm_cloth-colour.png",
+  "rm_cloth-normal.png",
+  "rm_cloth-rough.png",
+  "rm_concrete-colour.jpg",
+  "rm_concrete-normal.png",
+  "rm_concrete-rough.png",
+  "rm_gloss-colour.png",
+  "rm_gloss-normal.png",
+  "rm_gloss-rough.png",
+  "rm_metal-colour.png",
+  "rm_metal-normal.png",
+  "rm_metal-rough.png",
+  "rm_paper-colour.png",
+  "rm_paper-normal.png",
+  "rm_paper-rough.png",
+  "rm_plaster-colour.jpg",
+  "rm_plaster-normal.png",
+  "rm_plaster-rough.png",
+  "rm_smooth-colour.png",
+  "rm_smooth-normal.png",
+  "rm_smooth-rough.png",
+  "rm_steel-colour.png",
+  "rm_steel-normal.png",
+  "rm_steel-rough.png",
+  "rm_terrazzo-colour.jpg",
+  "rm_terrazzo-normal.png",
+  "rm_terrazzo-rough.png",
+  "rm_wood-colour.jpg",
+  "rm_wood-normal.png",
+  "rm_wood-rough.png"
+ ],
+ "doors": [
+  {
+   "name": "front_a",
+   "model": "wing_glass",
+   "hinge": [
+    34.2,
+    -5.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "front_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "front_b",
+   "model": "wing_glass",
+   "hinge": [
+    35.8,
+    -5.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "hall",
+   "model": "wing_steel",
+   "hinge": [
+    26.0,
+    3.5,
+    0.0
+   ],
+   "turn": 90,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.99
+  },
+  {
+   "name": "staff",
+   "model": "wing_wood",
+   "hinge": [
+    21.5,
+    14.4,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.99
+  },
+  {
+   "name": "back_a",
+   "model": "wing_back",
+   "hinge": [
+    21.2,
+    23.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "back_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "back_b",
+   "model": "wing_back",
+   "hinge": [
+    22.8,
+    23.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  }
+ ],
+ "lamps": [
+  {
+   "color": [
+    0.55,
+    0.498,
+    0.427
+   ],
+   "size": 0.1,
+   "radius": 11,
+   "offset": [
+    -22.08,
+    -8.6,
+    5.96
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.498,
+    0.427
+   ],
+   "size": 0.1,
+   "radius": 11,
+   "offset": [
+    -14.08,
+    -8.6,
+    5.96
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.498,
+    0.427
+   ],
+   "size": 0.1,
+   "radius": 11,
+   "offset": [
+    1.92,
+    -8.6,
+    5.96
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.498,
+    0.427
+   ],
+   "size": 0.1,
+   "radius": 11,
+   "offset": [
+    9.92,
+    -8.6,
+    5.96
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.498,
+    0.427
+   ],
+   "size": 0.1,
+   "radius": 11,
+   "offset": [
+    -22.08,
+    -0.4,
+    5.96
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.498,
+    0.427
+   ],
+   "size": 0.1,
+   "radius": 11,
+   "offset": [
+    1.92,
+    -0.4,
+    5.96
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    13.12,
+    7.6,
+    2.93
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    19.52,
+    7.6,
+    2.93
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.448,
+    0.332
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    26.62,
+    -10.4,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    29.32,
+    -13.0,
+    3.1
+   ],
+   "always": true
+  }
+ ],
+ "things": [
+  [
+   "wet-floor-sign",
+   -19.6,
+   8.8,
+   0.0,
+   20.0,
+   1.0
+  ],
+  [
+   "table",
+   18.2,
+   18.9,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "table",
+   19.6,
+   18.9,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   17.9,
+   18.1,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   17.9,
+   19.7,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   18.85,
+   18.1,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   18.85,
+   19.7,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   19.8,
+   18.1,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   19.8,
+   19.7,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "sofa",
+   24.95,
+   19.2,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   17.586,
+   14.82,
+   0.752,
+   2.4,
+   1.0
+  ],
+  [
+   "telephone",
+   18.2,
+   15.14,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   17.6,
+   16.0,
+   0.0,
+   10.0,
+   1.0
+  ],
+  [
+   "plant",
+   25.1,
+   22.9,
+   0.3,
+   273.0,
+   1.4
+  ],
+  [
+   "wall-clock",
+   23.9,
+   23.67,
+   2.3,
+   0.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   30.2,
+   2.5,
+   0.0,
+   170.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   35.665,
+   7.4,
+   0.752,
+   181.2,
+   1.0
+  ],
+  [
+   "telephone",
+   35.0,
+   7.08,
+   0.752,
+   165.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   35.722,
+   7.98,
+   0.0,
+   331.0,
+   1.0
+  ],
+  [
+   "plant",
+   37.1,
+   2.6,
+   0.3,
+   107.0,
+   1.4
+  ],
+  [
+   "plant",
+   26.9,
+   -4.95,
+   0.3,
+   166.0,
+   1.4
+  ],
+  [
+   "wall-clock",
+   33.9,
+   7.67,
+   2.5,
+   0.0,
+   1.0
+  ]
+ ]
+}
