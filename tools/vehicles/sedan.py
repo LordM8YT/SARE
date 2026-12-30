@@ -57,7 +57,6 @@ def sides(x, y, z):
     for axle in AXLES:
         r = np.hypot(y - axle, z - HUB)
         w = w + 0.020 * hill(np.maximum(r - ARCH, 0), 0.10)
-        w = w + 0.006 * (1 - ramp(r, ARCH + 0.022, ARCH + 0.034))
     return w
 
 
@@ -188,6 +187,13 @@ def draw(skin, near):
         y = np.linspace(-2.2, 1.95, 60)
         for lower in (-0.03, -0.005, 0.015, 0.035, 0.065):
             skin.line('side', np.stack([y, crease(y) - lower], 1))
+        # Even lines on the wings, where the paint mirrors both sky and ground.
+        below = Polygon([*zip(y, crease(y) - 0.07), (y[-1], 0.30), (y[0], 0.30)])
+        for arch in ARCHES:
+            for out in (0.02, 0.05, 0.08, 0.11, 0.145):
+                ring = LineString(arch.buffer(out, 24).exterior.coords).intersection(below)
+                for one in getattr(ring, 'geoms', [ring]):
+                    skin.line('side', one.coords)
         skin.frame('ahead', SCREEN, 0.018, 0.036, 0.055, 0.075)
         skin.frame('behind', REAR, 0.018, 0.036, 0.055, 0.075)
         for z in (1.045, 1.02, 0.985):

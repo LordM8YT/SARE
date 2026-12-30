@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.97.0 — The last three cars:
+- The pickup, the ambulance and the tow truck are detailed cars too, so all nine in SARE's worlds are new. The pickup has an open bed, the ambulance a tall body with warning lamps on the roof and sides, and the tow truck a crane with cable and hook, tool lockers and a lifting fork.
+- The paint over the wheels of the sedan, the taxi, the police cruiser and the SUV mirrors the sky evenly, without pale spots.
+
 Version 0.96.2 — The GPS follows the road:
 - In SARE worlds the GPS line on the radar and the map follows the streets, round every corner. Before, it was a straight line through the houses.
 - It works on servers whose scripts name the streets with `SetStreetNames`, such as Port Meridian with Qbox, and in worlds with roads drawn in SARE Studio. Elsewhere it is still a straight line.
