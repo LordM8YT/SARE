@@ -35,7 +35,7 @@ def surfaces(path):
         if 'mesh' not in node or node['name'].startswith(('COL_', 'FAR_', 'NOCOL_FAR_', 'WATER_', 'GROUND_WATER')):
             continue
         for p in doc['meshes'][node['mesh']]['primitives']:
-            q = read(p['attributes']['POSITION'], '<f4', 3)[read(p['indices'], '<u4', 1).ravel()].astype(float)
+            q = read(p['attributes']['POSITION'], '<f4', 3)[read(p['indices'], {5123: '<u2', 5125: '<u4'}[doc['accessors'][p['indices']]['componentType']], 1).ravel()].astype(float)
             out.append(np.column_stack([q[:, 0], -q[:, 2], q[:, 1]]).reshape(-1, 3, 3))
     t = np.vstack(out)
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])

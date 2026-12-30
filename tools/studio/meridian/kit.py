@@ -10,6 +10,7 @@ Axes are Blender's: x east, y north, z up, metres. Colours are what you see
 and gloss; put other depth into geometry, texture and vertex colour. Meshes
 have no normals: that is how the engine knows the vertex colours are colours.
 """
+import io
 import json
 import math
 import os
@@ -35,6 +36,11 @@ PREFIX = {SOLID: '', NOCOL: 'NOCOL_', COL: 'COL_', WATER: 'WATER_'}
 
 
 # --- Colours and textures --------------------------------------------------------
+
+def short(values):
+    """32-bit numbers with no more digits than they have."""
+    return [float(str(v)) for v in np.asarray(values, 'f4')]
+
 
 def rgb(colour):
     """'#d8c7a0' (or a 0-1 linear triple) -> linear RGB for vertex colours."""
@@ -108,24 +114,33 @@ material('plain')
 material('plain_glass', alpha='BLEND')          # colours with an alpha: 4 numbers
 
 
-WRITTEN = set()
+WRITTEN = {}
 
 
 def write_texture(name, folder):
-    path = os.path.join(folder, name + '.png')
-    if path not in WRITTEN:
-        WRITTEN.add(path)
+    """A material's picture in folder, once: its file name. A photograph is a JPEG, half the size of a PNG with
+    256 colours; what is drawn or see-through stays a PNG."""
+    if name not in WRITTEN:
         os.makedirs(folder, exist_ok=True)
         a = np.clip(np.asarray(MATERIALS[name].make(), float), 0, 1)
         if name in photos.PHOTOS:
             a = photos.picture(name, a)
-        part = f'{path}.{os.getpid()}.png'              # parts may write the same one at once
         picture = Image.fromarray((a * 255 + 0.5).astype(np.uint8))
-        if name in photos.PHOTOS and picture.mode == 'RGB':     # 256 colours of its own: a third of the size
-            picture = picture.quantize(256, dither=Image.Dither.FLOYDSTEINBERG)
-        picture.save(part)
+        files = {'png': {'format': 'PNG'}}
+        if picture.mode == 'RGB' and name in photos.PHOTOS:
+            files['jpg'] = {'format': 'JPEG', 'quality': 90, 'subsampling': 0, 'optimize': True}
+        made = {}
+        for end, how in files.items():
+            made[end] = io.BytesIO()
+            picture.save(made[end], **how)
+        end = min(made, key=lambda e: made[e].tell() * (1 if e == 'png' else 1.3))
+        WRITTEN[name] = f'{name}.{end}'
+        path = os.path.join(folder, WRITTEN[name])
+        part = f'{path}.{os.getpid()}'              # parts may write the same one at once
+        with open(part, 'wb') as f:
+            f.write(made[end].getvalue())
         os.replace(part, path)
-    return path
+    return WRITTEN[name]
 
 
 def write_surface(name, folder):
@@ -134,7 +149,7 @@ def write_surface(name, folder):
     for file, picture in files.items():
         path = os.path.join(folder, file)
         if path not in WRITTEN:
-            WRITTEN.add(path)
+            WRITTEN[path] = file
             part = f'{path}.{os.getpid()}.png'
             picture.save(part)
             os.replace(part, path)
@@ -431,8 +446,7 @@ class Mesh:
                 m = MATERIALS[mat]
                 entry = {'name': mat, 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': 1}}
                 if m.make:
-                    write_texture(mat, os.path.join(folder, 'tex'))
-                    doc['images'].append({'uri': f'tex/{mat}.png'})
+                    doc['images'].append({'uri': f"tex/{write_texture(mat, os.path.join(folder, 'tex'))}"})
                     doc['textures'].append({'source': len(doc['images']) - 1, 'sampler': 0})
                     entry['pbrMetallicRoughness']['baseColorTexture'] = {'index': len(doc['textures']) - 1}
                     for file in write_surface(mat, os.path.join(folder, 'tex')):
@@ -455,12 +469,13 @@ class Mesh:
             key = np.column_stack([np.round(row, 4).view('<u4'), c8.view('<u4')])
             _, first, index = np.unique(key, axis=0, return_index=True, return_inverse=True)
             row, c8 = row[first], c8[first]
-            attr = {'POSITION': accessor(row[:, :3].copy(), 'VEC3', 5126, min=row[:, :3].min(0).tolist(),
-                                         max=row[:, :3].max(0).tolist())}
+            attr = {'POSITION': accessor(row[:, :3].copy(), 'VEC3', 5126, min=short(row[:, :3].min(0)),
+                                         max=short(row[:, :3].max(0)))}
             if ro != COL:
                 attr['TEXCOORD_0'] = accessor(row[:, 3:].copy(), 'VEC2', 5126)
                 attr['COLOR_0'] = accessor(c8, 'VEC4', 5123, normalized=True)
-            index = accessor(index.reshape(-1).astype('<u4'), 'SCALAR', 5125, 34963)
+            small = len(row) < 65535                    # half the size, and nearly every mesh fits
+            index = accessor(index.reshape(-1).astype('<u2' if small else '<u4'), 'SCALAR', 5123 if small else 5125, 34963)
             label = PREFIX[ro] + reach + mat
             if horizon:
                 label = f'GROUND_WATER_{mat}' if ro == WATER else f'{PREFIX[ro]}GROUND_{mat}'

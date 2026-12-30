@@ -1153,10 +1153,12 @@ class Site:
             wide = d['wide'] * len(both)
             turn = math.radians(d['turn'])
             x, y, z = d['hinge']
-            at = self.at(x + math.cos(turn) * wide / 2, y + math.sin(turn) * wide / 2, z + FLOOR + 0.1)
+            low, high = d['reach']
+            across = (low + high) / 2
+            at = self.at(x + math.cos(turn) * wide / 2 - math.sin(turn) * across, y + math.sin(turn) * wide / 2 + math.cos(turn) * across, z + FLOOR + 0.1)
             world._node(f"{self.title} {d['name']} (press E)", self.group, transform={
                 'position': [round(float(q), 3) for q in at], 'rotation': [0, 0, round(self.turn + d['turn'], 2)], 'scale': [1, 1, 1]},
-                gameplay={'kind': 'interact', 'size': [round(wide + 0.3, 2), 2.8, 2.6], 'prompt': d['prompt'],
+                gameplay={'kind': 'interact', 'size': [round(wide + 0.3, 2), round(high - low, 2), 2.6], 'prompt': d['prompt'],
                           'actions': [{'do': 'toggle', 'node': n} for w in both for n in wings[w]]})
 
     def finish(self, footprint, colour):

@@ -140,6 +140,11 @@ def snap(l):
 
 # --- glTF ---------------------------------------------------------------------------------------------------------------
 
+def short(values):
+    """32-bit numbers with no more digits than they have."""
+    return [float(str(v)) for v in values]
+
+
 def yup(p):
     return np.column_stack([p[:, 0], p[:, 2], -p[:, 1]])
 
@@ -163,7 +168,8 @@ class File:
 
     def picture(self, file):
         if file not in self.images:
-            self.doc['images'].append({'uri': f'tex/{file}.png'})
+            end = 'jpg' if os.path.exists(f'{TEX}/{file}.jpg') else 'png'
+            self.doc['images'].append({'uri': f'tex/{file}.{end}'})
             self.doc['textures'].append({'source': len(self.doc['images']) - 1, 'sampler': 0})
             self.images[file] = len(self.doc['textures']) - 1
         return {'index': self.images[file]}
@@ -203,14 +209,15 @@ class File:
         _, first, back = np.unique(both.view([('', 'V%d' % (4 * both.shape[1]))]), return_index=True, return_inverse=True)
         keep, back = tri[first], back.reshape(-1).astype('u4')
         p = pos[keep].astype('<f4')
-        attr = {'POSITION': self.accessor(p, 'VEC3', 5126, min=p.min(0).tolist(), max=p.max(0).tolist())}
+        attr = {'POSITION': self.accessor(p, 'VEC3', 5126, min=short(p.min(0)), max=short(p.max(0)))}
         if uv is not None:
             attr['TEXCOORD_0'] = self.accessor(uv[keep].astype('<f4'), 'VEC2', 5126)
         if nrm is not None:
             attr['NORMAL'] = self.accessor(nrm[keep].astype('<f4'), 'VEC3', 5126)
         if col is not None:
             attr['COLOR_0'] = self.accessor(np.round(col[keep] * 65535).astype('<u2'), 'VEC4', 5123, normalized=True)
-        idx = self.accessor(back.astype('<u4'), 'SCALAR', 5125, 34963)
+        small = len(keep) < 65535
+        idx = self.accessor(back.astype('<u2' if small else '<u4'), 'SCALAR', 5123 if small else 5125, 34963)
         return {'attributes': attr, 'indices': idx, **({'material': mat} if mat is not None else {})}
 
     def groups(self, groups, light, role, shift):

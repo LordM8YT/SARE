@@ -531,8 +531,9 @@ def light(c, power=70, size=(1.2, 0.6), colour='#fff1dc'):
 DOORS = []
 
 
-def door(name, model, hinge, turn, swing, zone=2.6, prompt='Open / close the door', pair=None):
-    """A wing: the group called `model`, whose origin is the hinge, stands here and opens `swing` degrees."""
+def door(name, model, hinge, turn, swing, prompt='Open / close the door', pair=None, reach=(-1.4, 1.4)):
+    """A wing: the group called `model`, whose origin is the hinge, stands here and opens `swing` degrees.
+    reach: from where to where across the closed door one can press E; a cell only opens from outside."""
     DOORS.append(
         dict(
             name=name,
@@ -540,9 +541,9 @@ def door(name, model, hinge, turn, swing, zone=2.6, prompt='Open / close the doo
             hinge=tuple(T[-1] @ Vector(hinge)),
             turn=turn,
             swing=swing,
-            zone=zone,
             prompt=prompt,
             pair=pair,
+            reach=reach,
         )
     )
 

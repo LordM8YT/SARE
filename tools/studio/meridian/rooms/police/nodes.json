@@ -6,7 +6,7 @@
  ],
  "triangles": [
   188906,
-  90560,
+  75004,
   12
  ],
  "wings": {
@@ -18,22 +18,22 @@
  },
  "pictures": [
   "police_signs.png",
-  "rm_block-colour.png",
+  "rm_block-colour.jpg",
   "rm_block-normal.png",
   "rm_block-rough.png",
   "rm_card-colour.png",
   "rm_card-normal.png",
   "rm_card-rough.png",
-  "rm_carpet-colour.png",
+  "rm_carpet-colour.jpg",
   "rm_carpet-normal.png",
   "rm_carpet-rough.png",
-  "rm_ceiling-colour.png",
+  "rm_ceiling-colour.jpg",
   "rm_ceiling-normal.png",
   "rm_ceiling-rough.png",
   "rm_cloth-colour.png",
   "rm_cloth-normal.png",
   "rm_cloth-rough.png",
-  "rm_concrete-colour.png",
+  "rm_concrete-colour.jpg",
   "rm_concrete-normal.png",
   "rm_concrete-rough.png",
   "rm_gloss-colour.png",
@@ -45,7 +45,7 @@
   "rm_paper-colour.png",
   "rm_paper-normal.png",
   "rm_paper-rough.png",
-  "rm_plaster-colour.png",
+  "rm_plaster-colour.jpg",
   "rm_plaster-normal.png",
   "rm_plaster-rough.png",
   "rm_smooth-colour.png",
@@ -54,10 +54,10 @@
   "rm_steel-colour.png",
   "rm_steel-normal.png",
   "rm_steel-rough.png",
-  "rm_terrazzo-colour.png",
+  "rm_terrazzo-colour.jpg",
   "rm_terrazzo-normal.png",
   "rm_terrazzo-rough.png",
-  "rm_wood-colour.png",
+  "rm_wood-colour.jpg",
   "rm_wood-normal.png",
   "rm_wood-rough.png"
  ],
@@ -72,9 +72,12 @@
    ],
    "turn": 0,
    "swing": 88,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": "front_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.19
   },
   {
@@ -87,9 +90,12 @@
    ],
    "turn": 180,
    "swing": -88,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.19
   },
   {
@@ -102,9 +108,12 @@
    ],
    "turn": 0,
    "swing": 92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -117,9 +126,12 @@
    ],
    "turn": 0,
    "swing": 92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -132,9 +144,12 @@
    ],
    "turn": 0,
    "swing": -92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -147,9 +162,12 @@
    ],
    "turn": 0,
    "swing": -92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -162,9 +180,12 @@
    ],
    "turn": 0,
    "swing": -92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -177,9 +198,12 @@
    ],
    "turn": 90,
    "swing": 92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -192,9 +216,12 @@
    ],
    "turn": 90,
    "swing": -92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -207,9 +234,12 @@
    ],
    "turn": 0,
    "swing": 92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -222,9 +252,12 @@
    ],
    "turn": 0,
    "swing": -92,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 1.09
   },
   {
@@ -237,9 +270,12 @@
    ],
    "turn": 0,
    "swing": 88,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": "back_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 0.79
   },
   {
@@ -252,9 +288,12 @@
    ],
    "turn": 180,
    "swing": -88,
-   "zone": 2.6,
    "prompt": "Open / close the door",
    "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
    "wide": 0.79
   },
   {
@@ -267,9 +306,12 @@
    ],
    "turn": 0,
    "swing": 95,
-   "zone": 2.6,
    "prompt": "Open / close the cell",
    "pair": null,
+   "reach": [
+    -2.6,
+    -0.25
+   ],
    "wide": 1.1
   },
   {
@@ -282,9 +324,12 @@
    ],
    "turn": 0,
    "swing": 95,
-   "zone": 2.6,
    "prompt": "Open / close the cell",
    "pair": null,
+   "reach": [
+    -2.6,
+    -0.25
+   ],
    "wide": 1.1
   },
   {
@@ -297,9 +342,12 @@
    ],
    "turn": 0,
    "swing": 95,
-   "zone": 2.6,
    "prompt": "Open / close the cell",
    "pair": null,
+   "reach": [
+    -2.6,
+    -0.25
+   ],
    "wide": 1.1
   }
  ],

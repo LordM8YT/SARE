@@ -38,6 +38,8 @@ def save(name, colour, rough, metal, normal, small=2):
         im = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
         if end != 'colour' and im.width >= 512:
             im = im.resize((im.width // small, im.height // small), Image.Resampling.BOX)
+        if end == 'colour' and im.width >= 512:     # a photograph: half the size of a PNG
+            return im.save(os.path.join(TEX, f'rm_{name}-{end}.jpg'), quality=90, subsampling=0, optimize=True)
         im.quantize(colours, dither=Image.Dither.FLOYDSTEINBERG).save(os.path.join(TEX, f'rm_{name}-{end}.png'), optimize=True)
     out(colour, 'colour')
     out(np.dstack([np.zeros_like(rough), rough, np.full_like(rough, metal) if np.isscalar(metal) else metal]), 'rough')

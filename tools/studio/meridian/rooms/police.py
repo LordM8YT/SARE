@@ -2,7 +2,7 @@
 from roomparts import *
 
 H = 3.27
-FAR = ('desk', 'badge_wall', 'captain', 'offices_desks')   # still drawn when seen from across the street
+FAR = ('desk', 'badge_wall')   # still drawn when seen from across the street
 SKY, CREAMY = 'plaster:#47668a', 'plaster:#f0eadb'
 PAINT = [(1.1, SKY), (H, CREAMY)]
 CLAY = 'plaster:#e4ddcc'
@@ -600,7 +600,7 @@ def cells():
             for i in range(9):
                 cyl((g0 + 0.06 + i * 0.122, y0, 2.82), 0.012, 0.9, bar, seg=8, bevel=0)
             solid((c, y0, 2.85), (1.1, 0.1, 0.85))
-            door(f'cell_{n}', 'wing_bars', (g0, y0, 0), 0, 95, prompt='Open / close the cell')
+            door(f'cell_{n}', 'wing_bars', (g0, y0, 0), 0, 95, prompt='Open / close the cell', reach=(-2.6, -0.25))
             with at(c, y0 - 0.045, 2.62):
                 box((0, 0, 0), (0.42, 0.02, 0.21), 'smooth:#142342:1', 0.004)
                 pic(f's_c{n + 1}', (0, -0.0115, 0), 0.38)
