@@ -507,7 +507,9 @@ fn instance(state: &State, mesh: &AssetMesh, asset: AssetRef, transform: Transfo
                 animated: true,
                 uv_animation: None,
                 base: Vec::new(),
+                place: None,
                 piece: None,
+                level: 0,
                 map_door: None,
             }
         })

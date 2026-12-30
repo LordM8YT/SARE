@@ -282,6 +282,8 @@ pub struct Host {
     shared: SharedRef,
     /// Announced bundles not loaded yet: SHA-256 -> resource.
     wanted: BTreeMap<String, String>,
+    /// Every hash that was asked for from this server.
+    asked: BTreeSet<String>,
     /// Downloaded bundles waiting for a resource they include to start first.
     ready: Vec<(String, Rc<Bundle>)>,
     requests: Vec<String>,
@@ -299,6 +301,7 @@ impl Host {
         Self {
             shared: Rc::default(),
             wanted: BTreeMap::new(),
+            asked: BTreeSet::new(),
             ready: Vec::new(),
             requests: Vec::new(),
             deadline: Rc::default(),
@@ -404,6 +407,7 @@ impl Host {
                 if valid_resource_name(&resource) && valid_sha && !running && !requested {
                     self.wanted.retain(|_, r| r != &resource);
                     self.wanted.insert(sha.clone(), resource);
+                    self.asked.insert(sha.clone());
                     self.requests.push(sha);
                 }
             }
@@ -502,15 +506,9 @@ impl Host {
     /// starts after `other`.
     pub fn load(&mut self, sha256: &str, bytes: &[u8]) -> Result<(), String> {
         let Some(name) = self.wanted.remove(sha256) else {
-            // A second copy of a bundle that is already running (a quick
-            // restart asked for it twice) is not an error.
-            if self
-                .shared
-                .borrow()
-                .resources
-                .values()
-                .any(|r| r.sha256 == sha256)
-            {
+            // One that a quick restart asked for twice, or that was on its way
+            // when its resource stopped, is not an error.
+            if self.asked.contains(sha256) {
                 return Ok(());
             }
             return Err("bundle was not announced".into());
@@ -641,6 +639,7 @@ impl Host {
             self.stop(&name);
         }
         self.wanted.clear();
+        self.asked.clear();
         self.ready.clear();
         self.requests.clear();
         self.save_data(true);
@@ -2875,6 +2874,10 @@ mod tests {
         assert!(host.take_requests().is_empty());
         assert!(host.load(&sha(1), b"ignored").is_ok());
         assert_eq!(host.ui().text.as_deref(), Some("job\n\nserver\n\nhud"));
+        // A bundle still on its way when its resource stops is left alone.
+        host.handle_event("__sare:resource", &json!(["late", sha(3)]).to_string());
+        host.handle_event("__sare:resourceStop", r#"["late"]"#);
+        assert!(host.load(&sha(3), b"ignored").is_ok());
         host.handle_event("sare:ui:text", "[null]");
         host.handle_event("__sare:resourceStop", r#"["job"]"#);
         assert_eq!(host.ui().text.as_deref(), Some("hud"));
