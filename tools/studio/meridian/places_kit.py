@@ -543,16 +543,7 @@ def round_table(colour=WHITE, high=0.75, stools=0, seat='#c8452f'):
     m.box('plain', (0, 0, 0), (0.6, 0.6, high), role=COL)
     for k in range(stools):
         a = math.tau * k / stools + 0.4
-        m.add(chair(seat), (0.8 * math.sin(a), -0.8 * math.cos(a), 0), math.degrees(a) + 180)
-    return m
-
-
-@piece
-def stool(colour='#c8452f', high=0.75):
-    m = Mesh()
-    m.tube('plain', [(0, 0, 0), (0, 0, high)], [0.05, 0.03], 5, STEEL, NOCOL, False)
-    cylinder(m, 'plain', 0, 0, 0, 0.03, 0.2, STEEL, NOCOL, 2)
-    cylinder(m, 'plain', 0, 0, high, high + 0.08, 0.19, colour, NOCOL, 2)
+        m.add(chairs(1, seat), (0.8 * math.sin(a), -0.8 * math.cos(a), 0), math.degrees(a) + 180)
     return m
 
 

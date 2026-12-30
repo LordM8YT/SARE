@@ -339,16 +339,15 @@ def shop(world):
 
 def club(world):
     s = Site(world, 'club', 'Tideglass beach club')
-    m, i = s.shell, s.inside
+    m = s.shell
     teal, coral, white = '#0e7f8b', '#e8795a', ('pl_stucco', '#f6f1e6')
-    paint = ('pl_stucco', '#f4ecdd', '#7fb5b5')
     s.pave(box(-24, -20, 24, 20), '#c9bda6')
     s.approach(-7, 7, colour='#cdbf9f')
-    x0, y0, x1, y1, H = -18, -2, 18, 17, 3.8
+    x0, y0, x1, y1 = -18, -2, 18, 17
     # --- streamlined white house: rounded corners, teal bands, a mast
     gaps = [(2, 7.5, FLOOR, 2.9, 'open'), (9, 14.5, FLOOR, 2.9, 'open'), (16.2, 19.8, FLOOR, 2.9, 'open'), (21.5, 27, FLOOR, 2.9, 'open'), (28.5, 34, FLOOR, 2.9, 'open')]
-    shell(m, x0, y0, x1, y1, 5.0, out=white, inn=paint, ceiling=H, frame=teal, front=gaps, back=[door(5, 1.6)],
-          left=row(2, 17, 3, 1.8, 1.0, 2.7), right=row(2, 17, 3, 1.8, 1.0, 2.7))
+    shell(m, x0, y0, x1, y1, 5.0, out=white, inn=None, frame=teal, front=gaps, back=[door(34, 1.6, kind='open')],
+          left=[(u, u + 1.8, 1.0, 2.7, 'window') for u in (3.6, 8.6, 15.9)], right=[(u, u + 1.8, 1.0, 2.7, 'window') for u in (3.6, 8.6, 15.5)])
     flat_roof(m, box(x0, y0, x1, y1), 5.0, 0.8, white)
     rounded = box(x0 + 3, y0 - 0.6, x1 - 3, y1 - 3).buffer(3.4, quad_segs=5)
     for z0, z1, c in ((3.25, 3.6, '#fbf7ec'), (4.45, 4.6, teal), (4.75, 4.9, teal), (5.05, 5.2, teal)):
@@ -360,62 +359,7 @@ def club(world):
         m.prism('plain', tower.buffer(0.12).difference(tower.buffer(-0.1)), z, z + 0.16, 'plain', teal, teal, NOCOL)
     m.tube('plain', [(0, 1, 9.4), (0, 1, 14)], [0.12, 0.03], 6, '#f6f1e6')
     sign(m, 'club', 0, -1.9, 7.7, 6.6, back=teal)
-    # --- bar on the left, floor in the middle, sofas on the right
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, x1 - 0.3, b, H, ('pl_wood', '#a9977f'), ('pl_wood', '#8d8172'), lamps=None)
-    for v in (2.5, 7.5, 12.5):
-        i.box('pl_wood', (0, v, H - 0.35), (35.2, 0.3, 0.36), colour='#7f7262', role=NOCOL, faces='nsb', grade=(0.8, 0.6))
-    i.add(counter(9, teal, '#f3e6cb', high=1.1), (-11, 8, FLOOR), -90 + 180)
-    i.add(wall_shelf(9, 'bottles', 2.3, '#5a4a3c'), (x0 + 0.58, 8, FLOOR), 90)
-    sign(i, 'bar', -11, 8, 3.2, 2.2, 90, back=teal)
-    for k in range(7):
-        i.add(stool(coral), (-9.9, 4.6 + k * 1.15, FLOOR))
-        i.tube('plain', [(-11, 4.6 + k * 1.15, H), (-11, 4.6 + k * 1.15, 2.6)], 0.015, 3, DARK)
-        i.tube('plain', [(-11, 4.6 + k * 1.15, 2.3), (-11, 4.6 + k * 1.15, 2.4), (-11, 4.6 + k * 1.15, 2.6)], [0.17, 0.2, 0.05], 7, '#ffe6b0')
-    poster(i, 'menu', x0 + 0.34, 14.2, 2.0, 1.0, 90)
-    glow = ('#2fa3a8', '#e8795a', '#f2c14e', '#8e6bb0', '#3c74a8', '#e7dfcf')
-    r = np.random.default_rng(5)
-    for u in range(9):                              # the lit dance floor
-        for v in range(8):
-            i.poly('plain', box(-4.5 + u + 0.03, 5 + v + 0.03, -3.5 + u - 0.03, 6 + v - 0.03), FLOOR + 0.03, glow[r.integers(6)], NOCOL)
-    i.box('pl_stucco', (0, 15.0, 0), (7, 3.2, FLOOR + 0.3), colour='#3a4148', grade=(0.6, 1))
-    i.add(counter(3.2, '#20262b', teal), (0, 14.4, FLOOR + 0.3))
-    for x in (-0.8, 0.8):
-        cylinder(i, 'plain', x, 14.4, FLOOR + 1.36, FLOOR + 1.42, 0.3, '#cfd3d5', NOCOL)
-    for x in (-3.0, 3.0):
-        i.box('plain', (x, 15.2, FLOOR + 0.3), (0.9, 0.8, 2.0), colour='#1b1e21')
-        for z in (0.8, 1.6):
-            part = Mesh().prism('plain', Point(0, 0).buffer(0.32, quad_segs=3), 0, 0.03, 'plain', '#565c60', '#6b7378', NOCOL)
-            for (ro, ma), chunks in part.parts.items():
-                for p, uv, c in chunks:
-                    i.tris(ma, np.column_stack([p[:, 0] + x, 14.78 - p[:, 2], p[:, 1] + FLOOR + 0.3 + z - 0.1]), uv, c, ro)
-    i.box('plain', (0, b - 0.06, 0.9), (9.4, 0.1, 2.5), colour='#20262b', role=NOCOL)
-    sign(i, 'club', 0, b - 0.14, 2.75, 5.2, back=teal)
-    for k in range(9):                              # slim lit bars round the stage and along the beams
-        i.box('plain', (-4.4 + k * 1.1, b - 0.14, 0.5), (0.07, 0.05, 1.7), colour=glow[k % 5], role=NOCOL)
-    for v, c in ((2.5, '#ff9f8a'), (7.5, '#c79bff'), (12.5, '#7fd9d9')):
-        i.box('plain', (0, v - 0.17, H - 0.4), (30, 0.05, 0.07), colour=c, role=NOCOL)
-    for x in (-6.4, 6.4):                           # round columns at the corners of the floor
-        for v in (4.4, 13.4):
-            cylinder(i, 'pl_stucco', x, v, FLOOR, H, 0.32, '#f4ecdd')
-            cylinder(i, 'plain', x, v, FLOOR + 1.1, FLOOR + 1.35, 0.35, teal, NOCOL)
-    for k, (x, v) in enumerate(((-5.6, 1.3), (5.6, 1.3), (9.2, 3.2), (-6.6, 9), (8.9, 9.2), (9.2, 14.2))):     # high tables to lean on
-        i.add(round_table('#f3e6cb', 1.05, 3, (coral, teal)[k % 2]), (x, v, FLOOR), k * 40)
-        cylinder(i, 'plain', x, v, FLOOR + 1.06, FLOOR + 1.2, 0.07, '#ffe6b0', NOCOL)
-    i.poly('plain', box(-1.7, -1.5, 1.7, 4.4), FLOOR + 0.025, '#8f4a4a', NOCOL)          # a runner from the door to the floor
-    for x in (-1.95, 1.95):
-        for v in (0.6, 2.4, 4.2):
-            cylinder(i, 'plain', x, v, FLOOR, FLOOR + 1.0, 0.05, '#d9b45a', NOCOL)
-        i.tube('plain', [(x, 0.6 + 1.8 * q, FLOOR + 0.92 - 0.22 * abs(math.sin(math.pi * q))) for q in np.linspace(0, 2, 9)], 0.03, 4, '#8f2f3a')
-    ball = [(0, 9, H - 0.55 + 0.42 * math.cos(t)) for t in np.linspace(0.15, 3.0, 7)]
-    i.tube('plain', ball, [0.42 * math.sin(t) for t in np.linspace(0.15, 3.0, 7)], 10, '#dfe9ec')
-    for v in (3.2, 7.4, 11.6):
-        i.add(sofa(coral if v != 7.4 else '#2f8f96', 2.6), (x1 - 0.8, v + 1, FLOOR), -90)
-        i.add(round_table('#f3e6cb', 0.7, 0), (14.8, v + 1, FLOOR))
-        i.add(sofa('#2f8f96' if v != 7.4 else coral, 1.9), (12.6, v + 1, FLOOR), 90)
-        poster(i, f'art{int(v) % 4}', x1 - 0.33, v + 3.1, 2.1, 1.1, -90)
-    for x, v in ((x1 - 0.9, 0), (-13.5, 15.8), (6, 15.8), (x0 + 1, 0)):
-        i.add(plant(2.1, '#e8795a'), (x, v, FLOOR))
+    s.rooms('club')
     # --- terrace on boards towards the sea
     y = s.yard
     deck = box(-22, -18.5, 22, y0)
@@ -443,10 +387,10 @@ def club(world):
     for x in (-23, 23):
         y.add(planter(8, 1.0), (x, 4, 0), 90)
     s.world.markers['bar.club'] = (*s.at(-9.2, 8, FLOOR), (270 - s.turn) % 360)
-    for u, v, c in ((-10, 8, '#ffd08a'), (0, 9, '#c79bff'), (13, 8, '#ff9f8a'), (-10, -9, '#ffd9a0'), (10, -9, '#ffd9a0')):
-        s.lamp(u, v, H if v > 0 else 3.4, c, 12)
+    for u, v, c in ((-10, -9, '#ffd9a0'), (10, -9, '#ffd9a0')):
+        s.lamp(u, v, 3.4, c, 12)
     s.camera('club_terrace', (-19, -24, 2.0), (4, -2, 3.6), 18)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish(box(x0, y0, x1, y1), '#8fc7c6')
 
 
