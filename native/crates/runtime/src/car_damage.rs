@@ -66,34 +66,94 @@ pub fn place_buffer(device: &wgpu::Device) -> wgpu::Buffer {
     })
 }
 
-/// Let batches be moved as a whole by `place_car`.
-pub fn movable(device: &wgpu::Device, batches: &mut [GpuBatch]) {
-    for batch in batches {
-        batch.place = Some(place_buffer(device));
-        batch.base = Vec::new();
+/// Where one of a car's batches finds its [`Place`]: the parts that move
+/// together have one between them.
+#[derive(Clone)]
+pub struct Placed {
+    places: wgpu::Buffer,
+    slot: u32,
+}
+const PLACE_BYTES: u64 = std::mem::size_of::<Place>() as u64;
+impl Placed {
+    pub fn slice(&self) -> wgpu::BufferSlice<'_> {
+        let at = u64::from(self.slot) * PLACE_BYTES;
+        self.places.slice(at..at + PLACE_BYTES)
     }
 }
 
-/// Move one car batch: its door, wheel or panel for `look`, then the whole car
-/// turned and moved into place, in `paint` if it is a pack vehicle's panels.
+/// Let batches be moved as a whole by `place_car`.
+pub fn movable(device: &wgpu::Device, batches: &mut [GpuBatch]) {
+    let mut parts = Vec::new();
+    let mut slots = Vec::new();
+    for batch in batches.iter() {
+        let part = (batch.piece, is_painted(batch));
+        slots.push(parts.iter().position(|p| *p == part).unwrap_or(parts.len()));
+        if slots.last() == Some(&parts.len()) {
+            parts.push(part);
+        }
+    }
+    let places = places(device, parts.len() as u64 * PLACE_BYTES);
+    for (batch, slot) in batches.iter_mut().zip(slots) {
+        batch.place = Some(Placed {
+            places: places.clone(),
+            slot: slot as u32,
+        });
+        batch.base = Vec::new();
+    }
+}
+fn places(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("places"),
+        size: size.max(PLACE_BYTES),
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+/// Let copies of a car stand somewhere else than the car.
+pub fn move_apart(device: &wgpu::Device, copies: &mut [GpuBatch]) {
+    let Some(size) = copies
+        .iter()
+        .find_map(|b| Some(b.place.as_ref()?.places.size()))
+    else {
+        return;
+    };
+    let own = places(device, size);
+    for place in copies.iter_mut().filter_map(|b| b.place.as_mut()) {
+        place.places = own.clone();
+    }
+}
+fn is_painted(batch: &GpuBatch) -> bool {
+    sa_scene::pack_vehicle::paint_default(&batch.texture_key).is_some()
+}
+
+/// Move a car's batches: its doors, wheels and panels for `look`, then the
+/// whole car turned and moved into place, a pack vehicle's panels in `paint`.
+/// Returns how many bytes that took.
 pub fn place_car(
     queue: &wgpu::Queue,
-    batch: &GpuBatch,
+    batches: &[GpuBatch],
     look: &Look,
     (rotation, offset): (Quat, Vec3),
     paint: Option<[u8; 3]>,
-) {
-    let painted = sa_scene::pack_vehicle::paint_default(&batch.texture_key).is_some();
-    let place = place(
-        batch.piece,
-        look,
-        rotation,
-        offset,
-        paint.filter(|_| painted),
-    );
-    if let Some(buffer) = &batch.place {
-        queue.write_buffer(buffer, 0, bytemuck::cast_slice(&place));
+) -> u64 {
+    let mut all: Vec<Option<Place>> = Vec::new();
+    for batch in batches {
+        let Some(placed) = &batch.place else { continue };
+        let slot = placed.slot as usize;
+        if all.len() <= slot {
+            all.resize(slot + 1, None);
+        }
+        all[slot].get_or_insert_with(|| {
+            let paint = paint.filter(|_| is_painted(batch));
+            place(batch.piece, look, rotation, offset, paint)
+        });
     }
+    let bytes = all.len() as u64 * PLACE_BYTES;
+    if let Some(placed) = batches.iter().find_map(|b| b.place.as_ref()) {
+        let all: Vec<Place> = all.into_iter().map(|p| p.unwrap_or(STILL)).collect();
+        queue.write_buffer(&placed.places, 0, bytemuck::cast_slice(&all));
+    }
+    bytes
 }
 
 fn place(

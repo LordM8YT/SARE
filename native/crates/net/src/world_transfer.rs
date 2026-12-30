@@ -8,8 +8,10 @@
 //! other file and checks it before trusting a single path in it.
 use super::*;
 
+/// Most files in a world, and its largest size unpacked: for servers, Studio
+/// and Discover alike.
 pub const MAX_WORLD_FILES: usize = 4096;
-pub const MAX_WORLD_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_WORLD_BYTES: usize = 512 * 1024 * 1024;
 pub const MAX_WORLD_FILE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_INVENTORY_BYTES: usize = 1024 * 1024;
 /// Worlds of other servers kept on disk before the oldest are removed.
@@ -58,7 +60,10 @@ impl WorldInventory {
                 .ok_or_else(|| error("World size overflow"))?;
         }
         if total > MAX_WORLD_BYTES {
-            return Err(error("The world is larger than 256 MiB"));
+            return Err(error(&format!(
+                "The world is larger than {} MiB",
+                MAX_WORLD_BYTES / (1024 * 1024)
+            )));
         }
         if !paths.contains("content.json") {
             return Err(error("The world has no content.json"));
@@ -510,6 +515,32 @@ mod tests {
         }
         inventory.files = vec![file("world.glb")];
         assert!(inventory.validate().is_err(), "content.json is required");
+    }
+
+    #[test]
+    fn a_world_may_be_as_large_as_the_limit_and_no_larger() {
+        let mut inventory = WorldInventory {
+            id: "town".into(),
+            files: (0..MAX_WORLD_BYTES / MAX_WORLD_FILE_BYTES)
+                .map(|i| File {
+                    path: if i == 0 {
+                        "content.json".into()
+                    } else {
+                        format!("part{i}.glb")
+                    },
+                    bytes: MAX_WORLD_FILE_BYTES,
+                    sha256: "a".repeat(64),
+                })
+                .collect(),
+        };
+        inventory.validate().unwrap();
+        inventory.files.push(File {
+            path: "more.glb".into(),
+            bytes: 1,
+            sha256: "b".repeat(64),
+        });
+        let error = inventory.validate().unwrap_err().to_string();
+        assert!(error.contains("512 MiB"), "{error}");
     }
 
     #[test]

@@ -160,7 +160,9 @@ cleared and an error message appears in the menu.
   captures an image from a fixed camera in the starting area to check the map.
 - `--smoke-views <file> --capture-dir <directory>`: many pictures from one
   load. Each line is `name eyeX eyeY eyeZ targetX targetY targetZ [hour]` and
-  saves `name.png`, without the HUD.
+  saves `name.png`, without the HUD. With `--measure FRAMES` it also prints a
+  line of JSON for each view: milliseconds, corners, triangles, shaded pixels
+  and draws. `--company CARS,PEOPLE` puts cars and people in front of the camera.
 - An area that reaches the geometry budget (30,000 placements / 4 million triangles)
   still loads: nearest details first, with the most distant scenery omitted.
 - The next area is centered ahead of a moving car (up to 120 m), so the car

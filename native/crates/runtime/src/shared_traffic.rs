@@ -27,15 +27,12 @@ pub(super) struct RemoteTraffic {
     last: TrafficPose,
     pub size: [f32; 3],
     clearance: f32,
-    batches: Vec<GpuBatch>,
+    pub batches: Vec<GpuBatch>,
     /// Which of its shapes is drawn.
-    level: u8,
+    pub level: u8,
 }
 
 impl RemoteTraffic {
-    pub fn drawn(&self) -> impl Iterator<Item = &GpuBatch> {
-        self.batches.iter().filter(|b| b.level == self.level)
-    }
     pub fn beam(&self) -> crate::Beam {
         let (at, size) = (self.position, self.size);
         crate::Beam::new(at, self.yaw, self.pitch, size, self.clearance)
@@ -211,15 +208,8 @@ impl State {
             let offset = car.position + Vec3::Y * car.clearance;
             let far = self.position.distance(car.position);
             car.level = crate::pack_actors::car_level(&car.batches, far);
-            for batch in car.drawn() {
-                crate::car_damage::place_car(
-                    &self.queue,
-                    batch,
-                    &Default::default(),
-                    (rotation, offset),
-                    None,
-                );
-            }
+            let (look, place) = (Default::default(), (rotation, offset));
+            crate::car_damage::place_car(&self.queue, &car.batches, &look, place, None);
         }
     }
 }

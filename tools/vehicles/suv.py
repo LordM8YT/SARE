@@ -153,6 +153,8 @@ def draw(skin, near):
         y = np.linspace(-2.1, 2.0, 50)
         for lower in (-0.03, -0.006, 0.012, 0.03, 0.06):
             skin.line('side', np.stack([y, crease(y) - lower], 1))
+        for axle in AXLES:
+            parts.flare(skin, (axle, HUB), ARCH, 3, 0.49)
         skin.frame('ahead', SCREEN, 0.018, 0.036, 0.055, 0.075, 0.10)
         skin.frame('behind', REAR, 0.018, 0.036, 0.055, 0.075, 0.10, 0.13)
         for z in (1.02, 1.06, 1.10, 1.14, 1.18, 1.21):

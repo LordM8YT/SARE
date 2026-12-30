@@ -1,5 +1,28 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.99.0 — Smoother on weak PCs:
+- Detailed worlds like Port Meridian ask much less of the graphics card and look the same. It works out about 40% fewer corners of the town, its cars and its people, and shadows skip most of the work that nobody sees.
+- Being inside a detailed building is cheaper: walls and furniture hidden behind something are no longer lit and shaded.
+- Moving people cost the processor about half as much as before, so a crowded square leaves more for the rest.
+- Press F3 to see how long the graphics card spends on shadows, the world, glow and menus, if your graphics card can tell.
+- World creators: `--measure` counts what each view of a world costs. See docs/freeroam-status.md.
+- Measured with a software renderer; not yet tested on a real weak graphics card.
+
+Version 0.98.0 — Room for bigger worlds:
+- A world can now be 512 MB unpacked (was 256) and have 512 different props (was 256), in Studio, in Discover and on servers. The ZIP you share is still at most 256 MB.
+- Studio exports worlds with up to 4096 files, the same number Discover and servers take. It stopped at 1024 before.
+- Furnished rooms are always complete when you walk in. A building between 60 and 140 metres from where you started could stay half empty.
+- For servers: players need SARE 0.98.0 or newer to join a server whose world is larger than the old limits.
+
+Version 0.97.0 — The last three cars:
+- The pickup, the ambulance and the tow truck are detailed cars too, so all nine in SARE's worlds are new. The pickup has an open bed, the ambulance a tall body with warning lamps on the roof and sides, and the tow truck a crane with cable and hook, tool lockers and a lifting fork.
+- The paint over the wheels of the sedan, the taxi, the police cruiser and the SUV mirrors the sky evenly, without pale spots.
+
+Version 0.96.2 — The GPS follows the road:
+- In SARE worlds the GPS line on the radar and the map follows the streets, round every corner. Before, it was a straight line through the houses.
+- It works on servers whose scripts name the streets with `SetStreetNames`, such as Port Meridian with Qbox, and in worlds with roads drawn in SARE Studio. Elsewhere it is still a straight line.
+- Script authors: give a bend in `SetStreetNames` as many points as it needs, because the GPS line goes through them. See docs/client-scripts.md.
+
 Version 0.96.1 — Lamps without a lamp:
 - Fixed lamps that are only a light, as many interiors have, and lamps inside saved models. They were dark in 0.95.0.
 - Mac: packages now come a little after the Windows and Linux ones. SARE on a Mac updates to the newest version that has a Mac package, instead of saying that the update is unavailable.

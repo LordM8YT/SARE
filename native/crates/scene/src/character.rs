@@ -27,10 +27,10 @@
 //! `<body>.held.<name>.<part>` is a thing in somebody's hands ([`Doing`]).
 //! A name that ends in `.lod1` or `.lod2` replaces the rest of its style for
 //! who is seen from afar ([`Worn::detail`]).
-use crate::surface::{self, Tilt};
+use crate::surface;
 use crate::{gltf_model, pack_vehicle::linear_to_srgb};
 use anyhow::{ensure, Context, Result};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Affine3A, Mat4, Quat, Vec3, Vec3A};
 use sa_assets::Texture;
 pub use sa_net::appearance::Appearance;
 use sa_net::appearance::{Closet, Wear, COMPONENTS, DYES, PANTS, PROPS, SHOES, TOP};
@@ -130,26 +130,38 @@ pub struct Cloth {
     picture: Option<u16>,
     dye: Option<Rgb>,
 }
-/// A posed character: `[position, uv, rgba]` floats like uploaded batches, for
-/// each cloth it wears.
+/// Where others keep their opacity, vertices that keep the way they face in
+/// their colour (as long as they are bright) have this. See shader.wgsl.
+pub const OWN_NORMAL: f32 = 1.5;
+/// What one draw call of a posed character draws.
+#[derive(Default)]
+pub struct Part {
+    pub cloth: Cloth,
+    /// `[position, uv, rgba]` floats like uploaded batches.
+    pub raw: Vec<f32>,
+    /// For [`CharacterModel::triangles`]: they stay the same while it moves.
+    pub pieces: Vec<u32>,
+}
+/// A posed character: a part for each cloth it wears.
 #[derive(Default)]
 pub struct Posed {
-    /// Lists that nothing uses now are empty, and kept for their room.
-    pub parts: Vec<(Cloth, Vec<f32>)>,
+    /// Parts that nothing uses now are empty, and kept for their room.
+    pub parts: Vec<Part>,
 }
 impl Posed {
-    fn part(&mut self, cloth: Cloth) -> &mut Vec<f32> {
-        let known = self.parts.iter().position(|(c, _)| *c == cloth);
-        let free = || self.parts.iter().position(|(_, raw)| raw.is_empty());
+    fn part(&mut self, cloth: Cloth) -> &mut Part {
+        let used = |p: &Part| !p.raw.is_empty();
+        let known = self.parts.iter().position(|p| used(p) && p.cloth == cloth);
+        let free = || self.parts.iter().position(|p| !used(p));
         let at = known.or_else(free).unwrap_or(self.parts.len());
         if at == self.parts.len() {
             self.parts.push(Default::default());
         }
-        self.parts[at].0 = cloth;
-        &mut self.parts[at].1
+        self.parts[at].cloth = cloth;
+        &mut self.parts[at]
     }
     pub fn vertices(&self) -> usize {
-        self.parts.iter().map(|(_, raw)| raw.len() / 9).sum()
+        self.parts.iter().map(|p| p.raw.len() / 9).sum()
     }
 }
 
@@ -196,33 +208,51 @@ struct Piece {
     /// Vertices in node space, or bind space for skinned pieces.
     vertices: Vec<Corner>,
     /// Three per triangle.
-    corners: Vec<Lean>,
+    corners: Vec<u32>,
     skin: Option<Skin>,
 }
 struct Corner {
-    position: Vec3,
-    normal: Vec3,
+    position: Vec3A,
+    normal: Vec3A,
     uv: [f32; 2],
     color: Rgb,
 }
-/// Which vertex, and how the light falls there when the picture is glossy (see
-/// [`crate::surface`]): the lean of its smooth normal and its brightness, in
-/// 127ths. Taken from the bind pose, as a bone turns a triangle and its normals
-/// alike.
-struct Lean {
-    vertex: u32,
-    along: i8,
-    up: i8,
-    bright: i8,
-}
-
 /// Linear blend skinning of one piece: joint nodes with their inverse bind
 /// matrices, and up to four (joint slot, weight) pairs per vertex.
 struct Skin {
     joints: Vec<usize>,
-    inverse_bind: Vec<Mat4>,
-    /// The weights are in 255ths.
-    influences: Vec<([u16; 4], [u8; 4])>,
+    inverse_bind: Vec<Affine3A>,
+    influences: Vec<Influence>,
+}
+/// The bones that move a vertex, the heaviest first, and their shares of it.
+#[derive(Clone, Copy)]
+struct Influence {
+    joints: [u16; 4],
+    shares: [f32; 4],
+}
+impl Influence {
+    fn new(joints: [u16; 4], weights: [u8; 4]) -> Self {
+        let mut pairs: [_; 4] = std::array::from_fn(|i| (weights[i], joints[i]));
+        pairs.sort_unstable_by_key(|(weight, _)| std::cmp::Reverse(*weight));
+        let total = weights.iter().map(|w| f32::from(*w)).sum::<f32>().max(1.0);
+        Self {
+            joints: pairs.map(|(_, joint)| joint),
+            shares: pairs.map(|(weight, _)| f32::from(weight) / total),
+        }
+    }
+    /// None without any weight.
+    fn blend(&self, joints: &[Affine3A]) -> Option<Affine3A> {
+        let mut sum = Affine3A::ZERO;
+        for (joint, share) in self.joints.iter().zip(self.shares) {
+            if share == 0.0 {
+                break;
+            }
+            let bone = &joints[usize::from(*joint)];
+            sum.matrix3 += bone.matrix3 * share;
+            sum.translation += bone.translation * share;
+        }
+        (self.shares[0] > 0.0).then_some(sum)
+    }
 }
 
 enum Track {
@@ -414,11 +444,14 @@ impl CharacterModel {
             let skin = node.skin().map(|skin| {
                 let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
                 let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-                let mut inverse_bind: Vec<Mat4> = reader
+                let mut inverse_bind: Vec<Affine3A> = reader
                     .read_inverse_bind_matrices()
-                    .map(|m| m.map(|c| Mat4::from_cols_array_2d(&c)).collect())
+                    .map(|m| {
+                        m.map(|c| Affine3A::from_mat4(Mat4::from_cols_array_2d(&c)))
+                            .collect()
+                    })
                     .unwrap_or_default();
-                inverse_bind.resize(joints.len(), Mat4::IDENTITY);
+                inverse_bind.resize(joints.len(), Affine3A::IDENTITY);
                 (joints, inverse_bind)
             });
             for primitive in mesh.primitives() {
@@ -487,7 +520,7 @@ impl CharacterModel {
                                 (*joint, *weight) = (0, 0);
                             }
                         }
-                        (slots, weights)
+                        Influence::new(slots, weights)
                     }));
                 }
                 let skinned = influences.len() == positions.len();
@@ -519,8 +552,8 @@ impl CharacterModel {
                 };
                 let add = |piece: &mut Piece, i: usize, normal: Vec3| {
                     piece.vertices.push(Corner {
-                        position: positions[i],
-                        normal,
+                        position: positions[i].into(),
+                        normal: normal.into(),
                         uv: uvs.as_ref().map_or([0.0; 2], |t| t[i]),
                         color: tints.as_ref().map_or([255; 3], |c| c[i]),
                     });
@@ -546,26 +579,9 @@ impl CharacterModel {
                             add(&mut piece, i, face);
                         }
                     }
-                    let tilt = uvs
-                        .as_ref()
-                        .and_then(|t| Tilt::new(at, corners.map(|i| t[i])));
-                    for (corner, i) in corners.into_iter().enumerate() {
-                        let [along, up] = match (&tilt, &normals) {
-                            (Some(tilt), Some(normals)) => tilt.of(normals[i]),
-                            _ => [0.0; 2],
-                        };
-                        let bright = tints.as_ref().map_or(255, |c| c[i][0]);
-                        let small = |v: f32| (v * 127.0).round() as i8;
-                        piece.corners.push(Lean {
-                            vertex: if normals.is_some() {
-                                tri[corner]
-                            } else {
-                                first + corner as u32
-                            },
-                            along: small(along),
-                            up: small(up),
-                            bright: (bright / 2) as i8,
-                        });
+                    match normals {
+                        Some(_) => piece.corners.extend(tri),
+                        None => piece.corners.extend([first, first + 1, first + 2]),
                     }
                 }
                 vertices += piece.vertices.len();
@@ -927,20 +943,25 @@ impl CharacterModel {
         shown
     }
 
-    /// The pieces that `worn` shows, in model space (feet at 0, facing +Z).
-    pub fn pose(&self, plays: &[Play], worn: &Worn, out: &mut Posed) {
-        out.parts.iter_mut().for_each(|(_, raw)| raw.clear());
+    /// The pieces that `worn` shows, moved by `at` from model space (feet at 0,
+    /// facing +Z).
+    pub fn pose(&self, plays: &[Play], worn: &Worn, at: Affine3A, out: &mut Posed) {
+        for part in &mut out.parts {
+            part.raw.clear();
+            part.pieces.clear();
+        }
         let world = self.world_matrices(plays);
-        let light = Vec3::new(0.35, 1.0, 0.25).normalize();
+        let world: Vec<_> = world.into_iter().map(Affine3A::from_mat4).collect();
+        let light = Vec3A::new(0.35, 1.0, 0.25).normalize();
+        let light = at.transform_vector3a(light);
         let look = &worn.look;
         let body = look.body.min(1);
         let shown = self.shown(worn);
         let head = shown.iter().find(|(slot, ..)| *slot == HEAD);
         let face = head.and_then(|(_, style, _)| self.skins.get(&(body, *style)));
         let hat = shown.iter().any(|(slot, ..)| *slot == Slot::Prop(0));
-        let mut joints: Vec<Mat4> = Vec::new();
-        let mut placed: Vec<(Vec3, Vec3)> = Vec::new();
-        for piece in &self.pieces {
+        let mut joints: Vec<Affine3A> = Vec::new();
+        for (number, piece) in self.pieces.iter().enumerate() {
             if piece.body != body {
                 continue;
             }
@@ -967,61 +988,56 @@ impl CharacterModel {
                 }
             }
             let glossy = picture.is_some_and(|p| self.pictures[usize::from(p)].material.glossy());
-            let matrix = match &piece.skin {
-                Some(skin) => skin.joints.first().map_or(Mat4::IDENTITY, |&j| world[j]),
-                None => world[piece.node],
+            let whole = match &piece.skin {
+                Some(skin) => skin.joints.first().map_or(at, |&j| at * world[j]),
+                None => at * world[piece.node],
             };
             if let Some(skin) = &piece.skin {
                 joints.clear();
                 let bones = skin.joints.iter().zip(&skin.inverse_bind);
-                joints.extend(bones.map(|(&j, inverse)| world[j] * *inverse));
+                joints.extend(bones.map(|(&j, inverse)| at * world[j] * *inverse));
             }
-            placed.clear();
-            placed.extend(piece.vertices.iter().enumerate().map(|(i, v)| {
-                let mut m = matrix;
-                if let Some(skin) = &piece.skin {
-                    let (mut sum, mut total) = (Mat4::ZERO, 0.0);
-                    let (slots, weights) = &skin.influences[i];
-                    for (joint, weight) in slots.iter().zip(weights) {
-                        if *weight > 0 {
-                            let weight = f32::from(*weight);
-                            sum += joints[usize::from(*joint)] * weight;
-                            total += weight;
-                        }
-                    }
-                    if total > 0.0 {
-                        m = sum * (1.0 / total);
-                    }
-                }
-                let color = if glossy {
-                    // Its corners say how it takes light.
-                    Vec3::ZERO
-                } else {
-                    let n = m.transform_vector3(v.normal).normalize_or_zero();
-                    let shade = 0.62 + 0.38 * n.dot(light).max(0.0);
-                    let asked = dye.map_or(own, |c| c.map(|v| f32::from(v) / 255.0));
-                    Vec3::from_array(asked) * Vec3::from_array(v.color.map(f32::from)) * shade
-                        / 255.0
-                };
-                (m.transform_point3(v.position), color)
-            }));
-            let raw = out.part(Cloth {
+            let asked = dye.map_or(own, |c| c.map(|v| f32::from(v) / 255.0));
+            let asked = Vec3A::from_array(asked) / 255.0;
+            let part = out.part(Cloth {
                 picture,
                 dye: dye.filter(|_| glossy),
             });
-            raw.reserve(piece.corners.len() * 9);
-            for corner in &piece.corners {
-                let i = corner.vertex as usize;
-                let (p, c) = placed[i];
-                let uv = piece.vertices[i].uv;
-                let c = if glossy {
-                    [corner.along, corner.up, corner.bright].map(|v| f32::from(v) / 127.0)
-                } else {
-                    c.to_array()
+            part.pieces.push(number as u32);
+            part.raw.reserve(piece.vertices.len() * 9);
+            for (i, v) in piece.vertices.iter().enumerate() {
+                let m = match &piece.skin {
+                    Some(skin) => skin.influences[i].blend(&joints).unwrap_or(whole),
+                    None => whole,
                 };
-                raw.extend_from_slice(&[p.x, p.y, p.z, uv[0], uv[1], c[0], c[1], c[2], 1.0]);
+                let p = m.transform_point3a(v.position);
+                let n = m.transform_vector3a(v.normal).normalize_or_zero();
+                let (c, alpha) = if glossy {
+                    // Its picture says how it takes light, its corners which
+                    // way they face and how bright they are.
+                    (n * (f32::from(v.color[0].max(1)) / 255.0), OWN_NORMAL)
+                } else {
+                    let shade = 0.62 + 0.38 * n.dot(light).max(0.0);
+                    (
+                        asked * Vec3A::from_array(v.color.map(f32::from)) * shade,
+                        1.0,
+                    )
+                };
+                let raw = [p.x, p.y, p.z, v.uv[0], v.uv[1], c.x, c.y, c.z, alpha];
+                part.raw.extend_from_slice(&raw);
             }
         }
+    }
+    /// The triangles of a [`Part`]'s pieces, as numbers of its vertices.
+    pub fn triangles(&self, pieces: &[u32]) -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut first = 0;
+        for &piece in pieces {
+            let piece = &self.pieces[piece as usize];
+            out.extend(piece.corners.iter().map(|corner| first + corner));
+            first += piece.vertices.len() as u32;
+        }
+        out
     }
 }
 
@@ -1184,7 +1200,7 @@ mod tests {
             look,
             ..Default::default()
         };
-        model.pose(plays, &worn, &mut out);
+        model.pose(plays, &worn, Affine3A::IDENTITY, &mut out);
         out
     }
     fn wearing(slot: usize, drawable: u16, texture: u8) -> Appearance {
@@ -1195,7 +1211,7 @@ mod tests {
     fn vertices(posed: &Posed) -> Vec<[f32; 9]> {
         let parts = posed.parts.iter();
         parts
-            .flat_map(|(_, raw)| raw.as_chunks::<9>().0)
+            .flat_map(|p| p.raw.as_chunks::<9>().0)
             .copied()
             .collect()
     }
@@ -1251,7 +1267,7 @@ mod tests {
         let model = sares();
         let idle = play("idle", 0.0);
         let stands = |look: &Appearance| posed(&model, &idle, look);
-        let cloths = |p: &Posed| p.parts.iter().map(|(c, _)| *c).collect::<Vec<_>>();
+        let cloths = |p: &Posed| p.parts.iter().map(|p| p.cloth).collect::<Vec<_>>();
         let base = Appearance::default();
         let red = Appearance {
             top_color: Some([255, 0, 0]),
@@ -1352,7 +1368,8 @@ mod tests {
         let model = CharacterModel::parse(&outfit_glb(), Path::new(".")).unwrap();
         assert_eq!(model.outfits(0), [1]);
         assert!(model.outfits(1).is_empty());
-        let picture = |posed: &Posed| model.picture(posed.parts[0].0).unwrap().rgba[..4].to_vec();
+        let picture =
+            |posed: &Posed| model.picture(posed.parts[0].cloth).unwrap().rgba[..4].to_vec();
         let look = |outfit| Appearance {
             outfit,
             ..Default::default()

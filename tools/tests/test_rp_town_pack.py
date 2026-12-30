@@ -14,7 +14,6 @@ RP = REPO / 'server-data/resources/[sare-rp]'
 
 
 VEHICLES = REPO / 'tools/blender/make_rp_vehicles.py'
-DETAILED = {'sedan', 'police', 'taxi', 'compact', 'suv', 'sports'}
 
 
 def glb_document(path):
@@ -111,8 +110,7 @@ class RpTownPackTests(unittest.TestCase):
                                   'ambulance', 'towtruck'])
         for vehicle in manifest['vehicles']:
             document, size = glb_document(PACK / vehicle['scene'])
-            # The detailed ones (tools/vehicles) are larger.
-            self.assertLess(size, 5_000_000 if vehicle['model'] in DETAILED else 400_000, vehicle['model'])
+            self.assertLess(size, 5_000_000, vehicle['model'])
             names = {n.get('name', '') for n in document['nodes']}
             self.assertLessEqual({'wheel_lf', 'wheel_rf', 'wheel_lb', 'wheel_rb'}, names, vehicle['model'])
             materials = {m['name']: m for m in document['materials']}

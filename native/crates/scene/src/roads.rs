@@ -9,7 +9,11 @@
 //! After the links (and 768 unused bytes) every link names its navi node,
 //! which says how many lanes run each way along it. Motorway carriageways
 //! are one-way roads, so traffic must only drive them in their direction.
+//!
+//! SARE worlds have no such files: [`RoadGraph::from_lines`] makes the network
+//! from the middle lines of their roads.
 use anyhow::{ensure, Context, Result};
+use glam::{Vec2, Vec3};
 use sa_assets::Img;
 use std::{cmp::Ordering, collections::BinaryHeap, collections::HashMap, path::Path};
 
@@ -18,6 +22,15 @@ const NODE_SIZE: usize = 28;
 const NAVI_SIZE: usize = 14;
 const LINK_SIZE: usize = 4;
 const BOAT: u32 = 1 << 7;
+/// Longest stretch between two nodes of a drawn road, metres.
+const SPACING: f32 = 10.0;
+/// A drawn road that ends this close to the middle of another meets it.
+const REACH: f32 = 15.0;
+/// Roads further apart than this in height pass over each other.
+const CLEARANCE: f32 = 4.0;
+/// Most corners and nodes of drawn roads, so that no script can stall the game.
+const MAX_CORNERS: usize = 8_000;
+const MAX_NODES: usize = 60_000;
 
 #[derive(Default)]
 pub struct RoadGraph {
@@ -185,6 +198,24 @@ fn lanes_along(areas: &[Option<Area>], area: &Area, link: usize, to: (u16, u16))
     }
 }
 
+/// How far along `a`-`b` (0-1) the point nearest to `p` is.
+fn share_along(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let along = b - a;
+    ((p - a).dot(along) / along.length_squared().max(1.0e-6)).clamp(0.0, 1.0)
+}
+/// How far along `a`-`b` and `c`-`d` they cross, if they do.
+fn crossing([a, b, c, d]: [Vec2; 4]) -> Option<(f32, f32)> {
+    let (r, s) = (b - a, d - c);
+    let turn = r.perp_dot(s);
+    // Side by side, or nearly: such roads never cross.
+    if turn.abs() < 1.0e-4 * r.length() * s.length() {
+        return None;
+    }
+    let (t, u) = ((c - a).perp_dot(s) / turn, (c - a).perp_dot(r) / turn);
+    let on = 0.0..=1.0;
+    (on.contains(&t) && on.contains(&u)).then_some((t, u))
+}
+
 #[derive(PartialEq)]
 struct Open(f32, u32);
 impl Eq for Open {}
@@ -234,6 +265,128 @@ impl RoadGraph {
             nodes,
             links,
             lanes,
+        }
+    }
+    /// The network of roads given by their middle lines (X east, Y north, Z
+    /// up), corner by corner. Roads meet where they cross at about the same
+    /// height, and where one ends at another.
+    pub fn from_lines(lines: &[Vec<[f32; 3]>]) -> Self {
+        let mut graph = Self::default();
+        // Every stretch between two corners: its road, and its ends.
+        let mut stretches: Vec<(usize, Vec3, Vec3)> = Vec::new();
+        for (road, line) in lines.iter().enumerate() {
+            let fine = |p: &[f32; 3]| p.iter().all(|v| v.is_finite() && v.abs() < 1.0e5);
+            let corners: Vec<Vec3> = line
+                .iter()
+                .filter(|p| fine(p))
+                .map(|p| Vec3::from_array(*p))
+                .collect();
+            if stretches.len() + corners.len() > MAX_CORNERS {
+                break;
+            }
+            for ends in corners.windows(2) {
+                if ends[0].truncate().distance(ends[1].truncate()) > 0.01 {
+                    stretches.push((road, ends[0], ends[1]));
+                }
+            }
+        }
+        // Where two roads meet: how far along (0-1) which stretch, twice.
+        let mut meetings: Vec<[(usize, f32); 2]> = Vec::new();
+        let mut meet = |a: (usize, f32), b: (usize, f32)| {
+            let height = |(at, share): (usize, f32)| {
+                let (_, from, to) = stretches[at];
+                from.lerp(to, share).z
+            };
+            if (height(a) - height(b)).abs() < CLEARANCE {
+                meetings.push([a, b]);
+            }
+        };
+        let is_end = |at: usize, road: usize, first: bool| {
+            let next = if first {
+                at.checked_sub(1)
+            } else {
+                Some(at + 1)
+            };
+            next.and_then(|n| stretches.get(n))
+                .is_none_or(|s| s.0 != road)
+        };
+        for (i, &(road, a, b)) in stretches.iter().enumerate() {
+            for (j, &(other, c, d)) in stretches.iter().enumerate() {
+                let near = a.min(b).truncate() - REACH;
+                let far = a.max(b).truncate() + REACH;
+                if c.max(d).truncate().cmplt(near).any() || c.min(d).truncate().cmpgt(far).any() {
+                    continue;
+                }
+                if j > i + usize::from(road == other) {
+                    if let Some((along, across)) = crossing([a, b, c, d].map(Vec3::truncate)) {
+                        meet((i, along), (j, across));
+                    }
+                }
+                // A road's own ends meet only when it is a loop.
+                for (first, end, share) in [(true, a, 0.0), (false, b, 1.0)] {
+                    if !is_end(i, road, first) {
+                        continue;
+                    }
+                    let at = share_along(end.truncate(), c.truncate(), d.truncate());
+                    let gap = c.lerp(d, at).truncate().distance(end.truncate());
+                    if (road != other && gap < REACH)
+                        || (road == other && first && at == 1.0 && gap < 0.5 && i != j)
+                    {
+                        meet((i, share), (j, at));
+                    }
+                }
+            }
+        }
+        // Nodes along every stretch: its ends, its meetings, and enough between.
+        let mut cuts: Vec<Vec<f32>> = vec![vec![0.0, 1.0]; stretches.len()];
+        for &(at, share) in meetings.iter().flatten() {
+            cuts[at].push(share);
+        }
+        let whole: f32 = stretches.iter().map(|(_, a, b)| a.distance(*b)).sum();
+        let spacing = SPACING.max(whole / MAX_NODES as f32);
+        let mut nodes: Vec<Vec<(f32, u32)>> = Vec::with_capacity(cuts.len());
+        for (at, cuts) in cuts.iter_mut().enumerate() {
+            let (road, a, b) = stretches[at];
+            let pieces = (a.distance(b) / spacing).ceil().max(1.0) as usize;
+            cuts.extend((1..pieces).map(|k| k as f32 / pieces as f32));
+            cuts.sort_by(f32::total_cmp);
+            cuts.dedup();
+            let mut here: Vec<(f32, u32)> = Vec::with_capacity(cuts.len());
+            for &share in cuts.iter() {
+                // The first node is the last of the stretch before, if any.
+                let before = (share == 0.0 && at > 0 && stretches[at - 1].0 == road)
+                    .then(|| nodes[at - 1].last().map(|n| n.1))
+                    .flatten();
+                let node = before.unwrap_or_else(|| graph.add_node(a.lerp(b, share)));
+                if let Some(&(_, last)) = here.last() {
+                    graph.join(last, node);
+                }
+                here.push((share, node));
+            }
+            nodes.push(here);
+        }
+        for [a, b] in meetings {
+            let node = |(at, share): (usize, f32)| {
+                let of = nodes[at].iter().find(|(s, _)| *s == share);
+                of.expect("every meeting is a cut").1
+            };
+            graph.join(node(a), node(b));
+        }
+        graph
+    }
+    fn add_node(&mut self, at: Vec3) -> u32 {
+        self.nodes.push(at.to_array());
+        self.links.push(Vec::new());
+        self.lanes.push(Vec::new());
+        self.nodes.len() as u32 - 1
+    }
+    /// A road with a lane each way between two nodes.
+    fn join(&mut self, a: u32, b: u32) {
+        for (from, to) in [(a, b), (b, a)] {
+            if from != to && !self.links[from as usize].contains(&to) {
+                self.links[from as usize].push(to);
+                self.lanes[from as usize].push(1);
+            }
         }
     }
     /// Make the road from `from` to `to` carry `lanes` lanes in that
@@ -402,6 +555,44 @@ mod tests {
             vec![[0.0, 0.0], [0.0, 100.0], [100.0, 100.0], [100.0, 0.0]]
         );
         assert_eq!(graph.route([0.0, 0.0], [1.0, 1.0]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn drawn_roads_meet_where_they_cross_or_end_and_not_under_a_bridge() {
+        let flat = |points: &[[f32; 2]]| points.iter().map(|&[x, y]| [x, y, 0.0]).collect();
+        // Two streets, an avenue across both, and a bridge over them.
+        let graph = RoadGraph::from_lines(&[
+            flat(&[[0.0, 0.0], [300.0, 0.0]]),
+            flat(&[[0.0, 200.0], [300.0, 200.0]]),
+            // Starts at the kerb of the first street, crosses the second.
+            flat(&[[250.0, 8.0], [250.0, 260.0]]),
+            vec![[50.0, -50.0, 9.0], [50.0, 250.0, 9.0]],
+            // Bad numbers and lone points make no road, and break none.
+            vec![[f32::NAN, 0.0, 0.0], [20.0, 100.0, 0.0]],
+        ]);
+        let route = graph.route([20.0, 5.0], [20.0, 195.0]).unwrap();
+        // Along the first street, up the avenue, back along the second.
+        assert!(route.iter().any(|p| p[0] == 250.0));
+        for step in route.windows(2) {
+            let (dx, dy) = (step[1][0] - step[0][0], step[1][1] - step[0][1]);
+            assert!(dx.hypot(dy) <= SPACING + 0.1, "{step:?}");
+            assert!(dx.abs() < 0.01 || dy.abs() < 0.01, "a short cut: {step:?}");
+        }
+        let long: f32 = (route.windows(2))
+            .map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]))
+            .sum();
+        assert!((long - 660.0).abs() < 25.0, "{long}");
+        // Round a loop the short way, over the place where it closes.
+        let ring = RoadGraph::from_lines(&[flat(&[
+            [0.0, 0.0],
+            [100.0, 0.0],
+            [100.0, 100.0],
+            [0.0, 100.0],
+            [0.0, 0.0],
+        ])]);
+        let route = ring.route([20.0, 0.0], [0.0, 20.0]).unwrap();
+        assert!(route.iter().all(|p| p[0] + p[1] <= 20.1), "{route:?}");
+        assert!(RoadGraph::from_lines(&[]).is_empty());
     }
 
     #[test]

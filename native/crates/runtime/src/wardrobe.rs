@@ -2,12 +2,13 @@
 //! many more pictures than anybody wears, so each is unpacked (beside the
 //! game, as that takes a while) when somebody first wears it, and thrown out
 //! when nobody has for some time.
-use crate::{mipmaps, GpuBatch, State};
+use crate::{mipmaps, GpuBatch, Picture, State};
 use sa_scene::character::{CharacterModel, Cloth, Posed};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
 /// How long clothes stay after somebody last wore them.
 const KEPT: Duration = Duration::from_secs(60);
@@ -35,10 +36,11 @@ impl State {
 
 struct Hung {
     /// None while it is being unpacked.
-    picture: Option<wgpu::BindGroup>,
+    picture: Option<Picture>,
     worn: Instant,
 }
-type Unpacked = (Cloth, sa_assets::Texture);
+/// Its picture, and whether that has no holes.
+type Unpacked = (Cloth, sa_assets::Texture, bool);
 pub struct Wardrobe {
     clothes: HashMap<Cloth, Hung>,
     wanted: Sender<Cloth>,
@@ -75,7 +77,7 @@ impl Wardrobe {
         }
         self.clothes.retain(|_, hung| hung.worn.elapsed() < KEPT);
     }
-    fn hang(&mut self, card: &Card, (cloth, picture): Unpacked) {
+    fn hang(&mut self, card: &Card, (cloth, picture, solid): Unpacked) {
         let key = "pack:character";
         let texture = mipmaps::texture(card.device, key, picture.width, picture.height);
         State::write_picture(card.queue, &texture, &picture);
@@ -89,10 +91,10 @@ impl Wardrobe {
             mipmaps::surface(card.device, card.queue, &picture).as_ref(),
         );
         if let Some(hung) = self.clothes.get_mut(&cloth) {
-            hung.picture = Some(group);
+            hung.picture = Some(Picture { group, solid });
         }
     }
-    fn picture(&mut self, card: &Card, cloth: Cloth) -> Option<wgpu::BindGroup> {
+    fn picture(&mut self, card: &Card, cloth: Cloth) -> Option<Picture> {
         let known = self.clothes.contains_key(&cloth);
         let new = || Hung {
             picture: None,
@@ -110,13 +112,13 @@ impl Wardrobe {
     /// Draw `posed` with `batches` from now on. What has no picture yet shows
     /// when it does.
     pub fn dress(&mut self, card: &Card, batches: &mut Vec<GpuBatch>, posed: &Posed) {
-        let parts = posed.parts.iter().filter(|(_, raw)| !raw.is_empty());
+        let parts = posed.parts.iter().filter(|part| !part.raw.is_empty());
         let mut used = 0;
-        for (cloth, raw) in parts {
-            let Some(texture) = self.picture(card, *cloth) else {
+        for part in parts {
+            let Some(picture) = self.picture(card, part.cloth) else {
                 continue;
             };
-            let raw: &[u8] = bytemuck::cast_slice(raw);
+            let raw: &[u8] = bytemuck::cast_slice(&part.raw);
             if batches
                 .get(used)
                 .is_none_or(|batch| batch.buffer.size() < raw.len() as u64)
@@ -132,7 +134,9 @@ impl Wardrobe {
                         mapped_at_creation: false,
                     }),
                     count: 0,
-                    texture: texture.clone(),
+                    index: None,
+                    texture: picture.group.clone(),
+                    solid: picture.solid,
                     alpha: false,
                     animated: true,
                     uv_animation: None,
@@ -141,6 +145,7 @@ impl Wardrobe {
                     piece: None,
                     level: 0,
                     map_door: None,
+                    pieces: Vec::new(),
                 };
                 match batches.get_mut(used) {
                     Some(small) => *small = batch,
@@ -149,8 +154,18 @@ impl Wardrobe {
             }
             let batch = &mut batches[used];
             card.queue.write_buffer(&batch.buffer, 0, raw);
-            batch.count = (raw.len() / 36) as u32;
-            batch.texture = texture;
+            if batch.pieces != part.pieces {
+                let triangles = self.model.triangles(&part.pieces);
+                let contents = bytemuck::cast_slice(&triangles);
+                batch.index = Some(card.device.create_buffer_init(&BufferInitDescriptor {
+                    label: Some("character"),
+                    contents,
+                    usage: wgpu::BufferUsages::INDEX,
+                }));
+                batch.count = triangles.len() as u32;
+                batch.pieces.clone_from(&part.pieces);
+            }
+            (batch.texture, batch.solid) = (picture.group, picture.solid);
             used += 1;
         }
         batches.truncate(used);
@@ -168,5 +183,6 @@ fn unpack(model: &CharacterModel, cloth: Cloth) -> Unpacked {
             surface: Default::default(),
         }
     });
-    (cloth, picture)
+    let whole = crate::mesh::is_whole(&picture);
+    (cloth, picture, whole)
 }

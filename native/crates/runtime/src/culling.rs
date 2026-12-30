@@ -42,6 +42,10 @@ impl Bounds {
     pub fn distance(&self, point: Vec3) -> f32 {
         point.distance(point.clamp(self.min, self.max))
     }
+    /// How long the longest side is.
+    pub fn length(&self) -> f32 {
+        (self.max - self.min).max_element()
+    }
     pub fn from_vertices(vertices: &[sa_scene::Vertex]) -> Option<Self> {
         let mut bounds = Self::default();
         bounds.include(vertices);

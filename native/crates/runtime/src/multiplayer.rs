@@ -154,6 +154,17 @@ pub(super) struct RemoteActor {
     paint_rendered: Option<[u8; 3]>,
 }
 impl RemoteActor {
+    pub fn car_at(&self) -> Option<Vec3> {
+        let car = self.current.vehicle?;
+        Some(Vec3::from_array(car.position) + Vec3::Y * self.clearance)
+    }
+    /// Where they stand, or sit in their car.
+    pub fn body_at(&self) -> Vec3 {
+        let standing = Vec3::from_array(self.current.position);
+        self.car_at()
+            .filter(|_| self.seated_visible)
+            .unwrap_or(standing)
+    }
     /// Its car's headlights, on while someone drives it.
     pub fn beam(&self) -> Option<crate::Beam> {
         let car = self.current.vehicle.filter(|_| {
@@ -171,7 +182,7 @@ impl RemoteActor {
     }
 }
 pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuBatch> {
-    batches
+    let mut copies: Vec<_> = batches
         .iter()
         .map(|b| GpuBatch {
             bounds: None,
@@ -185,8 +196,10 @@ pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuB
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 }),
             },
-            place: (b.place.as_ref()).map(|_| crate::car_damage::place_buffer(device)),
+            place: b.place.clone(),
             count: b.count,
+            index: b.index.clone(),
+            solid: b.solid,
             texture: b.texture.clone(),
             alpha: b.alpha,
             animated: b.animated,
@@ -195,8 +208,11 @@ pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuB
             piece: b.piece,
             level: b.level,
             map_door: None,
+            pieces: Vec::new(),
         })
-        .collect()
+        .collect();
+    crate::car_damage::move_apart(device, &mut copies);
+    copies
 }
 fn blend_angle(a: f32, b: f32, t: f32) -> f32 {
     let delta = (b - a).sin().atan2((b - a).cos());
@@ -487,7 +503,7 @@ impl State {
             ..Pose::default()
         }
     }
-    fn make_remote(&self, peer: &Peer) -> Option<RemoteActor> {
+    pub(super) fn make_remote(&self, peer: &Peer) -> Option<RemoteActor> {
         let (ped_index, car_index) = self.appearance_indices(peer.pose)?;
         // Content packs with characters draw everyone with them.
         let character = self.pack.characters.is_some();
@@ -725,6 +741,9 @@ impl State {
             .min(0.25);
         self.network_last = now;
         let Some(session) = &self.network_session else {
+            if self.company {
+                self.move_actors(now, dt);
+            }
             return;
         };
         if let Some(report) = session.update(self.local_pose()) {
@@ -932,6 +951,10 @@ impl State {
                 }
             }
         }
+        self.move_actors(now, dt);
+    }
+    /// Move everyone but the player to where they are now, and pose them.
+    fn move_actors(&mut self, now: Instant, dt: f32) {
         let carried = self.carried();
         let mut visibility_changed = false;
         for actor in &mut self.remote_actors {
@@ -1014,26 +1037,18 @@ impl State {
             let rotation = Quat::from_rotation_y(pose.yaw + std::f32::consts::PI);
             let far = |car: VehiclePose| self.position.distance(car.position.into());
             let level = crate::pack_actors::car_level(&actor.car, pose.vehicle.map_or(0.0, far));
+            actor.car_level = level;
             if let Some(car) = pose.vehicle.filter(|car| {
                 actor.car_visible
                     && (car_changed(actor.car_render_pose, *car)
-                        || actor.car_level != level
                         || actor.paint_rendered != pose.paint)
             }) {
                 let feet = Vec3::from_array(car.position);
                 let rotation = sa_scene::vehicle::model_rotation(car.yaw, car.pitch, car.roll);
-                actor.car_level = level;
                 let place = (rotation, feet + Vec3::Y * actor.clearance);
                 let queue = &self.queue;
-                for batch in actor.car.iter().filter(|b| b.level == level) {
-                    crate::car_damage::place_car(
-                        queue,
-                        batch,
-                        &Default::default(),
-                        place,
-                        pose.paint,
-                    );
-                }
+                let look = Default::default();
+                crate::car_damage::place_car(queue, &actor.car, &look, place, pose.paint);
                 actor.car_render_pose = Some(car);
                 actor.paint_rendered = pose.paint;
             }

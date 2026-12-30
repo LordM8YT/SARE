@@ -53,7 +53,23 @@ impl Metrics {
         }
     }
 
-    pub fn text(&self, batches: usize, loading: bool, server: bool, retained: bool) -> String {
+    pub fn text(
+        &self,
+        batches: usize,
+        loading: bool,
+        server: bool,
+        retained: bool,
+        gpu: Option<crate::gpu_times::Sample>,
+    ) -> String {
+        let gpu = gpu.map_or("times not available".into(), |sample| {
+            let parts = crate::gpu_times::PARTS.iter().zip(sample.ms);
+            let parts: Vec<_> = parts.map(|(part, ms)| format!("{part} {ms:.1}")).collect();
+            format!(
+                "{:.1} ms ({})",
+                sample.ms.iter().sum::<f32>(),
+                parts.join(", ")
+            )
+        });
         let mut frames: Vec<_> = self.frames.iter().copied().collect();
         frames.sort_by(f64::total_cmp);
         let p99 = frames
@@ -61,7 +77,7 @@ impl Metrics {
             .copied()
             .unwrap_or(0.);
         let mean = frames.iter().sum::<f64>() / frames.len().max(1) as f64;
-        format!("F3 performance | frame {:.1} ms / p99 {:.1} ms\nCPU update {:.1} ms (stream {:.1}) | render/present {:.1} ms\n{} batches | {} | {}{}\nResident memory {} | GPU timestamps: not sampled",mean,p99,self.update_ms,self.stream_ms,self.render_ms,batches,if loading{"streaming"}else{"region ready"},if server{"server resources"}else{"local resources"},if retained{"; offline world retained"}else{""},self.memory.map(|b|format!("{:.0} MiB",b as f64/1048576.)).unwrap_or_else(||"unavailable".into()))
+        format!("F3 performance | frame {:.1} ms / p99 {:.1} ms\nCPU update {:.1} ms (stream {:.1}) | render/present {:.1} ms\n{} batches | {} | {}{}\nResident memory {} \nGraphics card {gpu}",mean,p99,self.update_ms,self.stream_ms,self.render_ms,batches,if loading{"streaming"}else{"region ready"},if server{"server resources"}else{"local resources"},if retained{"; offline world retained"}else{""},self.memory.map(|b|format!("{:.0} MiB",b as f64/1048576.)).unwrap_or_else(||"unavailable".into()))
     }
 }
 

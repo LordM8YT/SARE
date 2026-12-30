@@ -983,6 +983,12 @@ impl WorldSource for PackWorld {
     fn name(&self) -> &str {
         &self.manifest.name
     }
+    fn detailed_places(&self) -> Vec<([f32; 2], f32)> {
+        let props = self.props.iter().flat_map(|props| props.detailed_places());
+        props
+            .map(|([x, z], reach)| ([ANCHOR[0] + x, ANCHOR[1] - z], reach))
+            .collect()
+    }
     fn load(&mut self, center: [f32; 2], origin: [f32; 2], _radius: f32) -> Result<Scene> {
         let offset = Vec3::new(ANCHOR[0] - origin[0], 0.0, origin[1] - ANCHOR[1]);
         let player = [center[0] - ANCHOR[0], ANCHOR[1] - center[1]];

@@ -111,6 +111,11 @@ pub trait WorldSource {
     fn interior_portals(&self) -> Vec<InteriorPortal> {
         Vec::new()
     }
+    /// Where a player must have full detail loaded, as world (x, y) and the
+    /// distance at which the simpler level starts: furnished rooms.
+    fn detailed_places(&self) -> Vec<([f32; 2], f32)> {
+        Vec::new()
+    }
     /// MLO metadata from resource manifests.
     fn mlo_definitions(&self) -> Vec<MloDefinition> {
         Vec::new()

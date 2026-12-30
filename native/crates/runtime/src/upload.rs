@@ -1,10 +1,10 @@
 //! Incremental GPU upload: retain the current scene until its replacement is complete.
-use crate::GpuBatch;
+use crate::{GpuBatch, Picture};
 use anyhow::{Context, Result};
 use sa_assets::Texture;
 use sa_scene::{Batch, Scene};
 use std::{
-    collections::{hash_map::DefaultHasher, HashMap},
+    collections::{hash_map::DefaultHasher, HashMap, HashSet},
     hash::{Hash, Hasher},
     time::{Duration, Instant},
 };
@@ -20,14 +20,18 @@ struct ImageUpload {
     row: u32,
     mip: u32,
     surface: Option<wgpu::TextureView>,
+    solid: bool,
 }
 struct BufferUpload {
     batch: Batch,
+    indices: Vec<u32>,
     buffer: wgpu::Buffer,
     offset: usize,
     bounds: crate::culling::Bounds,
 }
 struct TextureSet {
+    /// Those without holes.
+    whole: HashSet<String>,
     textures: HashMap<String, Texture>,
     aliases: HashMap<String, String>,
     aliases_by_image: HashMap<String, Vec<String>>,
@@ -35,13 +39,16 @@ struct TextureSet {
 }
 pub(super) struct PreparedScene {
     pub(super) scene: Scene,
+    /// The triangles of each batch as numbers of corners, or none.
+    indices: Vec<Vec<u32>>,
     textures: TextureSet,
 }
 pub struct Upload {
     pub scene: Scene,
     textures: std::collections::hash_map::IntoIter<String, Texture>,
-    batches: std::vec::IntoIter<Batch>,
-    images: HashMap<String, wgpu::BindGroup>,
+    batches: std::iter::Zip<std::vec::IntoIter<Batch>, std::vec::IntoIter<Vec<u32>>>,
+    images: HashMap<String, Picture>,
+    whole: HashSet<String>,
     image_aliases: HashMap<String, String>,
     aliases_by_image: HashMap<String, Vec<String>>,
     current_image: Option<ImageUpload>,
@@ -64,13 +71,17 @@ impl Upload {
             textures,
             aliases,
             aliases_by_image,
+            whole,
             ..
         } = prepared.textures;
         Self {
             textures: textures.into_iter(),
-            batches: std::mem::take(&mut prepared.scene.batches).into_iter(),
+            batches: std::mem::take(&mut prepared.scene.batches)
+                .into_iter()
+                .zip(prepared.indices),
             scene: prepared.scene,
             images: HashMap::new(),
+            whole,
             image_aliases: aliases,
             aliases_by_image,
             current_image: None,
@@ -102,16 +113,17 @@ impl Upload {
         let mut upload = Self::from_prepared(scene);
         for batch in previous {
             if let Some(representative) = upload.image_aliases.get(&batch.texture_key).cloned() {
+                let picture = || Picture {
+                    group: batch.texture.clone(),
+                    solid: upload.whole.contains(&representative),
+                };
                 upload
                     .images
                     .entry(representative.clone())
-                    .or_insert_with(|| batch.texture.clone());
+                    .or_insert_with(picture);
                 if let Some(aliases) = upload.aliases_by_image.get(&representative) {
                     for alias in aliases {
-                        upload
-                            .images
-                            .entry(alias.clone())
-                            .or_insert_with(|| batch.texture.clone());
+                        upload.images.entry(alias.clone()).or_insert_with(picture);
                     }
                 }
             }
@@ -153,6 +165,7 @@ impl Upload {
                         operation_started,
                     );
                     self.current_image = Some(ImageUpload {
+                        solid: self.whole.contains(&key),
                         key,
                         image,
                         texture,
@@ -209,10 +222,14 @@ impl Upload {
                         "texture bind group",
                         operation_started,
                     );
-                    self.images.insert(image.key.clone(), group.clone());
+                    let picture = Picture {
+                        group,
+                        solid: image.solid,
+                    };
+                    self.images.insert(image.key.clone(), picture.clone());
                     if let Some(aliases) = self.aliases_by_image.remove(&image.key) {
                         for alias in aliases {
-                            self.images.insert(alias, group.clone());
+                            self.images.insert(alias, picture.clone());
                         }
                     }
                     continue;
@@ -258,7 +275,7 @@ impl Upload {
                 continue;
             }
             if self.current_buffer.is_none() {
-                if let Some(batch) = self.batches.next() {
+                if let Some((batch, indices)) = self.batches.next() {
                     let size = std::mem::size_of_val(batch.vertices.as_slice()) as u64;
                     let operation_started = Instant::now();
                     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -275,6 +292,7 @@ impl Upload {
                     );
                     self.current_buffer = Some(BufferUpload {
                         batch,
+                        indices,
                         buffer,
                         offset: 0,
                         bounds: crate::culling::Bounds::default(),
@@ -319,6 +337,22 @@ impl Upload {
                 if end == raw.len() {
                     let buffer = self.current_buffer.take().unwrap();
                     let batch = buffer.batch;
+                    let index = (!buffer.indices.is_empty()).then(|| {
+                        let raw: &[u8] = bytemuck::cast_slice(&buffer.indices);
+                        bytes += raw.len();
+                        let index = device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some(&batch.key),
+                            size: raw.len() as u64,
+                            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        });
+                        queue.write_buffer(&index, 0, raw);
+                        index
+                    });
+                    let picture = self
+                        .images
+                        .get(&batch.key)
+                        .with_context(|| format!("batch texture missing: {}", batch.key))?;
                     self.ready.push(GpuBatch {
                         bounds: if batch.animated {
                             None
@@ -327,21 +361,14 @@ impl Upload {
                         },
                         texture_key: batch.key.clone(),
                         buffer: buffer.buffer,
-                        count: batch.vertices.len() as u32,
-                        // Batches may share a texture (an opaque and an
-                        // alpha batch of the same material), so clone.
-                        texture: self
-                            .images
-                            .get(&batch.key)
-                            .cloned()
-                            .with_context(|| format!("batch texture missing: {}", batch.key))?,
+                        count: buffer.indices.len().max(batch.vertices.len()) as u32,
+                        index,
+                        texture: picture.group.clone(),
+                        solid: picture.solid && crate::mesh::stays_whole(&batch.vertices),
                         alpha: batch.alpha,
                         animated: batch.animated,
                         uv_animation: batch.uv_animation.clone(),
-                        base: if batch.animated
-                            || batch.uv_animation.is_some()
-                            || crate::screens::is_screen(&batch.key)
-                        {
+                        base: if crate::mesh::changes(&batch) {
                             bytemuck::cast_slice(&batch.vertices).to_vec()
                         } else {
                             Vec::new()
@@ -350,6 +377,7 @@ impl Upload {
                         piece: None,
                         level: 0,
                         map_door: batch.map_door.map(Into::into),
+                        pieces: Vec::new(),
                     });
                 }
             }
@@ -395,7 +423,25 @@ pub(super) fn prepare_scene(mut scene: Scene) -> PreparedScene {
         started.elapsed().as_secs_f64() * 1000.0,
         textures.deduplicated_bytes as f64 / 1048576.0
     );
-    PreparedScene { scene, textures }
+    let started = Instant::now();
+    let before: usize = scene.batches.iter().map(|b| b.vertices.len()).sum();
+    let indices = scene.batches.iter_mut().map(|batch| {
+        if crate::mesh::changes(batch) {
+            return Vec::new();
+        }
+        crate::mesh::weld(&mut batch.vertices)
+    });
+    let indices = indices.collect();
+    let after: usize = scene.batches.iter().map(|b| b.vertices.len()).sum();
+    eprintln!(
+        "Welded {before} corners to {after} in {:.2} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    PreparedScene {
+        scene,
+        indices,
+        textures,
+    }
 }
 
 fn deduplicate_textures(textures: HashMap<String, Texture>) -> TextureSet {
@@ -435,7 +481,12 @@ fn deduplicate_textures(textures: HashMap<String, Texture>) -> TextureSet {
             unique.insert(key, image);
         }
     }
+    let whole = unique
+        .iter()
+        .filter(|(_, image)| crate::mesh::is_whole(image));
+    let whole = whole.map(|(key, _)| key.clone()).collect();
     TextureSet {
+        whole,
         textures: unique,
         aliases: image_aliases,
         aliases_by_image,

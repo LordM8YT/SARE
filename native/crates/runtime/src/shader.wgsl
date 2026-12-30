@@ -1,3 +1,6 @@
+// Does the picture have holes? Where it has none the card need not wait for
+// the picture to know what hides what.
+override HOLES: bool = true;
 struct Camera {
     view_projection: mat4x4<f32>,
     eye: vec4<f32>,
@@ -56,11 +59,12 @@ fn placed(input: VertexIn, p: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(dot(input.east, p), dot(input.up, p), dot(input.south, p));
 }
 struct VertexOut {
-    @builtin(position) position: vec4<f32>,
+    @builtin(position) @invariant position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) world_position: vec3<f32>,
-    // What a car's picture is dyed with (w: 1 on cars).
+    // What a car's picture is dyed with. w: what the colour is, a colour or a
+    // lean (0), or the way a corner faces, of people (0.5) and cars (1).
     @location(3) @interpolate(flat) coat: vec4<f32>,
 };
 // A car (sa_scene::pack_vehicle) keeps the way a corner faces in its colour,
@@ -71,6 +75,9 @@ fn coat_of(alpha: f32) -> vec4<f32> {
     // A little lighter than it is, as the picture's contrast deepens it again.
     return vec4<f32>(pow(unpack4x8unorm(u32(-alpha - 1.0)).zyx, vec3<f32>(1.8)), 1.0);
 }
+// See sa_scene::character: people, whose vertices are as bright as their normal
+// is long.
+const OWN_NORMAL: f32 = 1.5;
 @vertex fn vs_main(input: VertexIn) -> VertexOut {
     var out: VertexOut;
     out.world_position = placed(input, vec4<f32>(input.position, 1.0));
@@ -80,6 +87,9 @@ fn coat_of(alpha: f32) -> vec4<f32> {
     if (input.color.a < 0.0) {
         out.color = vec4<f32>(placed(input, vec4<f32>(input.color.rgb, 0.0)), 1.0);
         out.uv.x *= input.look.x;
+    } else if (input.color.a == OWN_NORMAL) {
+        out.color = vec4<f32>(placed(input, vec4<f32>(input.color.rgb, 0.0)), 1.0);
+        out.coat.w = 0.5;
     } else {
         out.color = vec4<f32>(input.color.rgb * input.look.x, input.color.a);
     }
@@ -280,7 +290,7 @@ fn metal_of(surface: vec4<f32>) -> f32 {
     return clamp(select(surface.a * 2.0 - 1.0, surface.a * 5.0 - 1.0, is_painted(surface)), 0.0, 1.0);
 }
 fn bumpy_normal(input: VertexOut, face: vec3<f32>, surface: vec4<f32>) -> vec3<f32> {
-    if (input.coat.w > 0.5) {
+    if (input.coat.w > 0.75) {
         let normal = normalize(input.color.rgb);
         return select(normal, -normal, dot(normal, face) < 0.0);
     }
@@ -299,7 +309,13 @@ fn bumpy_normal(input: VertexOut, face: vec3<f32>, surface: vec4<f32>) -> vec3<f
     let across = cross(face, along);
     let up = across * select(1.0, -1.0, dot(across, r1 * dv.x + r2 * dv.y) * side > 0.0);
     let lean = select(input.color.rg, vec2<f32>(0.0), is_painted(surface));
-    let smooth_normal = normalize(face * sqrt(max(1.0 - dot(lean, lean), 0.02)) + along * lean.x + up * lean.y);
+    var smooth_normal = normalize(face * sqrt(max(1.0 - dot(lean, lean), 0.02)) + along * lean.x + up * lean.y);
+    if (input.coat.w > 0.25) {
+        // Seen from behind, cloth leans the same way on its other side.
+        let own = normalize(input.color.rgb);
+        let ahead = dot(own, face);
+        smooth_normal = normalize(own + face * (abs(ahead) - ahead + 0.001));
+    }
     let t = normalize(along - smooth_normal * dot(along, smooth_normal));
     let b = cross(smooth_normal, t);
     let flat = sqrt(max(1.0 - dot(bump, bump), 0.02));
@@ -355,7 +371,8 @@ fn material(picture: vec4<f32>, input: VertexOut, normal: vec3<f32>, surface: ve
     let metal = metal_of(surface);
     let painted = is_painted(surface);
     let texel = vec4<f32>(picture.rgb * select(input.coat.rgb, input.color.rgb, painted), picture.a);
-    let bright = select(select(input.color.b, 1.0, painted), input.uv.x, input.coat.w > 0.5);
+    var bright = select(input.color.b, 1.0, painted);
+    if (input.coat.w > 0.75) { bright = input.uv.x; } else if (input.coat.w > 0.25) { bright = length(input.color.rgb); }
     let view = normalize(camera.eye.xyz - input.world_position);
     let base = mix(vec3<f32>(0.04), texel.rgb, metal);
     // The soft light every model has baked into its corners.
@@ -409,7 +426,7 @@ fn solid(input: VertexOut) -> vec4<f32> {
     let surface = textureSample(surface_image, image_sampler, input.uv);
     let bumpy = bumpy_normal(input, face, surface);
     if (surface.a > 0.04) {
-        if (texel.a * input.color.a < 0.5) { discard; }
+        if (HOLES && texel.a * input.color.a < 0.5) { discard; }
         let color = material(vec4<f32>(texel.rgb, 1.0), input, bumpy, surface, shadow);
         return hazy(vec4<f32>(color.rgb * color.a, 1.0), input.world_position);
     }
@@ -417,7 +434,7 @@ fn solid(input: VertexOut) -> vec4<f32> {
     let normal = face;
     let light = sun_light(normal, shadow) + point_lights(input.world_position, normal);
     let color = texel * input.color;
-    if (color.a < 0.5) { discard; }
+    if (HOLES && color.a < 0.5) { discard; }
     return shade(color, input, light, normal);
 }
 // Small waves drifting two ways: how much the surface leans east and south.
@@ -584,6 +601,8 @@ fn cloud_noise(at: vec2<f32>) -> f32 {
     }
     return vec4<f32>(color + sunlight * halo * clear, 1.0);
 }
+// Only how far away something is: see `Undercoat` in main.rs.
+@fragment fn fs_undercoat() {}
 // Covers the part of the shadow map in the viewport with nothing.
 @vertex fn vs_wipe(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0, 1.0, 1.0);

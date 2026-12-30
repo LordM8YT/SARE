@@ -381,6 +381,7 @@ fn place(walker: &mut Walker, paths: &RoadGraph) {
 pub(super) struct WalkerMesh {
     id: u64,
     pub batches: Vec<GpuBatch>,
+    pub feet: Vec3,
     animator: crate::animation::Animator,
 }
 
@@ -421,6 +422,7 @@ impl State {
             Some((_, batches)) => {
                 self.crowd_meshes.push(WalkerMesh {
                     id,
+                    feet: Vec3::ZERO,
                     batches: crate::multiplayer::duplicate(&self.device, batches),
                     animator: crate::animation::Animator::civilian((id % 17) as f32 * 0.13),
                 });
@@ -502,6 +504,7 @@ impl State {
             let Ok(posed) = posed else { continue };
             let mut rotation = Quat::from_rotation_y(walker.yaw + std::f32::consts::PI);
             let mut feet = walker.feet;
+            mesh.feet = feet;
             if let Some(dead) = walker.dead_for.filter(|_| !dying) {
                 // Without a death clip, topple backwards over half a second and lie on the ground.
                 let fall = (dead / 0.5).min(1.0) * std::f32::consts::FRAC_PI_2;
