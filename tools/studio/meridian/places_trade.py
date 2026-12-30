@@ -185,18 +185,16 @@ def garage(world):
 
 def dealer(world):
     s = Site(world, 'dealer', 'Vanterra Motors')
-    m, i = s.shell, s.inside
-    paint = ('pl_stucco', '#f2f0ea')
-    inner = functools.partial(partition, i, finish=paint, back=paint)
+    m = s.shell
     white = ('pl_stucco', '#f3f1ea')
     s.pave(box(-33, -32, 33, 32), '#bcb9b3')
     s.approach(-14, 14)
-    x0, y0, x1, y1, H = -26, -16, 26, 8, 5.0
+    x0, y0, x1, y1 = -26, -16, 26, 8
     s.yard.poly('pl_tile', box(x0 - 2, y0 - 5, x1 + 2, y0), YARD + 0.02, '#d5cfc3')
-    wide = [(1.0, 21.5, 0.25, 4.6, 'shop'), (24.3, 27.7, FLOOR, 3.0, 'double'), (22.5, 29.5, 3.2, 4.6, 'shop'), (30.5, 51, 0.25, 4.6, 'shop')]
-    shell(m, x0, y0, x1, y1, 5.6, out=white, inn=paint, ceiling=H, frame='#1d2024', front=wide,
+    shell(m, x0, y0, x1, y1, 5.6, out=white, inn=None, frame='#1d2024',
+          front=[(1, 23, 0.25, 4.6, 'shop'), door(26, 3.0, kind='open'), (24.5, 27.5, 2.75, 4.6, 'shop'), (29, 51, 0.25, 4.6, 'shop')],
           right=[(1, 13, 0.25, 4.6, 'shop'), *row(15, 23, 2, 2.0, 1.0, 2.8)], left=[*row(1, 9, 2, 2.0, 1.0, 2.8), (11, 23, 0.25, 4.6, 'shop')],
-          back=[door(8, 1.6), (30, 35, FLOOR, 3.6, 'roller')])
+          back=[door(8, 1.6, kind='open'), (25.25, 29.75, FLOOR, 3.6, 'roller')])
     # a thin white wing of a roof, lifted at the front, on slim posts
     wing = Polygon([(-21, 5.6), (12, 5.6), (12, 6.1), (-21, 7.4)])
     side = Mesh()
@@ -211,50 +209,14 @@ def dealer(world):
     sign(m, 'dealer', 0, -21.2, 6.6, 12, back='#17191d')
     for x in (-15, 0, 15):
         m.add(roof_unit(3), (x, 9.3 - 5, 6.35))
-    # --- showroom, offices behind
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, x1 - 0.3, 0, H, ('pl_tile', '#e4e2da'), lamps=(7, 3))
-    room(i, x0 + 0.3, 0, -6, b, 3.4, ('pl_wood', '#a39282'), lamps=(3, 1))
-    room(i, -6, 0, 12, b, H, ('pl_concrete', '#a9a7a1'), lamps=(3, 2))
-    room(i, 12, 0, x1 - 0.3, b, 3.4, ('pl_wood', '#a39282'), lamps=(2, 1))
-    grey = ('pl_stucco', '#5a6066')
-    inner((x0 + 0.3, 0), (x1 - 0.3, 0), H, [(1.5, 8, 0.6, 2.8, 'shop'), door(10, 1.6), (11.5, 17.5, 0.6, 2.8, 'shop'), (24, 28, FLOOR, 3.4, 'open'),
-          (39, 44, 0.6, 2.8, 'shop'), door(47, 1.6)], finish=grey)
-    inner((-6, 0), (-6, b), H)
-    inner((12, 0), (12, b), H)
-    for x, v, kind, colour, turn in ((-19, -9, 'sports', '#b8322b', 35), (-9, -7.5, 'suv', '#e6e3da', -30), (9.5, -7.5, 'sedan', '#2e5f7d', 30), (19, -9, 'sports', '#e0a93a', -35)):
-        cylinder(i, 'plain', x, v, FLOOR, FLOOR + 0.22, 3.4, '#f4f3ee', segs=6, grade=(0.5, 1))
-        i.prism('plain', ring(Point(x, v).buffer(3.4, quad_segs=6), 0.03, 0.05), FLOOR + 0.12, FLOOR + 0.19, None, '#c8452f', role=NOCOL)
-        i.add(car(kind, colour), (x, v, FLOOR + 0.22), turn)
-        i.prism('plain', ring(Point(x, v).buffer(2.6, quad_segs=5), 0.1, 0.1), H - 0.5, H - 0.36, 'plain', '#fffef4', '#fffef4', NOCOL, bottom=True)
-    i.add(counter(5, '#3a3f45', '#f2f0ea'), (0, -4.6, FLOOR))
-    i.add(desk('#e8e4da'), (0.6, -2.7, FLOOR), 180)
-    sign(i, 'sales', 0, -4.6, 3.2, 1.8)
-    i.add(sofa('#4a4f55', 2.6), (-3, -13.6, FLOOR), 180)
-    i.add(sofa('#4a4f55', 2.6), (3.4, -13.6, FLOOR), 180)
-    for x in (-3, 3.4):                             # a low table and a rug before each sofa
-        i.poly('plain', box(x - 1.9, -13.2, x + 1.9, -10.6), FLOOR + 0.025, '#a9b0b2', NOCOL)
-        i.poly('plain', box(x - 1.7, -13.0, x + 1.7, -10.8), FLOOR + 0.045, '#7f8a8f', NOCOL)
-        i.add(round_table('#f2f0ea', 0.45, 0), (x, -11.9, FLOOR))
-    for x, v in ((-15.6, -12.2), (-12.6, -11), (13, -11), (22.4, -12.2)):    # price boards by the cars
-        i.box('plain', (x, v, FLOOR), (0.08, 0.08, 1.15), colour='#26292d', role=NOCOL)
-        i.box('plain', (x, v - 0.02, FLOOR + 1.1), (0.7, 0.06, 0.5), colour='#f4f3ee', role=NOCOL)
-        i.box('plain', (x, v - 0.06, FLOOR + 1.42), (0.7, 0.04, 0.18), colour='#c8452f', role=NOCOL)
-    for x in (-5.5, 5.8, -25, 25):
-        i.add(plant(2.0, '#e9e6de'), (x, -14.6 if abs(x) < 9 else -1, FLOOR))
-    for x in (-22, -15, 15.5, 22):
-        i.add(desk('#e8e4da', 1.8), (x, 4.2, FLOOR), 180)
-        i.add(chair('#4a4f55'), (x, 2.8, FLOOR), 180)
-    for k, x in enumerate((-20, -10, 20)):
-        poster(i, f'art{k}', x, b - 0.03, 2.1, 1.4)
-    i.add(car('compact', '#7e9a8a'), (4.5, 4.2, FLOOR), 90)
-    i.add(workbench(3), (-3.4, b - 0.5, FLOOR))
-    i.add(tyres(4), (-5.4, 1.2, FLOOR))
+    # --- rooms: rooms/dealer.py
+    s.rooms('dealer')
     # --- forecourt: cars for sale under strings of pennants
     y = s.yard
-    for k, (kind, colour) in enumerate((('sedan', '#d9d6cc'), ('compact', '#c8452f'), ('suv', '#2f3a40'), ('pickup', '#8a6b48'), ('sedan', '#4d7f8f'), ('sports', '#e9e6dc'))):
+    lot = ('sedan', '#2e5f7d'), ('compact', '#e0a93a'), ('suv', '#e6e3da'), ('sports', '#b8322b'), ('sedan', '#2e5f7d'), ('suv', '#e6e3da')     # paints as inside: each costs a model
+    for k, (kind, colour) in enumerate(lot):
         x = -27 + k * 4.4 if k < 3 else 10 + (k - 3) * 4.6
-        y.add(car(kind, colour), (x, -26.6, YARD + 0.0), 158)
+        world.prop(world.show_car(kind, colour), *s.at(x, -26.6, YARD), s.turn + 158)
         if k in (0, 3):
             for t in range(24):
                 p, q = x - 1 + t * 0.5, x - 1 + t * 0.5 + 0.4
@@ -272,10 +234,8 @@ def dealer(world):
     green_edge(s, 15.4, 28.6, -31.2, 4)
     s.mark('dealer', 0, -5.9)
     s.mark('dealer.delivery', 0, -27, 180, YARD)
-    for u, v in ((-14, -8), (14, -8), (0, -8)):
-        s.lamp(u, v, H, '#fff6e0', 12)
     s.camera('dealer_front', (-30, -48, 1.8), (-4, -16, 3.6), 17)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish(box(x0, y0, x1, y1), '#dcdad2')
 
 

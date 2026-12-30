@@ -23,6 +23,7 @@ from PIL import Image
 from shapely.geometry import Polygon, box
 
 import photos
+import showcars
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
@@ -604,6 +605,15 @@ class World:
             count = sum(doc['accessors'][p['indices']]['count'] // 3 for n in doc['nodes'] if not n['name'].startswith('COL_')
                         for p in doc['meshes'][n['mesh']]['primitives'])
             self.prop_models[name] = (len(self.prop_models), files, [count, simple.triangles()])
+        return name
+
+    def show_car(self, kind, colour):
+        """One of the game's cars as a prop, nose to +y."""
+        name = f"car_{kind}_{colour.lstrip('#')}"
+        if name not in self.prop_models:
+            files = [f'models/prop_{name}-{k}.glb' for k in range(3)]
+            source = os.path.join(ROOT, 'content', 'sare-rp-town', 'vehicles', kind + '.glb')
+            self.prop_models[name] = (len(self.prop_models), files, showcars.save(source, colour, [os.path.join(OUT, f) for f in files]))
         return name
 
     def prop(self, name, x, y, z, turn=0.0, scale=1.0):

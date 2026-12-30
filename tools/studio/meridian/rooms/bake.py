@@ -42,11 +42,12 @@ def shadows():
     for name, at, turn, scale in THINGS:
         if name not in known:
             before = set(bpy.data.objects)
-            bpy.ops.import_scene.gltf(filepath=f'{kit.FURNITURE}/{name}.glb')
+            kind, *paint = name.split('#')
+            bpy.ops.import_scene.gltf(filepath=f'{kit.CARS}/{kind}.glb' if paint else f'{kit.FURNITURE}/{name}.glb')
             added = set(bpy.data.objects) - before
             keep = []
             for o in added:
-                if o.type == 'MESH' and not o.name.startswith(('COL_', 'Icosphere')):
+                if o.type == 'MESH' and not o.name.startswith(('COL_', 'Icosphere')) and ('.lod1' in o.name or not paint):
                     o.data.transform(o.matrix_world)
                     keep.append(o.data)
             for o in added:

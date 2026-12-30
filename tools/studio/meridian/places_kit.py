@@ -9,7 +9,6 @@ import functools
 import json
 import os
 import shutil
-import struct
 
 from shapely.affinity import rotate, translate
 from shapely.geometry import Point
@@ -878,11 +877,8 @@ def fence(m, points, high=2.2, colour='#33393e', base=None):
 
 @functools.lru_cache(None)
 def _car_file(kind):
-    """A vehicle of the SARE RP Town pack as (material, points) in our axes."""
-    with open(os.path.join(ROOT, 'content', 'sare-rp-town', 'vehicles', kind + '.glb'), 'rb') as f:
-        data = f.read()
-    n = struct.unpack('<I', data[12:16])[0]
-    doc, blob = json.loads(data[20:20 + n]), data[28 + n:]
+    """A vehicle of the SARE RP Town pack, as it looks from some way off: (material, points) in our axes."""
+    doc, blob = showcars.read(os.path.join(ROOT, 'content', 'sare-rp-town', 'vehicles', kind + '.glb'))
 
     def read(i):
         a = doc['accessors'][i]
@@ -1062,7 +1058,8 @@ class Site:
         u, v, _ = made['at']
         world.prop(name, *self.at(u, v, FLOOR), self.turn)
         for thing, x, y, z, turn, scale in made['things']:
-            world.prop(world.furniture(thing, calm(SIMPLE[thing]())), *self.at(x, y, z + FLOOR), self.turn + turn, scale)
+            kind, *paint = thing.split('#')              # a car on show has its paint in its name
+            world.prop(world.show_car(kind, *paint) if paint else world.furniture(thing, calm(SIMPLE[thing]())), *self.at(x, y, z + FLOOR), self.turn + turn, scale)
         for wing, count in made['wings'].items():
             world.models[f'{name}_{wing}'], world.far[f'{name}_{wing}'] = count, 0
         wings = {}
