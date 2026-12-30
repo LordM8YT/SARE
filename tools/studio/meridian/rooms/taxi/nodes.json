@@ -1,0 +1,562 @@
+{
+ "at": [
+  -0.94,
+  -2.06,
+  0.0
+ ],
+ "triangles": [
+  70541,
+  26448,
+  12
+ ],
+ "wings": {
+  "wing_glass": 352,
+  "wing_wood": 876
+ },
+ "pictures": [
+  "rm_card-colour.png",
+  "rm_card-normal.png",
+  "rm_card-rough.png",
+  "rm_carpet-colour.jpg",
+  "rm_carpet-normal.png",
+  "rm_carpet-rough.png",
+  "rm_ceiling-colour.jpg",
+  "rm_ceiling-normal.png",
+  "rm_ceiling-rough.png",
+  "rm_cloth-colour.png",
+  "rm_cloth-normal.png",
+  "rm_cloth-rough.png",
+  "rm_gloss-colour.png",
+  "rm_gloss-normal.png",
+  "rm_gloss-rough.png",
+  "rm_metal-colour.png",
+  "rm_metal-normal.png",
+  "rm_metal-rough.png",
+  "rm_paper-colour.png",
+  "rm_paper-normal.png",
+  "rm_paper-rough.png",
+  "rm_plaster-colour.jpg",
+  "rm_plaster-normal.png",
+  "rm_plaster-rough.png",
+  "rm_smooth-colour.png",
+  "rm_smooth-normal.png",
+  "rm_smooth-rough.png",
+  "rm_steel-colour.png",
+  "rm_steel-normal.png",
+  "rm_steel-rough.png",
+  "rm_terrazzo-colour.jpg",
+  "rm_terrazzo-normal.png",
+  "rm_terrazzo-rough.png",
+  "rm_wood-colour.jpg",
+  "rm_wood-normal.png",
+  "rm_wood-rough.png",
+  "taxi_signs.png"
+ ],
+ "doors": [
+  {
+   "name": "front_a",
+   "model": "wing_glass",
+   "hinge": [
+    -1.8,
+    -9.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "front_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "front_b",
+   "model": "wing_glass",
+   "hinge": [
+    -0.2,
+    -9.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "rank_a",
+   "model": "wing_glass",
+   "hinge": [
+    8.85,
+    -7.8,
+    0.0
+   ],
+   "turn": 90,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "rank_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "rank_b",
+   "model": "wing_glass",
+   "hinge": [
+    8.85,
+    -6.2,
+    0.0
+   ],
+   "turn": 270,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "drivers",
+   "model": "wing_wood",
+   "hinge": [
+    1.7,
+    -2.0,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.99
+  },
+  {
+   "name": "dispatch",
+   "model": "wing_wood",
+   "hinge": [
+    -2.5,
+    2.5,
+    0.0
+   ],
+   "turn": 90,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.99
+  }
+ ],
+ "lamps": [
+  {
+   "color": [
+    0.5,
+    0.38,
+    0.217
+   ],
+   "size": 0.1,
+   "radius": 8,
+   "offset": [
+    -5.46,
+    2.66,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.38,
+    0.217
+   ],
+   "size": 0.1,
+   "radius": 8,
+   "offset": [
+    -3.26,
+    2.66,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.38,
+    0.217
+   ],
+   "size": 0.1,
+   "radius": 8,
+   "offset": [
+    -3.26,
+    2.66,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -5.46,
+    2.66,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -5.46,
+    5.66,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.38,
+    0.217
+   ],
+   "size": 0.1,
+   "radius": 8,
+   "offset": [
+    -3.26,
+    2.66,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.38,
+    0.217
+   ],
+   "size": 0.1,
+   "radius": 8,
+   "offset": [
+    -3.26,
+    5.66,
+    3.1
+   ],
+   "always": true
+  }
+ ],
+ "things": [
+  [
+   "taxi#ffc81f",
+   -7.2,
+   -7.0,
+   0.12,
+   270.0,
+   1.0
+  ],
+  [
+   "vending-machine",
+   -3.45,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   3.95,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   4.58,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   5.21,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   5.84,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   6.47,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   7.1,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   7.73,
+   -2.5,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "plant",
+   8.15,
+   -9.1,
+   0.3,
+   225.5,
+   1.4
+  ],
+  [
+   "plant",
+   -10.2,
+   -2.65,
+   0.3,
+   157.0,
+   1.4
+  ],
+  [
+   "keyboard",
+   -7.52,
+   -1.1,
+   0.752,
+   179.0,
+   1.0
+  ],
+  [
+   "telephone",
+   -8.2,
+   -1.42,
+   0.752,
+   165.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -7.514,
+   -0.52,
+   0.0,
+   3.6,
+   1.0
+  ],
+  [
+   "keyboard",
+   -5.119,
+   -1.1,
+   0.752,
+   177.0,
+   1.0
+  ],
+  [
+   "telephone",
+   -5.8,
+   -1.42,
+   0.752,
+   165.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -5.025,
+   -0.52,
+   0.0,
+   359.1,
+   1.0
+  ],
+  [
+   "office-chair",
+   -6.43,
+   4.33,
+   0.0,
+   190.0,
+   1.0
+  ],
+  [
+   "filing-cabinet",
+   -4.75,
+   5.35,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "filing-cabinet",
+   -4.27,
+   5.35,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "plant",
+   -3.1,
+   -1.4,
+   0.3,
+   177.0,
+   1.4
+  ],
+  [
+   "wall-clock",
+   -4.95,
+   5.67,
+   2.4,
+   0.0,
+   1.0
+  ],
+  [
+   "wall-clock",
+   -4.15,
+   5.67,
+   2.4,
+   0.0,
+   1.0
+  ],
+  [
+   "wall-clock",
+   -3.35,
+   5.67,
+   2.4,
+   0.0,
+   1.0
+  ],
+  [
+   "table",
+   0.2,
+   2.3,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "table",
+   1.6,
+   2.3,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   0.0,
+   1.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   0.0,
+   3.1,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   0.9,
+   1.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   0.9,
+   3.1,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   1.8,
+   1.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   1.8,
+   3.1,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "sofa",
+   8.15,
+   2.75,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "armchair",
+   7.7,
+   0.55,
+   0.0,
+   240.0,
+   1.0
+  ],
+  [
+   "plant",
+   8.2,
+   5.2,
+   0.3,
+   154.0,
+   1.4
+  ],
+  [
+   "wall-clock",
+   2.2,
+   5.67,
+   2.35,
+   0.0,
+   1.0
+  ]
+ ]
+}

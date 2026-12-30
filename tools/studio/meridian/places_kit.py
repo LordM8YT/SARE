@@ -210,27 +210,6 @@ def shell(m, x0, y0, x1, y1, z1, t=0.3, front=(), right=(), back=(), left=(), z0
     wall(m, (x0, y1), (x0, y0), z0, z1, t, left, **more)
 
 
-def partition(m, a, b, z1, openings=(), finish=PLASTER, t=0.16, back=None):
-    """An inside wall, plaster on both sides. `back`: the other side's finish."""
-    line = Line(a, b)
-    L, base = line.length, 0.0
-    holes = [o[:4] for o in openings]
-    sides = lambda s: near(min(s, L - s), 0.28, 0.9)
-    up = lambda z: near(z - FLOOR, 0.30, 0.7) * near(z1 - z, 0.32, 0.9)
-    for inward, f in ((-t / 2, finish), (t / 2, back or finish)):
-        _skin(m, line, inward, 0, L, base, z1, holes, f, sides, up,
-              (0.35, 0.9, L - 0.35, L - 0.9), (0.6, z1 - 0.7))
-    for s0, s1, lo, hi, kind in openings:
-        for p, q, r, w in ((s0, lo, s0, hi), (s1, hi, s1, lo), (s0, hi, s1, hi), (s1, lo, s0, lo)):
-            m.quad(finish[0], line.at(p, -t / 2, q), line.at(p, t / 2, q), line.at(r, t / 2, w), line.at(r, -t / 2, w),
-                   colour=rgb(finish[1]) * 0.75)
-        shifted = Line(line.at(0, -t / 2, 0)[:2], line.at(L, -t / 2, 0)[:2])
-        if kind in ('door', 'double'):
-            _leaves(m, shifted, s0, s1, lo, hi, kind, t, WHITE)
-        elif kind in ('window', 'shop'):
-            _pane(m, shifted, s0, s1, lo, hi, 'shop', t, DARK)
-
-
 def door(at, wide=1.5, high=2.45, kind='door'):
     """An opening `wide` across centred `at` metres along a wall."""
     return at - wide / 2, at + wide / 2, FLOOR, high, kind
