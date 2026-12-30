@@ -228,8 +228,8 @@ can be spawned by servers. In the `.glb`:
   with under 12,000 and one with under 3,000.
 
 [`tools/blender/make_rp_vehicles.py`](../tools/blender/make_rp_vehicles.py)
-builds the RP Town cars and writes their `vehicles` entries;
-[`tools/vehicles`](../tools/vehicles/README.md) makes the detailed sedan.
+writes the `vehicles` entries of the RP Town cars;
+[`tools/vehicles`](../tools/vehicles/README.md) makes the models.
 
 In SARE Studio, Workspace › Vehicles writes these entries for you.
 Servers can add more cars to any world without changing it: see

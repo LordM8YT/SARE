@@ -33,7 +33,7 @@ The pack also has (version 1.2.0):
 - `vehicles/*.glb`: nine cars (compact, sedan, pickup, SUV, sports, police,
   ambulance, taxi, tow truck) with separate wheels and a paintable body,
   listed under `vehicles` in `content.json` with name, default colour,
-  driver's seat and handling. Rebuild with `tools/blender/make_rp_vehicles.py`
-  (it also updates `content.json`).
+  driver's seat and handling. The models are made by `tools/vehicles`,
+  the list by `tools/blender/make_rp_vehicles.py`.
 
 `tools/blender/render_rp_showcase.py` renders a street scene with them.

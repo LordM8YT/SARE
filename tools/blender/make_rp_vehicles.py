@@ -1,16 +1,15 @@
-"""Build the SARE RP Town vehicles in Blender: low-poly cars in the town's
-style with separate wheels, one .glb per vehicle.
+"""The SARE RP Town vehicles: their list in content.json, and plain low-poly
+cars for pictures of the town. The models in the game are made by tools/vehicles.
 
 Run headless from the repository root:
 
     blender -b --factory-startup --python tools/blender/make_rp_vehicles.py
 
 Options after `--`:
-    --dir PATH       folder for the .glb files (default content/sare-rp-town/vehicles)
     --manifest PATH  content.json whose "vehicles" list is rewritten
                      (default content/sare-rp-town/content.json)
     --render PATH    render a line-up of every vehicle (Cycles, CPU)
-    --no-export      only build (with --render)
+    --no-export      leave the list alone (with --render)
 
 How SARE reads a vehicle (see docs/content-packs.md, "Vehicles"):
 - The car's nose points along Blender +Y; X is its width. The origin is the
@@ -58,8 +57,7 @@ COLORS = {
 
 def args():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    opts = {'dir': os.path.join(ROOT, 'content/sare-rp-town/vehicles'),
-            'manifest': os.path.join(ROOT, 'content/sare-rp-town/content.json'),
+    opts = {'manifest': os.path.join(ROOT, 'content/sare-rp-town/content.json'),
             'render': None, 'export': True}
     i = 0
     while i < len(argv):
@@ -421,8 +419,6 @@ def sports(car, spec):
     bumpers(car, spec, 0.3, 0.12)
 
 
-DETAILED = ('sedan', 'police', 'taxi', 'compact', 'suv', 'sports')
-
 # id, name, builder, spec, default colour (sRGB 0-255), handling overrides
 VEHICLES = [
     ('sedan', 'Sedan', sedan, dict(length=4.6, width=1.82, wheel=0.33, axles=(1.38, -1.32), origin=0.55),
@@ -448,18 +444,18 @@ VEHICLES = [
 
 # Driver seat: (forward of the origin, height of the seated character's feet
 # above the road, as if they hung from a chair). The clips put the hips 0.6 m
-# above that place; "drive" has the feet higher and ahead. The detailed cars
-# have the same numbers as `driver` in tools/vehicles.
+# above that place; "drive" has the feet higher and ahead. The cars
+# in tools/vehicles have the same numbers as `driver`, and the seat 0.38 to the left.
 SEATS = {
     'sedan': (-0.05, -0.05), 'police': (-0.05, -0.05), 'taxi': (-0.05, -0.05),
     'compact': (-0.2, -0.03), 'suv': (0.0, 0.29), 'pickup': (0.35, 0.4),
-    'sports': (-0.35, -0.2), 'ambulance': (1.35, 0.5), 'towtruck': (0.6, 0.4),
+    'sports': (-0.35, -0.2), 'ambulance': (1.35, 0.5), 'towtruck': (0.55, 0.42),
 }
 
 
 def seat(ident, spec):
     forward, feet = SEATS[ident]
-    return [round(-spec['width'] * 0.22, 3), forward, round(feet - spec['origin'], 3)]
+    return [-0.38, forward, round(feet - spec['origin'], 3)]
 
 
 def clear():
@@ -484,17 +480,6 @@ def build(entry, paint_rgb=None, location=None, heading=0.0, keep=False):
         root.rotation_euler = (0, 0, heading)
         root.location.z += spec['origin']
     return car
-
-
-def export(entry, folder):
-    clear()
-    build(entry)
-    path = os.path.join(folder, f'{entry[0]}.glb')
-    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_apply=True,
-                              export_normals=True, export_texcoords=False, export_vertex_color='NONE',
-                              export_cameras=False, export_lights=False, export_extras=False,
-                              export_animations=False, export_materials='EXPORT')
-    print('wrote', path, os.path.getsize(path), 'bytes')
 
 
 def update_manifest(path):
@@ -555,11 +540,6 @@ def render_lineup(path):
 def main():
     opts = args()
     if opts['export']:
-        os.makedirs(opts['dir'], exist_ok=True)
-        for entry in VEHICLES:
-            # The models tools/vehicles makes are better.
-            if entry[0] not in DETAILED:
-                export(entry, opts['dir'])
         update_manifest(opts['manifest'])
     if opts['render']:
         render_lineup(opts['render'])

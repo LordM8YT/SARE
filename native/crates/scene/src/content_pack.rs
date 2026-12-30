@@ -528,7 +528,13 @@ pub fn place_layout(
     let mut report = PlaceReport::default();
     let switchable = crate::world_logic::switchable(layout);
     for node in &layout.nodes {
-        let Some(asset) = &node.asset else { continue };
+        let Some(asset) = &node.asset else {
+            // Only a lamp, as interiors have them.
+            if layout.effective_visible(node.id) {
+                place_light(model, node);
+            }
+            continue;
+        };
         if switchable.contains(&node.id) {
             continue;
         }
@@ -562,19 +568,13 @@ pub fn place_layout(
                     .map(|t| t.map(|p| matrix.transform_point3(Vec3::from_array(p)).to_array())),
             );
         }
-        if let Some(light) = node.light.as_ref().filter(|_| visible) {
-            let glow = crate::lights::point_light_model(light);
+        if visible {
+            place_light(model, node);
+            // The lamps in a saved model.
+            let matrix = node.transform.matrix();
             model
                 .lamps
-                .extend(crate::lights::Lamp::of(light, node.transform.matrix()));
-            model
-                .drawn
-                .extend(glow.transformed(node.transform.matrix()).0);
-            for (key, texture) in glow.textures {
-                model.textures.entry(key).or_insert(texture);
-            }
-        }
-        if visible {
+                .extend(source.lamps.iter().map(|l| l.placed(matrix)));
             model.triangles += source.triangles;
             // `reach` may be shorter than `drawn`: the rest is `Near`.
             model.reach.resize(model.drawn.len(), Reach::Near);
@@ -593,6 +593,19 @@ pub fn place_layout(
         report.placed += 1;
     }
     report
+}
+
+/// The light of `node`, if it has one, with its glow.
+fn place_light(model: &mut gltf_model::Model, node: &world_layout::Node) {
+    let Some(light) = &node.light else { return };
+    let matrix = node.transform.matrix();
+    let glow = crate::lights::point_light_model(light);
+    model.lamps.extend(crate::lights::Lamp::of(light, matrix));
+    model.drawn.extend(glow.transformed(matrix).0);
+    model.reach.resize(model.drawn.len(), Reach::Near);
+    for (key, texture) in glow.textures {
+        model.textures.entry(key).or_insert(texture);
+    }
 }
 
 /// The model a layout object shows: its sculpted terrain, its road, or its
@@ -1145,6 +1158,43 @@ mod tests {
             (vec!["detail".to_string(), "other".to_string()], 3),
             "without stand-ins the detail stays"
         );
+    }
+
+    #[test]
+    fn lamps_light_without_a_model_and_inside_a_saved_one() {
+        let lamp = r#""light":{"color":[1,1,1],"radius":10,"offset":[0,0,3]}"#;
+        let read = |nodes: String| {
+            crate::world_layout::Layout::from_json(&format!(
+                r#"{{"format":"sare-world-layout","version":2,"next_id":9,"nodes":[{nodes}]}}"#
+            ))
+            .unwrap()
+        };
+        let mut assets = super::AssetResolver::new(std::path::Path::new("."));
+        let mut saved = crate::gltf_model::Model::default();
+        let alone = format!(r#"{{"id":1,"name":"lamp",{lamp}}}"#);
+        super::place_layout(&mut saved, &read(alone.clone()), &mut assets);
+        assert_eq!(saved.lamps.len(), 1, "a lamp without a model");
+        assert_eq!((saved.drawn.len(), saved.reach.len()), (2, 2));
+        let at = saved.lamps[0].position;
+        assert!(at.abs_diff_eq(glam::Vec3::new(0.0, 3.0, 0.0), 1e-4));
+
+        let mut hidden = crate::gltf_model::Model::default();
+        let off = alone.replace(r#""id":1,"#, r#""id":1,"visible":false,"#);
+        super::place_layout(&mut hidden, &read(off), &mut assets);
+        assert!(hidden.lamps.is_empty());
+
+        let house = r#"{"id":1,"name":"house","asset":"self:house.gltf",
+            "transform":{"position":[5,7,0],"rotation":[0,0,0],"scale":[2,2,2]}}"#;
+        let layout = read(house.into());
+        let asset = layout.nodes[0].asset.clone().unwrap();
+        assets.cache.insert(asset, Ok(std::sync::Arc::new(saved)));
+        let mut world = crate::gltf_model::Model::default();
+        super::place_layout(&mut world, &layout, &mut assets);
+        let lamp = world.lamps[0];
+        assert!(lamp
+            .position
+            .abs_diff_eq(glam::Vec3::new(5.0, 6.0, -7.0), 1e-4));
+        assert_eq!(lamp.reach, 38.0);
     }
 
     #[test]

@@ -313,7 +313,7 @@ Owned cars are saved in the `player_vehicles` table of the
 
 The characters and cars are made by
 [`make_rp_characters.py`](../../../tools/blender/make_rp_characters.py) and
-[`make_rp_vehicles.py`](../../../tools/blender/make_rp_vehicles.py); see
+[`tools/vehicles`](../../../tools/vehicles/README.md); see
 [content packs](../../../docs/content-packs.md) for the naming rules if you
 want to add your own clothes or cars.
 

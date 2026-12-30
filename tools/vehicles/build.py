@@ -16,7 +16,7 @@ import parts
 from parts import about, block, turned
 from skin import Mesh, Skin
 
-CARS = ['sedan', 'police', 'taxi', 'sports', 'compact', 'suv']
+CARS = ['sedan', 'police', 'taxi', 'sports', 'compact', 'suv', 'pickup', 'towtruck', 'ambulance']
 
 # Colour (sRGB), roughness, metal, opacity.
 MATERIALS = {
@@ -70,6 +70,8 @@ def shell(car, near):
     put('white', 'white')
     put('satin', 'satin')
     put('black', 'black')
+    for name in ('red', 'blue', 'amber'):
+        put(name, name)
     if near:
         for name, material in [('grille', 'gloss'), ('intake', 'black'), ('vent', 'black'), ('headlamp', 'satin'),
                                ('taillamp', 'red'), ('lightbar', 'red'), ('plate', 'plate')]:
@@ -99,20 +101,22 @@ def shell(car, near):
     return skin, out
 
 
-def under(car, skin, near):
+def under(car, part, skin, near):
     """Floor and wheel wells (right half)."""
     out = Mesh()
-    z = car.BOTTOM + (0.004 if near == 0 else 0)
+    z = part.BOTTOM + (0.004 if near == 0 else 0)
+    wells = getattr(part, 'WELLS', car.AXLES)
     half = car.TRACK + 0.065
     inner = car.TRACK - 0.215
     wide = car.ARCH + 0.015
-    ys = [car.FLOOR[0], *[a + s * wide for a in reversed(car.AXLES) for s in (-1, 1)], car.FLOOR[1]]
-    for a, b, x in [(ys[0], ys[1], half - 0.1), (ys[1], ys[2], inner), (ys[2], ys[3], half), (ys[3], ys[4], inner),
-                    (ys[4], ys[5], half - 0.14)]:
+    ys = [part.FLOOR[0], *[a + s * wide for a in reversed(wells) for s in (-1, 1)], part.FLOOR[1]]
+    widths = [half - 0.1, *([inner, half] * len(wells))]
+    widths[-1] = half - 0.14
+    for a, b, x in zip(ys, ys[1:], widths):
         q = [(0, a, z), (x, a, z), (x, b, z), (0, b, z)]
         out.add('dark', [[q[0], q[1], q[2]], [q[0], q[2], q[3]]], np.broadcast_to([0, 0, -1.0], (2, 3, 3)))
     t = np.linspace(-0.35, np.pi + 0.35, [18, 9, 6][near])
-    for axle in car.AXLES:
+    for axle in wells:
         r = car.ARCH + 0.012
         ring = np.stack([np.cos(t), np.sin(t)], 1)
         # From just inside the skin to the inner wall.
@@ -140,7 +144,7 @@ def details(car, skin, near):
     return out
 
 
-def middle(car, skin):
+def middle(car, skin, last):
     """What is not the same on both sides."""
     out = Mesh()
     for a, b in car.WIPERS:
@@ -153,7 +157,7 @@ def middle(car, skin):
         parts.tube(out, 'black', p + n * 0.008, 0.006, 5)
         parts.tube(out, 'black', [p[4] + n[4] * 0.018, p[1] + n[1] * 0.025 + [0, 0.03, -0.02]], 0.007, 5)
     # Number plate with made-up letters, and a shark fin.
-    p = skin.seen('tail', [(0, car.PLATE_AT)])[0]
+    p = last.seen('tail', [(0, car.PLATE_AT)])[0]
     block(out, 'plate', (0.36, 0.008, 0.095), p + [0, -0.006, 0], 0.003, about('x', 3), n=2)
     parts.cut_out(out, 'ink', parts.lettering(car.PLATE_TEXT, 0.062), lambda q: (
         np.stack([q[:, 0], 0 * q[:, 0] + p[1] - 0.0115, q[:, 1] + p[2]], 1), np.tile([0, -1.0, 0], (len(q), 1))))
@@ -222,7 +226,9 @@ def simple_middle(car, near):
             block(out, 'leather', (0.46, 0.14, 0.70 * c.get('tall', 1)), (x, c['driver'][0] - 0.31, c['driver'][1] + 0.38 + 0.38 * c.get('tall', 1)), 0, about('x', 24), n=2)
         if c['back']:
             block(out, 'leather', (1.2 * wide, 0.14, 0.55), (0, c['back'] - 0.11, 0.75 + up), 0, about('x', 26), n=2)
-    block(out, 'dark', (1.6 * wide, 2.5, 0.05), (0, -0.25 + c['dash'][0], 0.62 + up), 0, n=2)
+    high = 1.0 + c['dash'][0]
+    low = max(high - 2.5, car.FLOOR[0])
+    block(out, 'dark', (1.6 * wide, high - low, 0.05), (0, (low + high) / 2, 0.62 + up), 0, n=2)
     return out
 
 
@@ -281,19 +287,27 @@ def write(path, nodes):
 
 
 def build(car, path):
-    drop = np.array([0, 0, car.ORIGIN])
+    drop = np.array([0, getattr(car, 'MIDDLE', 0), car.ORIGIN])
     nodes = []
     for near, tag in enumerate(['', '.lod1', '.lod2']):
-        skin, half = shell(car, near)
-        if near == 0:
-            car.lamps(skin, half)
-        half.merge(under(car, skin, near))
+        half, skins = Mesh(), []
+        # A pickup's bed is a second body behind the first.
+        whole = [car, *getattr(car, 'MORE', [])]
+        for part in whole:
+            skin, one = shell(part, near)
+            if near == 0:
+                part.lamps(skin, one)
+            one.merge(under(car, part, skin, near))
+            half.merge(one)
+            skins.append(skin)
+        skin = skins[0]
         if near < 2:
             half.merge(details(car, skin, near))
         body = half.mirrored()
-        body.merge(middle(car, skin) if near == 0 else simple_middle(car, near))
+        body.merge(middle(car, skin, skins[-1]) if near == 0 else simple_middle(car, near))
         # What only this car has.
-        car.extras(skin, body, near)
+        for part, skin in zip(whole, skins):
+            part.extras(skin, body, near)
         nodes.append((f'body{tag}', -drop, body))
         count = body.triangles()
         wheel = parts.wheel(car.WHEEL, near, car.RIMS)
