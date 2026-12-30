@@ -346,7 +346,9 @@ impl Upload {
                         } else {
                             Vec::new()
                         },
+                        place: None,
                         piece: None,
+                        level: 0,
                         map_door: batch.map_door.map(Into::into),
                     });
                 }

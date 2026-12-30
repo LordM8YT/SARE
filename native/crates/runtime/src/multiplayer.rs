@@ -140,6 +140,8 @@ pub(super) struct RemoteActor {
     pub car_model: usize,
     model_changed: Instant,
     car_render_pose: Option<VehiclePose>,
+    /// Which of the car's shapes is drawn.
+    pub car_level: u8,
     /// Clips for the remote ped, driven by how fast it moves on screen.
     animator: crate::animation::Animator,
     animated: Option<(Instant, Vec3)>,
@@ -174,11 +176,16 @@ pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuB
         .map(|b| GpuBatch {
             bounds: None,
             texture_key: b.texture_key.clone(),
-            buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("remote player mesh"),
-                contents: bytemuck::cast_slice(&b.base),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            }),
+            // Cars share their vertices, each in its own place.
+            buffer: match b.place {
+                Some(_) => b.buffer.clone(),
+                None => device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("remote player mesh"),
+                    contents: bytemuck::cast_slice(&b.base),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                }),
+            },
+            place: (b.place.as_ref()).map(|_| crate::car_damage::place_buffer(device)),
             count: b.count,
             texture: b.texture.clone(),
             alpha: b.alpha,
@@ -186,6 +193,7 @@ pub(super) fn duplicate(device: &wgpu::Device, batches: &[GpuBatch]) -> Vec<GpuB
             uv_animation: b.uv_animation.clone(),
             base: b.base.clone(),
             piece: b.piece,
+            level: b.level,
             map_door: None,
         })
         .collect()
@@ -518,6 +526,7 @@ impl State {
             car_model: car_index,
             model_changed: Instant::now(),
             car_render_pose: None,
+            car_level: 0,
             animator: crate::animation::Animator::default(),
             animated: None,
             character: character.then(sa_scene::character::Animator::default),
@@ -1003,23 +1012,27 @@ impl State {
             let pose = actor.current;
             let feet = Vec3::from_array(pose.position);
             let rotation = Quat::from_rotation_y(pose.yaw + std::f32::consts::PI);
+            let far = |car: VehiclePose| self.position.distance(car.position.into());
+            let level = crate::pack_actors::car_level(&actor.car, pose.vehicle.map_or(0.0, far));
             if let Some(car) = pose.vehicle.filter(|car| {
                 actor.car_visible
                     && (car_changed(actor.car_render_pose, *car)
+                        || actor.car_level != level
                         || actor.paint_rendered != pose.paint)
             }) {
                 let feet = Vec3::from_array(car.position);
                 let rotation = sa_scene::vehicle::model_rotation(car.yaw, car.pitch, car.roll);
-                for batch in &actor.car {
-                    let mut raw = crate::car_damage::pose_car(
+                actor.car_level = level;
+                let place = (rotation, feet + Vec3::Y * actor.clearance);
+                let queue = &self.queue;
+                for batch in actor.car.iter().filter(|b| b.level == level) {
+                    crate::car_damage::place_car(
+                        queue,
                         batch,
                         &Default::default(),
-                        rotation,
-                        feet + Vec3::Y * actor.clearance,
+                        place,
+                        pose.paint,
                     );
-                    crate::pack_actors::repaint(batch, &mut raw, pose.paint);
-                    self.queue
-                        .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
                 }
                 actor.car_render_pose = Some(car);
                 actor.paint_rendered = pose.paint;
