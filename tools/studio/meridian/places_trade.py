@@ -575,18 +575,17 @@ def courier(world):
 
 def taxi(world):
     s = Site(world, 'taxi', 'Sunline Cabs')
-    m, i = s.shell, s.inside
+    m = s.shell
     yellow, black = '#ffc81f', '#1c1c1e'
-    paint = ('pl_stucco', '#f3eddc', '#d8b55c')
-    inner = functools.partial(partition, i, finish=paint, back=paint)
     s.pave(box(-35, -30, 35, 30), '#a09c94')
     s.approach(-31, -19, colour='#a09c94')
     s.approach(12, 24, colour='#a09c94')
-    x0, y0, x1, y1, H = -11, -10, 9, 6, 3.3
+    x0, y0, x1, y1 = -11, -10, 9, 6
     s.yard.box('pl_concrete', (-1, y0 - 1.2, -0.4), (22, 2.4, 0.4 + YARD + 0.06), colour='#bdb8ac')
-    shell(m, x0, y0, x1, y1, 5.0, out=('pl_stucco', '#f4e3b0'), inn=paint, ceiling=H, frame=black, foot=('pl_brick', '#ffffff', 0.8),
-          front=[(1, 7.6, 0.8, 2.8, 'shop'), door(10, 1.8, 2.6, 'double'), (12.4, 19, 0.8, 2.8, 'shop')],
-          left=row(1, 15, 3, 1.8, 1.0, 2.7), right=[door(3, 1.6), *row(6, 15, 2, 1.8, 1.0, 2.7)], back=row(2, 18, 3, 1.6, 1.4, 2.7))
+    shell(m, x0, y0, x1, y1, 5.0, out=('pl_stucco', '#f4e3b0'), inn=None, frame=black, foot=('pl_brick', '#ffffff', 0.8),
+          front=[(1.7, 7.6, 0.8, 2.8, 'shop'), door(10, 1.6, kind='open'), (12.4, 19, 0.8, 2.8, 'shop')],
+          left=[(1.5, 3.3, 1.0, 2.7, 'window'), (11.7, 13.5, 1.0, 2.7, 'window')],
+          right=[door(3, 1.6, kind='open'), (5.3, 7.1, 1.0, 2.7, 'window'), (11.85, 13.65, 1.0, 2.7, 'window')], back=row(2, 18, 3, 1.6, 1.4, 2.7))
     flat_roof(m, box(x0, y0, x1, y1), 5.0, 0.6, ('pl_stucco', '#f4e3b0'))
     # chequered band all round, and a fin sign on the roof corner
     band = box(x0, y0, x1, y1).buffer(0.07, join_style='mitre').exterior.coords
@@ -602,38 +601,7 @@ def taxi(world):
             poster(m, 'checker', x, y0 + 0.5, 10.4 - k * 1.5, 2.2, turn, SIGNS)
     m.box('plain', (7.6, y0 + 0.5, 11.2), (0.9, 2.8, 0.2), colour=black, role=NOCOL)
     m.add(roof_unit(2), (-5, 1, 5.0))
-    # --- office: dispatch desk, waiting bench, drivers' room
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, x1 - 0.3, -1.5, H, ('pl_tile', '#cfc6b2'), lamps=(4, 2))
-    room(i, x0 + 0.3, -1.5, x1 - 0.3, b, H, ('pl_wood', '#a39282'), lamps=(4, 2))
-    inner((x0 + 0.3, -1.5), (x1 - 0.3, -1.5), H, [(1.5, 7, 1.05, 2.5, 'shop'), door(16, 1.6)])
-    i.add(counter(5.4, yellow, black), (-6.4, -4.2, FLOOR))
-    for x in (-7.8, -5.0):
-        i.add(desk(), (x, -2.55, FLOOR), 180)
-    poster(i, 'map', x0 + 0.33, -5, 2.0, 2.4, 90)
-    i.add(chairs(4, '#3a3a3c'), (4.8, -9.1, FLOOR), 180)
-    i.add(cabinet('vending', 0.98, 1.95, 0.8), (1.6, -2.1, FLOOR))
-    i.add(plant(1.7, yellow), (8.1, -8.9, FLOOR))
-    poster(i, 'notices', 3.4, -1.6, 1.9, 1.3)
-    i.add(cabinet('lockers', 5, 2.0), (-7.8, b - 0.35, FLOOR))
-    i.add(table(2.4, 1.0), (-1.2, 2.2, FLOOR))
-    for x in (-1.9, -0.6):
-        i.add(chair('#3a3a3c'), (x, 1.3, FLOOR), 180)
-        i.add(chair('#3a3a3c'), (x, 3.1, FLOOR))
-    i.add(sofa('#7a6a52', 2.4), (8.1, 2.6, FLOOR), -90)
-    i.add(counter(3, OAK, DARK), (4, b - 0.45, FLOOR))
-    poster(i, 'art0', 5.6, b - 0.03, 2.1, 1.0)
-    for k in range(18):                             # the cabs' chequer runs across the floor and along the desk
-        for j in range(2):
-            i.poly('plain', box(x0 + 0.5 + k, -7.4 + j, x0 + 1.5 + k, -6.4 + j), FLOOR + 0.02, yellow if (k + j) % 2 else black, NOCOL)
-    for x in (-8.4, -6.4, -4.4):
-        i.tube('plain', [(x, -4.2, H), (x, -4.2, 2.55)], 0.015, 3, DARK)
-        i.tube('plain', [(x, -4.2, 2.2), (x, -4.2, 2.32), (x, -4.2, 2.55)], [0.22, 0.24, 0.05], 8, yellow)
-    i.box('plain', (-4.6, -1.66, 2.62), (5.4, 0.06, 0.55), colour=black, role=NOCOL)     # board of cabs out on the road
-    for k in range(8):
-        i.box('plain', (-6.9 + k * 0.66, -1.71, 2.7), (0.5, 0.03, 0.38), colour=('#f4f1e6', yellow, '#7fb58a')[k * 5 % 3], role=NOCOL)
-    poster(i, 'art1', x1 - 0.33, -4.6, 2.0, 1.4, -90)
-    i.add(round_table('#f3eddc', 0.45, 0), (4.8, -7.7, FLOOR))
+    s.rooms('taxi')
     # --- the rank: a long shelter over the cabs, wash bay behind
     y = s.yard
     y.prism('plain', box(12, -20, 31, -13.4), 3.3, 3.6, 'plain', yellow, yellow, SOLID, bottom=True)
@@ -665,10 +633,9 @@ def taxi(world):
     for k in range(4):
         s.mark(f'spawn.taxi_{k + 1}', -6.5 + 2.4 * k, -14.5, 180, YARD)
     s.mark('atm.taxi', -10.0, y0 - 1.6, 0, YARD + 0.06)
-    for u, v, h in ((-1, -5, H), (0, 2, H), (21, -17, 3.2)):
-        s.lamp(u, v, h, '#ffe2a8')
+    s.lamp(21, -17, 3.2, '#ffe2a8')
     s.camera('taxi_rank', (28, -36, 1.8), (2, -12, 3.6), 17)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish(box(x0, y0, x1, y1), '#f0c94f')
 
 
