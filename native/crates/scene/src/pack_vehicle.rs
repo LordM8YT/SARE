@@ -8,11 +8,12 @@
 //! `wheel_rb` (left is -X; `lr`/`rr` also work for the back) are wheels:
 //! their node origin is the hub, front wheels steer and all of them roll.
 //! Primitives using a material named `paint` take the vehicle's colour.
+//! Nodes whose name ends in `.lod1` or `.lod2` replace the others further away.
+use crate::surface::{palette, Plain};
 use crate::vehicle::{Handling, RigPiece, VehiclePart};
 use crate::{gltf_model, Batch, Scene, Vertex};
 use anyhow::{ensure, Context, Result};
 use glam::{Mat4, Vec3};
-use sa_assets::Texture;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -27,14 +28,18 @@ pub fn paint_default(key: &str) -> Option<[u8; 3]> {
     Some([(value >> 16) as u8, (value >> 8) as u8, value as u8])
 }
 
-/// Recolour vertices of a painted batch (`raw` is position, uv, rgba per
-/// vertex, as uploaded) from their default paint to `paint`.
-pub fn repaint(raw: &mut [f32], default: [u8; 3], paint: [u8; 3]) {
-    let ratio: [f32; 3] = std::array::from_fn(|i| paint[i] as f32 / (default[i].max(1)) as f32);
-    for vertex in raw.as_chunks_mut::<9>().0.iter_mut() {
-        for i in 0..3 {
-            vertex[5 + i] *= ratio[i];
-        }
+/// A colour as the shader reads it from a car's corner, where others keep their
+/// opacity: below 0, so that it cannot be one.
+pub fn coat([r, g, b]: [u8; 3]) -> f32 {
+    -1.0 - f32::from(r) * 65536.0 - f32::from(g) * 256.0 - f32::from(b)
+}
+
+/// How simple a shape is, from a node's name or a batch's key: 0 up close.
+pub fn level(name: &str) -> u8 {
+    match name.find(".lod").map(|at| name.as_bytes().get(at + 4)) {
+        Some(Some(b'1')) => 1,
+        Some(Some(b'2')) => 2,
+        _ => 0,
     }
 }
 
@@ -53,14 +58,6 @@ fn wheel(name: &str) -> Option<(bool, bool)> {
     }
 }
 
-fn srgb_to_linear(c: u8) -> f32 {
-    let c = c as f32 / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
 /// Linear colour channel to sRGB, as materials store linear values.
 pub fn linear_to_srgb(c: f32) -> f32 {
     let c = c.clamp(0.0, 1.0);
@@ -107,12 +104,18 @@ impl Report {
         Self {
             wheels: scene
                 .vehicle_pieces
-                .values()
-                .filter(|p| matches!(p.part, VehiclePart::Wheel { .. }))
+                .iter()
+                .filter(|(key, p)| level(key) == 0 && matches!(p.part, VehiclePart::Wheel { .. }))
                 .count(),
             size: [extent.x, extent.y, extent.z],
             painted: scene.batches.iter().any(|b| b.key.contains(PAINT_TAG)),
-            triangles: scene.triangles,
+            // Up close, where it has the most.
+            triangles: scene
+                .batches
+                .iter()
+                .filter(|b| level(&b.key) == 0)
+                .map(|b| b.vertices.len() / 3)
+                .sum(),
         }
     }
     /// Things a creator likely wants to fix, in plain words.
@@ -142,9 +145,9 @@ impl Report {
         if !self.painted {
             out.push("No material named paint: its colour cannot be changed.".into());
         }
-        if self.triangles > 60_000 {
+        if self.triangles > 100_000 {
             out.push(format!(
-                "{} triangles is heavy for weak PCs; aim for under 60000.",
+                "{} triangles is heavy for weak PCs; aim for under 100000.",
                 self.triangles
             ));
         }
@@ -166,26 +169,33 @@ pub fn parse(
         .default_scene()
         .or_else(|| gltf.document.scenes().next())
         .context("the file has no scene")?;
-    let paint_key = format!(
-        "{key}{PAINT_TAG}{:02x}{:02x}{:02x}",
+    let paint_tag = format!(
+        "{PAINT_TAG}{:02x}{:02x}{:02x}",
         paint[0], paint[1], paint[2]
     );
-    let body_key = format!("{key}:body");
     let mut batches: Vec<Batch> = Vec::new();
     let mut slots: HashMap<String, usize> = HashMap::new();
     let mut pieces = HashMap::new();
-    let light = Vec3::new(0.35, 1.0, 0.25).normalize();
-    let mut stack: Vec<(gltf::Node, Mat4, Option<Wheel>)> =
-        scene.nodes().map(|n| (n, Mat4::IDENTITY, None)).collect();
+    // The materials of each batch: one row each in its picture.
+    let mut plain: Vec<Vec<Plain>> = Vec::new();
+    let mut stack: Vec<(gltf::Node, Mat4, Option<Wheel>, &str)> = scene
+        .nodes()
+        .map(|n| (n, Mat4::IDENTITY, None, ""))
+        .collect();
     let mut triangles = 0;
-    while let Some((node, parent, parent_wheel)) = stack.pop() {
+    while let Some((node, parent, parent_wheel, parent_level)) = stack.pop() {
         ensure!(stack.len() < 10_000, "the node tree is too large");
         let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         let name = node.name().unwrap_or("");
         let this_wheel = wheel(name).map(|(front, left)| (name.to_ascii_lowercase(), front, left));
+        let level = match level(name) {
+            1 => ".lod1",
+            2 => ".lod2",
+            _ => parent_level,
+        };
         let wheel_of = this_wheel.clone().or(parent_wheel);
         if let Some((wheel_name, front, left)) = &this_wheel {
-            let wheel_key = format!("{key}:{wheel_name}");
+            let wheel_key = format!("{key}{level}:{wheel_name}");
             pieces.insert(
                 wheel_key,
                 RigPiece {
@@ -200,7 +210,7 @@ pub fn parse(
             );
         }
         for child in node.children() {
-            stack.push((child, transform, wheel_of.clone()));
+            stack.push((child, transform, wheel_of.clone(), level));
         }
         let Some(mesh) = node.mesh() else { continue };
         let normal_matrix = transform.inverse().transpose();
@@ -236,21 +246,33 @@ pub fn parse(
                 })
                 .collect()
             });
+            // Corners may be darker, such as beside a gap or under the car.
+            let shade: Option<Vec<[f32; 4]>> =
+                reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
             let material = primitive.material();
             let painted = material.name() == Some("paint");
             let alpha = !matches!(material.alpha_mode(), gltf::material::AlphaMode::Opaque);
-            let mut factor = material.pbr_metallic_roughness().base_color_factor();
-            if painted {
-                for i in 0..3 {
-                    // Never 0, so that another paint can replace it.
-                    factor[i] *= srgb_to_linear(paint[i].max(1));
-                }
-            }
+            let pbr = material.pbr_metallic_roughness();
+            let color = pbr.base_color_factor();
+            let look = Plain {
+                color: std::array::from_fn(|i| {
+                    let shown = if i < 3 {
+                        linear_to_srgb(color[i])
+                    } else if alpha {
+                        color[i]
+                    } else {
+                        1.0
+                    };
+                    (shown * 255.0).round() as u8
+                }),
+                rough: pbr.roughness_factor(),
+                metal: pbr.metallic_factor(),
+            };
             let batch_key = match (&wheel_of, painted, alpha) {
-                (Some((wheel_name, ..)), _, _) => format!("{key}:{wheel_name}"),
-                (None, true, _) => paint_key.clone(),
-                (None, false, true) => format!("{key}:glass"),
-                (None, false, false) => body_key.clone(),
+                (Some((wheel_name, ..)), _, _) => format!("{key}{level}:{wheel_name}"),
+                (None, true, _) => format!("{key}{level}{paint_tag}"),
+                (None, false, true) => format!("{key}{level}:glass"),
+                (None, false, false) => format!("{key}{level}:body"),
             };
             let slot = *slots.entry(batch_key.clone()).or_insert_with(|| {
                 batches.push(Batch {
@@ -263,8 +285,14 @@ pub fn parse(
                     map_door: None,
                     mlo_entity: None,
                 });
+                plain.push(Vec::new());
                 batches.len() - 1
             });
+            let rows = &mut plain[slot];
+            let row = rows.iter().position(|p| *p == look).unwrap_or(rows.len());
+            if row == rows.len() {
+                rows.push(look);
+            }
             let out = &mut batches[slot].vertices;
             for tri in indices.as_chunks::<3>().0 {
                 let [a, b, c] = tri.map(|i| i as usize);
@@ -277,24 +305,17 @@ pub fn parse(
                         .and_then(|n| n.get(i).copied())
                         .filter(|n| *n != Vec3::ZERO)
                         .unwrap_or(face);
-                    let shade = 0.6 + 0.4 * n.dot(light).max(0.0);
+                    let bright = shade.as_ref().and_then(|s| s.get(i)).map_or(1.0, |s| s[1]);
                     out.push(Vertex {
                         position: positions[i].to_array(),
-                        uv: [0.0; 2],
-                        // Linear material colours to the sRGB the renderer
-                        // draws, with the light baked in.
-                        color: [
-                            linear_to_srgb(factor[0]) * shade,
-                            linear_to_srgb(factor[1]) * shade,
-                            linear_to_srgb(factor[2]) * shade,
-                            factor[3],
-                        ],
+                        // V picks the row, once it is known how many there are.
+                        uv: [bright, row as f32 + 0.5],
+                        color: [n.x, n.y, n.z, coat(if painted { paint } else { [255; 3] })],
                     });
                 }
             }
         }
     }
-    batches.retain(|b| !b.vertices.is_empty());
     ensure!(!batches.is_empty(), "the vehicle has no meshes");
     // Tyre radius: how far the wheel mesh reaches below its hub.
     for batch in &batches {
@@ -308,21 +329,13 @@ pub fn parse(
         }
     }
     pieces.retain(|k, _| batches.iter().any(|b| &b.key == k));
-    let textures = batches
-        .iter()
-        .map(|b| {
-            (
-                b.key.clone(),
-                Texture {
-                    width: 1,
-                    height: 1,
-                    rgba: vec![255; 4].into(),
-                    has_alpha: false,
-                    surface: Default::default(),
-                },
-            )
-        })
-        .collect();
+    let mut textures = HashMap::new();
+    for (batch, plain) in batches.iter_mut().zip(&plain) {
+        for vertex in &mut batch.vertices {
+            vertex.uv[1] /= plain.len() as f32;
+        }
+        textures.insert(batch.key.clone(), palette(plain));
+    }
     Ok(Scene {
         vehicle_handling: handling,
         water: None,
@@ -363,7 +376,7 @@ mod tests {
         );
         for (spec, scene) in &vehicles {
             let wheels: Vec<_> = scene.vehicle_pieces.values().collect();
-            assert_eq!(wheels.len(), 4, "{}", spec.model);
+            assert_eq!(Report::of(scene).wheels, 4, "{}", spec.model);
             for piece in wheels {
                 let VehiclePart::Wheel { front, left } = piece.part else {
                     panic!("not a wheel")
@@ -412,14 +425,12 @@ mod tests {
         }
     }
     #[test]
-    fn repaint_swaps_the_default_colour() {
+    fn a_painted_batch_tells_its_colour() {
         assert_eq!(
             paint_default("pack:x:sedan:paint#3c5a96"),
             Some([60, 90, 150])
         );
         assert_eq!(paint_default("pack:x:sedan:body"), None);
-        let mut raw = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.25, 1.0, 1.0];
-        repaint(&mut raw, [200, 100, 255], [100, 100, 0]);
-        assert!((raw[5] - 0.25).abs() < 1e-6 && (raw[6] - 0.25).abs() < 1e-6 && raw[7] == 0.0);
+        assert_eq!(coat([0, 1, 2]), -259.0);
     }
 }

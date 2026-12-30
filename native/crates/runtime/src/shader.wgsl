@@ -45,19 +45,44 @@ struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
+    // Where the whole batch is moved to (car_damage::Place): each row is an
+    // axis of the world. Then how bright it is, and its paint if below 0.
+    @location(3) east: vec4<f32>,
+    @location(4) up: vec4<f32>,
+    @location(5) south: vec4<f32>,
+    @location(6) look: vec4<f32>,
 };
+fn placed(input: VertexIn, p: vec4<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(input.east, p), dot(input.up, p), dot(input.south, p));
+}
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) world_position: vec3<f32>,
+    // What a car's picture is dyed with (w: 1 on cars).
+    @location(3) @interpolate(flat) coat: vec4<f32>,
 };
+// A car (sa_scene::pack_vehicle) keeps the way a corner faces in its colour,
+// how bright it is in u, and its paint where others keep their opacity: 1 more
+// than 0xRRGGBB, below 0.
+fn coat_of(alpha: f32) -> vec4<f32> {
+    if (alpha >= 0.0) { return vec4<f32>(1.0, 1.0, 1.0, 0.0); }
+    // A little lighter than it is, as the picture's contrast deepens it again.
+    return vec4<f32>(pow(unpack4x8unorm(u32(-alpha - 1.0)).zyx, vec3<f32>(1.8)), 1.0);
+}
 @vertex fn vs_main(input: VertexIn) -> VertexOut {
     var out: VertexOut;
-    out.position = camera.view_projection * vec4<f32>(input.position, 1.0);
+    out.world_position = placed(input, vec4<f32>(input.position, 1.0));
+    out.position = camera.view_projection * vec4<f32>(out.world_position, 1.0);
     out.uv = input.uv;
-    out.color = input.color;
-    out.world_position = input.position;
+    out.coat = coat_of(select(input.color.a, input.look.y, input.look.y < 0.0));
+    if (input.color.a < 0.0) {
+        out.color = vec4<f32>(placed(input, vec4<f32>(input.color.rgb, 0.0)), 1.0);
+        out.uv.x *= input.look.x;
+    } else {
+        out.color = vec4<f32>(input.color.rgb * input.look.x, input.color.a);
+    }
     return out;
 }
 // environment.x: outdoor haze, environment.y: sun lighting strength (0 keeps the
@@ -255,6 +280,10 @@ fn metal_of(surface: vec4<f32>) -> f32 {
     return clamp(select(surface.a * 2.0 - 1.0, surface.a * 5.0 - 1.0, is_painted(surface)), 0.0, 1.0);
 }
 fn bumpy_normal(input: VertexOut, face: vec3<f32>, surface: vec4<f32>) -> vec3<f32> {
+    if (input.coat.w > 0.5) {
+        let normal = normalize(input.color.rgb);
+        return select(normal, -normal, dot(normal, face) < 0.0);
+    }
     let bump = surface.rg * 2.0 - 1.0;
     // Which way the picture's u and v grow on this triangle: the same
     // directions as Tilt in surface.rs.
@@ -325,8 +354,8 @@ fn material(picture: vec4<f32>, input: VertexOut, normal: vec3<f32>, surface: ve
     let rough = clamp(surface.b, 0.06, 1.0);
     let metal = metal_of(surface);
     let painted = is_painted(surface);
-    let texel = vec4<f32>(picture.rgb * select(vec3<f32>(1.0), input.color.rgb, painted), picture.a);
-    let bright = select(input.color.b, 1.0, painted);
+    let texel = vec4<f32>(picture.rgb * select(input.coat.rgb, input.color.rgb, painted), picture.a);
+    let bright = select(select(input.color.b, 1.0, painted), input.uv.x, input.coat.w > 0.5);
     let view = normalize(camera.eye.xyz - input.world_position);
     let base = mix(vec3<f32>(0.04), texel.rgb, metal);
     // The soft light every model has baked into its corners.
@@ -568,9 +597,9 @@ struct ShadowOut {
 @vertex fn vs_shadow_far(input: VertexIn) -> ShadowOut { return shadow_vertex(input, camera.light_far); }
 fn shadow_vertex(input: VertexIn, light: mat4x4<f32>) -> ShadowOut {
     var out: ShadowOut;
-    out.position = light * vec4<f32>(input.position, 1.0);
+    out.position = light * vec4<f32>(placed(input, vec4<f32>(input.position, 1.0)), 1.0);
     out.uv = input.uv;
-    out.alpha = input.color.a;
+    out.alpha = select(input.color.a, 1.0, input.color.a < 0.0);
     return out;
 }
 @fragment fn fs_shadow(input: ShadowOut) {

@@ -243,6 +243,39 @@ fn add_smaller(bytes: &mut Vec<u8>, mut width: usize, mut height: usize) {
     }
 }
 
+/// One plain material: its colour (sRGB), roughness and metal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Plain {
+    pub color: [u8; 4],
+    pub rough: f32,
+    pub metal: f32,
+}
+/// A picture one pixel wide with a material in each row, for shapes that have
+/// no picture of their own.
+pub(crate) fn palette(plain: &[Plain]) -> Texture {
+    let height = plain.len().max(1);
+    let mut surface = Vec::with_capacity(height * 8);
+    for p in plain {
+        surface.extend([
+            128,
+            128,
+            (p.rough * 255.0) as u8,
+            128 + (p.metal * 127.0) as u8,
+        ]);
+    }
+    surface.resize(height * 4, 0);
+    add_smaller(&mut surface, 1, height);
+    let mut rgba: Vec<u8> = plain.iter().flat_map(|p| p.color).collect();
+    rgba.resize(height * 4, 255);
+    Texture {
+        width: 1,
+        height: height as u32,
+        rgba: rgba.into(),
+        has_alpha: plain.iter().any(|p| p.color[3] < 255),
+        surface: surface.into(),
+    }
+}
+
 /// How a corner's smooth normal leans away from its flat triangle, along the
 /// directions the picture's u and v grow in. It is the same however the model
 /// is turned, so it travels in the vertex colour: red and green are the lean,
