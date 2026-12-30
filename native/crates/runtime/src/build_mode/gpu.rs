@@ -44,7 +44,7 @@ pub struct ObjectMesh {
 }
 
 /// Uploaded pictures by texture key.
-type Images = HashMap<String, wgpu::BindGroup>;
+type Images = HashMap<String, crate::Picture>;
 
 #[derive(Default)]
 pub struct Gpu {
@@ -502,6 +502,8 @@ fn instance(state: &State, mesh: &AssetMesh, asset: AssetRef, transform: Transfo
                 texture_key: part.texture_key.clone(),
                 buffer,
                 count: part.count,
+                index: None,
+                solid: part.solid,
                 texture: part.texture.clone(),
                 alpha: part.alpha,
                 animated: true,
@@ -511,6 +513,7 @@ fn instance(state: &State, mesh: &AssetMesh, asset: AssetRef, transform: Transfo
                 piece: None,
                 level: 0,
                 map_door: None,
+                pieces: Vec::new(),
             }
         })
         .collect();

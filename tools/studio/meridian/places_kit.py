@@ -969,8 +969,10 @@ def _car_file(kind):
         rows = np.lib.stride_tricks.as_strided(raw, (a['count'], wide * parts), (step, 1))
         return np.frombuffer(rows.tobytes(), kind_).reshape(-1, parts)
     out = []
+    # The shape for some way off, where there is one: a yard is always drawn whole
+    simple = any(n.get('name', '').endswith('.lod1') for n in doc['nodes'])
     for node in doc['nodes']:
-        if 'mesh' not in node or 'rotation' in node:
+        if 'mesh' not in node or 'rotation' in node or simple != node.get('name', '').endswith('.lod1'):
             continue
         for prim in doc['meshes'][node['mesh']]['primitives']:
             p = read(prim['attributes']['POSITION'])[read(prim['indices']).ravel()]

@@ -22,6 +22,8 @@ pub struct Shadows {
     pub layout: wgpu::BindGroupLayout,
     pub pipeline: wgpu::RenderPipeline,
     pub far_pipeline: wgpu::RenderPipeline,
+    /// The same two for what has no holes: near and far.
+    pub solid: [wgpu::RenderPipeline; 2],
     /// Empties the part of the map in the viewport.
     pub wipe: wgpu::RenderPipeline,
 }
@@ -98,7 +100,7 @@ impl Shadows {
             bind_group_layouts: &[Some(camera_layout), Some(image_layout)],
             immediate_size: 0,
         });
-        let make_pipeline = |entry: &str| {
+        let make_pipeline = |entry: &str, holes: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("sun shadow"),
                 layout: Some(&pipeline_layout),
@@ -112,7 +114,7 @@ impl Shadows {
                     ],
                 },
                 // Alpha-tested so palm leaves and fences cast shaped shadows.
-                fragment: Some(wgpu::FragmentState {
+                fragment: holes.then(|| wgpu::FragmentState {
                     module: shader,
                     entry_point: Some("fs_shadow"),
                     compilation_options: Default::default(),
@@ -138,8 +140,9 @@ impl Shadows {
                 cache: None,
             })
         };
-        let pipeline = make_pipeline("vs_shadow");
-        let far_pipeline = make_pipeline("vs_shadow_far");
+        let pipeline = make_pipeline("vs_shadow", true);
+        let far_pipeline = make_pipeline("vs_shadow_far", true);
+        let solid = ["vs_shadow", "vs_shadow_far"].map(|entry| make_pipeline(entry, false));
         let wipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shadow wipe"),
             layout: Some(&pipeline_layout),
@@ -168,6 +171,7 @@ impl Shadows {
             layout,
             pipeline,
             far_pipeline,
+            solid,
             wipe,
         }
     }
