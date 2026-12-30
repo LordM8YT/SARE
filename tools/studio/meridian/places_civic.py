@@ -536,20 +536,18 @@ def bronze(m, x, y, z, side):
 
 def bank(world):
     s = Site(world, 'bank', 'Halyard Bank')
-    paint = ('pl_stucco', '#f0e4ca', '#7d9488')
-    inner = functools.partial(partition, s.inside, finish=paint, back=paint)
     stone, green, brass = ('pl_stone', '#e3d8c2'), '#1f5a4b', '#c9a64e'
     s.pave(box(-24, -30, 24, 30), '#beb8ad')
     s.pave(box(-20, -29.9, 20, -24), '#d9cdb6', 'pl_tile', YARD + 0.02)
     s.approach(-20, 20, colour='#c4b9a5')
-    m, i = s.shell, s.inside
-    x0, y0, x1, y1, H = -19, -24, 19, 14, 6.2
+    m = s.shell
+    x0, y0, x1, y1 = -19, -24, 19, 14
     # --- art deco front: a tall framed portal between stone piers
-    shell(m, x0, y0, x1, y1, 9.0, t=0.5, out=stone, inn=paint, ceiling=H, frame='#6b5524', foot=('pl_stone', '#2c4a42', 1.0),
-          front=[*row(1.5, 13, 3, 2.2, 1.2, 5.4, 'shop'), (17.6, 20.4, FLOOR, 3.0, 'double'), (15.6, 22.4, 3.3, 7.6, 'shop'),
+    shell(m, x0, y0, x1, y1, 9.0, t=0.5, out=stone, inn=None, frame='#6b5524', foot=('pl_stone', '#2c4a42', 1.0),
+          front=[*row(1.5, 13, 3, 2.2, 1.2, 5.4, 'shop'), door(19, 2.8, kind='open'), (15.6, 22.4, 3.3, 7.6, 'shop'),
                  *row(25, 36.5, 3, 2.2, 1.2, 5.4, 'shop')],
           left=[*row(3, 11, 2, 1.8, 1.2, 4.6), *row(21, 36, 4, 1.8, 1.2, 4.6)], right=[*row(2, 17, 4, 1.8, 1.2, 4.6), *row(27, 35, 2, 1.8, 1.2, 4.6)],
-          back=[door(5, 1.6)])
+          back=[door(5, 1.6, kind='open')])
     for x in (-17.7, -13.85, -10.1, -6, 6, 10.1, 13.85, 17.7):
         m.box('pl_stone', (x, y0 - 0.25, -0.5), (1.1, 0.55, 10.0), colour='#efe5d0', role=NOCOL, grade=(0.6, 1))
         m.box('plain', (x, y0 - 0.25, 9.5), (1.25, 0.7, 0.3), colour=brass, role=NOCOL)
@@ -562,129 +560,8 @@ def bank(world):
     flat_roof(m, box(x0, y0, x1, y1), 9.0, 0.7, stone, cornice='#e9dcc0')
     for x, v in ((-10, 4), (-6, 4), (9, 6)):
         m.add(roof_unit(3), (x, v, 9.0))
-    # --- rooms
-    a, b = y0 + 0.5, y1 - 0.5
-    room(i, x0 + 0.5, a, x1 - 0.5, -5, H, ('pl_tile', '#d8c7a4'), lamps=(5, 3))
-    room(i, x0 + 0.5, -5, -7, b, H, ('pl_wood', '#8f7560'), lamps=(2, 3))
-    room(i, -7, -5, 7, 1.5, H, ('pl_tile', '#d8c7a4'), lamps=(3, 1))
-    room(i, -7, 1.5, 7, b, H, ('pl_tile', '#8f979a'), ('pl_stucco', '#c9ccc8'), lamps=(3, 2))
-    room(i, 7, -5, x1 - 0.5, b, H, ('pl_wood', '#8f7560'), lamps=(2, 3))
-    inner((x0 + 0.5, -5), (-7, -5), H, [door(4, 1.6), (6, 10, 1.0, 2.6, 'shop')])
-    inner((7, -5), (x1 - 0.5, -5), H, [(1.2, 5.2, 1.0, 2.6, 'shop'), door(8, 1.6)])
-    steel = ('pl_metal', '#aeb6ba')
-    inner((-7, -5), (-7, b), H, [door(3.2, 1.6)])
-    inner((7, -5), (7, b), H)
-    inner((-7, 1.5), (7, 1.5), H, [(5.5, 8.5, FLOOR, 3.0, 'open')], t=0.7, back=steel)
-    # hall
-    i.add(counter(9.5, green, brass, True), (-3.5, -7.4, FLOOR))
-    for x in (-7, -3.6, -0.2):
-        i.add(desk(WOOD), (x, -5.7 + 0.3, FLOOR), 180)
-    sign(i, 'vault', 0, 1.1, 3.6, 2.4, back=brass)
-    border = box(x0 + 1.5, a + 1.0, x1 - 1.5, -9.0)     # a dark frame and a brass star in the floor
-    i.poly('pl_tile', border.difference(border.buffer(-0.55, join_style='mitre')), FLOOR + 0.02, '#4f7a6b', NOCOL)
-    star = lambda r, k, turn: Polygon([(((r if j % 2 == 0 else r * k) * math.cos(j * math.pi / 8 + turn)),
-                                        -15.6 + (r if j % 2 == 0 else r * k) * math.sin(j * math.pi / 8 + turn)) for j in range(16)])
-    disc = Point(0, -15.6).buffer(3.4, quad_segs=8)
-    i.poly('pl_tile', disc.difference(star(3.1, 0.5, 0)), FLOOR + 0.02, '#4f7a6b', NOCOL)
-    i.poly('pl_tile', star(3.1, 0.5, 0), FLOOR + 0.02, '#d9b768', NOCOL)
-    for x in (x0 + 0.62, x1 - 0.62):                # piers with brass caps along the walls
-        for v in (-21.5, -14.6, -9.4, -5.45):
-            i.box('pl_stone', (x, v, 0), (0.3, 0.8, H), colour='#efe0bf', role=NOCOL, grade=(0.7, 1))
-            i.box('plain', (x, v, H - 0.75), (0.36, 0.95, 0.22), colour=brass, role=NOCOL)
-    for v0, v1, x0_, x1_ in ((-5.3, -5.09, x0 + 0.5, -7), (-5.3, -5.09, 7, x1 - 0.5)):
-        i.box('plain', ((x0_ + x1_) / 2, (v0 + v1) / 2, 3.0), (x1_ - x0_, 0.12, 0.14), colour=brass, role=NOCOL)
-    wall_painting(i, (-17.6, -5.1), (-8.2, -5.1), 3.35, 5.6, dt.mural_sunset, 2)
-    wall_painting(i, (8.2, -5.1), (17.6, -5.1), 3.35, 5.6, dt.mural_arcs, 5)
-    i.box('pl_stone', (0, 1.02, 4.1), (13.6, 0.12, 1.5), colour='#efe0bf', role=NOCOL)
-    sign(i, 'bank', 0, 0.94, 4.4, 5.6, back=green)
-    for x in (-6.2, 0, 6.2):                        # ring lamps on rods
-        for v in (-17.8, -11.2):
-            hoop = [(x + 0.95 * math.cos(t), v + 0.95 * math.sin(t), 4.35) for t in np.linspace(0, math.tau, 13)]
-            i.tube('plain', hoop, 0.09, 5, '#fff3cf', NOCOL)
-            for k in (0, 4, 8):
-                i.tube('plain', [hoop[k], (x, v, H)], 0.02, 3, brass, NOCOL)
-    for x in (-10, 10):
-        i.add(sofa('#1f5548', 2.4), (x, -20.8, FLOOR), 180)
-        i.add(sofa('#1f5548', 2.4), (x, -17.4, FLOOR))
-        i.add(table(1.2, 0.7, WOOD), (x, -19.1, FLOOR))
-        i.add(plant(2.0, brass), (x * 1.75, -22.6, FLOOR))
-        column(i, x * 0.62, -13.5, FLOOR, H, 0.36, 'pl_stucco', '#e9d9b4')
-    for v in (-7.2, -8.4):
-        i.add(cash_machine(), (18.1, v, FLOOR), -90)
-    # a coffered ceiling, rugs under the seats, writing tables, ropes to the counter
-    for v in np.arange(-21.4, -6, 3.7):
-        i.box('pl_stucco', (0, v, H - 0.42), (37, 0.4, 0.42), colour='#e6d3a8', role=NOCOL, faces='nsb')
-    for x in np.arange(-15.5, 16, 6.2):
-        i.box('pl_stucco', (x, -14.3, H - 0.38), (0.4, 18.2, 0.38), colour='#d9c492', role=NOCOL, faces='ewb')
-    for x in (-10, 10):
-        rug = box(x - 3.2, -21.9, x + 3.2, -16.3)
-        i.poly('plain', rug, FLOOR + 0.035, '#8a4a3c', NOCOL)
-        i.poly('plain', rug.buffer(-0.25, join_style='mitre').difference(rug.buffer(-0.4, join_style='mitre')), FLOOR + 0.05, '#e0c07a', NOCOL)
-        for k in (-2.7, 2.7):
-            i.add(chair('#8a5a44'), (x + k, -19.1, FLOOR), 90 if k > 0 else -90)
-    for x in (-5.2, 5.2):                           # stand here to fill in a form
-        i.add(counter(2.2, WOOD, brass), (x, -10.9, FLOOR), 90)
-        i.tube('plain', [(x, -10.9, 1.1), (x, -10.9, 1.5), (x, -10.9, 1.52), (x, -10.9, 1.72)], [0.03, 0.03, 0.2, 0.09], 8, green)
-    for v in (-9.7, -11.3):
-        for x in np.arange(-3.4, 3.6, 1.7):
-            i.tube('plain', [(x, v, FLOOR), (x, v, 1.0)], 0.035, 5, brass)
-            if x < 3:
-                i.tube('plain', [(x, v, 0.95), (x + 0.85, v, 0.72), (x + 1.7, v, 0.95)], 0.03, 4, '#7a2f38')
-    for x in (-18.0, 18.0):                         # palms in brass tubs along the walls
-        for v in (-17.9, -13.2):
-            i.add(plant(2.3, brass), (x, v, FLOOR))
-    # the clock everybody meets under, on the star
-    i.prism('pl_stone', Point(0, -15.6).buffer(0.75, quad_segs=2), 0, 0.55, 'pl_stone', '#2c4a42', '#2c4a42')
-    i.tube('plain', [(0, -15.6, 0.5), (0, -15.6, 0.8), (0, -15.6, 2.5), (0, -15.6, 2.7)], [0.34, 0.14, 0.11, 0.3], 10, brass)
-    i.box('plain', (0, -15.6, 2.7), (0.86, 0.86, 0.9), colour=brass, role=NOCOL)
-    i.tube('plain', [(0, -15.6, 3.6), (0, -15.6, 3.75), (0, -15.6, 4.05)], [0.5, 0.3, 0.02], 8, green)
-    for k in range(4):
-        q = rot2(90 * k) @ (0, -0.46)
-        poster(i, 'clock', q[0], -15.6 + q[1], 3.15, 0.74, 90 * k)
-    # behind the counter: files, a plant, a timber dado
-    i.add(wall_shelf(4, 'books', 2.3, WOOD), (-6.65, -1.6, FLOOR), 90)
-    i.add(wall_shelf(4, 'books', 2.3, WOOD), (6.65, -1.6, FLOOR), -90)
-    for x, turn in ((-6.88, 90), (6.88, -90)):
-        poster(i, 'art0' if x < 0 else 'art2', x, -1.7, 3.9, 2.4, turn)
-    i.add(plant(2.0, brass), (3.9, 0.7, FLOOR))
-    sign(i, 'staff', 3.4, -7.3, 1.35, 1.5)
-    i.box('plain', (3.4, -7.4, 0.0), (3.6, 0.08, 1.0), colour=green, role=NOCOL)
-    poster(i, 'art1', x0 + 0.54, -12, 2.7, 2.2, 90)
-    poster(i, 'art3', x1 - 0.54, -12, 2.7, 2.2, -90)
-    for k, v in enumerate((-19, -16, -9)):
-        i.add(desk(WOOD), (-16 if k < 2 else 16.4, v if k < 2 else -15, FLOOR), 90 if k < 2 else -90)
-    # vault: a round door on its hinge, deposit boxes, cash on trolleys
-    lid = Mesh()
-    lid.tube('plain', [(0, 0, -0.35), (0, 0, -0.1), (0, 0, 0.1), (0, 0, 0.3)], [1.3, 1.55, 1.55, 1.3], 20, '#b9c0c3', NOCOL)
-    lid.tube('plain', [(0, 0, 0.3), (0, 0, 0.42)], 0.5, 12, brass, NOCOL)
-    for k in range(4):
-        r = np.array([math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)]) * 0.8
-        lid.tube('plain', [(*-r, 0.5), (*r, 0.5)], 0.045, 5, brass)
-    for k in range(10):
-        t = k * math.tau / 10
-        lid.tube('plain', [(1.4 * math.cos(t), 1.4 * math.sin(t), 0), (1.72 * math.cos(t), 1.72 * math.sin(t), 0)], 0.08, 6, STEEL)
-    for (ro, ma), chunks in lid.parts.items():      # stand it up beside the opening, swung open
-        for p, uv, c in chunks:
-            i.tris(ma, np.column_stack([-2.0 - p[:, 2], -0.1 + p[:, 0], 1.75 + p[:, 1]]), uv, c, ro)
-    i.box('plain', (-2.0, -0.1, 0), (0.7, 2.6, 3.3), role=COL)
-    for s0 in (-1.6, 1.6):
-        i.box('plain', (s0, 1.5, 0), (0.2, 0.9, 3.1), colour=STEEL, role=NOCOL)
-    i.box('plain', (0, 1.5, 3.0), (3.4, 0.9, 0.25), colour=STEEL, role=NOCOL)
-    for x, turn in ((-6.6, 90), (6.6, -90)):
-        i.add(cabinet('lockers', 9, 2.3, 0.5, '#8d979d'), (x, 8.3, FLOOR), turn)
-    i.add(cabinet('lockers', 8, 2.3, 0.5, '#8d979d'), (0, b - 0.3, FLOOR))
-    for x in (-2.2, 2.2):
-        i.add(table(1.6, 0.9, '#9aa3a8'), (x, 7.5, FLOOR))
-        for j in range(4):
-            for k in range(2):
-                i.box('plain', (x - 0.5 + j * 0.33, 7.35 + k * 0.3, FLOOR + 0.76), (0.28, 0.22, 0.1 + 0.05 * ((j + k) % 3)), colour='#7fa56a' if (j + k) % 3 else brass, role=NOCOL)
-    # offices
-    for x in (-13, 13):
-        for v in (0.5, 8.5):
-            i.add(desk(WOOD, 2.0), (x, v, FLOOR), 180)
-            i.add(chair('#5a3b28'), (x - 0.5, v + 1.3 - 2.6, FLOOR), 180)
-            poster(i, 'art0' if v < 5 else 'art2', math.copysign(18.46, x), v, 2.2, 1.4, -90 if x > 0 else 90)
-        i.add(wall_shelf(5, 'books', 2.4, WOOD), (x, b - 0.27, FLOOR))
+    # --- rooms: rooms/bank.py
+    s.rooms('bank')
     # --- outside
     s.yard.add(cash_machine(), (-9.6, y0 - 0.75, YARD))
     for x in (-15, 15):
@@ -693,10 +570,8 @@ def bank(world):
         s.yard.add(bollard(brass), (x, -29.2, YARD))
     stalls(s.yard, -21, 24, 15, deep=5)
     s.yard.add(car('pickup', '#3c5a50'), (-11.2, 26.6, YARD), 180)
-    s.mark('bank', -3.5, -8.7)
+    s.mark('bank', -3.5, -9.5)
     s.mark('atm.bank', -9.6, y0 - 2.1, 0, YARD)
-    for u, v in ((-4, -10), (10, -16), (-10, -18), (0, 7)):
-        s.lamp(u, v, H, '#ffdfa6', 12)
     s.camera('bank_front', (-13, -43, 1.8), (2, -22, 5.2), 17)
     s.finish(box(x0, y0, x1, y1), '#7fa392')
 

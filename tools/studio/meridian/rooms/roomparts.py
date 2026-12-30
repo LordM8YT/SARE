@@ -50,14 +50,13 @@ def bands(axis, at_, a, b, look, walls, rail=OAK, skirting='wood:#7d5a38'):
 def _solid_parts(gaps, a, b, top):
     us = sorted({a, b, *(min(max(v, a), b) for g in gaps for v in g[:2])})
     for u, v in zip(us, us[1:]):
-        inside = [g for g in gaps if g[0] < (u + v) / 2 < g[1]]
-        if not inside:
-            yield u, v, 0, top
-        for g in inside:
-            if g[2] > 0.05:
-                yield u, v, 0, g[2]
-            if g[3] < top - 0.05:
-                yield u, v, g[3], top
+        low = 0
+        for g in sorted((g for g in gaps if g[0] < (u + v) / 2 < g[1]), key=lambda g: g[2]):    # a window may sit over a door
+            if g[2] > low + 0.05:
+                yield u, v, low, g[2]
+            low = max(low, g[3])
+        if low < top - 0.05:
+            yield u, v, low, top
 
 
 def room(name, x0, y0, x1, y1, high, floor, walls, ceiling='ceiling:#f4f2ea', rail=OAK, skirting='wood:#7d5a38', sides='nsew'):
@@ -667,3 +666,34 @@ def drape(high, colour, x0, y0, x1, y1, shut=0.6, end=0):
         front = [[j * (n + 1) + i + q for q in (n + 1, n + 2, 1, 0)] for j in range(len(rows) - 1) for i in range(n)]
         emit(p, nn, front, colour, round=True)
         emit([(u, v + 0.004, z) for u, v, z in p], [tuple(-Vector(q)) for q in nn], [q[::-1] for q in front], colour, round=True)
+
+
+def cash_machine(x, y, turn=0):
+    with at(x, y, 0, turn):
+        box((0, 0, 0.46), (0.62, 0.62, 0.92), 'smooth:#14503c:1', 0.016)
+        box((0, 0.1, 1.2), (0.62, 0.42, 0.62), 'smooth:#14503c:1', 0.016)
+        box((0, 0.06, 1.62), (0.66, 0.5, 0.24), 'smooth:#1c6f4a:1', 0.02)
+        pic('s_cash', (0, -0.192, 1.62), 0.5, glow=1)
+        with at(m=Matrix.Translation((0, -0.12, 1.24)) @ Matrix.Rotation(math.radians(-8), 4, 'X')):
+            box((0, 0.01, 0), (0.42, 0.03, 0.32), DARK, 0.006)
+            pic('atm', (0, -0.0065, 0), 0.38, glow=1)
+        box((0, -0.2, 0.935), (0.56, 0.24, 0.03), STEEL, 0.006, rot=(8, 0, 0))
+        for k in range(12):
+            box((-0.06 + 0.045 * (k % 3), -0.27 + 0.042 * (k // 3), 0.946 + 0.006 * (k // 3)), (0.036, 0.034, 0.014), 'smooth:#d8dcde:1', 0.003)
+        box((0, -0.315, 0.74), (0.3, 0.01, 0.05), DARK, 0.003)
+        box((0.22, -0.115, 1.05), (0.1, 0.012, 0.03), 'glow:#5fe08a', 0)
+        solid((0, 0, 0.87), (0.64, 0.62, 1.74))
+
+
+def copier(x, y, turn=0):
+    with at(x, y, 0, turn):
+        box((0, 0, 0.42), (0.62, 0.6, 0.76), SHELL, 0.012)
+        for k in range(3):
+            box((0, -0.306, 0.16 + 0.17 * k), (0.56, 0.012, 0.15), 'smooth:#d8dbd8:1', 0.004)
+            box((0, -0.316, 0.2 + 0.17 * k), (0.2, 0.012, 0.02), DARK, 0.003)
+        box((0, 0.02, 0.9), (0.6, 0.54, 0.16), 'smooth:#3a4048:1', 0.012)
+        box((0, 0.03, 1.02), (0.58, 0.5, 0.07), SHELL, 0.012)
+        box((0.16, -0.3, 0.98), (0.22, 0.12, 0.02), DARK, 0.004, rot=(24, 0, 0))
+        box((0.16, -0.304, 0.993), (0.17, 0.08, 0.003), 'glow:#9ad0ff', 0, rot=(24, 0, 0))
+        box((-0.38, 0.05, 0.74), (0.2, 0.3, 0.012), SHELL, 0.003, rot=(0, 16, 0))
+        solid((0, 0, 0.52), (0.64, 0.62, 1.05))
