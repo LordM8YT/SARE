@@ -187,14 +187,10 @@ fn place(out: &mut Posed, rotation: Quat, offset: Vec3) {
     }
 }
 
-/// Recolour a posed car batch if it is a pack vehicle's paint.
-pub fn repaint(batch: &GpuBatch, raw: &mut [f32], paint: Option<[u8; 3]>) {
-    if let (Some(paint), Some(default)) = (
-        paint,
-        sa_scene::pack_vehicle::paint_default(&batch.texture_key),
-    ) {
-        sa_scene::pack_vehicle::repaint(raw, default, paint);
-    }
+/// Which of a car's shapes to draw that far away; most cars have only one.
+pub fn car_level(batches: &[GpuBatch], metres: f32) -> u8 {
+    let simplest = batches.iter().map(|b| b.level).max().unwrap_or(0);
+    simplest.min(u8::from(metres > 15.0) + u8::from(metres > 45.0))
 }
 
 fn rgb(value: Option<&Json>) -> Option<[u8; 3]> {

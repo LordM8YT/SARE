@@ -27,10 +27,15 @@ pub(super) struct RemoteTraffic {
     last: TrafficPose,
     pub size: [f32; 3],
     clearance: f32,
-    pub batches: Vec<GpuBatch>,
+    batches: Vec<GpuBatch>,
+    /// Which of its shapes is drawn.
+    level: u8,
 }
 
 impl RemoteTraffic {
+    pub fn drawn(&self) -> impl Iterator<Item = &GpuBatch> {
+        self.batches.iter().filter(|b| b.level == self.level)
+    }
     pub fn beam(&self) -> crate::Beam {
         let (at, size) = (self.position, self.size);
         crate::Beam::new(at, self.yaw, self.pitch, size, self.clearance)
@@ -187,6 +192,7 @@ impl State {
                     size: car.size,
                     clearance: car.clearance,
                     batches: crate::multiplayer::duplicate(&self.device, batches),
+                    level: 0,
                 });
             }
         }
@@ -203,10 +209,16 @@ impl State {
             car.roll = roll;
             let rotation = sa_scene::vehicle::model_rotation(car.yaw, car.pitch, car.roll);
             let offset = car.position + Vec3::Y * car.clearance;
-            for batch in &car.batches {
-                let raw = crate::car_damage::pose_car(batch, &Default::default(), rotation, offset);
-                self.queue
-                    .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&raw));
+            let far = self.position.distance(car.position);
+            car.level = crate::pack_actors::car_level(&car.batches, far);
+            for batch in car.drawn() {
+                crate::car_damage::place_car(
+                    &self.queue,
+                    batch,
+                    &Default::default(),
+                    (rotation, offset),
+                    None,
+                );
             }
         }
     }
@@ -232,6 +244,7 @@ mod tests {
             size: sa_scene::vehicle::DEFAULT_SIZE,
             clearance: 0.5,
             batches: Vec::new(),
+            level: 0,
         }
     }
 

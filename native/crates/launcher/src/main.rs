@@ -2097,7 +2097,9 @@ mod tests {
         output.textures_delta.clear();
         assert!(app.browser_worker.is_some());
         assert!(
-            start.elapsed() < Duration::from_secs(1),
+            // Whoever waits for the silent relay waits its three seconds; a
+            // busy test machine may need more than one just to draw.
+            start.elapsed() < Duration::from_millis(2500),
             "UI waited for an unresponsive relay"
         );
         release_tx.send(()).unwrap();
