@@ -611,3 +611,59 @@ def panels(high, name, xs, ys, turn=0, power=62, lamps=()):
                 panel(x, y, high, turn, power=power, bevel=0)
         for k, (x, y) in enumerate(lamps):
             lamp(f'{name}_{k}', (x, y, high - 0.3), '#fff2dc', 7, 0.5, 0)
+
+
+def carton(name, x, z, w, h, d, y=0.0):
+    """A pack with its picture in front and the colour of the pack on the sides."""
+    u0, v0, u1, v1 = rect(name)
+    plain = (u0 + (u1 - u0) * 0.03, v0 + (v1 - v0) * (0.04 if name.startswith('meal') else 0.55))
+    a, b, y1 = x - w / 2, x + w / 2, y + d
+    p, n, fs, uv = [], [], [], []
+    for q, m, t in (([(a, y, z), (b, y, z), (b, y, z + h), (a, y, z + h)], (0, -1, 0), [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
+                    ([(a, y1, z), (a, y, z), (a, y, z + h), (a, y1, z + h)], (-1, 0, 0), None),
+                    ([(b, y, z), (b, y1, z), (b, y1, z + h), (b, y, z + h)], (1, 0, 0), None),
+                    ([(a, y, z + h), (b, y, z + h), (b, y1, z + h), (a, y1, z + h)], (0, 0, 1), None)):
+        fs.append([len(p) + k for k in range(4)])
+        p += q
+        n += [m] * 4
+        uv.append(t or [plain] * 4)
+    emit(p, n, fs, 'sign:' + SHEET['name'], uvs=uv)
+
+
+def register(x, y, z, turn=0):
+    """A till. The cashier stands on the -y side, the customer on +y."""
+    with at(x, y, z, turn):
+        box((0, 0.02, 0.05), (0.42, 0.42, 0.1), DARK, 0.008)
+        box((0, -0.195, 0.05), (0.38, 0.012, 0.07), 'smooth:#3a3f45:1', 0.003)
+        with at(0, 0.02, 0.1):
+            screen('till', 0, 0, 0, 0.36, stand=0.1, tilt=-14)
+        with at(0, 0.09, 0.1, 180):
+            box((0, -0.02, 0.36), (0.24, 0.03, 0.09), DARK, 0.006)
+            box((0, -0.037, 0.36), (0.2, 0.004, 0.05), 'glow:#58c8a8', 0)
+        with at(0.42, 0.18, 0, 170):                                       # card reader
+            box((0, 0, 0.06), (0.09, 0.17, 0.03), DARK, 0.008, rot=(28, 0, 0))
+            box((0, 0.03, 0.095), (0.07, 0.06, 0.004), 'glow:#bfe4ff', 0, rot=(28, 0, 0))
+            cyl((0, 0.02, 0.025), 0.03, 0.05, DARK, seg=12)
+        box((-0.4, 0.06, 0.004), (0.3, 0.3, 0.008), 'gloss:#101214:1', 0.002)
+        box((-0.4, 0.06, 0.009), (0.2, 0.012, 0.002), 'glow:#ff4a3a', 0)
+
+
+def drape(high, colour, x0, y0, x1, y1, shut=0.6, end=0):
+    """A curtain on a rail from the ceiling. shut: how much of the rail it covers, counted from the first end."""
+    L = math.hypot(x1 - x0, y1 - y0)
+    with at(x0, y0, 0, math.degrees(math.atan2(y1 - y0, x1 - x0))):
+        box((L / 2, 0, 2.5), (L, 0.03, 0.025), WHITE_, 0.004)
+        for k in range(max(2, round(L / 1.2) + 1)):
+            cyl((0.05 + (L - 0.1) * k / max(1, round(L / 1.2)), 0, (2.5 + high) / 2), 0.008, high - 2.5, WHITE_, seg=6, bevel=0)
+        a, w = 0.03 + end * (1 - shut) * L, L * shut - 0.06
+        n = max(12, int(w / 0.045))
+        rows = ((2.47, 0.6), (2.2, 0.9), (1.2, 1.0), (0.32, 1.25))
+        p, nn = [], []
+        for z, k in rows:
+            for i in range(n + 1):
+                t = i * math.tau / 5.2
+                p.append((a + w * i / n, 0.045 * k * math.sin(t), z))
+                nn.append(tuple(Vector((0.045 * k * math.cos(t) * math.tau / 5.2 * n / w, -1, 0)).normalized()))
+        front = [[j * (n + 1) + i + q for q in (n + 1, n + 2, 1, 0)] for j in range(len(rows) - 1) for i in range(n)]
+        emit(p, nn, front, colour, round=True)
+        emit([(u, v + 0.004, z) for u, v, z in p], [tuple(-Vector(q)) for q in nn], [q[::-1] for q in front], colour, round=True)

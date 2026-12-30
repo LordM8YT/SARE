@@ -291,79 +291,17 @@ def awning(m, x0, x1, y, z, deep, colour, other='#fbf3e4', drop=0.8):
         m.tris('plain', [(x, y - deep, z - drop), (x, y, z - drop), (x, y, z)], np.zeros((3, 2)), other, NOCOL)
 
 
-def limb(m, rings, colour, sides=10, cap=True):
-    """A body part from oval rings (x, y, z, half width, half depth), bottom first."""
-    a = np.arange(sides) * math.tau / sides
-    loops = [np.column_stack([x + rx * np.cos(a), y + ry * np.sin(a), np.full(sides, z)]) for x, y, z, rx, ry in rings]
-    for low, high in zip(loops, loops[1:]):
-        for j in range(sides):
-            k = (j + 1) % sides
-            m.quad('plain', low[j], low[k], high[k], high[j], colour=colour, role=NOCOL)
-    if cap:
-        for j in range(1, sides - 1):
-            m.tris('plain', [loops[-1][0], loops[-1][j], loops[-1][j + 1]], np.zeros((3, 2)), colour, NOCOL)
-
-
-@piece
-def dummy(look, top, legs, extra):
-    """A shop-window mannequin, 1.86 m, in one of four outfits: jacket, dress, coat, shirt."""
-    m = Mesh().box('plain', (0, 0, 0), (0.5, 0.4, 1.8), role=COL)
-    skin, shoe = '#e6dccd', '#2b2624'
-    cylinder(m, 'plain', 0, 0, 0, 0.03, 0.26, '#8f9594', NOCOL, 4)
-    step = {'jacket': 0.05, 'dress': 0.02, 'coat': 0.07, 'shirt': 0.04}[look]
-    for s in (-1, 1):                               # one foot a little ahead of the other
-        y = s * step
-        c = skin if look == 'dress' else legs
-        limb(m, [(s * 0.09, y, 0.09, 0.042, 0.05), (s * 0.10, y + 0.01, 0.30, 0.056, 0.066), (s * 0.098, y, 0.50, 0.052, 0.058), (s * 0.092, y * 0.5, 0.74, 0.074, 0.082), (s * 0.08, 0, 0.93, 0.076, 0.088)], c, 7, False)
-        m.box('plain', (s * 0.09, y - 0.05, 0.03), (0.085, 0.25, 0.07), s * 6, shoe if look != 'dress' else extra, NOCOL, faces='nsewt')
-    if look == 'dress':
-        limb(m, [(0, 0, 0.46, 0.27, 0.23), (0, 0, 0.70, 0.215, 0.17), (0, 0, 0.92, 0.165, 0.125), (0, 0, 1.08, 0.115, 0.09), (0, 0, 1.24, 0.15, 0.115), (0, 0, 1.36, 0.15, 0.10)], top, 14)
-        limb(m, [(0, 0, 1.05, 0.124, 0.10), (0, 0, 1.11, 0.124, 0.10)], extra, 14, False)
-        limb(m, [(0, 0, 1.36, 0.15, 0.09), (0, 0, 1.43, 0.12, 0.07), (0, 0, 1.47, 0.05, 0.05)], skin, 10)
-    else:
-        hem = {'jacket': 0.84, 'coat': 0.52, 'shirt': 0.86}[look]
-        flare, deep = (0.215, 0.175) if look == 'coat' else (0.176, 0.135)
-        limb(m, [(0, 0, hem, flare, deep), (0, 0, 0.96, 0.166, 0.126), (0, 0, 1.10, 0.138, 0.105), (0, 0, 1.28, 0.178, 0.125), (0, 0, 1.40, 0.188, 0.10), (0, 0, 1.46, 0.10, 0.07)], top, 12)
-        if look != 'shirt':                         # open at the front: shirt, lapels, buttons
-            for q, c, y in ((((-0.055, 0.90), (0.055, 0.90), (0.075, 1.40), (-0.075, 1.40)), extra, -0.138),):
-                m.tris('plain', [(u, y - (0.012 if v > 1 else 0), v) for u, v in (q[0], q[1], q[2], q[0], q[2], q[3])], np.zeros((6, 2)), c, NOCOL)
-            for s in (-1, 1):
-                tri = [(s * 0.05, -0.145, 1.08), (s * 0.12, -0.135, 1.36), (s * 0.06, -0.12, 1.45)]
-                m.tris('plain', tri if s > 0 else tri[::-1], np.zeros((3, 2)), rgb(top) * 0.72, NOCOL)
-        else:
-            limb(m, [(0, 0, 0.85, 0.172, 0.128), (0, 0, 0.90, 0.166, 0.124)], extra, 12, False)
-    limb(m, [(0, 0, 1.43, 0.052, 0.052), (0, -0.01, 1.54, 0.046, 0.05)], skin, 8, False)
-    limb(m, [(0, -0.02, 1.52, 0.03, 0.035), (0, -0.018, 1.57, 0.058, 0.072), (0, -0.012, 1.64, 0.074, 0.092), (0, 0, 1.71, 0.076, 0.094), (0, 0.008, 1.77, 0.058, 0.074), (0, 0.01, 1.80, 0.02, 0.03)], skin, 8)
-    sleeve = skin if look == 'dress' else top
-    for s in (-1, 1):                               # left arm hangs, right hand rests on the hip
-        if s > 0 and look in ('dress', 'jacket'):
-            path, hand = [(0.17, 0, 1.40), (0.24, 0.02, 1.31), (0.35, 0.05, 1.12), (0.21, -0.05, 0.98)], (0.18, -0.06, 0.95)
-        else:
-            path, hand = [(s * 0.17, 0, 1.40), (s * 0.235, 0.01, 1.31), (s * 0.275, 0.02, 1.10), (s * 0.27, -0.07, 0.88)], (s * 0.268, -0.09, 0.79)
-        m.tube('plain', path, [0.05, 0.054, 0.046, 0.036 if look == 'dress' else 0.05], 6, sleeve, caps=False)
-        m.tube('plain', [path[-1], hand], [0.03, 0.036], 5, skin)
-    if look == 'coat':                              # a hat and a scarf
-        limb(m, [(0, 0, 1.735, 0.16, 0.17), (0, 0, 1.75, 0.16, 0.17), (0, 0, 1.752, 0.088, 0.105), (0, 0, 1.86, 0.075, 0.09)], legs, 12)
-        limb(m, [(0, -0.005, 1.42, 0.10, 0.095), (0, -0.01, 1.49, 0.085, 0.085)], extra, 10)
-    if look == 'dress':                             # a bag from the hanging hand
-        m.box('plain', (-0.29, -0.09, 0.48), (0.08, 0.26, 0.2), 0, extra, NOCOL)
-        m.tube('plain', [(-0.29, -0.19, 0.68), (-0.27, -0.09, 0.80), (-0.29, 0.01, 0.68)], 0.01, 3, extra, caps=False)
-    return m
-
-
 def clothes(world):
     s = Site(world, 'clothes', 'Salt & Thread', TURNS['clothes'])
-    m, i = s.shell, s.inside
+    m = s.shell
     pink, rose = ('pl_stucco', '#efc9b4'), '#a13b55'
-    paint = ('pl_stucco', '#f6efe6', '#d9b7ab')
-    inner = functools.partial(partition, i, finish=paint, back=paint)
     s.pave(box(-18, -15, 18, 15), '#c4beb2')
     s.pave(box(-18, -15, 18, -10), '#d9b79c', 'pl_tile', YARD + 0.02)
     s.approach(-9, 9, colour='#c4b9a8')
-    x0, y0, x1, y1, H = -13, -10, 13, 9, 3.4
-    shell(m, x0, y0, x1, y1, 7.6, out=pink, inn=paint, ceiling=H, frame='#3a2a2c', foot=('pl_stone', '#d8c2ae', 0.5),
-          front=[(1, 9.4, 0.5, 2.9, 'shop'), (11.7, 14.3, FLOOR, 2.7, 'double'), (16.6, 25, 0.5, 2.9, 'shop'), *row(1.5, 24.5, 6, 1.5, 4.5, 6.5, 'window')],
-          right=[*row(2, 17, 3, 1.6, 1.2, 2.7)], back=[door(4, 1.6)])
+    x0, y0, x1, y1 = -13, -10, 13, 9
+    shell(m, x0, y0, x1, y1, 7.6, out=pink, inn=None, frame='#3a2a2c', foot=('pl_stone', '#d8c2ae', 0.5),
+          front=[(1, 9.4, 0.5, 2.9, 'shop'), door(13, 2.4, kind='open'), (16.6, 25, 0.5, 2.9, 'shop'), *row(1.5, 24.5, 6, 1.5, 4.5, 6.5, 'window')],
+          right=[(v + 9.2, v + 10.8, 1.2, 2.7, 'window') for v in (-6.2, -2.4, 6.7)], back=[door(4, 1.6, kind='open')])
     # upstairs gets floor and curtain colour so the windows are not see-through
     m.box('plain', (0, y0 + 0.75, 3.9), (25, 0.06, 3.2), colour='#8b7a70')
     for x in np.linspace(-10, 10, 6):
@@ -380,77 +318,8 @@ def clothes(world):
         awning(m, a, b, y0 - 0.2, 3.35, 1.5, rose)
     m.add(roof_unit(2), (5, 3, 7.6))
     painted(m, (x1 - 4.6, y1), (x0 + 0.8, y1), 1.2, coast_mural(20.6, 5.4, 2))       # the wall over the court behind
-    # --- shop floor, fitting rooms behind
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, x1 - 0.3, 4.6, H, ('pl_wood', '#c4b49e'), lamps=(5, 3))
-    room(i, x0 + 0.3, 4.6, x1 - 0.3, b, H, ('pl_wood', '#a59583'), lamps=(5, 1))
-    inner((x0 + 0.3, 4.6), (x1 - 0.3, 4.6), H, [(3, 5, FLOOR, 2.6, 'open'), (19, 21, FLOOR, 2.6, 'open')])
-    sign(i, 'fitting', -8.7, 4.48, 2.95, 2.0, back=rose)
-    sign(i, 'staff', 7.3, 4.48, 2.95, 1.6)
-    for k in range(4):                              # cubicles with curtains half drawn
-        x = -12.7 + 1.6 * k + 1.6
-        i.box('pl_stucco', (x, 7.8, 0), (0.08, 1.8, 2.3), colour='#e6cfc2')
-        i.add(curtain(0.8, '#b9566c'), (x - 1.15, 6.9, FLOOR - 0.1))
-    i.box('plain', (-9.7, b - 0.04, 0.4), (5.5, 0.04, 1.8), colour='#c9d9de', role=NOCOL)
-    i.box('pl_stucco', (2, 6.6, 0), (0.12, 4.1, H), colour='#f1e4d6')
-    i.add(wall_shelf(6, 'shelf_a', 2.2, OAK), (8, b - 0.27, FLOOR))
-    for k, (x, v) in enumerate(((-9.6, -4.4), (-6.2, -4.4), (-9.6, -1.2), (-6.2, -1.2), (6.2, -4.4), (9.6, -4.4))):
-        i.add(clothes_rack(k, 2.4), (x, v, FLOOR))
-    for k, v in enumerate((-6.5, -3.4, -0.3, 2.6)):
-        i.add(clothes_rack(20 + k, 2.6), (x0 + 0.75, v, FLOOR), 90)
-    figures = ((-11, 'jacket', '#b8402c', '#2f3a4c', '#f3ead8'), (-9, 'dress', '#e9c46a', '#5a4636', '#a13b55'), (-6.8, 'coat', '#2f6f78', '#3a3436', '#e0a93a'), (-4.8, 'shirt', '#f1e4cf', '#2f4a6b', '#7d4f33'),
-               (4.8, 'dress', '#c95f7d', '#efe3cc', '#35343c'), (7, 'jacket', '#35343c', '#8d7660', '#d9dde0'), (9, 'shirt', '#e0a93a', '#7d6450', '#35343c'), (11, 'coat', '#8a4a3a', '#35343c', '#efe3cc'))
-    for k, (x, look, top, legs, extra) in enumerate(figures):
-        i.box('plain', (x, -9.0, FLOOR), (1.4, 0.9, 0.3), colour='#f4ead9' if k % 2 else '#d9b7ab', role=NOCOL)
-        i.add(dummy(look, top, legs, extra), (x, -9.0, FLOOR + 0.3), (k % 3 - 1) * 14)
-    # the group that greets you: a round stage under its own ring of light
-    cylinder(i, 'plain', 0, 3.25, FLOOR, FLOOR + 0.22, 1.25, '#f4ead9', segs=6)
-    cylinder(i, 'plain', 0, 3.25, FLOOR + 0.04, FLOOR + 0.12, 1.28, '#a13b55', NOCOL, segs=6, top=False)
-    i.prism('plain', ring(Point(0, 3.25).buffer(1.1, quad_segs=6), 0.05, 0.05), H - 0.55, H - 0.45, 'plain', '#fff2d0', '#fff2d0', NOCOL, bottom=True)
-    for x, v, look, top, legs, extra, t in ((-0.55, 3.35, 'coat', '#c9b28c', '#2f3a4c', '#a13b55', -16), (0.05, 2.75, 'dress', '#2f6f78', '#efe3cc', '#e0a93a', 4), (0.62, 3.4, 'jacket', '#efe3cc', '#35343c', '#5b7fb0', 20)):
-        i.add(dummy(look, top, legs, extra), (x, v, FLOOR + 0.22), t)
-    for x in (-4.2, 4.2):                           # shoes on low steps between the racks
-        for k in range(3):
-            i.box('pl_wood', (x, -4.0 + k * 0.42, FLOOR), (1.5, 0.42, 0.25 + 0.27 * k), colour='#b98f63', role=NOCOL, faces='nsewt')
-            for j in range(4):
-                for e in (-0.055, 0.055):
-                    i.box('plain', (x - 0.54 + j * 0.36 + e, -4.0 + k * 0.42, FLOOR + 0.25 + 0.27 * k), (0.085, 0.27, 0.09), colour=('#2b2624', '#c8452f', '#e9e3d4', '#7d4f33', '#2f6f78')[(j + k * 2) % 5], role=NOCOL, faces='nsewt')
-        i.box('plain', (x, -3.58, 0), (1.5, 1.3, 0.8), role=COL)
-    for k, (x, c) in enumerate(((-3.4, '#e0a93a'), (-2.6, '#a13b55'), (4.6, '#2f6f78'), (5.4, '#efe3cc'))):       # hats and bags on pegs
-        i.box('pl_wood', (x, 4.42, 1.95), (0.6, 0.1, 0.05), colour='#b98f63', role=NOCOL)
-        if x > 0:
-            i.box('plain', (x, 4.38, 1.5), (0.4, 0.12, 0.3), colour=c, role=NOCOL)
-            i.tube('plain', [(x - 0.13, 4.38, 1.8), (x, 4.38, 1.96), (x + 0.13, 4.38, 1.8)], 0.012, 3, c, caps=False)
-        else:
-            limb(i, [(x, 4.36, 2.0, 0.19, 0.19), (x, 4.36, 2.02, 0.19, 0.19), (x, 4.36, 2.025, 0.1, 0.11), (x, 4.36, 2.14, 0.085, 0.095)], c, 9)
-    for x, v in ((0, -4.4), (0, -0.6)):             # tables of folded knits
-        i.add(table(2.2, 1.1), (x, v, FLOOR))
-        for k in range(8):
-            for j in range(3):
-                i.box('plain', (x - 0.8 + (k % 4) * 0.53, v - 0.26 + (k // 4) * 0.5, FLOOR + 0.76 + j * 0.07), (0.4, 0.34, 0.06),
-                      colour=('#c8452f', '#efe3cc', '#2f6f78', '#e0a93a', '#d98aa0')[(k + j) % 5], role=NOCOL)
-    for k in range(26):                             # oak slats behind the till side and round the picture
-        i.box('pl_wood', (-4.4 + k * 0.24, 4.44, FLOOR), (0.09, 0.06, H - 0.35), colour='#b98f63', role=NOCOL, faces='swe')
-    for x0_, v0, x1_, v1, c in ((-1.9, -6.0, 1.9, 1.4, '#d9b7ab'), (-1.6, -5.7, 1.6, 1.1, '#f1e4d6')):
-        i.poly('plain', box(x0_, v0, x1_, v1), FLOOR + (0.02 if c == '#d9b7ab' else 0.04), c, NOCOL)
-    for x in (-0.7, 0.7):                           # lamps on cords over the tables, a rail of light over each window
-        for v in (-4.4, -0.6):
-            i.tube('plain', [(x, v, H), (x, v, 2.5)], 0.015, 3, DARK)
-            i.tube('plain', [(x, v, 2.14), (x, v, 2.36), (x, v, 2.5)], [0.3, 0.2, 0.05], 9, rose)
-            i.poly('plain', Point(x, v).buffer(0.26, quad_segs=2), 2.15, '#fff2d0', NOCOL)
-    for x in (-7.8, 7.8):
-        i.box('plain', (x, a + 1.6, H - 0.2), (7.4, 0.08, 0.08), colour=DARK, role=NOCOL)
-        for k in range(6):
-            i.box('plain', (x - 3.2 + k * 1.28, a + 1.5, H - 0.42), (0.13, 0.13, 0.24), 0, '#fff2d0', NOCOL)
-    for v, k in ((-7.6, 2), (0.8, 3)):
-        poster(i, f'art{k}', x1 - 0.33, v, 2.1, 1.3, -90)
-    i.add(counter(3.6, OAK, '#fbf3e6'), (8.4, 1.0, FLOOR), -90)
-    i.add(cabinet('screen', 0.5, 0.4, 0.1, DARK), (8.4, 0.4, FLOOR + 1.06), -90)
-    i.add(wall_shelf(4, 'shelf_a', 2.2, OAK), (x1 - 0.55, 1.0, FLOOR), -90)
-    i.box('plain', (3.4, 4.46, 0.35), (1.6, 0.05, 2.1), colour='#c9d9de', role=NOCOL)
-    poster(i, 'art1', -1.4, 4.5, 2.0, 1.5)
-    i.add(sofa('#b9808a', 1.9), (-3.0, 3.9, FLOOR))
-    i.add(plant(1.8), (-5.0, 4.0, FLOOR))
+    # --- rooms: rooms/clothes.py
+    s.rooms('clothes')
     for x in (-15.4, 15.4):
         s.yard.add(planter(3.0, 0.9), (x, -11.5, 0))
     s.yard.add(bench(), (-6.5, -12.4, YARD))
@@ -458,10 +327,8 @@ def clothes(world):
     stalls(s.yard, -15, 9.6, 1)
     s.mark('clothes', 7.2, 1.0, 90)
     s.mark('atm.clothes', 14.6, y0 - 0.5, 0, YARD)
-    s.lamp(-6, -3, H, '#ffe9cc')
-    s.lamp(6, -3, H, '#ffe9cc')
     s.camera('clothes_front', (-9, -27, 1.7), (1, -9, 3), 15)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish(box(x0, y0, x1, y1), '#e3a58f')
 
 

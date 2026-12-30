@@ -1,0 +1,485 @@
+{
+ "at": [
+  0.07,
+  -0.5,
+  0.0
+ ],
+ "triangles": [
+  204142,
+  69424,
+  12
+ ],
+ "wings": {
+  "wing_glass": 352,
+  "wing_steel": 2236,
+  "wing_wood": 380
+ },
+ "pictures": [
+  "clothes_signs.png",
+  "rm_card-colour.png",
+  "rm_card-normal.png",
+  "rm_card-rough.png",
+  "rm_carpet-colour.jpg",
+  "rm_carpet-normal.png",
+  "rm_carpet-rough.png",
+  "rm_cloth-colour.png",
+  "rm_cloth-normal.png",
+  "rm_cloth-rough.png",
+  "rm_concrete-colour.jpg",
+  "rm_concrete-normal.png",
+  "rm_concrete-rough.png",
+  "rm_gloss-colour.png",
+  "rm_gloss-normal.png",
+  "rm_gloss-rough.png",
+  "rm_metal-colour.png",
+  "rm_metal-normal.png",
+  "rm_metal-rough.png",
+  "rm_paper-colour.png",
+  "rm_paper-normal.png",
+  "rm_paper-rough.png",
+  "rm_plaster-colour.jpg",
+  "rm_plaster-normal.png",
+  "rm_plaster-rough.png",
+  "rm_smooth-colour.png",
+  "rm_smooth-normal.png",
+  "rm_smooth-rough.png",
+  "rm_steel-colour.png",
+  "rm_steel-normal.png",
+  "rm_steel-rough.png",
+  "rm_terrazzo-colour.jpg",
+  "rm_terrazzo-normal.png",
+  "rm_terrazzo-rough.png",
+  "rm_wood-colour.jpg",
+  "rm_wood-normal.png",
+  "rm_wood-rough.png"
+ ],
+ "doors": [
+  {
+   "name": "front_a",
+   "model": "wing_glass",
+   "hinge": [
+    -1.2,
+    -9.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "front_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.19
+  },
+  {
+   "name": "front_b",
+   "model": "wing_glass",
+   "hinge": [
+    1.2,
+    -9.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.19
+  },
+  {
+   "name": "staff",
+   "model": "wing_wood",
+   "hinge": [
+    7.4,
+    4.58,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.99
+  },
+  {
+   "name": "back_a",
+   "model": "wing_steel",
+   "hinge": [
+    8.2,
+    8.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "back_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "back_b",
+   "model": "wing_steel",
+   "hinge": [
+    9.8,
+    8.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  }
+ ],
+ "lamps": [
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -7.45,
+    -6.4,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    7.32,
+    -6.4,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -7.45,
+    -2.4,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -1.12,
+    -2.4,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    7.32,
+    -2.4,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -5.34,
+    3.6,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    9.43,
+    1.6,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -10.09,
+    6.1,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.289
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -4.75,
+    6.1,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.448,
+    0.332
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    1.33,
+    7.1,
+    2.85
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.448,
+    0.332
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    8.53,
+    7.1,
+    2.85
+   ],
+   "always": true
+  }
+ ],
+ "things": [
+  [
+   "telephone",
+   12.35,
+   2.4,
+   0.896,
+   280.0,
+   1.0
+  ],
+  [
+   "sofa",
+   4.2,
+   3.95,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "armchair",
+   2.75,
+   2.3,
+   0.0,
+   60.0,
+   1.0
+  ],
+  [
+   "plant",
+   6.2,
+   4.0,
+   0.0,
+   0.0,
+   1.3
+  ],
+  [
+   "plant",
+   12.2,
+   4.0,
+   0.0,
+   0.0,
+   1.3
+  ],
+  [
+   "plant",
+   2.2,
+   -8.9,
+   0.0,
+   0.0,
+   1.2
+  ],
+  [
+   "wall-clock",
+   10.2,
+   4.48,
+   2.5,
+   0.0,
+   1.1
+  ],
+  [
+   "plant",
+   -12.2,
+   5.06,
+   0.0,
+   0.0,
+   1.1
+  ],
+  [
+   "cardboard-box",
+   -0.35,
+   8.42,
+   0.115,
+   354.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   0.49,
+   8.42,
+   0.683,
+   2.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   0.07,
+   8.42,
+   1.817,
+   358.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   1.93,
+   8.42,
+   0.683,
+   358.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   2.77,
+   8.42,
+   1.25,
+   6.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   1.51,
+   8.42,
+   1.817,
+   354.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   4.63,
+   8.42,
+   0.115,
+   6.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   3.37,
+   8.42,
+   0.683,
+   354.0,
+   0.85
+  ],
+  [
+   "cardboard-box",
+   4.21,
+   8.42,
+   1.25,
+   2.0,
+   0.85
+  ],
+  [
+   "office-chair",
+   11.1,
+   6.3,
+   0.0,
+   20.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   6.308,
+   8.0,
+   0.752,
+   1.1,
+   1.0
+  ],
+  [
+   "telephone",
+   6.9,
+   8.32,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   6.255,
+   7.42,
+   0.0,
+   145.2,
+   1.0
+  ]
+ ]
+}

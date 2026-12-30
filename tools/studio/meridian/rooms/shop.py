@@ -36,23 +36,6 @@ def doorways():
 
 # --- Goods: they stand with their front on y = 0 and reach towards +y ------------------------------------------------------
 
-def carton(name, x, z, w, h, d, y=0.0):
-    """A pack with its picture in front and the colour of the pack on the sides."""
-    u0, v0, u1, v1 = rect(name)
-    plain = (u0 + (u1 - u0) * 0.03, v0 + (v1 - v0) * (0.04 if name.startswith('meal') else 0.55))
-    a, b, y1 = x - w / 2, x + w / 2, y + d
-    p, n, fs, uv = [], [], [], []
-    for q, m, t in (([(a, y, z), (b, y, z), (b, y, z + h), (a, y, z + h)], (0, -1, 0), [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
-                    ([(a, y1, z), (a, y, z), (a, y, z + h), (a, y1, z + h)], (-1, 0, 0), None),
-                    ([(b, y, z), (b, y1, z), (b, y1, z + h), (b, y, z + h)], (1, 0, 0), None),
-                    ([(a, y, z + h), (b, y, z + h), (b, y1, z + h), (a, y1, z + h)], (0, 0, 1), None)):
-        fs.append([len(p) + k for k in range(4)])
-        p += q
-        n += [m] * 4
-        uv.append(t or [plain] * 4)
-    emit(p, n, fs, 'sign:' + SHEET['name'], uvs=uv)
-
-
 def label(name, x, y, z, r, h, seg=10, turn=0.0):
     """A picture wrapped round a can or a bottle."""
     u0, v0, u1, v1 = rect(name)
@@ -348,24 +331,6 @@ def bakery(x, y, z, turn=0):
             thing('croissant', -0.27 + 0.18 * (k % 4), -0.09 + 0.18 * (k // 4), 0.024, 20 + 7 * k, 0.9)
         for k in range(10):
             lathe([(0.02, 0), (0.048, 0.012), (0.05, 0.026), (0.03, 0.04), (0.016, 0.03)], f"gloss:{('#e58aa8', '#5a2f1c', '#f0d8a0')[k % 3]}:1", 12, (-0.28 + 0.14 * (k % 5), -0.09 + 0.17 * (k // 5), 0.252))
-
-
-def register(x, y, z, turn=0):
-    """A till. The cashier stands on the -y side, the customer on +y."""
-    with at(x, y, z, turn):
-        box((0, 0.02, 0.05), (0.42, 0.42, 0.1), DARK, 0.008)
-        box((0, -0.195, 0.05), (0.38, 0.012, 0.07), 'smooth:#3a3f45:1', 0.003)
-        with at(0, 0.02, 0.1):
-            screen('till', 0, 0, 0, 0.36, stand=0.1, tilt=-14)
-        with at(0, 0.09, 0.1, 180):
-            box((0, -0.02, 0.36), (0.24, 0.03, 0.09), DARK, 0.006)
-            box((0, -0.037, 0.36), (0.2, 0.004, 0.05), 'glow:#58c8a8', 0)
-        with at(0.42, 0.18, 0, 170):                                       # card reader
-            box((0, 0, 0.06), (0.09, 0.17, 0.03), DARK, 0.008, rot=(28, 0, 0))
-            box((0, 0.03, 0.095), (0.07, 0.06, 0.004), 'glow:#bfe4ff', 0, rot=(28, 0, 0))
-            cyl((0, 0.02, 0.025), 0.03, 0.05, DARK, seg=12)
-        box((-0.4, 0.06, 0.004), (0.3, 0.3, 0.008), 'gloss:#101214:1', 0.002)
-        box((-0.4, 0.06, 0.009), (0.2, 0.012, 0.002), 'glow:#ff4a3a', 0)
 
 
 def cash_machine(x, y, turn=0):

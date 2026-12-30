@@ -112,7 +112,8 @@ def plate(name, words, back=NAVY, front=CREAM, wide=256, high=56, kind='bold'):
 def save(name):
     """Lay the pictures out and write tex/<name>.png and .json."""
     used = pack()
-    sheet.quantize(256, dither=Image.Dither.NONE).save(os.path.join(HERE, 'tex', name + '.png'), optimize=True)
+    high = 512 if used <= 512 else H
+    sheet.crop((0, 0, W, high)).quantize(256, dither=Image.Dither.NONE).save(os.path.join(HERE, 'tex', name + '.png'), optimize=True)
     with open(os.path.join(HERE, 'tex', name + '.json'), 'w', encoding='utf-8') as f:
-        json.dump({'size': [W, H], 'rects': rects}, f)
-    print('used', used, 'of', H, os.path.getsize(os.path.join(HERE, 'tex', name + '.png')) // 1024, 'KB')
+        json.dump({'size': [W, high], 'rects': rects}, f)
+    print('used', used, 'of', high, os.path.getsize(os.path.join(HERE, 'tex', name + '.png')) // 1024, 'KB')

@@ -544,20 +544,6 @@ def cabinet(name, wide, high, depth=0.6, colour='#d9dcdc'):
 
 
 @piece
-def clothes_rack(seed, length=2.0):
-    m = _solid(Mesh(), length, 0.6, 1.4)
-    r = np.random.default_rng(seed)
-    m.tube('plain', [(-length / 2, 0, 0), (-length / 2, 0, 1.5), (length / 2, 0, 1.5), (length / 2, 0, 0)], 0.025, 5, STEEL)
-    tone = ('#c8452f', '#f1e4cf', '#2f5d73', '#e5a93b', '#7fa38a', '#35343c', '#d98aa0', '#5b7fb0')
-    n = int(length / 0.16)
-    base = r.integers(8)
-    for k in range(n):
-        h = r.uniform(0.75, 1.05)
-        _b(m, -length / 2 + 0.12 + k * (length - 0.2) / n, 0, 1.42 - h, 0.07, 0.46, h, tone[(base + k // 4) % 8], 'pl_stucco')
-    return m
-
-
-@piece
 def table(wide=1.6, deep=0.9, colour=OAK):
     if 1.4 <= wide <= 1.8:
         return real(('table', 0, 0, 0, 0, 1.02))
