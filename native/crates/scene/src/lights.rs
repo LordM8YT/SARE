@@ -89,6 +89,16 @@ impl Lamp {
             follows: light.follows(),
         })
     }
+    /// The same lamp on an object that `matrix` places.
+    pub fn placed(&self, matrix: glam::Mat4) -> Self {
+        let axes = [matrix.x_axis, matrix.y_axis, matrix.z_axis];
+        let widest = axes.iter().map(|a| a.truncate().length());
+        Self {
+            position: matrix.transform_point3(self.position),
+            reach: self.reach * widest.fold(0.01, f32::max),
+            ..*self
+        }
+    }
 }
 
 pub const CORONA_KEY: &str = "runtime:corona";
@@ -116,7 +126,8 @@ fn batch<'a>(batches: &'a mut HashMap<String, Batch>, key: &str) -> &'a mut Batc
 
 /// Coronas store the lamp centre in every vertex and the corner times the
 /// corona size in the UV; the vertex shader expands them towards the camera.
-/// Colour alpha is 1 for night-only lights and 0.5 for always-lit ones.
+/// Colour alpha is 1 for night-only lights and 0.5 for always-lit ones; pools
+/// that stay where lamps light per pixel have less than 1.
 pub(super) fn add(
     batches: &mut HashMap<String, Batch>,
     geometries: &[Geometry],
@@ -145,6 +156,8 @@ pub(super) fn add(
         .min(12.0);
         if radius > 0.5 && light.shadow_distance > 0.0 {
             let ground = centre[1] - light.shadow_distance + 0.05;
+            // The map's own lights never light per pixel: keep the pool.
+            let color = [color[0], color[1], color[2], color[3].min(0.9)];
             batch(batches, POOL_KEY)
                 .vertices
                 .extend(CORNERS.map(|[x, z]| Vertex {
