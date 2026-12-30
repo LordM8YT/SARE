@@ -33,22 +33,6 @@ def windows():
         opening('y', -6.3, c - 2.5, c + 2.5, 0, 3.3 - f)
 
 
-def doorway(name, axis, at_, c, w, model, swing=90, double=False, thick=0.16, mat=OAK, trim=True, prompt='Open / close the door', floor=None):
-    opening(axis, at_, c - w / 2, c + w / 2, 0, 2.32)
-    if trim:
-        with into('frames'):
-            casing(axis, at_, c - w / 2, c + w / 2, 2.32, thick, mat, floor=floor)
-    if not model:
-        return
-    p = lambda u: (at_, u, 0) if axis == 'x' else (u, at_, 0)
-    turn = 90 if axis == 'x' else 0
-    if double:
-        door(name + '_a', model, p(c - w / 2), turn, swing, prompt=prompt, pair=name + '_b')
-        door(name + '_b', model, p(c + w / 2), turn + 180, -swing, prompt=prompt)
-    else:
-        door(name, model, p(c - w / 2), turn, swing, prompt=prompt)
-
-
 def doorways():
     leaf_glass('wing_glass', 1.2)
     leaf_wood('wing_wood', 1.1)
@@ -71,89 +55,6 @@ def doorways():
 
 
 # --- Furniture of our own -----------------------------------------------------------------------------------------------
-
-def workdesk(x, y, turn=0, seed=1, look='records', wide=1.6, top=OAK, chair=True, second=None, visitor=False):
-    """A desk in use. Whoever works here sits on the -y side."""
-    r = random.Random(seed)
-    with at(x, y, 0, turn):
-        box((0, 0, 0.735), (wide, 0.78, 0.035), top, 0.006)
-        for s in (-1, 1):
-            tube([(s * (wide / 2 - 0.06), -0.33, 0), (s * (wide / 2 - 0.06), -0.33, 0.7), (s * (wide / 2 - 0.06), 0.33, 0.7), (s * (wide / 2 - 0.06), 0.33, 0)], 0.02, IRON, 6)
-        box((0, 0.3, 0.48), (wide - 0.16, 0.02, 0.4), 'steel:#9aa4ab:1', 0.003)
-        with at(wide / 2 - 0.32, 0.0, 0):
-            box((0, 0, 0.36), (0.4, 0.6, 0.62), 'steel:#c4cacd:1', 0.006)
-            for k in range(3):
-                box((0, -0.306, 0.17 + k * 0.2), (0.37, 0.015, 0.185), 'steel:#c4cacd:1', 0.004)
-                box((0, -0.32, 0.22 + k * 0.2), (0.13, 0.018, 0.014), STEEL, 0.003)
-        solid((0, 0, 0.38), (wide, 0.78, 0.76))
-        z = 0.7525
-        a = r.uniform(-0.12, 0.05)
-        with at(a, 0.12, z, r.uniform(-6, 6)):
-            screen(look, 0, 0, 0, 0.56, tilt=-4)
-        if second:
-            with at(a - 0.6, 0.1, z, 18):
-                screen(second, 0, 0, 0, 0.5, tilt=-4)
-        thing('keyboard', a, -0.2, z, r.uniform(-4, 4))
-        box((a + 0.32, -0.2, z + 0.012), (0.06, 0.1, 0.024), DARK, 0.01)
-        thing('telephone', wide / 2 - 0.2, 0.12, z, -15)
-        folders(-wide / 2 + 0.24 if not second else wide / 2 - 0.45, -0.12, z, r.randint(2, 6), r.uniform(-15, 15), seed)
-        with at(wide / 2 - 0.3 if not second else -wide / 2 + 0.2, -0.2, z + 0.001, r.uniform(-20, 20)):
-            pic(r.choice(('note0', 'note1', 'note2')), (0, 0, 0.002), 0.2, face='up')
-        mug(-wide / 2 + 0.16, 0.24, z, r.choice(('#f2efe6', '#2c4766', '#8e2f28', '#d9b36a')))
-        if r.random() < 0.6:
-            with at(-wide / 2 + 0.4, 0.26, z):
-                box((0, 0, 0.09), (0.15, 0.012, 0.18), 'wood:#5d4128', 0.004, rot=(-12, 0, 0))
-        if chair:
-            thing('office-chair', a + r.uniform(-0.1, 0.1), -0.78, 0, 180 + r.uniform(-35, 35))
-        if visitor:
-            for s in (-0.42, 0.42):
-                thing('waiting-chair-blue', s, 0.92, 0, r.uniform(-8, 8))
-
-
-def low_screen(x0, y0, x1, y1, high=1.35):
-    """A cloth screen between desks."""
-    L = math.hypot(x1 - x0, y1 - y0)
-    with at((x0 + x1) / 2, (y0 + y1) / 2, 0, math.degrees(math.atan2(y1 - y0, x1 - x0))):
-        n = max(1, round(L / 1.6))
-        for k in range(n):
-            u = -L / 2 + (k + 0.5) * L / n
-            box((u, 0, high / 2 + 0.05), (L / n - 0.05, 0.045, high - 0.14), 'cloth:#5d7590', 0.008)
-            box((u, 0, high - 0.005), (L / n, 0.06, 0.03), 'steel:#c4cacd:1', 0.004)
-            box((u, 0, 0.09), (L / n, 0.06, 0.03), 'steel:#c4cacd:1', 0.004)
-        for k in range(n + 1):
-            box((-L / 2 + k * L / n, 0, high / 2), (0.05, 0.06, high), 'steel:#c4cacd:1', 0.005)
-        solid((0, 0, high / 2), (L, 0.08, high))
-
-
-def glazed(axis, at_, a, b, high=2.5, gap=None):
-    """A partition of glass in oak posts. gap: (from, to) left open."""
-    def bar(u, z, w, h, mat=OAK, t=0.07):
-        box((at_, u, z) if axis == 'x' else (u, at_, z), (t, w, h) if axis == 'x' else (w, t, h), mat, 0.005)
-    runs = [(a, b)] if not gap else [(a, gap[0]), (gap[1], b)]
-    bar((a + b) / 2, high + 0.03, b - a, 0.09)
-    wall(axis, at_ - 0.03, a, b, high + 0.07, H, CLAY, -1, step=0.5, col=False)
-    wall(axis, at_ + 0.03, a, b, high + 0.07, H, CLAY, 1, step=0.5, col=False)
-    solid((at_, (a + b) / 2, (high + H) / 2) if axis == 'x' else ((a + b) / 2, at_, (high + H) / 2), (0.1, b - a, H - high) if axis == 'x' else (b - a, 0.1, H - high))
-    for p, q in runs:
-        if q - p < 0.05:
-            continue
-        n = max(1, round((q - p) / 1.2))
-        for k in range(n + 1):
-            bar(min(max(p + (q - p) * k / n, p + 0.035), q - 0.035), high / 2, 0.07, high)
-        bar((p + q) / 2, 0.45, q - p - 0.05, 0.8, 'wood:#b9854f', 0.045)
-        bar((p + q) / 2, 0.88, q - p, 0.06)
-        bar((p + q) / 2, 0.04, q - p, 0.08)
-        bar((p + q) / 2, (0.91 + high) / 2, q - p - 0.05, high - 0.93, 'glass:#b8cdd2:.16', 0.01)
-        bar((p + q) / 2, 1.5, q - p - 0.05, 0.12, 'glass:#f0f4f4:.5', 0.014)
-        solid((at_, (p + q) / 2, high / 2) if axis == 'x' else ((p + q) / 2, at_, high / 2), (0.1, q - p, high) if axis == 'x' else (q - p, 0.1, high))
-
-
-def nameplate(name, x, y, face, z=2.62, w=0.92):
-    """The sign over a door, on two brackets."""
-    with at(x, y, z, FACE[face]):
-        box((0, -0.02, 0), (w + 0.04, 0.04, w / shape(name) + 0.04), 'smooth:#142342:1', 0.006)
-        pic(name, (0, -0.0415, 0), w, glow=1)
-
 
 def trophies(x, y, turn):
     """A glazed oak case with cups and medals."""

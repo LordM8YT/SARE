@@ -631,25 +631,6 @@ def simple_plant(high=1.0, pot='#93502f'):
 
 
 @piece
-def bed():
-    """A hospital bed with a curtain rail, monitor and side table."""
-    m = _solid(Mesh(), 1.0, 2.1, 0.8)
-    _b(m, 0, 0, 0.35, 0.95, 2.05, 0.12, STEEL)
-    _b(m, 0, 0, 0.47, 0.9, 1.95, 0.18, WHITE)
-    _b(m, 0, -0.35, 0.6, 0.94, 1.25, 0.09, '#7fb9bd')
-    _b(m, 0, 0.75, 0.65, 0.6, 0.35, 0.12, '#fbfbf7')
-    for y in (-1.02, 1.02):
-        _b(m, 0, y, 0.2, 0.95, 0.05, 0.75, '#d6dcdc')
-        for x in (-0.4, 0.4):
-            _b(m, x, y * 0.9, 0, 0.06, 0.06, 0.35, DARK)
-    _b(m, 0.95, 0.8, 0, 0.45, 0.45, 0.75, '#e4ddcd')
-    m.tube('plain', [(-0.8, 0.9, 0), (-0.8, 0.9, 1.75)], 0.02, 4, STEEL)
-    _b(m, -0.8, 0.85, 1.25, 0.36, 0.08, 0.28, DARK)
-    picture(m, GOODS, 'screen', (-0.96, 0.79), (-0.64, 0.79), 1.27, 1.5)
-    return m
-
-
-@piece
 def curtain(wide=2.2, colour='#8fc3c5'):
     m = Mesh()
     n = 10
@@ -658,52 +639,6 @@ def curtain(wide=2.2, colour='#8fc3c5'):
         s = 0.06 if k % 2 else -0.06
         m.wall('plain', (a, -s), (b, s), 0.25, 2.2, colour=rgb(colour) * (0.85 if k % 2 else 1.05), role=NOCOL)
     m.tube('plain', [(-wide / 2, 0, 2.22), (wide / 2, 0, 2.22)], 0.02, 4, STEEL)
-    return m
-
-
-@piece
-def surgery():
-    """An operating table under its lamp, with a trolley."""
-    m = _solid(Mesh(), 0.8, 2.1, 0.95)
-    _b(m, 0, 0, 0, 0.45, 0.7, 0.75, STEEL)
-    _b(m, 0, 0, 0.75, 0.7, 2.0, 0.12, '#2f7f86')
-    _b(m, 0, 0.8, 0.87, 0.45, 0.3, 0.08, WHITE)
-    m.tube('plain', [(0.9, 0.2, 3.2), (0.9, 0.2, 2.6), (0.2, 0, 2.45)], 0.04, 5, '#d8dcdc')
-    cylinder(m, 'plain', 0.1, 0, 2.25, 2.4, 0.42, '#e8ecec', NOCOL, 3)
-    m.poly('plain', Point(0.1, 0).buffer(0.34, quad_segs=3), 2.24, '#fffef0', NOCOL)
-    _b(m, -1.15, 0.2, 0.2, 0.5, 0.9, 0.04, STEEL)
-    _b(m, -1.15, 0.2, 0.85, 0.5, 0.9, 0.04, '#dfe8e8')
-    for x, y in ((-1.36, -0.2), (-0.94, -0.2), (-1.36, 0.6), (-0.94, 0.6)):
-        _b(m, x, y, 0, 0.03, 0.03, 0.88, STEEL)
-    for k in range(5):
-        _b(m, -1.15, -0.1 + k * 0.14, 0.89, 0.22, 0.03, 0.02, WHITE)
-    return m
-
-
-def bars(m, a, b, z1, gap=None, colour='#3b4148'):
-    """Cell bars from a to b; gap = (from, to) metres left open for the gate."""
-    line = Line(a, b)
-    n = int(line.length / 0.16)
-    for k in range(n + 1):
-        s = line.length * k / n
-        if not (gap and gap[0] < s < gap[1]):
-            c = line.at(s, 0, FLOOR)
-            m.box('plain', c, (0.035, 0.035, z1 - FLOOR), line.turn + 45, colour, NOCOL, faces='nsew')
-    for z in (FLOOR + 0.02, 1.15, 2.3):
-        for s0, s1 in ([(0, gap[0]), (gap[1], line.length)] if gap and z < 2.2 else [(0, line.length)]):
-            _bar(m, line, s0, s1, z, z + 0.06, 0, 0.07, colour)
-    for s0, s1 in ([(0, gap[0]), (gap[1], line.length)] if gap else [(0, line.length)]):
-        m.box('plain', line.at((s0 + s1) / 2, 0, 0), (s1 - s0, 0.1, z1), line.turn, role=COL)
-
-
-@piece
-def bunk():
-    m = _solid(Mesh(), 0.8, 1.95, 0.5)
-    _b(m, 0, 0, 0.3, 0.8, 1.95, 0.08, '#6b747c')
-    _b(m, 0, 0, 0.38, 0.74, 1.85, 0.12, '#5b7a93')
-    _b(m, 0, 0.75, 0.5, 0.5, 0.3, 0.1, WHITE)
-    for y in (-0.85, 0.85):
-        _b(m, 0, y, 0, 0.7, 0.06, 0.3, '#6b747c')
     return m
 
 
@@ -1056,6 +991,9 @@ SIMPLE = {
     'monitor': block(0.54, 0.05, 0.45, '#1d1f21'), 'keyboard': block(0.44, 0.16, 0.02, '#1d1f21'),
     'telephone': block(0.18, 0.2, 0.08, '#1d1f21'), 'papers': block(0.22, 0.3, 0.02, '#e8e4d8'),
     'filing-cabinet': block(0.46, 0.65, 1.32, '#8d9498'), 'shelves': block(1.2, 0.42, 1.9, '#8d9498'),
+    'armchair': block(0.8, 0.95, 0.75, '#6b7f7c'), 'croissant': block(0.2, 0.08, 0.05, '#b9773a'),
+    'mop-bucket': block(0.4, 0.5, 0.6, '#d9b43a'),
+    'wet-floor-sign': block(0.3, 0.3, 0.62, '#e0b526'),
     'cardboard-box': block(0.46, 0.36, 0.3, '#b08a5c'), 'wall-clock': block(0.32, 0.04, 0.32, '#e8e4d8'),
 }
 

@@ -1,91 +1,12 @@
 """The signs, boards, posters and screens of the police station: tex/police_signs.png and .json.
 
 python3 police_signs.py WORLD    (a built Port Meridian: its radar.png is the map on the wall)
-Every name, face and case here is made up. Needs the Inter and FreeFont typefaces.
+Every name, face and case here is made up.
 """
-import json
-import math
 import os
-import random
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-W, H = 2048, 1024
-NAVY, GOLD, CREAM, TEAL, RED, INK, PAPER = '#16263f', '#d9b45c', '#f2ead8', '#1d6f7a', '#b3261e', '#23262b', '#f1ecdf'
-FONTS = {'black': 'opentype/inter/InterDisplay-Black.otf', 'bold': 'opentype/inter/Inter-Bold.otf', 'text': 'opentype/inter/Inter-Medium.otf',
-         'serif': 'truetype/freefont/FreeSerifBold.ttf', 'hand': 'truetype/freefont/FreeSerifBoldItalic.ttf'}
-sheet = Image.new('RGB', (W, H), '#808080')
-rects, cells = {}, []
-rnd = random.Random(5)
-
-
-def font(kind, size):
-    return ImageFont.truetype('/usr/share/fonts/' + FONTS[kind], max(6, int(size)))
-
-
-def text(d, xy, words, colour, kind='bold', size=20, anchor='mm', most=None):
-    while most and size > 6 and d.textlength(words, font(kind, size)) > most:
-        size -= 1
-    d.text(xy, words, colour, font(kind, size), anchor=anchor)
-
-
-def cell(name, w, h):
-    """A picture on the sheet, painted at twice its size."""
-    def deco(paint):
-        im = Image.new('RGB', (w * 2, h * 2), PAPER)
-        paint(ImageDraw.Draw(im), w * 2, h * 2, im)
-        cells.append((name, im.resize((w, h), Image.Resampling.LANCZOS)))
-        return paint
-    return deco
-
-
-def pack():
-    """Tallest first, in rows; low ones stack up beside a tall one."""
-    x = y = tall = 0
-    left = sorted(cells, key=lambda c: (-c[1].height, -c[1].width))
-    while left:
-        name, im = left.pop(0)
-        if x + im.width > W:
-            x, y, tall = 0, y + tall + 4, 0
-        tall = tall or im.height
-        column = [(name, im)]
-        used = im.height + 4
-        for c in list(left):
-            if c[1].width <= im.width and used + c[1].height <= tall:
-                column.append(c)
-                left.remove(c)
-                used += c[1].height + 4
-        top = y
-        for n, p in column:
-            assert top + p.height <= H, n
-            sheet.paste(p, (x, top))
-            rects[n] = [x, top, p.width, p.height]
-            top += p.height + 4
-        x += im.width + 4
-    return y + tall
-
-
-def star(d, x, y, r, colour, points=5, inner=0.45, turn=0.0):
-    p = [(x + (r if k % 2 == 0 else r * inner) * math.sin(math.pi * k / points + turn), y - (r if k % 2 == 0 else r * inner) * math.cos(math.pi * k / points + turn))
-         for k in range(points * 2)]
-    d.polygon(p, colour)
-
-
-def round_text(im, x, y, r, words, colour, size, middle=0.0, inside=False):
-    f = font('serif', size)
-    d = ImageDraw.Draw(im)
-    wide = [d.textlength(c, f) + size * 0.09 for c in words]
-    a = middle - sum(wide) / r / 2 * (-1 if inside else 1)
-    for c, w in zip(words, wide):
-        a += w / r / 2 * (-1 if inside else 1)
-        glyph = Image.new('L', (int(size * 2),) * 2)
-        ImageDraw.Draw(glyph).text((size, size), c, 255, f, anchor='mm')
-        glyph = glyph.rotate(-math.degrees(a) + (180 if inside else 0), Image.Resampling.BICUBIC)
-        px, py = x + r * math.sin(a), y - r * math.cos(a)
-        im.paste(colour, (int(px - size), int(py - size)), glyph)
-        a += w / r / 2 * (-1 if inside else 1)
+from signkit import *
 
 
 def badge(d, im, x, y, r, back=None):
@@ -122,24 +43,6 @@ def _(d, w, h, im):
     d.line((0, .5 * h, w, .53 * h), NAVY, 4)
     for t, x, y in (('1', .1, .2), ('2', .48, .2), ('3', .85, .2), ('4', .1, .85), ('5', .48, .88), ('6', .85, .85)):
         text(d, (x * w, y * h), t, NAVY, 'black', 80)
-
-
-def person(d, x, y, r, skin, hair, coat, cap=False):
-    d.ellipse((x - r * 1.5, y + r * .9, x + r * 1.5, y + r * 4), coat)
-    d.rectangle((x - r * .35, y + r * .5, x + r * .35, y + r * 1.2), skin)
-    d.ellipse((x - r * .98, y - r * 1.25, x + r * .98, y + r * .7), hair)
-    d.ellipse((x - r * .8, y - r, x + r * .8, y + r), skin)
-    for s in (-1, 1):
-        d.ellipse((x + s * r * .32 - r * .09, y - r * .15, x + s * r * .32 + r * .09, y + r * .02), INK)
-    d.line((x - r * .25, y + r * .5, x + r * .25, y + r * .5), '#6b3b30', max(2, int(r * .07)))
-    d.pieslice((x - r * .95, y - r * 1.3, x + r * .95, y + r * .4), 190, 350, hair)
-    if cap:
-        d.pieslice((x - r * 1.1, y - r * 1.5, x + r * 1.1, y + r * .2), 180, 360, NAVY)
-        d.rectangle((x - r * 1.0, y - r * .72, x + r * 1.0, y - r * .5), INK)
-        star(d, x, y - r * 1.0, r * .22, GOLD)
-
-
-SKINS, HAIRS = ('#d9a883', '#8f5f41', '#e8c3a2', '#b27d58', '#6d4630'), ('#2b211c', '#6b4527', '#b98d4a', '#141416', '#8a8580')
 
 
 for k, (name, crime, price) in enumerate((('"THE PELICAN"', 'BOAT THEFT', '$ 12,000'), ('M. HALLOWAY', 'FALSE NOTES', '$ 25,000'), ('"TWO-TONE"', 'CAR THEFT', '$ 8,000'), ('UNKNOWN', 'BANK ROBBERY', '$ 40,000'))):
@@ -273,14 +176,6 @@ def _(d, w, h, im):
         d.rectangle((24, 220 + k * 26, 24 + 80 + k * 30, 228 + k * 26), '#5a6977')
 
 
-def plate(name, words, back=NAVY, front=CREAM, wide=256, high=56, kind='bold'):
-    @cell(name, wide, high)
-    def _(d, w, h, im):
-        d.rectangle((0, 0, w, h), back)
-        d.rectangle((6, 6, w - 7, h - 7), None, front, 2)
-        text(d, (w / 2, h / 2), words, front, kind, h * .52, most=w * .86)
-
-
 for key, words in (('s_reception', 'RECEPTION'), ('s_offices', 'OFFICES'), ('s_briefing', 'BRIEFING ROOM'), ('s_interview', 'INTERVIEW 1'), ('s_watch', 'OBSERVATION'),
                    ('s_cells', 'CUSTODY'), ('s_armoury', 'ARMOURY'), ('s_evidence', 'EVIDENCE'), ('s_captain', 'CAPT. R. VANCE'), ('s_booking', 'BOOKING')):
     plate(key, words)
@@ -366,8 +261,4 @@ def _(d, w, h, im):
 
 
 if __name__ == '__main__':
-    used = pack()
-    sheet.quantize(256, dither=Image.Dither.NONE).save(os.path.join(HERE, 'tex', 'police_signs.png'), optimize=True)
-    with open(os.path.join(HERE, 'tex', 'police_signs.json'), 'w', encoding='utf-8') as f:
-        json.dump({'size': [W, H], 'rects': rects}, f)
-    print('used', used, 'of', H, os.path.getsize(os.path.join(HERE, 'tex', 'police_signs.png')) // 1024, 'KB')
+    save('police_signs')
