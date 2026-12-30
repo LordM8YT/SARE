@@ -23,6 +23,8 @@
 //! above). Collision comes from the first level's `COL_` meshes (and any
 //! solid meshes in it); the other levels are drawn only.
 use crate::gltf_model::{self, Model};
+use crate::lights::Lamp;
+use crate::world_layout::PointLight;
 use crate::{Batch, Vertex};
 use anyhow::{ensure, Context, Result};
 use glam::{Mat4, Vec3};
@@ -52,6 +54,9 @@ struct File {
 struct ModelSpec {
     name: String,
     lods: Vec<String>,
+    /// Lamps on every copy, as an object in the layout has one.
+    #[serde(default)]
+    lights: Vec<PointLight>,
 }
 
 struct Prop {
@@ -59,6 +64,7 @@ struct Prop {
     lods: Vec<Vec<Batch>>,
     /// Collision of the first level, in the prop's own glTF space.
     collision: Vec<Batch>,
+    lights: Vec<PointLight>,
 }
 
 /// One placed copy.
@@ -125,6 +131,11 @@ impl Props {
                 "prop {:?} needs 1-{MAX_LODS} levels of detail",
                 model.name
             );
+            ensure!(
+                model.lights.iter().all(PointLight::is_valid),
+                "prop {:?} has a light with an invalid colour, size, radius or position",
+                model.name
+            );
             let mut lods = Vec::with_capacity(model.lods.len());
             let mut collision = Vec::new();
             for (level, lod) in model.lods.iter().enumerate() {
@@ -141,7 +152,19 @@ impl Props {
                 }
                 lods.push(loaded.drawn);
             }
-            props.push(Prop { lods, collision });
+            // The glow is drawn with every copy, at any distance.
+            for light in &model.lights {
+                let glow = crate::lights::point_light_model(light);
+                for lod in &mut lods {
+                    lod.extend(glow.drawn.iter().cloned());
+                }
+                textures.extend(glow.textures);
+            }
+            props.push(Prop {
+                lods,
+                collision,
+                lights: model.lights.clone(),
+            });
         }
         let mut instances = Vec::with_capacity(spec.instances.len());
         for (i, [model, east, north, up, heading, scale]) in spec.instances.into_iter().enumerate()
@@ -178,6 +201,16 @@ impl Props {
     }
     pub fn is_empty(&self) -> bool {
         self.instances.is_empty()
+    }
+
+    /// The lamps on every copy, in the pack's glTF space.
+    pub fn lamps(&self) -> impl Iterator<Item = Lamp> + '_ {
+        self.instances.iter().flat_map(|instance| {
+            let lights = &self.props[instance.model as usize].lights;
+            lights
+                .iter()
+                .filter_map(|light| Lamp::of(light, instance.matrix))
+        })
     }
 
     /// The level of detail for a copy `distance` metres away.
@@ -311,6 +344,34 @@ mod tests {
     const PROPS: &str = r#"{"lod_distances":[100],
         "models":[{"name":"lamp","lods":["props/lamp-0.glb","props/lamp-1.glb"]}],
         "instances":[[0, 10, 0, 0, 0, 1], [0, 500, 0, 0, 0.7854, 2], [0, 3000, 0, 0, 0, 1]]}"#;
+
+    #[test]
+    fn every_copy_of_a_lamp_shines() {
+        let lit = |radius: &str| {
+            let light = r#","lights":[{"color":[1,0.5,0],"radius":RADIUS,"offset":[2,0,8]}]}]"#;
+            PROPS.replace("}],", &(light.replace("RADIUS", radius) + ","))
+        };
+        let dir = pack("lit", &lit("10"));
+        let mut textures = HashMap::new();
+        let props = Props::load(&dir, "props.json", "test", &mut textures).unwrap();
+        let lamps: Vec<Lamp> = props.lamps().collect();
+        assert_eq!(lamps.len(), 3);
+        assert!(lamps[0]
+            .position
+            .abs_diff_eq(Vec3::new(12.0, 8.0, 0.0), 1e-3));
+        // The second is turned an eighth and twice as big.
+        let turned = Vec3::new(500.0 + 8f32.sqrt(), 16.0, -8f32.sqrt());
+        assert!(lamps[1].position.abs_diff_eq(turned, 1e-2));
+        assert_eq!((lamps[0].reach, lamps[1].reach), (24.0, 48.0));
+        // Its glow and its pool of light come along at every level.
+        let (drawn, _) = props.around(Some([0.0, 0.0]), 700.0, 100.0, 250.0);
+        for key in [crate::lights::CORONA_KEY, crate::lights::POOL_KEY] {
+            assert_eq!(drawn.iter().filter(|b| b.key == key).count(), 2);
+            assert!(textures.contains_key(key));
+        }
+        let dir = pack("bad-lamp", &lit("-1"));
+        assert!(Props::load(&dir, "props.json", "test", &mut textures).is_err());
+    }
 
     #[test]
     fn copies_load_near_the_player_with_the_level_for_their_distance() {

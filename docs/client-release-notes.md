@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.95.0 — Street lights that light the street:
+- Lamps in SARE worlds light the road, the walls, the cars and the people around them. Before, most only painted a circle on the ground. Those far away still do, so it costs little.
+- In Port Meridian every street lamp works, on the freeway, the pier and in the hills too, and shops have lanterns that light the pavement. Comes with version 0.2.0 of the town.
+- Headlights light what is in front of the car, and you see the lights of other players' cars. They are on when someone drives.
+- Lamps have a small bright bulb in a soft halo instead of a white ball.
+- Turn it off with Graphics → Lamp lighting if you want more speed at night.
+- World creators: props can have `lights`. See docs/content-packs.md.
+
 Version 0.94.0 — New people:
 - SARE has new people: a realistic man and woman with eight faces each, old and young, and 14 hairstyles. They are in every world without characters of its own, and in the worlds shared before too.
 - Clothes come one by one: 15 tops for men and 19 for women, trousers, skirts, dresses, shoes, hats, glasses, masks, a vest and a backpack, and uniforms for police, paramedics and mechanics. RP Town's look creator and clothes shop offer the new faces and clothes, and every colour row starts with the garment's own colour.

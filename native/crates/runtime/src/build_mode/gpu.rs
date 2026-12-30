@@ -423,6 +423,7 @@ fn upload(
     let scene = sa_scene::Scene {
         vehicle_handling: Default::default(),
         water: None,
+        lamps: Vec::new(),
         // "Animated" keeps the model-space vertices on the CPU side, so
         // each placed copy can be transformed from them.
         batches: model

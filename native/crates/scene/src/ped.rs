@@ -439,6 +439,7 @@ impl Ped {
         Ok(Scene {
             vehicle_handling: crate::vehicle::Handling::default(),
             water: None,
+            lamps: Vec::new(),
             batches,
             textures: self.textures.clone(),
             placements: 1,

@@ -565,6 +565,9 @@ pub fn place_layout(
         if let Some(light) = node.light.as_ref().filter(|_| visible) {
             let glow = crate::lights::point_light_model(light);
             model
+                .lamps
+                .extend(crate::lights::Lamp::of(light, node.transform.matrix()));
+            model
                 .drawn
                 .extend(glow.transformed(node.transform.matrix()).0);
             for (key, texture) in glow.textures {
@@ -1008,12 +1011,26 @@ impl WorldSource for PackWorld {
             batches.extend(moved.0);
             collision.extend(moved.1);
         }
+        let props = self.props.iter().flat_map(crate::pack_props::Props::lamps);
+        let near = |lamp: &crate::lights::Lamp| {
+            let [x, _, z] = lamp.position.to_array();
+            (x - player[0]).hypot(z - player[1]) < DETAIL_RADIUS
+        };
+        let lamps = props
+            .chain(self.model.lamps.iter().copied())
+            .filter(near)
+            .map(|lamp| crate::lights::Lamp {
+                position: lamp.position + offset,
+                ..lamp
+            })
+            .collect();
         let collision = CollisionWorld::from_batches(&collision);
         let textures: HashMap<_, _> = self.model.textures.clone();
         let triangles = batches.iter().map(|b| b.vertices.len() / 3).sum();
         Ok(Scene {
             vehicle_handling: vehicle::Handling::default(),
             water: self.water.clone(),
+            lamps,
             triangles,
             batches,
             textures,

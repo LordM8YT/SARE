@@ -79,9 +79,10 @@ live and persist, except renderer and texture-filter changes which require resta
   to each player and is not synchronised in multiplayer yet.
 - Night lights: street lamps and other 2DFX light records in the original
   models get additive coronas and soft light pools on the ground below them,
-  fading in as daylight drops. The player's car gets headlight coronas and a
-  light pool on the road ahead. These are decals, not real-time point lights:
-  they do not light walls, cars or peds. Weather and multiplayer time sync are not implemented.
+  fading in as daylight drops. Lamps of SARE worlds (objects and props) light
+  surfaces per pixel instead, the 32 nearest within 250 m; at the edge of that
+  the light fades and the painted pool takes over. So do the headlights of the
+  six nearest cars with a driver. Lamps cast no shadows. Weather and multiplayer time sync are not implemented.
 - FXAA, adjustable sharpening, a small bright-pass bloom filter, exposure,
   saturation, vignette and outdoor distance haze. Fog is disabled indoors.
 - A linear RGBA16F intermediate scene target and filmic display mapping.

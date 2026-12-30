@@ -159,6 +159,8 @@ pub struct Model {
     pub animation: Option<Moving>,
     /// Triangles of the `WATER_` surfaces, in glTF space.
     pub water: Vec<[[f32; 3]; 3]>,
+    /// Lamps of the objects placed in it, in glTF space.
+    pub lamps: Vec<crate::lights::Lamp>,
 }
 
 /// A model's moving parts, split from its still geometry.
