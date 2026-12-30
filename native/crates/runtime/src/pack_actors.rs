@@ -4,7 +4,7 @@
 //! getting in and out of server vehicles. See sa_scene::character,
 //! sa_scene::pack_vehicle and the server's vehicles.rs.
 use super::{wardrobe::Wardrobe, GpuBatch, State, ORIGIN};
-use glam::{Quat, Vec3};
+use glam::{Affine3A, Quat, Vec3};
 use sa_net::appearance::Appearance;
 use sa_scene::character::{
     Animator, CharacterModel, Doing, Motion, Over, Play, Posed, Worn, CLIPS,
@@ -166,8 +166,8 @@ pub fn pose_character(
     offset: Vec3,
     out: &mut Posed,
 ) {
-    model.pose(&animator.plays(model), worn, out);
-    place(out, rotation, offset);
+    let at = Affine3A::from_rotation_translation(rotation, offset);
+    model.pose(&animator.plays(model), worn, at, out);
 }
 
 /// A look with what its hands hold, seen from near by.
@@ -176,14 +176,6 @@ pub fn worn(look: Appearance, doing: Option<&Doing>) -> Worn<'_> {
         look,
         held: doing.map_or("", |doing| &doing.held),
         detail: 0,
-    }
-}
-
-fn place(out: &mut Posed, rotation: Quat, offset: Vec3) {
-    let parts = out.parts.iter_mut();
-    for v in parts.flat_map(|(_, raw)| raw.as_chunks_mut::<9>().0) {
-        let p = rotation * Vec3::new(v[0], v[1], v[2]) + offset;
-        v[..3].copy_from_slice(&p.to_array());
     }
 }
 
@@ -276,8 +268,8 @@ impl State {
         };
         let base = base.into_iter().map(|clip| play(clip, Over::Mixed));
         let over = over.into_iter().map(|clip| play(clip, Over::Laid(legs)));
-        model.pose(&base.chain(over).collect::<Vec<_>>(), worn, &mut raw);
-        place(&mut raw, Quat::from_rotation_y(yaw), feet);
+        let at = Affine3A::from_rotation_translation(Quat::from_rotation_y(yaw), feet);
+        model.pose(&base.chain(over).collect::<Vec<_>>(), worn, at, &mut raw);
         self.upload_local_character(raw);
     }
     /// Draw the local character like this.

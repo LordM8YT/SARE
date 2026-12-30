@@ -1,5 +1,13 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.99.0 — Smoother on weak PCs:
+- Detailed worlds like Port Meridian ask much less of the graphics card and look the same. It works out about 40% fewer corners of the town, its cars and its people, and shadows skip most of the work that nobody sees.
+- Being inside a detailed building is cheaper: walls and furniture hidden behind something are no longer lit and shaded.
+- Moving people cost the processor about half as much as before, so a crowded square leaves more for the rest.
+- Press F3 to see how long the graphics card spends on shadows, the world, glow and menus, if your graphics card can tell.
+- World creators: `--measure` counts what each view of a world costs. See docs/freeroam-status.md.
+- Measured with a software renderer; not yet tested on a real weak graphics card.
+
 Version 0.98.0 — Room for bigger worlds:
 - A world can now be 512 MB unpacked (was 256) and have 512 different props (was 256), in Studio, in Discover and on servers. The ZIP you share is still at most 256 MB.
 - Studio exports worlds with up to 4096 files, the same number Discover and servers take. It stopped at 1024 before.

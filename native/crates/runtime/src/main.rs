@@ -20,8 +20,11 @@ mod daycycle;
 mod discord;
 mod gameplay_audio;
 mod gps;
+mod gpu_times;
 mod locomotion;
+mod measure;
 mod menu;
+mod mesh;
 mod metrics;
 mod mipmaps;
 mod multiplayer;
@@ -74,32 +77,51 @@ struct GpuBatch {
     texture_key: String,
     buffer: wgpu::Buffer,
     count: u32,
+    /// The triangles as numbers of corners; none if each has its own.
+    index: Option<wgpu::Buffer>,
     texture: wgpu::BindGroup,
+    /// Nothing in it is see-through, so nobody has to look for holes.
+    solid: bool,
     alpha: bool,
     animated: bool,
     uv_animation: Option<Arc<sa_assets::uvanim::UvAnimation>>,
     base: Vec<f32>,
     /// Where a car's part is, as its vertices stay where they were made.
-    place: Option<wgpu::Buffer>,
+    place: Option<car_damage::Placed>,
     /// The door, wheel or panel of a car this batch draws.
     piece: Option<sa_scene::vehicle::RigPiece>,
     /// How simple a shape this is, for cars that have more than one.
     level: u8,
     /// A named custom-map door, independent of the car rig.
     map_door: Option<MapDoorState>,
+    /// What of a character file `index` holds the triangles of.
+    pieces: Vec<u32>,
 }
 impl GpuBatch {
     /// `still` is the place of all that is not a car.
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>, still: &wgpu::Buffer) {
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         if let Some(place) = &self.place {
-            pass.set_vertex_buffer(1, place.slice(..));
+            pass.set_vertex_buffer(1, place.slice());
         }
-        pass.draw(0..self.count, 0..1);
+        match &self.index {
+            Some(index) => {
+                pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..self.count, 0, 0..1);
+            }
+            None => pass.draw(0..self.count, 0..1),
+        }
         if self.place.is_some() {
             pass.set_vertex_buffer(1, still.slice(..));
         }
     }
+}
+/// A picture on the graphics card.
+#[derive(Clone)]
+struct Picture {
+    group: wgpu::BindGroup,
+    /// It has no holes.
+    solid: bool,
 }
 struct MapDoorState {
     id: String,
@@ -220,6 +242,76 @@ fn is_glow(batch: &GpuBatch) -> bool {
 fn is_painted_sky(batch: &GpuBatch) -> bool {
     batch.texture_key.starts_with(sa_scene::gltf_model::SKY_KEY)
 }
+/// Room for the longest car round its middle, in metres.
+const CAR_REACH: f32 = 8.0;
+/// For somebody round their feet, with what they hold.
+const PERSON_REACH: f32 = 3.0;
+/// Who looks at the world: the camera, or the sun for its shadows.
+struct Eyes<'a> {
+    frustum: &'a culling::Frustum,
+    /// Shadows show less than the camera does: nearby cars throw that of
+    /// their simpler shape.
+    simple: bool,
+    /// The sharp shadow square, when what throws its shadow there is left out.
+    besides: Option<&'a Mat4>,
+}
+impl<'a> Eyes<'a> {
+    fn camera(frustum: &'a culling::Frustum) -> Self {
+        Self {
+            frustum,
+            simple: false,
+            besides: None,
+        }
+    }
+    /// Is anything within `reach` of `at` to be drawn?
+    fn see(&self, at: Vec3, reach: f32) -> bool {
+        // Well inside, as the far square is a few frames older than the near.
+        let inside = |light: &Mat4| {
+            let place = light.project_point3(at).truncate().abs();
+            place.max_element() + reach / shadow::NEAR_RADIUS < 0.7
+        };
+        let around = culling::Bounds::around(at, reach);
+        self.frustum.visible(Some(around)) && !self.besides.is_some_and(inside)
+    }
+    /// The batches of a car that is drawn at `level`.
+    fn car(
+        &self,
+        batches: &'a [GpuBatch],
+        level: u8,
+    ) -> impl Iterator<Item = &'a GpuBatch> + use<'a> {
+        let simpler = self.simple && level == 0 && batches.iter().any(|b| b.level == 1);
+        let level = if simpler { 1 } else { level };
+        batches.iter().filter(move |b| b.level == level)
+    }
+}
+/// What is close by covers itself many times over, such as a whole room in one
+/// batch. Its depth is drawn first, so that light, shadows and surface are
+/// worked out once for each point of the picture and not for all behind it.
+struct Undercoat {
+    depth: wgpu::RenderPipeline,
+    /// `solid` for what already has its depth.
+    over: wgpu::RenderPipeline,
+}
+impl Undercoat {
+    const REACH: f32 = 12.0;
+    /// Out in the open little is hidden by what is near, and the batches there
+    /// are longer than this.
+    const BUILDING: f32 = 120.0;
+
+    fn covers(batch: &GpuBatch, eye: Vec3) -> bool {
+        batch.solid && !batch.alpha && batch.bounds.is_some_and(|b| b.distance(eye) < Self::REACH)
+    }
+    /// Is `eye` inside a batch as big as the rooms of a building?
+    fn indoors(batches: &[&GpuBatch], eye: Vec3) -> bool {
+        batches
+            .iter()
+            .filter(|b| b.solid && b.count >= 3000)
+            .any(|b| {
+                b.bounds
+                    .is_some_and(|b| b.distance(eye) == 0.0 && b.length() < Self::BUILDING)
+            })
+    }
+}
 /// The coarse shadow square of natural light, kept over a few frames.
 #[derive(Default)]
 struct FarShadow {
@@ -290,6 +382,9 @@ struct State {
     culling_enabled: bool,
     camera_group: wgpu::BindGroup,
     opaque: wgpu::RenderPipeline,
+    /// `opaque` for what has no holes.
+    solid: wgpu::RenderPipeline,
+    undercoat: Undercoat,
     blended: wgpu::RenderPipeline,
     corona: wgpu::RenderPipeline,
     screen: wgpu::RenderPipeline,
@@ -326,6 +421,7 @@ struct State {
     /// How wet the outdoor ground is, 0..1. Follows rain and dries slowly.
     wetness: f32,
     light_frustum: culling::Frustum,
+    near_light: Mat4,
     batches: Vec<GpuBatch>,
     position: Vec3,
     yaw: f32,
@@ -387,6 +483,11 @@ struct State {
     /// The graphics adapter is integrated, virtual or a software renderer: the
     /// editor draws light there unless the player picks otherwise.
     integrated_gpu: bool,
+    /// None when the graphics card cannot tell how long it takes.
+    gpu_times: Option<gpu_times::GpuTimes>,
+    /// `remote_actors` are extras of `--company`, not other players.
+    company: bool,
+    measuring: bool,
     persist_settings: bool,
     progress_path: Option<PathBuf>,
     last_progress: Option<progress::Save>,
@@ -902,7 +1003,13 @@ impl State {
             })
             .await.context("Selected renderer could not create a GPU adapter. Try --renderer auto or --renderer vulkan")?;
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
+            .request_device(&wgpu::DeviceDescriptor {
+                required_features: gpu_times::features(
+                    &adapter,
+                    args.iter().any(|a| a == "--measure"),
+                ),
+                ..Default::default()
+            })
             .await?;
         let format = surface
             .get_capabilities(&adapter)
@@ -971,55 +1078,70 @@ impl State {
             ],
             immediate_size: 0,
         });
-        let make_pipeline = |alpha: bool, fragment: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(fragment),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(vertex.clone()), Some(car_damage::place_layout())],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: postprocess::SCENE_FORMAT,
-                        blend: if alpha {
-                            Some(wgpu::BlendState::ALPHA_BLENDING)
-                        } else {
-                            None
+        let make_pipeline_at =
+            |alpha: bool, fragment: &str, holes: bool, compare: wgpu::CompareFunction| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(fragment),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(vertex.clone()), Some(car_damage::place_layout())],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(fragment),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &[("HOLES", f64::from(u8::from(holes)))],
+                            ..Default::default()
                         },
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(!alpha),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: postprocess::SCENE_FORMAT,
+                            blend: if alpha {
+                                Some(wgpu::BlendState::ALPHA_BLENDING)
+                            } else {
+                                None
+                            },
+                            write_mask: match fragment {
+                                "fs_undercoat" => wgpu::ColorWrites::empty(),
+                                _ => wgpu::ColorWrites::ALL,
+                            },
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(!alpha),
+                        depth_compare: Some(compare),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let make_pipeline = |alpha: bool, fragment: &str, holes: bool| {
+            make_pipeline_at(alpha, fragment, holes, wgpu::CompareFunction::Greater)
         };
-        let opaque = make_pipeline(false, "fs_main");
-        let blended = make_pipeline(true, "fs_blended");
-        let screen = make_pipeline(false, "fs_screen");
+        let opaque = make_pipeline(false, "fs_main", true);
+        let solid = make_pipeline(false, "fs_main", false);
+        let undercoat = Undercoat {
+            depth: make_pipeline(false, "fs_undercoat", false),
+            over: make_pipeline_at(false, "fs_main", false, wgpu::CompareFunction::GreaterEqual),
+        };
+        let blended = make_pipeline(true, "fs_blended", true);
+        let screen = make_pipeline(false, "fs_screen", true);
         let water_pipelines = [
-            make_pipeline(false, "fs_water"),
-            make_pipeline(true, "fs_water_blended"),
+            make_pipeline(false, "fs_water", true),
+            make_pipeline(true, "fs_water_blended", true),
         ];
         let sky = sky_pipeline(&device, &shader, &layout);
-        let marker = make_pipeline(true, "fs_marker");
+        let marker = make_pipeline(true, "fs_marker", true);
         let marker_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("script markers"),
             size: (script_view::MARKER_VERTICES * std::mem::size_of::<sa_scene::Vertex>()) as u64,
@@ -1259,7 +1381,11 @@ impl State {
                 let format = format.remove_srgb_suffix();
                 egui_wgpu::Renderer::new(&device, format, Default::default())
             });
+        let gpu_times = gpu_times::GpuTimes::new(&device, &queue);
         let mut state = Self {
+            gpu_times,
+            company: false,
+            measuring: false,
             audio: None,
             gameplay_audio: gameplay_audio::GameplayAudio::default(),
             frontend_sounds: None,
@@ -1277,6 +1403,8 @@ impl State {
             culling_enabled: true,
             camera_group,
             opaque,
+            solid,
+            undercoat,
             blended,
             corona,
             screen,
@@ -1309,6 +1437,7 @@ impl State {
             lighting: daycycle::DayCycle::default().lighting(12.0),
             wetness: 0.0,
             light_frustum: culling::Frustum::default(),
+            near_light: Mat4::IDENTITY,
             batches,
             position: if let Some(ref cut) = animation {
                 if cut.camera_keys.is_some() {
@@ -1542,7 +1671,7 @@ impl State {
         sampler: &wgpu::Sampler,
         mipmaps: &mipmaps::Generator,
         scene: Scene,
-        images: &mut std::collections::HashMap<String, wgpu::BindGroup>,
+        images: &mut std::collections::HashMap<String, Picture>,
     ) -> Result<Vec<GpuBatch>> {
         let upload_started = Instant::now();
         for (key, image) in scene.textures {
@@ -1560,11 +1689,27 @@ impl State {
                 &texture.create_view(&Default::default()),
                 mipmaps::surface(device, queue, &image).as_ref(),
             );
-            images.insert(key, group);
+            let solid = mesh::is_whole(&image);
+            images.insert(key, Picture { group, solid });
         }
         let mut batches = Vec::new();
         let pieces = scene.vehicle_pieces;
-        for batch in scene.batches {
+        for mut batch in scene.batches {
+            let indices = match mesh::changes(&batch) {
+                true => Vec::new(),
+                false => mesh::weld(&mut batch.vertices),
+            };
+            let index = (!indices.is_empty()).then(|| {
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some(&batch.key),
+                    contents: bytemuck::cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                })
+            });
+            // Opaque and alpha batches may share one picture.
+            let picture = images
+                .get(&batch.key)
+                .with_context(|| format!("batch texture missing: {}", batch.key))?;
             let raw: &[f32] = bytemuck::cast_slice(&batch.vertices);
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(&batch.key),
@@ -1579,19 +1724,14 @@ impl State {
                 },
                 texture_key: batch.key.clone(),
                 buffer,
-                count: batch.vertices.len() as u32,
-                // Opaque and alpha batches may share one texture.
-                texture: images
-                    .get(&batch.key)
-                    .cloned()
-                    .with_context(|| format!("batch texture missing: {}", batch.key))?,
+                count: indices.len().max(batch.vertices.len()) as u32,
+                index,
+                texture: picture.group.clone(),
+                solid: picture.solid && mesh::stays_whole(&batch.vertices),
                 alpha: batch.alpha,
                 animated: batch.animated,
                 uv_animation: batch.uv_animation.clone(),
-                base: if batch.animated
-                    || batch.uv_animation.is_some()
-                    || screens::is_screen(&batch.key)
-                {
+                base: if mesh::changes(&batch) {
                     raw.to_vec()
                 } else {
                     Vec::new()
@@ -1600,6 +1740,7 @@ impl State {
                 piece: pieces.get(&batch.key).copied(),
                 level: sa_scene::pack_vehicle::level(&batch.key),
                 map_door: batch.map_door.map(Into::into),
+                pieces: Vec::new(),
             });
         }
         batches.sort_by_key(|b| b.alpha);
@@ -2338,9 +2479,8 @@ impl State {
                 }
                 let rotation = Quat::from_rotation_y(self.ped_yaw);
                 let place = (rotation, player.feet);
-                for batch in &self.placeholder_player {
-                    car_damage::place_car(&self.queue, batch, &Default::default(), place, None);
-                }
+                let look = Default::default();
+                car_damage::place_car(&self.queue, &self.placeholder_player, &look, place, None);
             }
         }
         self.update_map_doors(dt);
@@ -2389,11 +2529,9 @@ impl State {
                 self.car_uploads += 1;
                 self.car_render_rotation = rotation;
                 self.pack.rendered_paint = self.pack.paint;
-                for batch in batches.iter().filter(|b| b.level == 0) {
-                    let place = (rotation, car.position);
-                    car_damage::place_car(&self.queue, batch, &look, place, self.pack.paint);
-                    self.car_uploaded_bytes += std::mem::size_of::<car_damage::Place>() as u64;
-                }
+                let place = (rotation, car.position);
+                self.car_uploaded_bytes +=
+                    car_damage::place_car(&self.queue, batches, &look, place, self.pack.paint);
                 self.car_render_pose = Some(pose);
                 self.car_render_look = look;
             }
@@ -2664,6 +2802,7 @@ impl State {
             shadow::light_matrix(self.position, lighting.sun, shadow::RADIUS)
         };
         self.light_frustum = culling::Frustum::new(light);
+        self.near_light = light;
         self.queue.write_buffer(
             &self.camera,
             96,
@@ -2767,10 +2906,7 @@ impl State {
     }
     /// What stands between the sun and the ground: all that is drawn, and
     /// the player's body when only its shadow can be seen.
-    fn shadow_casters<'a>(
-        &'a self,
-        frustum: &'a culling::Frustum,
-    ) -> impl Iterator<Item = &'a GpuBatch> + 'a {
+    fn shadow_casters<'a>(&'a self, eyes: &'a Eyes<'a>) -> impl Iterator<Item = &'a GpuBatch> + 'a {
         let unseen = self.body_shadow() && !(self.third_person && self.ped_visible);
         let body: &[GpuBatch] = match &self.ped {
             _ if !unseen => &[],
@@ -2778,7 +2914,7 @@ impl State {
             None if self.pack.characters.is_some() => &self.pack.batches,
             None => &self.placeholder_player,
         };
-        self.drawn_batches(frustum).chain(body)
+        self.drawn_batches(eyes).chain(body)
     }
     /// The nearest cars that shine ahead of them: those with a driver.
     fn cars_with_lights(&self, eye: Vec3) -> Vec<Beam> {
@@ -2804,10 +2940,10 @@ impl State {
         cars.truncate(MAX_BEAMS);
         cars
     }
-    fn drawn_batches<'a>(
-        &'a self,
-        frustum: &'a culling::Frustum,
-    ) -> impl Iterator<Item = &'a GpuBatch> + 'a {
+    fn drawn_batches<'a>(&'a self, eyes: &'a Eyes<'a>) -> impl Iterator<Item = &'a GpuBatch> + 'a {
+        let frustum = eyes.frustum;
+        // Those who move, by where they are and how far they reach from there.
+        let seen = move |at: Vec3, reach: f32| !self.culling_enabled || eyes.see(at, reach);
         self.batches
             .iter()
             .filter(|batch| !is_glow(batch) && !(self.natural && is_painted_sky(batch)))
@@ -2817,21 +2953,38 @@ impl State {
                 self.car
                     .iter()
                     .filter(|_| !self.pack.car_stowed && !self.build_mode_editing())
-                    .flat_map(|(_, b)| b.iter().filter(|b| b.level == 0)),
+                    .filter(move |(car, _)| seen(car.position, CAR_REACH))
+                    .flat_map(|(_, b)| eyes.car(b, 0)),
             )
             .chain(self.spawned_peds.iter().flat_map(|p| &p.batches))
-            .chain(self.traffic_meshes.iter().flat_map(|m| m.drawn()))
-            .chain(self.remote_traffic.iter().flat_map(|c| c.drawn()))
-            .chain(self.crowd_meshes.iter().flat_map(|m| &m.batches))
+            .chain(
+                self.traffic_meshes
+                    .iter()
+                    .filter(move |m| seen(m.position, CAR_REACH))
+                    .flat_map(|m| eyes.car(&m.batches, m.level)),
+            )
+            .chain(
+                self.remote_traffic
+                    .iter()
+                    .filter(move |c| seen(c.position, CAR_REACH))
+                    .flat_map(|c| eyes.car(&c.batches, c.level)),
+            )
+            .chain(
+                self.crowd_meshes
+                    .iter()
+                    .filter(move |m| seen(m.feet, PERSON_REACH))
+                    .flat_map(|m| &m.batches),
+            )
             .chain(
                 self.remote_actors
                     .iter()
                     .filter(|a| a.visible)
-                    .flat_map(|a| {
-                        a.car
-                            .iter()
-                            .filter(|b| a.car_visible && b.level == a.car_level)
-                            .chain(a.ped.iter().filter(|_| a.ped_visible || a.seated_visible))
+                    .flat_map(move |a| {
+                        let car = a.car_visible && a.car_at().is_some_and(|at| seen(at, CAR_REACH));
+                        let car = eyes.car(&a.car, a.car_level).filter(move |_| car);
+                        let body =
+                            (a.ped_visible || a.seated_visible) && seen(a.body_at(), PERSON_REACH);
+                        car.chain(a.ped.iter().filter(move |_| body))
                     }),
             )
             .chain(
@@ -2882,20 +3035,63 @@ impl State {
     /// What the camera sees: solid batches from near to far, so near walls
     /// hide what is behind them before it is shaded, then the see-through
     /// ones in their usual order. Batches without bounds move with the player
-    /// or traffic and come first.
-    fn nearest_first(&self, eye: Vec3) -> Vec<&GpuBatch> {
+    /// or traffic and come first. What has holes waits for the rest, as it
+    /// hides nothing before its picture was looked at.
+    fn nearest_first<'a>(&'a self, eye: Vec3, eyes: &'a Eyes<'a>) -> Vec<&'a GpuBatch> {
         let mut drawn: Vec<_> = self
-            .drawn_batches(&self.frustum)
+            .drawn_batches(eyes)
             .map(|b| {
                 let distance = match b.bounds {
                     Some(bounds) if !b.alpha => bounds.distance(eye),
                     _ => 0.0,
                 };
-                (b.alpha, distance, b)
+                ((b.alpha, !b.solid && !b.alpha), distance, b)
             })
             .collect();
         drawn.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         drawn.into_iter().map(|(_, _, b)| b).collect()
+    }
+    /// How many batches the shadows near by and the world are drawn with.
+    fn draw_counts(&self) -> [usize; 2] {
+        let casters = self.shadow_casters(&self.near_shadow_eyes()).count();
+        [
+            casters,
+            self.drawn_batches(&Eyes::camera(&self.frustum)).count(),
+        ]
+    }
+    fn near_shadow_eyes(&self) -> Eyes<'_> {
+        Eyes {
+            simple: true,
+            ..Eyes::camera(&self.light_frustum)
+        }
+    }
+    /// The far shadows leave out those whose shadow is all in the sharp ones.
+    fn far_shadow_eyes(&self) -> Eyes<'_> {
+        Eyes {
+            frustum: &self.far_shadow.frustum,
+            simple: true,
+            besides: Some(&self.near_light),
+        }
+    }
+    fn draw_shadows(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        eyes: Eyes,
+        holes: &wgpu::RenderPipeline,
+        solid: &wgpu::RenderPipeline,
+    ) {
+        // What has holes needs its picture; for the rest its shape will do.
+        let (whole, rest): (Vec<_>, Vec<_>) = self.shadow_casters(&eyes).partition(|b| b.solid);
+        pass.set_pipeline(solid);
+        pass.set_bind_group(1, &self.white, &[]);
+        for b in whole {
+            b.draw(pass, &self.still);
+        }
+        pass.set_pipeline(holes);
+        for b in rest {
+            pass.set_bind_group(1, &b.texture, &[]);
+            b.draw(pass, &self.still);
+        }
     }
     fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.sky);
@@ -3099,6 +3295,8 @@ impl State {
                     texture_key: batch.texture_key.clone(),
                     buffer,
                     count: batch.count,
+                    index: None,
+                    solid: batch.solid,
                     texture: batch.texture.clone(),
                     alpha: batch.alpha,
                     animated: true,
@@ -3108,6 +3306,7 @@ impl State {
                     piece: None,
                     level: 0,
                     map_door: None,
+                    pieces: Vec::new(),
                 }
             })
             .collect();
@@ -3425,6 +3624,7 @@ impl State {
                 loading,
                 self.cache_lease.is_some(),
                 self.offline_world.is_some(),
+                self.gpu_times.as_ref().and_then(|times| times.last),
             )
         });
         let mut script_actions = Vec::new();
@@ -3517,7 +3717,15 @@ impl State {
             &paint_jobs,
             &screen,
         );
-        if self.shadows_active() {
+        let mut times = self
+            .gpu_times
+            .take_if(|_| self.metrics.visible || self.measuring);
+        if let Some(times) = &mut times {
+            times.start(&mut encoder);
+        }
+        let counter = times.as_ref().and_then(|times| times.counter());
+        let shadows = self.shadows_active();
+        if shadows {
             // The far half of the map outlives the frame it was drawn in, so
             // the near half is wiped by drawing over it.
             let far = self.natural && self.far_shadow.due;
@@ -3541,16 +3749,17 @@ impl State {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if let Some(counter) = counter {
+                pass.begin_pipeline_statistics_query(counter, 0);
+            }
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_vertex_buffer(1, self.still.slice(..));
             let size = shadow::SIZE as f32;
             if far {
                 pass.set_viewport(size, 0.0, size, size, 0.0, 1.0);
-                pass.set_pipeline(&self.shadows.far_pipeline);
-                for b in self.shadow_casters(&self.far_shadow.frustum) {
-                    pass.set_bind_group(1, &b.texture, &[]);
-                    b.draw(&mut pass, &self.still);
-                }
+                let [_, solid] = &self.shadows.solid;
+                let holes = &self.shadows.far_pipeline;
+                self.draw_shadows(&mut pass, self.far_shadow_eyes(), holes, solid);
             }
             pass.set_viewport(0.0, 0.0, size, size, 0.0, 1.0);
             if keep {
@@ -3558,11 +3767,15 @@ impl State {
                 pass.set_bind_group(1, &self.white, &[]);
                 pass.draw(0..3, 0..1);
             }
-            pass.set_pipeline(&self.shadows.pipeline);
-            for b in self.shadow_casters(&self.light_frustum) {
-                pass.set_bind_group(1, &b.texture, &[]);
-                b.draw(&mut pass, &self.still);
+            let [solid, _] = &self.shadows.solid;
+            let holes = &self.shadows.pipeline;
+            self.draw_shadows(&mut pass, self.near_shadow_eyes(), holes, solid);
+            if counter.is_some() {
+                pass.end_pipeline_statistics_query();
             }
+        }
+        if let Some(times) = &times {
+            times.mark(&mut encoder, 1);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3594,38 +3807,57 @@ impl State {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.camera_group, &[]);
+            if let Some(counter) = counter {
+                pass.begin_pipeline_statistics_query(counter, 1);
+            }
             pass.set_bind_group(2, &self.shadows.group, &[]);
             pass.set_vertex_buffer(1, self.still.slice(..));
-            let mut alpha = false;
             // The sky goes behind the solid things and before the see-through.
             let mut sky = self.natural;
-            pass.set_pipeline(&self.opaque);
-            for b in self.nearest_first(self.reflections.eye) {
+            let mut set: Option<&wgpu::RenderPipeline> = None;
+            let eyes = Eyes::camera(&self.frustum);
+            let eye = self.reflections.eye;
+            let is_water = |b: &GpuBatch| {
+                self.natural && b.texture_key.starts_with(sa_scene::gltf_model::WATER_KEY)
+            };
+            let drawn = self.nearest_first(eye, &eyes);
+            let indoors = Undercoat::indoors(&drawn, eye);
+            let (coated, rest): (Vec<_>, Vec<_>) = drawn.into_iter().partition(|b| {
+                indoors
+                    && Undercoat::covers(b, eye)
+                    && !is_water(b)
+                    && self.screens.picture(&b.texture_key).is_none()
+            });
+            if !coated.is_empty() {
+                pass.set_pipeline(&self.undercoat.depth);
+                pass.set_bind_group(1, &self.white, &[]);
+                for b in &coated {
+                    b.draw(&mut pass, &self.still);
+                }
+            }
+            // Where two lie in the same place the first keeps it, as without.
+            let coats = coated.len();
+            for (at, b) in coated.into_iter().rev().chain(rest).enumerate() {
                 if b.alpha && std::mem::take(&mut sky) {
                     self.draw_sky(&mut pass);
-                    pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
+                    set = None;
                 }
-                if let Some(picture) = self.screens.picture(&b.texture_key) {
-                    pass.set_pipeline(&self.screen);
-                    pass.set_bind_group(1, picture, &[]);
-                    b.draw(&mut pass, &self.still);
-                    pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
-                    continue;
+                let picture = self.screens.picture(&b.texture_key);
+                let water = is_water(b);
+                let pipeline = match b {
+                    _ if picture.is_some() => &self.screen,
+                    _ if water => &self.water_pipelines[usize::from(b.alpha)],
+                    _ if b.alpha => &self.blended,
+                    _ if at < coats => &self.undercoat.over,
+                    _ if b.solid => &self.solid,
+                    _ => &self.opaque,
+                };
+                if !set.is_some_and(|set| std::ptr::eq(set, pipeline)) {
+                    pass.set_pipeline(pipeline);
+                    set = Some(pipeline);
                 }
-                if b.alpha != alpha {
-                    pass.set_pipeline(if b.alpha { &self.blended } else { &self.opaque });
-                    alpha = b.alpha;
-                }
-                let water =
-                    self.natural && b.texture_key.starts_with(sa_scene::gltf_model::WATER_KEY);
-                if water {
-                    pass.set_pipeline(&self.water_pipelines[usize::from(b.alpha)]);
-                }
-                pass.set_bind_group(1, &b.texture, &[]);
+                pass.set_bind_group(1, picture.unwrap_or(&b.texture), &[]);
                 b.draw(&mut pass, &self.still);
-                if water {
-                    pass.set_pipeline(if alpha { &self.blended } else { &self.opaque });
-                }
             }
             if sky {
                 self.draw_sky(&mut pass);
@@ -3673,6 +3905,12 @@ impl State {
                 pass.set_vertex_buffer(0, self.marker_buffer.slice(..));
                 pass.draw(0..markers.len() as u32, 0..1);
             }
+            if counter.is_some() {
+                pass.end_pipeline_statistics_query();
+            }
+        }
+        if let Some(times) = &times {
+            times.mark(&mut encoder, 2);
         }
         let night = self.lighting.daylight < 1.0 || self.interior != 0;
         // Lamps that follow the music shine by day too; the shader keeps the
@@ -3750,6 +3988,9 @@ impl State {
                 b.draw(&mut pass, &self.still);
             }
         }
+        if let Some(times) = &times {
+            times.mark(&mut encoder, 3);
+        }
         let settings = self.draw_settings().into_owned();
         self.postprocess.draw(
             &mut encoder,
@@ -3759,6 +4000,9 @@ impl State {
             [self.size.width, self.size.height],
             &self.reflections,
         );
+        if let Some(times) = &times {
+            times.mark(&mut encoder, 4);
+        }
         let web = self.web_layer(&paint_jobs);
         // Under the pages, the pages, and over them. A renderer takes the
         // list from its start, so what it is not to draw gets no room.
@@ -3812,8 +4056,18 @@ impl State {
             });
             renderer.render(&mut pass.forget_lifetime(), &paint_jobs, &screen);
         }
+        if let Some(times) = &mut times {
+            times.mark(&mut encoder, 5);
+            times.finish(&mut encoder, shadows);
+        }
         commands.push(encoder.finish());
         self.queue.submit(commands);
+        if let Some(times) = &mut times {
+            times.submitted();
+        }
+        if times.is_some() {
+            self.gpu_times = times;
+        }
         for id in output.textures_delta.free.drain() {
             self.gui_renderer.free_texture(&id);
         }
@@ -3986,6 +4240,8 @@ struct App {
     /// `name eyeX eyeY eyeZ targetX targetY targetZ [hour]` in the same
     /// coordinates, saved as `<name>.png`. Last view first.
     smoke_views: Vec<SmokeView>,
+    measure: measure::Plan,
+    tally: measure::Tally,
     smoke_neon: bool,
     smoke_network: bool,
     network_saw_ped: bool,
@@ -5113,6 +5369,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 let previous_position = state.position;
+                let frame_started = Instant::now();
                 let rendered = state.render();
                 if self.smoke_build && rendered {
                     assert!(
@@ -5220,6 +5477,8 @@ impl ApplicationHandler for App {
                                     let doing = (view.clips.as_str(), view.seconds);
                                     state.pose_for_picture(*feet, *yaw, &worn, doing);
                                 }
+                                state.measuring = self.measure.frames > 0;
+                                state.bring_company(self.measure, view.eye, view.target);
                             }
                             4 => {
                                 if let Some(directory) = &self.capture_dir {
@@ -5227,7 +5486,17 @@ impl ApplicationHandler for App {
                                         Some(directory.join(format!("{}.png", view.name)));
                                 }
                             }
+                            // The first ones after a picture are slow.
+                            5.. if self.smoke_frames < self.measure.frames + 9 => {
+                                if self.smoke_frames >= 9 {
+                                    state.measure_frame(&mut self.tally, frame_started);
+                                }
+                            }
                             5.. if state.capture_next.is_none() => {
+                                if state.measuring {
+                                    let tally = std::mem::take(&mut self.tally);
+                                    println!("{}", tally.line(&view.name, state.draw_counts()));
+                                }
                                 self.smoke_views.pop();
                                 self.smoke_frames = 0;
                                 if self.smoke_views.is_empty() {
@@ -6589,8 +6858,8 @@ fn probe_pack_actors(
                     over: Default::default(),
                 }];
                 let worn = pack_actors::worn(look, None);
-                model.pose(&plays, &worn, &mut posed);
-                let mut raw = posed.parts.iter().flat_map(|(_, raw)| raw);
+                model.pose(&plays, &worn, glam::Affine3A::IDENTITY, &mut posed);
+                let mut raw = posed.parts.iter().flat_map(|part| &part.raw);
                 anyhow::ensure!(
                     posed.vertices() > 0 && raw.all(|v| v.is_finite()),
                     "character pose {clip} (body {body}, outfit {outfit}) is broken"
@@ -7463,6 +7732,8 @@ fn run() -> Result<()> {
             a == "--smoke-signs" || a == "--smoke-culling" || a.starts_with("--smoke-view")
         }),
         smoke_views: smoke_views(&args),
+        measure: measure::Plan::from_args(&args),
+        tally: Default::default(),
         smoke_view: args
             .windows(2)
             .find(|pair| pair[0] == "--smoke-view")
