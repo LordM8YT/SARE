@@ -1,6 +1,5 @@
 //! Drivable vehicles from content packs: one glTF file per vehicle, made in
-//! Blender like the pack world (tools/blender/make_rp_vehicles.py builds the
-//! SARE RP Town set). See "Vehicles" in docs/content-packs.md.
+//! Blender or from code (tools/vehicles builds the SARE RP Town set). See "Vehicles" in docs/content-packs.md.
 //!
 //! The model's nose points along glTF -Z (Blender +Y) and its origin is the
 //! point the car simulation moves; the lowest vertex sets the ground

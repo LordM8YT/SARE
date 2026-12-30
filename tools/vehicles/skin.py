@@ -154,7 +154,9 @@ class Skin:
             return root(self.shape, np.stack([u, v, o + self.height], 1), np.array([[0, 0, 1.0]]))
         if view in ('ahead', 'behind'):  # x, z of the windscreen and rear window
             sign = 1.0 if view == 'ahead' else -1.0
-            return root(self.shape, np.stack([u, o - 0.35, v], 1), np.array([[0, sign, 0]]))
+            # From inside the cabin, and near enough in a long car.
+            y = max(-0.35, self.front - 1.9) if view == 'ahead' else min(-0.35, self.back + 1.3)
+            return root(self.shape, np.stack([u, o + y, v], 1), np.array([[0, sign, 0]]))
         # 'nose', 'tail': degrees from straight ahead (or back), z
         end, sign = (self.front, 1.0) if view == 'nose' else (self.back, -1.0)
         r = np.radians(u)
