@@ -5,6 +5,8 @@ from roomkit import *
 NAVY, OAK, CREAM, WHITE = '#1b3150', 'wood:#c9955c', '#efe8d8', '#f1efe8'
 BRASS, STEEL, IRON, DARK = 'metal:#d9b36a:.8', 'metal:#cfd3d6:1', 'steel:#3b4046:1', 'smooth:#17191c:.8'
 GLOW = 'glow:#fff4e0'
+WALNUT, DARKWOOD, GILT, JADE = 'wood:#9a6238', 'wood:#6d4326', 'metal:#f0cc80:1', 'terrazzo:#2f5a4b'
+SILL = 0.13  # a shell counts its heights from this far below the floor
 SHELL, RUBBER = 'smooth:#eef0ec:1', 'smooth:#2b3034:1'
 OPEN = []  # every hole in a wall: axis, where, from, to, bottom, top
 
@@ -697,3 +699,199 @@ def copier(x, y, turn=0):
         box((0.16, -0.304, 0.993), (0.17, 0.08, 0.003), 'glow:#9ad0ff', 0, rot=(24, 0, 0))
         box((-0.38, 0.05, 0.74), (0.2, 0.3, 0.012), SHELL, 0.003, rot=(0, 16, 0))
         solid((0, 0, 0.52), (0.64, 0.62, 1.05))
+
+
+# --- Stately rooms --------------------------------------------------------------------------------------------------
+def flat(points, z, mat):
+    """A flat shape in the floor, corners counter-clockwise round a point it can be seen from."""
+    x, y = sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)
+    n = len(points)
+    emit([(x, y, z)] + [(*p, z) for p in points], [(0, 0, 1)] * (n + 1), [[0, k + 1, (k + 1) % n + 1] for k in range(n)], mat)
+
+
+def frame_on_floor(x0, y0, x1, y1, w, mat, z=0.004):
+    slab(x0, x1, y0, y1, z, mat, 1, holes=[(x0 + w, x1 - w, y0 + w, y1 - w)], step=0.6, col=False)
+
+
+def bankers_lamp(x, y, z, turn=0, shade='#1f5a4b'):
+    """A desk lamp with a coloured glass shade."""
+    with at(x, y, z, turn):
+        lathe([(0, 0), (0.085, 0), (0.085, 0.014), (0.02, 0.03), (0.012, 0.05), (0.012, 0.29), (0, 0.29)], GILT, 18)
+        P, N, F = [], [], []
+        for i in range(2):
+            for k in range(9):
+                a = math.pi * k / 8
+                P.append((-0.15 + 0.3 * i, 0.08 * math.cos(a), 0.27 + 0.075 * math.sin(a)))
+                N.append((0, math.cos(a), math.sin(a)))
+        for k in range(8):
+            F.append([k, k + 1, k + 10, k + 9])
+        emit(P, N, F, f'gloss:{shade}:1', round=True)
+        for s in (-1, 1):
+            emit([(s * 0.15, 0.08 * math.cos(math.pi * k / 8), 0.27 + 0.075 * math.sin(math.pi * k / 8)) for k in range(9)], [(s, 0, 0)] * 9, [list(range(9))[::s]], f'gloss:{shade}:1')
+        box((0, 0, 0.268), (0.28, 0.13, 0.006), 'glow:#ffeebf', 0)
+        light((0, 0, 0.255), 3, (0.24, 0.1), '#ffe9b8')
+
+
+def forms(x, y, z, turn=0, name='form', count=3):
+    with at(x, y, z, turn):
+        for k in range(count):
+            box((0, 0, 0.004 + 0.006 * k), (0.17, 0.235, 0.006), 'paper:#fbf8f0', 0, rot=(0, 0, 3 * (k % 3) - 3))
+        with at(0, 0, 0.006 * count + 0.003):
+            pic(name, (0, 0, 0), 0.165, face='up')
+
+
+def pens(x, y, z):
+    lathe([(0, 0), (0.035, 0), (0.035, 0.1), (0.031, 0.1), (0.031, 0.01), (0, 0.01)], GILT, 12, (x, y, z))
+    for k in range(4):
+        cyl((x + 0.01 * math.cos(k * 1.7), y + 0.01 * math.sin(k * 1.7), z + 0.1), 0.004, 0.14, ('gloss:#1f5a4b:1', DARK, 'gloss:#2c62b8:1', 'gloss:#c22f28:1')[k], seg=6, rot=(10 * math.cos(k * 2), 10 * math.sin(k * 2), 0))
+
+
+def rope(points, c='cloth:#7a2f38'):
+    for x, y in points:
+        lathe([(0, 0), (0.15, 0), (0.155, 0.015), (0.03, 0.035), (0.021, 0.06), (0.021, 0.92), (0.034, 0.94), (0.034, 0.97), (0.018, 0.985), (0, 1.0)], GILT, 16, (x, y, 0))
+        solid((x, y, 0.5), (0.1, 0.1, 1.0))
+    for (a, b), (c_, d) in zip(points, points[1:]):
+        tube([(a + (c_ - a) * t, b + (d - b) * t, 0.9 - 0.22 * (1 - (2 * t - 1) ** 2)) for t in np.linspace(0, 1, 9)], 0.017, c, 8)
+
+
+def column(x, y, high, foot=JADE, thick=1.0):
+    """A fluted column; thick: times the usual 0.75 m."""
+    t = thick
+    for r, a, b, m in ((0.52 * t, 0, 0.16, foot), (0.46 * t, 0.16, 0.24, GILT)):
+        lathe([(r, a), (r, b), (0, b)], m, 28, (x, y, 0))
+    n = 20                                                  # a fluted shaft
+    pts, nn = [], []
+    zs = np.linspace(0.24, high - 0.5, 12)
+    for z in zs:
+        for k in range(n * 2):
+            a = math.tau * k / (2 * n)
+            r = (0.37 if k % 2 == 0 else 0.34) * t
+            pts.append((x + r * math.cos(a), y + r * math.sin(a), z))
+            nn.append((math.cos(a), math.sin(a), 0))
+    m = 2 * n
+    emit(pts, nn, [[j * m + k, j * m + (k + 1) % m, (j + 1) * m + (k + 1) % m, (j + 1) * m + k] for j in range(len(zs) - 1) for k in range(m)], 'plaster:#f3ead6')
+    lathe([(q * t, high - h) for q, h in ((0.38, 0.52), (0.42, 0.5), (0.42, 0.46), (0.38, 0.44))], GILT, 28, (x, y, 0))
+    lathe([(q * t, high - h) for q, h in ((0.38, 0.44), (0.5, 0.2), (0.62, 0.06), (0.62, 0))], 'plaster:#e9dab6', 28, (x, y, 0))
+    for k in range(12):
+        a = math.tau * (k + 0.5) / 12
+        with at(x + 0.47 * t * math.cos(a), y + 0.47 * t * math.sin(a), high - 0.24, math.degrees(a)):
+            box((0, 0, 0), (0.02, 0.05, 0.26), GILT, 0.004, rot=(0, 34, 0))
+    solid((x, y, high / 2), (0.76 * t, 0.76 * t, high))
+
+
+def ring_lamp(x, y, high, r=0.85, z=4.35, name=None):
+    """Two shining rings on a rod from a ceiling at `high`."""
+    for q, h, t in ((r, z, 0.035), (r * 0.55, z + 0.34, 0.028)):
+        tube([(x + q * math.cos(math.tau * k / 32), y + q * math.sin(math.tau * k / 32), h) for k in range(33)], t, 'glow:#ffe9bd', 8)
+        lathe([(q - 0.02, h + t), (q + 0.045, h + t), (q + 0.045, h + t + 0.05), (q - 0.02, h + t + 0.05)], GILT, 40, (x, y, 0))
+    for k in range(3):
+        a = math.tau * k / 3
+        for q, h in ((r, z), (r * 0.55, z + 0.34)):
+            tube([(x + q * math.cos(a), y + q * math.sin(a), h + 0.06), (x, y, high - 0.75)], 0.006, GILT, 5)
+    cyl((x, y, high - 0.4), 0.012, 0.75, GILT, seg=8, bevel=0)
+    lathe([(0, 0), (0.12, 0), (0.12, 0.03), (0, 0.05)][::-1], GILT, 20, (x, y, high - 0.05), rot=(180, 0, 0))
+    light((x, y, z - 0.06), 190, (r * 1.4, r * 1.4), '#ffe6bc')
+    light((x, y, z + 0.5), 1, (0.3, 0.3))
+    if name:
+        lamp(name, (x, y, z - 0.2), '#ffe2ae', 9, 0.55, 0)
+
+
+def books(x, y, wide, high):
+    """A bookcase with its back on the wall at y, looking to -y."""
+    r = random.Random(int(x * 10))
+    with at(x, y - 0.18, 0):
+        box((0, 0.165, high / 2), (wide, 0.02, high), DARKWOOD, 0)
+        for s in (-1, 1):
+            box((s * wide / 2, 0, high / 2), (0.05, 0.36, high), WALNUT, 0.008)
+        box((0, 0, high), (wide + 0.12, 0.42, 0.07), WALNUT, 0.012)
+        box((0, 0, 0.05), (wide, 0.36, 0.1), WALNUT, 0.006)
+        rows = 7
+        for j in range(rows):
+            z = 0.1 + (high - 0.15) * j / rows
+            box((0, 0, z), (wide, 0.34, 0.025), WALNUT, 0.004)
+            u = -wide / 2 + 0.05
+            while u < wide / 2 - 0.09:
+                t, h = r.uniform(0.025, 0.06), r.uniform(0.24, 0.34)
+                if r.random() < 0.06:
+                    u += 0.16
+                    continue
+                c = r.choice(('#6b2a26', '#1f4a3e', '#2a3a5a', '#8a5a2a', '#4a3040', '#b08a4a', '#35343c'))
+                box((u + t / 2, -0.02 + r.uniform(-0.01, 0.01), z + 0.013 + h / 2), (t - 0.002, 0.22, h), f'card:{c}', 0)
+                if r.random() < 0.4:
+                    box((u + t / 2, -0.133, z + 0.013 + h * 0.8), (t - 0.002, 0.004, 0.012), GILT, 0)
+                u += t
+        solid((0, 0, high / 2), (wide, 0.38, high))
+
+
+def tall_window(axis, at_, c, w, lo, hi, look, blind=0.0):
+    opening(axis, at_, c - w / 2, c + w / 2, lo - SILL, hi - SILL)
+    with into('frames'):
+        window_in(axis, at_, c - w / 2, c + w / 2, lo - SILL, hi - SILL, look, 0.2, blind, WALNUT)
+
+
+def pane(x0, x1, z0, z1, at_, thick=0.16):
+    for z in (z0 + 0.02, z1 - 0.02):
+        box(((x0 + x1) / 2, at_, z), (x1 - x0, thick + 0.06, 0.05), WALNUT, 0.006)
+    n = round((x1 - x0) / 1.5)
+    for k in range(n + 1):
+        box((min(max(x0 + (x1 - x0) * k / n, x0 + 0.03), x1 - 0.03), at_, (z0 + z1) / 2), (0.06, thick + 0.04, z1 - z0), WALNUT, 0.006)
+    box(((x0 + x1) / 2, at_, (z0 + z1) / 2), (x1 - x0, 0.01, z1 - z0), 'glass:#b8cdd2:.10', 0)
+    box(((x0 + x1) / 2, at_, z0 + 0.62), (x1 - x0, 0.013, 0.1), 'glass:#f0f4f0:.5', 0)
+    solid(((x0 + x1) / 2, at_, (z0 + z1) / 2), (x1 - x0, 0.1, z1 - z0))
+
+
+def leaf_low(name, wide, high=1.05):
+    with into(name):
+        box((wide / 2, 0, high / 2 + 0.06), (wide - 0.03, 0.045, high - 0.12), WALNUT, 0.006)
+        for s in (-1, 1):
+            box((wide / 2, s * 0.026, high / 2 + 0.06), (wide - 0.24, 0.01, high - 0.36), DARKWOOD, 0.004)
+        box((wide / 2, 0, high + 0.01), (wide - 0.02, 0.09, 0.035), GILT, 0.01)
+
+
+def grand_desk(x, y, turn, emblem, leather='#1f5a4b', look='records'):
+    """The desk of whoever decides here; they sit on the -y side."""
+    with at(x, y, 0, turn):
+        box((0, 0, 0.76), (2.6, 1.15, 0.05), WALNUT, 0.012)
+        box((0, 0, 0.787), (1.9, 0.8, 0.004), f'cloth:{leather}', 0)
+        for s in (-1, 1):
+            box((s * 0.95, 0, 0.37), (0.6, 1.0, 0.74), WALNUT, 0.012)
+            for j in range(3):
+                box((s * 0.95, -0.506, 0.15 + 0.23 * j), (0.52, 0.018, 0.2), DARKWOOD, 0.005)
+                cyl((s * 0.95, -0.525, 0.15 + 0.23 * j), 0.016, 0.025, GILT, 'y', 10)
+        box((0, 0.42, 0.45), (1.4, 0.04, 0.6), WALNUT, 0.006)
+        with at(0, 0.445, 0.45):
+            with at(0, 0, 0, 180):
+                disc(emblem, (0, -0.004, 0), 0.2, seg=30, edge=GILT, thick=0.006)
+        solid((0, 0, 0.4), (2.6, 1.15, 0.8))
+        with at(-0.55, 0.15, 0.789, 14):
+            screen(look, 0, 0, 0, 0.56, tilt=-4)
+        thing('keyboard', -0.45, -0.25, 0.789, 6)
+        thing('telephone', 0.75, 0.2, 0.789, -10)
+        bankers_lamp(0.35, 0.3, 0.789)
+        folders(0.95, -0.2, 0.789, 5, 8, 9)
+        pens(0.1, 0.3, 0.789)
+        mug(-1.1, -0.1, 0.789, leather)
+        forms(0.25, -0.25, 0.789, 4, 'note0', 2)
+        thing('office-chair', 0, -1.05, 0, 172, 1.08)
+
+
+def globe(x, y):
+    with at(x, y, 0):
+        lathe([(0.26, 0), (0.24, 0.03), (0.04, 0.08), (0.035, 0.5), (0.06, 0.55), (0, 0.56)], WALNUT, 20)
+        lathe([(0.3 * math.cos(t), 0.88 + 0.3 * math.sin(t)) for t in np.linspace(-math.pi / 2, math.pi / 2, 15)], 'gloss:#3f7f8c:1', 28)
+        tube([(0.34 * math.cos(t), 0, 0.88 + 0.34 * math.sin(t)) for t in np.linspace(-1.5, 1.5, 15)], 0.012, GILT, 6)
+        for a, h, w in ((0.3, 0.3, 0.5), (1.6, 0.1, 0.4), (2.7, 0.5, 0.6), (3.9, -0.2, 0.5), (5.2, 0.3, 0.45)):
+            P = [(0.303 * math.cos(h + dh) * math.cos(a + da), 0.303 * math.cos(h + dh) * math.sin(a + da), 0.88 + 0.303 * math.sin(h + dh)) for da, dh in ((-w / 2, -0.18), (0, -0.34), (w / 2, -0.12), (w / 2.4, 0.2), (0, 0.32), (-w / 2.2, 0.16))]
+            emit(P, [tuple((Vector(p) - Vector((0, 0, 0.88))).normalized()) for p in P], [[0, 1, 2, 3, 4, 5]], 'gloss:#c9a86a:1', round=True)
+        solid((0, 0, 0.6), (0.6, 0.6, 1.2))
+
+
+def oval_table():
+    """4.2 m long and 1.5 m deep, for six or eight."""
+    n, L, B = 40, 2.1, 0.75
+    out = [(L * math.copysign(abs(math.cos(t)) ** 0.55, math.cos(t)), B * math.copysign(abs(math.sin(t)) ** 0.7, math.sin(t))) for t in np.linspace(0, math.tau, n, endpoint=False)]
+    flat(out, 0.765, WALNUT)
+    emit([(a, b, z) for z in (0.715, 0.765) for a, b in out], [(a / L, b / B, 0) for a, b in out] * 2, [[k, (k + 1) % n, n + (k + 1) % n, n + k] for k in range(n)], GILT, round=True)
+    for s in (-1, 1):
+        box((s * 1.1, 0, 0.36), (0.14, 0.7, 0.72), WALNUT, 0.012)
+    solid((0, 0, 0.38), (3.9, 1.3, 0.77))

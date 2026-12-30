@@ -523,9 +523,9 @@ def lamp(name, c, colour='#ffe9cc', radius=5, strength=0.6, power=70, size=(1.2,
 GLIM = []
 
 
-def light(c, power=70, size=(1.2, 0.6), colour='#fff1dc'):
-    """Light in the baked shading only."""
-    GLIM.append(dict(at=tuple(T[-1] @ Vector(c)), power=power, size=size, colour=tint(colour)[:3]))
+def light(c, power=70, size=(1.2, 0.6), colour='#fff1dc', up=False):
+    """Light in the baked shading only; it shines down, or up."""
+    GLIM.append(dict(at=tuple(T[-1] @ Vector(c)), power=power, size=size, colour=tint(colour)[:3], up=up))
 
 
 DOORS = []

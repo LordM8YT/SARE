@@ -278,9 +278,10 @@ def ring(shape, out, back):
     return shape.buffer(out, join_style='mitre').difference(shape.buffer(-back, join_style='mitre'))
 
 
-def flat_roof(m, shape, z, parapet=0.6, finish=PLASTER, cover=('pl_concrete', '#b9b2a4'), cornice=None):
-    """A roof deck behind a parapet, with an optional projecting cornice colour."""
-    sheet(m, shape.buffer(-0.2, join_style='mitre'), z, cover, 0.35, 1.2)
+def flat_roof(m, shape, z, parapet=0.6, finish=PLASTER, cover=('pl_concrete', '#b9b2a4'), cornice=None, hole=None):
+    """A roof deck behind a parapet, with an optional projecting cornice colour. hole: a shape left open."""
+    deck = shape.buffer(-0.2, join_style='mitre')
+    sheet(m, deck.difference(hole) if hole else deck, z, cover, 0.35, 1.2)
     m.prism(finish[0], ring(shape, 0, 0.25), z - 0.05, z + parapet, finish[0], finish[1], finish[1])
     m.prism('plain', ring(shape, 0.06, 0.31), z + parapet, z + parapet + 0.08, 'plain', '#d8cfbd', '#d8cfbd', NOCOL)
     if cornice:

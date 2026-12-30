@@ -33,7 +33,7 @@ RPMaps['sare-rp-meridian'] = {
   bank = { x = 2762.50, y = -1661.50, z = 7.63, heading = 90.0 },
   clothes = { x = 2245.20, y = -1689.00, z = 7.19, heading = 90.0 },
   shop_247 = { x = 2013.80, y = -2130.54, z = 6.31, heading = 210.0 },
-  city_hall = { x = 2660.00, y = -1541.10, z = 10.34, heading = 0.0 },
+  city_hall = { x = 2660.00, y = -1541.70, z = 10.34, heading = 0.0 },
   dealer = { x = 2380.90, y = -1788.00, z = 6.31, heading = 270.0 },
   dealer_delivery = { x = 2402.00, y = -1788.00, z = 6.23, heading = 90.0 },
   garage = { x = 2803.00, y = -1823.20, z = 6.28, heading = 90.0 },

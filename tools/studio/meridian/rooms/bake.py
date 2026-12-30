@@ -73,7 +73,7 @@ def bake(groups):
         d = bpy.data.lights.new('l', 'AREA')
         d.shape, d.energy, d.color = 'RECTANGLE', l['power'] * 2.6, l['colour']
         d.size, d.size_y = l['size']
-        new('l', d, Matrix.Translation(l['at']))
+        new('l', d, Matrix.Translation(l['at']) @ Matrix.Rotation(math.pi * l['up'], 4, 'X'))
     w = bpy.data.worlds.new('sky')
     scene.world = w
     w.use_nodes = True
@@ -134,7 +134,7 @@ def paint(spec):
 def snap(l):
     """The game draws a glow round a lamp: it belongs on the nearest light in the ceiling."""
     x, y, z = l['at']
-    near = min((g for g in GLIM if g['at'][2] > 2.6), key=lambda g: math.hypot(g['at'][0] - x, g['at'][1] - y))
+    near = min((g for g in GLIM if g['at'][2] > 2.6 and not g['up']), key=lambda g: math.hypot(g['at'][0] - x, g['at'][1] - y))
     return np.array([*near['at'][:2], near['at'][2] - 0.04])
 
 
