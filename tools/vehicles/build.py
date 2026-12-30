@@ -185,9 +185,10 @@ def cabin(driver, floor, back, dash, half, doors, shelf, glass, sill, tall=1.0):
     block(out, 'carpet', (2 * half + 0.02, high - low, 0.02), (0, (high + low) / 2, floor - 0.02), 0, n=2)
     # Dashboard: a long soft roll with a screen, instruments and vents.
     board = Mesh()
-    y = np.array([[1.02, 0.93], [0.80, 0.955], [0.64, 0.93], [0.60, 0.88], [0.615, 0.80], [0.70, 0.66], [0.72, 0.36]])
+    y = np.array([[0.98, 0.90], [0.80, 0.955], [0.64, 0.93], [0.60, 0.88], [0.615, 0.80], [0.70, 0.66], [0.72, 0.36]])
     xs = np.linspace(-0.76, 0.76, 13) * half / 0.8
-    parts.sheet(board, 'leather', [[(x, a - 0.05 * (x / 0.76) ** 2, b - 0.02 * (x / 0.76) ** 2) for a, b in y] for x in xs], sharp=50)
+    parts.sheet(board, 'leather', [[(x * (1 - 0.35 * max(a - 0.7, 0)), a - 0.05 * (x / 0.76) ** 2, b - 0.02 * (x / 0.76) ** 2)
+                                     for a, b in y] for x in xs], sharp=50)
     parts.sheet(board, 'satin', [[(x, a, b) for a, b in ((0.606, 0.835), (0.603, 0.825))] for x in xs])
     block(board, 'screen', (0.30, 0.016, 0.15), (0.0, 0.60, 0.955), 0.008, about('x', -12))
     block(board, 'black', (0.34, 0.16, 0.06), (-0.38, 0.66, 0.945), 0.03, about('x', -8))

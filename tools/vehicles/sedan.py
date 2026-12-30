@@ -31,7 +31,7 @@ FLOOR = (-2.18, 2.05)
 # where the driver's feet are if they hung from the seat (`SEATS` in
 # tools/blender/make_rp_vehicles.py).
 CABIN = dict(driver=(-0.05, -0.05), floor=0.28, back=-1.22, dash=(0.0, 0.0), half=0.80,
-             doors=((-0.19, 0.84), (-1.25, -0.22)), shelf=(-1.56, 1.005), glass=1.31, sill=0.93, tall=1.08)
+             doors=((-0.19, 0.66), (-1.25, -0.22)), shelf=(-1.56, 1.005), glass=1.31, sill=0.93, tall=1.08)
 
 hood = CubicSpline(
     [-2.6, -2.3, -1.9, -1.5, -0.5, 0.5, 1.0, 1.5, 1.9, 2.2, 2.5],
