@@ -689,7 +689,6 @@ def rack(length, seed, levels=3, high=3.6, depth=1.1):
 
 
 @piece
-@piece
 def tyres(count=4):
     m = _solid(Mesh(), 0.66, 0.66, count * 0.21)
     for k in range(count):
