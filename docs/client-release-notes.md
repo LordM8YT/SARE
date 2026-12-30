@@ -1,7 +1,8 @@
 SARE free-roam test client, built and tested from the linked commit.
 
-Version 0.96.0 — A car that looks like a car:
-- The sedan in SARE's worlds is new: a detailed car of our own design, with doors, glass lamps, a grille, alloy wheels with brake discs, seats and a dashboard. The other cars follow.
+Version 0.96.0 — Cars that look like cars:
+- Six cars in SARE's worlds are new: the sedan, the compact, the SUV, the sports car, the police cruiser and the taxi. They are detailed cars of our own design, with doors, glass lamps, grilles, wheels with brake discs, seats and a dashboard. The pickup, the ambulance and the tow truck follow.
+- Drivers hold the wheel, lean back in the seat and have their feet inside the car. You see your own character at the wheel again.
 - Paint, glass and metal on cars shine and mirror the sky, also on cars made by the community.
 - The graphics card moves the cars now, so a detailed car costs your processor no more than a plain one, and cars far away are drawn with simpler shapes.
 - World creators: a vehicle's *Roughness* and *Metallic* now count, a colour attribute darkens its corners, and `.lod1` and `.lod2` name simpler shapes for afar. See "Vehicles" in docs/content-packs.md.

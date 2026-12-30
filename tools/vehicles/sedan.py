@@ -15,9 +15,10 @@ SPINE, HEIGHT = (-1.8, 1.6), 0.62
 AXLES, HUB, WHEEL = (1.38, -1.32), 0.342, 0.342
 TRACK = 0.795  # middle of the tyre from the middle of the car
 ORIGIN = 0.55  # the model's origin above the ground
-SEAT = (-0.4, -0.05, -0.53)
 ARCH = 0.385
 BOTTOM = 0.2
+LOW = (0.9, 1.0)  # where windscreen and rear window begin, at the least
+LINING = (0.95, -1.7, 0.95)  # the roof from inside: above, behind, ahead of
 RIMS = 'pairs'
 PLATE_TEXT = 'SE4207'
 # Where the parts go. From the side: y, z.
@@ -26,9 +27,11 @@ WIPERS = [((-0.60, 0.985), (0.02, 0.972)), ((0.0, 0.985), (0.58, 0.985))]
 FIN = (-0.80, 1.408)
 PLATE_AT = 0.717
 FLOOR = (-2.18, 2.05)
-# Inside: heights and places along the car, and half its width.
-CABIN = dict(floor=0.30, front=-0.36, back=-1.22, dash=(0.0, 0.0), half=0.80,
-             doors=((-0.19, 0.95), (-1.25, -0.22)), shelf=(-1.56, 1.005), glass=1.31)
+# Inside: heights and places along the car, and half its width. `driver` is
+# where the driver's feet are if they hung from the seat (`SEATS` in
+# tools/blender/make_rp_vehicles.py).
+CABIN = dict(driver=(-0.05, -0.05), floor=0.28, back=-1.22, dash=(0.0, 0.0), half=0.80,
+             doors=((-0.19, 0.84), (-1.25, -0.22)), shelf=(-1.56, 1.005), glass=1.31, sill=0.93, tall=1.08)
 
 hood = CubicSpline(
     [-2.6, -2.3, -1.9, -1.5, -0.5, 0.5, 1.0, 1.5, 1.9, 2.2, 2.5],
@@ -185,6 +188,8 @@ def draw(skin, near):
         y = np.linspace(-2.2, 1.95, 60)
         for lower in (-0.03, -0.005, 0.015, 0.035, 0.065):
             skin.line('side', np.stack([y, crease(y) - lower], 1))
+        skin.frame('ahead', SCREEN, 0.018, 0.036, 0.055, 0.075)
+        skin.frame('behind', REAR, 0.018, 0.036, 0.055, 0.075)
         for z in (1.045, 1.02, 0.985):
             skin.line('tail', [(0, z), (75, z - 0.03)])
         for z in (0.60, 0.545, 0.50):
@@ -202,7 +207,7 @@ def lamps(skin, out):
     t = np.linspace(0, 1, 24)
     parts.strip(skin, out, 'lamp', 'nose', np.stack([32 + 43 * t, 0.664 + 0.002 * t + 0.072 * t ** 2.4], 1), 0.016, 0.0055)
     for degrees, z in ((38, 0.693), (48, 0.701), (57.5, 0.713)):
-        parts.projector(skin, out, degrees, z)
+        parts.projector(skin, out, 'nose', (degrees, z), (degrees - 34) * 0.7)
     parts.strip(skin, out, 'amber', 'nose', [(66, 0.722), (76, 0.744)], 0.014, 0.005)
     # Grille: thin bars, each a little deeper than the frame.
     for z in np.linspace(0.462, 0.675, 11):

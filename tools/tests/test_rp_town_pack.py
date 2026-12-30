@@ -14,7 +14,7 @@ RP = REPO / 'server-data/resources/[sare-rp]'
 
 
 VEHICLES = REPO / 'tools/blender/make_rp_vehicles.py'
-DETAILED = {'sedan', 'police', 'taxi'}
+DETAILED = {'sedan', 'police', 'taxi', 'compact', 'suv', 'sports'}
 
 
 def glb_document(path):

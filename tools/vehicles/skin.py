@@ -83,8 +83,10 @@ class Mesh:
             normals = np.repeat(normals[:, None], 3, 1)
         shade = np.ones(corners.shape[:2]) if shade is None else np.array(shade, float)
         normals = np.array(normals, float).reshape(-1, 3, 3)
-        normals /= np.maximum(np.linalg.norm(normals, axis=2, keepdims=True), 1e-12)
         face = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        size = np.linalg.norm(normals, axis=2, keepdims=True)
+        normals = np.where(size > 1e-6, normals / np.maximum(size, 1e-12),
+                           face[:, None] / np.maximum(np.linalg.norm(face, axis=1), 1e-12)[:, None, None])
         good = np.linalg.norm(face, axis=1) > 1e-9
         corners, normals, shade, face = corners[good], normals[good], shade[good], face[good]
         # Triangles turn the way their normals point.
@@ -111,11 +113,12 @@ class Mesh:
 
 
 class Skin:
-    def __init__(self, shape, spine, height, step, fine):
+    def __init__(self, shape, spine, height, step, fine, low=(0.9, 1.0)):
         """`spine`: its back and front end; `step`: metres between points on
-        plain panels, `fine`: along drawn lines."""
+        plain panels, `fine`: along drawn lines; `low`: where the windscreen
+        and the rear window begin."""
         self.shape, self.back, self.front, self.height = shape, *spine, height
-        self.step, self.fine = step, fine
+        self.step, self.fine, self.low = step, fine, low
         self.lines, self.areas, self.soft = [], [], 0.0095
 
     # From the flat sheet to the surface and back.
@@ -166,9 +169,9 @@ class Skin:
         if view == 'top':
             return np.stack([x, y], 1), n[:, 2] > 0.45
         if view == 'ahead':
-            return np.stack([x, z], 1), (n[:, 1] > 0.25) & (z > 0.9)
+            return np.stack([x, z], 1), (n[:, 1] > 0.25) & (z > self.low[0])
         if view == 'behind':
-            return np.stack([x, z], 1), (n[:, 1] < -0.25) & (z > 1.0)
+            return np.stack([x, z], 1), (n[:, 1] < -0.25) & (z > self.low[1])
         end, sign = (self.front, 1.0) if view == 'nose' else (self.back, -1.0)
         turn = np.degrees(np.arctan2(x, (y - end) * sign))
         return np.stack([turn, z], 1), (y - end) * sign > -0.02
@@ -178,6 +181,16 @@ class Skin:
         step = SCALE.get(view, 1)
         dense = densify(np.asarray(points, float) / step, self.fine, closed) * step
         self.lines.append((self.flat(self.seen(view, dense)), closed))
+
+    def frame(self, view, polygon, *steps):
+        """Lines round a window a few centimetres out, so that the tight bend
+        beside it is even. Not under it, where the body goes on."""
+        for step in steps:
+            ring = np.array(polygon.buffer(step, 6).exterior.coords)
+            low = polygon.bounds[1] + 0.02
+            high = LineString(ring).intersection(shapely.box(0.02, low, 9, 9))
+            for one in getattr(high, 'geoms', [high]):
+                self.line(view, one.coords)
 
     def area(self, name, view, polygon):
         """A part of the surface: `polygon` is a shapely shape or points. The

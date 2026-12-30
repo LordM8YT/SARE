@@ -2531,8 +2531,13 @@ impl State {
         let (view_position, target, fov) = self.concert_camera(dt, view_position, target, fov);
         let (view_position, target, up, fov) = self.scripted_camera(view_position, target, fov);
         // Not in the way of the player's own view, but a script's camera wants them.
+        // At the wheel `position` is the camera, and they sit in the car.
+        let body = match &self.car {
+            Some((car, _)) if self.driving => car.position,
+            _ => self.position - Vec3::Y * 0.5,
+        };
         self.ped_visible = self.script_view.wishes.camera.is_some()
-            || view_position.distance_squared(self.position - Vec3::Y * 0.5) >= 1.5f32.powi(2);
+            || view_position.distance_squared(body) >= 1.5f32.powi(2);
         let view = Mat4::look_at_rh(view_position, target, up);
         let projection = Mat4::perspective_rh(
             fov.to_radians(),

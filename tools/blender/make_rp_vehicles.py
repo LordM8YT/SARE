@@ -421,7 +421,7 @@ def sports(car, spec):
     bumpers(car, spec, 0.3, 0.12)
 
 
-DETAILED = ('sedan', 'police', 'taxi')
+DETAILED = ('sedan', 'police', 'taxi', 'compact', 'suv', 'sports')
 
 # id, name, builder, spec, default colour (sRGB 0-255), handling overrides
 VEHICLES = [
@@ -447,11 +447,13 @@ VEHICLES = [
 
 
 # Driver seat: (forward of the origin, height of the seated character's feet
-# above the road). The sit clip puts the hips 0.5 m above the feet.
+# above the road, as if they hung from a chair). The clips put the hips 0.6 m
+# above that place; "drive" has the feet higher and ahead. The detailed cars
+# have the same numbers as `driver` in tools/vehicles.
 SEATS = {
-    'sedan': (-0.05, 0.02), 'police': (-0.05, 0.02), 'taxi': (-0.05, 0.02),
-    'compact': (-0.1, 0.05), 'suv': (0.0, 0.35), 'pickup': (0.35, 0.4),
-    'sports': (-0.35, -0.06), 'ambulance': (1.35, 0.5), 'towtruck': (0.6, 0.4),
+    'sedan': (-0.05, -0.05), 'police': (-0.05, -0.05), 'taxi': (-0.05, -0.05),
+    'compact': (-0.2, -0.03), 'suv': (0.0, 0.29), 'pickup': (0.35, 0.4),
+    'sports': (-0.35, -0.2), 'ambulance': (1.35, 0.5), 'towtruck': (0.6, 0.4),
 }
 
 

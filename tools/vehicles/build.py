@@ -16,7 +16,7 @@ import parts
 from parts import about, block, turned
 from skin import Mesh, Skin
 
-CARS = ['sedan', 'police', 'taxi']
+CARS = ['sedan', 'police', 'taxi', 'sports', 'compact', 'suv']
 
 # Colour (sRGB), roughness, metal, opacity.
 MATERIALS = {
@@ -56,7 +56,7 @@ MATERIALS = {
 def shell(car, near):
     """The right half of the body with what is drawn on it."""
     step, fine = [(0.05, 0.034), (0.115, 0.075), (0.27, 0.2)][near]
-    skin = Skin(car.shape, car.SPINE, car.HEIGHT, step, fine)
+    skin = Skin(car.shape, car.SPINE, car.HEIGHT, step, fine, car.LOW)
     car.draw(skin, near == 0)
     skin.cut(car.BOTTOM)
     out = Mesh()
@@ -68,6 +68,7 @@ def shell(car, near):
     put('gloss', 'gloss')
     put('chrome', 'chrome')
     put('white', 'white')
+    put('satin', 'satin')
     put('black', 'black')
     if near:
         for name, material in [('grille', 'gloss'), ('intake', 'black'), ('vent', 'black'), ('headlamp', 'satin'),
@@ -90,14 +91,15 @@ def shell(car, near):
     out.add('paint', *skin.rim('hole', 0.018))
     # The roof and pillars from inside.
     corners, normals, _ = skin.corners('', 0.018)
-    high = corners[..., 2].min(1) > 0.95
-    inside = np.abs(corners[..., 1]).max(1) < 1.7
-    ahead = corners[..., 1].max(1) < 0.95
+    low, back, front = car.LINING
+    high = corners[..., 2].min(1) > low
+    inside = corners[..., 1].min(1) > back
+    ahead = corners[..., 1].max(1) < front
     out.add('cloth', corners[high & inside & ahead], -normals[high & inside & ahead])
     return skin, out
 
 
-def under(car, near):
+def under(car, skin, near):
     """Floor and wheel wells (right half)."""
     out = Mesh()
     z = car.BOTTOM + (0.004 if near == 0 else 0)
@@ -112,7 +114,10 @@ def under(car, near):
     t = np.linspace(-0.35, np.pi + 0.35, [18, 9, 6][near])
     for axle in car.AXLES:
         r = car.ARCH + 0.012
-        rows = [[(x, axle + np.cos(a) * r, car.HUB + np.sin(a) * r) for a in t] for x in (inner, half + 0.025)]
+        ring = np.stack([np.cos(t), np.sin(t)], 1)
+        # From just inside the skin to the inner wall.
+        edge = skin.seen('side', ring * (r - 0.008) + [axle, car.HUB])
+        rows = [[(inner, *p) for p in ring * r + [axle, car.HUB]], edge - skin.normal(edge) * 0.010]
         parts.sheet(out, 'dark', rows)
         middle = np.array([inner, axle, car.HUB])
         ring = np.array(rows[0])
@@ -164,10 +169,15 @@ def middle(car, skin):
     return out
 
 
-def cabin(floor, front, back, dash, half, doors, shelf, glass):
+def cabin(driver, floor, back, dash, half, doors, shelf, glass, sill, tall=1.0):
     out = Mesh()
+    # The seats fit somebody whose clip has the hips over these feet, and whose
+    # hands are where the wheel is ("drive" in tools/characters).
+    ahead, feet = driver
+    front = ahead - 0.22
     for x in (-0.38, 0.38):
-        out.merge(turned(parts.seat(), np.eye(3), (x, front, floor + 0.12)))
+        out.merge(turned(parts.seat(), np.diag([1, 1, tall]), (x, front, feet + 0.36)))
+        block(out, 'carpet', (0.38, 0.42, max(feet + 0.38 - floor, 0.03)), (x, front + 0.24, (feet + 0.38 + floor) / 2), 0.01, n=2)
     if back:
         out.merge(turned(parts.bench(), np.diag([half / 0.8, 1, 1]), (0, back, floor + 0.14)))
     ends = np.array(doors)
@@ -182,7 +192,7 @@ def cabin(floor, front, back, dash, half, doors, shelf, glass):
     block(board, 'screen', (0.30, 0.016, 0.15), (0.0, 0.60, 0.955), 0.008, about('x', -12))
     block(board, 'black', (0.34, 0.16, 0.06), (-0.38, 0.66, 0.945), 0.03, about('x', -8))
     block(board, 'screen', (0.29, 0.01, 0.08), (-0.38, 0.590, 0.925), 0.004, about('x', -15), n=2)
-    board.merge(turned(parts.steering_wheel(), about('x', -24), (-0.38, 0.45, 0.83)))
+    out.merge(turned(parts.steering_wheel(), about('x', -24), (-0.38, ahead + 0.47, feet + 0.88)))
     out.merge(turned(board, np.eye(3), (0, *dash)))
     at = front + 0.36
     block(out, 'leather', (0.20, 0.95, 0.26), (0, at + 0.12, floor + 0.12), 0.04)
@@ -192,9 +202,9 @@ def cabin(floor, front, back, dash, half, doors, shelf, glass):
     # Door cards, and the shelf behind the back seat.
     for side in (-1, 1):
         for a, b in doors:
-            block(out, 'leather', (0.05, b - a, 0.62), (side * half, (a + b) / 2, floor + 0.335), 0.025)
-            block(out, 'leather', (0.08, (b - a) * 0.6, 0.05), (side * (half - 0.035), (a + b) / 2 - 0.05, floor + 0.42), 0.022)
-            block(out, 'satin', (0.012, 0.10, 0.018), (side * (half - 0.028), (a + b) / 2 + 0.25, floor + 0.53), 0.006, n=2)
+            block(out, 'leather', (0.05, b - a, sill - floor - 0.02), (side * half, (a + b) / 2, (sill + floor + 0.02) / 2), 0.025)
+            block(out, 'leather', (0.08, (b - a) * 0.6, 0.05), (side * (half - 0.035), (a + b) / 2 - 0.05, sill - 0.225), 0.022)
+            block(out, 'satin', (0.012, 0.10, 0.018), (side * (half - 0.028), (a + b) / 2 + 0.25, sill - 0.115), 0.006, n=2)
     if shelf:
         block(out, 'leather', (1.28, 0.42, 0.03), (0, *shelf), 0.01, n=2)
         block(out, 'carpet', (1.30, 0.03, 0.70), (0, shelf[0] + 0.16, shelf[1] - 0.345), 0, n=2)
@@ -208,7 +218,7 @@ def simple_middle(car, near):
     if near == 1:
         block(out, 'leather', (1.45 * wide, 0.5, 0.35), (0, 0.80 + c['dash'][0], 0.78 + c['dash'][1]), 0, n=2)
         for x in (-0.38, 0.38):
-            block(out, 'leather', (0.46, 0.14, 0.70), (x, c['front'] - 0.09, 0.80 + up), 0, about('x', 24), n=2)
+            block(out, 'leather', (0.46, 0.14, 0.70 * c.get('tall', 1)), (x, c['driver'][0] - 0.31, c['driver'][1] + 0.38 + 0.38 * c.get('tall', 1)), 0, about('x', 24), n=2)
         if c['back']:
             block(out, 'leather', (1.2 * wide, 0.14, 0.55), (0, c['back'] - 0.11, 0.75 + up), 0, about('x', 26), n=2)
     block(out, 'dark', (1.6 * wide, 2.5, 0.05), (0, -0.25 + c['dash'][0], 0.62 + up), 0, n=2)
@@ -276,7 +286,7 @@ def build(car, path):
         skin, half = shell(car, near)
         if near == 0:
             car.lamps(skin, half)
-        half.merge(under(car, near))
+        half.merge(under(car, skin, near))
         if near < 2:
             half.merge(details(car, skin, near))
         body = half.mirrored()

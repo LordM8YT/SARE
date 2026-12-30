@@ -157,9 +157,9 @@ each. Servers store and share the look (`SetPlayerAppearance`, see
   normal and roughness maps; only what somebody wears is unpacked. Images named
   `<body>.<slot>.<style>.<n>` are more textures for that style, numbered from
   1, in place of the dyes.
-- **Animations:** glTF animations named `idle`, `walk`, `run`, `sit`
-  (driving) and `fall` (in Blender, one NLA track each). A missing clip
-  shows the rest pose.
+- **Animations:** glTF animations named `idle`, `walk`, `run`, `drive`
+  (at the wheel; without it `sit`) and `fall` (in Blender, one NLA track
+  each). A missing clip shows the rest pose.
 - **Facing:** the character looks along glTF +Z (Blender -Y) with its feet
   at height 0.
 - **Outfits:** `outfit = n` in a look (see `SetPlayerAppearance`) puts on a
@@ -194,7 +194,7 @@ Each entry of `vehicles` is one car:
 
 ```json
 { "model": "sedan", "name": "Sedan", "scene": "vehicles/sedan.glb",
-  "color": [60, 90, 150], "seat": [-0.4, -0.05, -0.53],
+  "color": [60, 90, 150], "seat": [-0.4, -0.05, -0.6],
   "handling": { "top_speed": 46.0, "acceleration": 6.0 } }
 ```
 
@@ -204,7 +204,7 @@ Each entry of `vehicles` is one car:
 | `name` | yes | Shown in menus. |
 | `scene` | yes | The car's `.glb` inside the pack. |
 | `color` | no | Default paint, sRGB `[r, g, b]` 0–255. Servers can repaint with `SetVehicleCustomPrimaryColour`. |
-| `seat` | no | Where the driver's feet go, `[right, forward, up]` in metres from the car's origin. |
+| `seat` | no | Where the driver's feet go, `[right, forward, up]` in metres from the car's origin. SARE's own people have their hips 0.6 m above that place and their hands 0.9 m above and 0.45 m ahead of it. |
 | `handling` | no | Overrides of the car physics (`top_speed`, `acceleration`, `brake_deceleration`, `tire_grip`, `steering_lock`, …); omitted fields keep the defaults. |
 
 The first vehicle is the car F9 places; all of them are in the car menu and
