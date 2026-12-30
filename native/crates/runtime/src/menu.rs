@@ -164,12 +164,27 @@ fn minimap_place(screen: Rect, script: Option<sa_lua::client::Minimap>) -> (Rect
 }
 /// An outlined line: a dark outline under the colour.
 fn route_line(painter: &egui::Painter, pieces: &[[Pos2; 2]], color: Color32, width: f32) {
+    // Pieces that touch are one line, so that no seams show between them.
+    let mut lines: Vec<Vec<Pos2>> = Vec::new();
+    for &[from, to] in pieces {
+        match lines.last_mut() {
+            Some(line) if line.last().is_some_and(|end| end.distance(from) < 0.01) => {
+                if from.distance(to) > 0.01 {
+                    line.push(to);
+                }
+            }
+            _ => lines.push(vec![from, to]),
+        }
+    }
     for (width, color) in [
         (width + 2.5, Color32::from_black_alpha(200)),
         (width, color),
     ] {
-        for piece in pieces {
-            painter.line_segment(*piece, egui::Stroke::new(width, color));
+        for line in &lines {
+            painter.add(egui::Shape::line(
+                line.clone(),
+                egui::Stroke::new(width, color),
+            ));
         }
     }
 }
