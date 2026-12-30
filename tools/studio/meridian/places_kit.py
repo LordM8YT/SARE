@@ -699,21 +699,6 @@ def tyres(count=4):
 
 
 @piece
-def workbench(length=3.0):
-    m = _solid(Mesh(), length, 0.75, 0.95)
-    _b(m, 0, 0, 0.86, length, 0.75, 0.07, '#9a7048', 'pl_wood')
-    _b(m, 0, 0.05, 0.05, length - 0.1, 0.6, 0.81, '#b03a22')
-    for k in range(int(length / 0.75)):
-        for j in range(3):
-            _b(m, -length / 2 + 0.45 + k * 0.75, -0.27, 0.12 + j * 0.25, 0.62, 0.03, 0.2, '#d2583a')
-            _b(m, -length / 2 + 0.45 + k * 0.75, -0.3, 0.23 + j * 0.25, 0.3, 0.03, 0.025, STEEL)
-    _b(m, -length / 4, 0, 0.93, 0.35, 0.25, 0.22, '#4b5a63')
-    _b(m, length / 4, 0.1, 0.93, 0.5, 0.3, 0.16, '#c8481f')
-    picture(m, GOODS, 'tools', (-length / 2, 0.36), (length / 2, 0.36), 1.25, 1.25 + length * 0.4)
-    return m
-
-
-@piece
 def umbrella(colour='#e06a4a', other='#fff3dc'):
     m = Mesh()
     m.tube('plain', [(0, 0, 0), (0, 0, 2.7)], 0.03, 5, WHITE)
@@ -902,36 +887,6 @@ def car(kind, colour, solid=True):
     if solid:
         low, high = m.bounds()
         m.box('plain', ((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, 0), tuple(high[:2] - low[:2]) + (high[2] * 0.9,), role=COL)
-    return m
-
-
-@piece
-def fire_engine():
-    """Nose to +y."""
-    m = _solid(Mesh(), 2.5, 8.2, 3.0)
-    red = '#c4221c'
-    _b(m, 0, 2.95, 0.5, 2.4, 2.2, 2.3, red)
-    _b(m, 0, -1.2, 0.5, 2.45, 5.9, 2.2, red)
-    _b(m, 0, 0, 0.35, 2.35, 8.0, 0.25, DARK)
-    _b(m, 0, 4.0, 0.45, 2.45, 0.35, 0.45, '#d8dcdf')
-    _b(m, 0, 3.98, 1.55, 2.1, 0.2, 0.95, '#27343c')
-    for s in (-1, 1):
-        _b(m, s * 1.19, 3.1, 1.6, 0.06, 1.3, 0.9, '#27343c')
-        _b(m, s * 1.22, -1.2, 1.05, 0.06, 5.9, 0.22, '#fbf2d8')
-        for k in range(3):
-            c = (s * 1.25, -3.2 + k * 1.75)
-            picture(m, GOODS, 'shutter', *(((c[0], c[1] + 0.75 * -s), (c[0], c[1] + 0.75 * s))), 1.35, 2.5)
-        for y in (2.9, -0.9, -2.5):
-            tyre = Mesh().tube('plain', [(0, 0, -0.17), (0, 0, 0.17)], 0.52, 12, '#222427')
-            tyre.tube('plain', [(0, 0, -0.18), (0, 0, 0.18)], 0.27, 8, '#cfd3d5')
-            for (ro, ma), chunks in tyre.parts.items():
-                for p, uv, col in chunks:
-                    m.tris(ma, np.column_stack([p[:, 2] + s * 1.08, p[:, 1] + y, p[:, 0] + 0.52]), uv, col, ro)
-        _b(m, s * 0.95, 4.2, 0.95, 0.35, 0.06, 0.25, '#fff3c4')
-        m.tube('plain', [(s * 0.3, -4.0, 2.95), (s * 0.3, 2.4, 3.05)], 0.05, 5, '#d8dcdf')
-    for k in range(14):
-        _b(m, 0, -3.8 + k * 0.45, 2.94, 0.6, 0.05, 0.05, '#d8dcdf')
-    _b(m, 0, 2.9, 2.8, 1.7, 0.4, 0.2, '#2f6fd0')
     return m
 
 
