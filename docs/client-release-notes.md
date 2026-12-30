@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.95.1 — The GPS follows the road:
+- In SARE worlds the GPS line on the radar and the map follows the streets, round every corner. Before, it was a straight line through the houses.
+- It works on servers whose scripts name the streets with `SetStreetNames`, such as Port Meridian with Qbox, and in worlds with roads drawn in SARE Studio. Elsewhere it is still a straight line.
+- Script authors: give a bend in `SetStreetNames` as many points as it needs, because the GPS line goes through them. See docs/client-scripts.md.
+
 Version 0.95.0 — Street lights that light the street:
 - Lamps in SARE worlds light the road, the walls, the cars and the people around them. Before, most only painted a circle on the ground. Those far away still do, so it costs little.
 - In Port Meridian every street lamp works, on the freeway, the pier and in the hills too, and shops have lanterns that light the pavement. Comes with version 0.2.0 of the town.

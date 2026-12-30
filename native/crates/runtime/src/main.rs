@@ -363,6 +363,8 @@ struct State {
     /// Car paths for the GPS line; None without the game's path files.
     roads: Option<sa_scene::roads::RoadGraph>,
     gps: gps::Gps,
+    /// The roads the GPS follows in a SARE world; traffic does not use them.
+    world_roads: gps::WorldRoads,
     menu: menu::Menu,
     applied_settings: settings::Settings,
     /// The graphics adapter is integrated, virtual or a software renderer: the
@@ -1351,6 +1353,7 @@ impl State {
             _radar_textures: radar_texture_handles,
             roads: None,
             gps: gps::Gps::default(),
+            world_roads: gps::WorldRoads::default(),
             menu,
             applied_settings,
             integrated_gpu,
@@ -4209,6 +4212,7 @@ impl ApplicationHandler for App {
                 state.world_name = self.world_name.clone();
                 state.region = self.first_region;
                 if let Some((folder, layout)) = &self.pack_layout {
+                    state.world_roads = gps::WorldRoads::of(layout);
                     let play = play_logic::PlayLogic::pack(layout, folder);
                     if let Some(pose) = play.logic.spawn() {
                         // A Spawn point object wins over content.json's spawn.

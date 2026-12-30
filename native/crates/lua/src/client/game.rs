@@ -8,6 +8,7 @@ use sa_net::doing::Doing;
 use serde::Deserialize;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// Most shapes and texts one frame may have, all resources together.
 const MAX_DRAWS: usize = 512;
@@ -126,7 +127,7 @@ struct Fade {
     lasts: i64,
 }
 /// A name and the middle of the road, corner by corner.
-type Street = (String, Vec<[f32; 2]>);
+pub type Street = (String, Vec<[f32; 2]>);
 /// How long a player waits beside a car for somebody to drive it.
 const BOARDING_MS: i64 = 60_000;
 /// A setting that stays until it is changed or its resource stops.
@@ -165,7 +166,7 @@ pub(super) struct Game {
     pub(super) hit: (u32, i32),
     fade: Held<Fade>,
     camera: Held<(Camera, i64, i64)>,
-    streets: Held<Vec<Street>>,
+    streets: Held<Rc<Vec<Street>>>,
     /// The camera the game goes back from, and since when and how long.
     leaving: Option<(Camera, i64, i64)>,
     noted: BTreeSet<(String, String)>,
@@ -342,6 +343,11 @@ impl Host {
         let state = self.shared.borrow();
         let bag = state.bags.get(&format!("player:{player}"))?;
         Doing::deserialize(bag.get(sa_net::doing::KEY)?).ok()
+    }
+    /// The streets a script gave the world. The same list is the same `Rc`.
+    pub fn streets(&self) -> Option<Rc<Vec<Street>>> {
+        let state = self.shared.borrow();
+        state.game.streets.as_ref().map(|(_, all)| all.clone())
     }
     pub fn wishes(&self) -> Wishes {
         let state = self.shared.borrow();
@@ -806,7 +812,7 @@ pub(super) fn natives(
         let line = |points: Vec<f32>| points.as_chunks().0.to_vec();
         let streets = names.into_iter().zip(points).take(1024);
         let streets = streets.map(|(name, points)| (name, line(points))).collect();
-        hold(&mut state.game.streets, name, Some(streets))
+        hold(&mut state.game.streets, name, Some(Rc::new(streets)))
     });
     native!("streets_at", |state, _name, (x, y): (f32, f32)| {
         let streets = state.game.streets.as_ref();
@@ -1275,7 +1281,11 @@ mod tests {
             start(&mut host, 1, "hud", &[("client.lua", script)]);
             host.tick(View::default());
             let text = format!("{:?}", host.take_outputs());
+            // The GPS follows them, until the script stops.
+            let streets = host.streets().map_or(0, |all| all.len());
+            assert_eq!(streets, script.matches("Street', {").count() * 2);
             host.stop_all();
+            assert!(host.streets().is_none());
             text
         };
         let text = run("SetResourceKvp('look', '{}') SetResourceKvpInt('visits', 3) SetResourceKvpFloat('size', 1.5)
