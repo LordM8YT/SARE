@@ -6,6 +6,7 @@ Version 0.96.0 — Cars that look like cars:
 - Paint, glass and metal on cars shine and mirror the sky, also on cars made by the community.
 - The graphics card moves the cars now, so a detailed car costs your processor no more than a plain one, and cars far away are drawn with simpler shapes.
 - World creators: a vehicle's *Roughness* and *Metallic* now count, a colour attribute darkens its corners, and `.lod1` and `.lod2` name simpler shapes for afar. See "Vehicles" in docs/content-packs.md.
+- Players no longer see "Client script bundle rejected" when a server restarts a resource twice in a row.
 
 Version 0.95.0 — Street lights that light the street:
 - Lamps in SARE worlds light the road, the walls, the cars and the people around them. Before, most only painted a circle on the ground. Those far away still do, so it costs little.
