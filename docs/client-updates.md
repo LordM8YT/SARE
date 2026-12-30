@@ -17,20 +17,30 @@ download/verification progress also appears in its footer.
 
 ## Publishing
 
-The `native.yml` workflow builds/tests/packages Windows, Linux, Apple Silicon
-macOS and Intel macOS. A push to `main` publishes once all four jobs have ended and the Windows
-and Linux ones succeeded, using the narrowly scoped
+The `native.yml` workflow builds, tests and packages Windows and Linux. A push to
+`main` publishes once both jobs have succeeded, using the narrowly scoped
 `contents: write` permission in the publishing job. PRs/other branches cannot publish.
-An advanced main commit cancels older builds, and publishing checks main's SHA.
+Runs on main take turns. When several commits land close together, the newest
+waiting one is built and the ones between are skipped, as it contains them.
+A build is never published on top of a newer release.
 
 Each release uses `client-<full commit SHA>` and contains the Windows and Linux ZIPs.
-It also has each Mac ZIP whose job passed; GitHub does not always have a Mac runner free. Macs without a
-package in the latest release stay on their version until a later release has one.
-macOS packages are architecture-specific: `macos-aarch64` and `macos-x86_64`.
+Mac packages follow on their own: `macos.yml` starts when a release is out, builds
+that same commit and adds `SARE-macos-aarch64-test.zip` and `SARE-macos-x86_64-test.zip`
+to it. GitHub has few Mac runners, so this can take hours, and when releases come
+close together only the newest waiting one gets Mac packages. If a Mac package
+fails, the release stays as it is; rerun the failed job or fix forward.
+
+The updater uses the latest release. If that has no package for its platform yet,
+it takes the newest one of the last 20 releases that has.
+
+Pull requests do not build for Mac, so code that only a Mac compiles is first
+tried after merging. Changes to `macos.yml` itself do run in their pull request.
+
 Assets upload to a draft before it becomes latest. A rerun preserves an already
 published release's assets; an interrupted draft can be completed by rerunning CI.
 A failed Windows or Linux build publishes no update. Tags must not be moved or published assets
-replaced; fix forward with a new main commit.
+replaced (adding the Mac packages is the only later change); fix forward with a new main commit.
 
 ## Verification and install boundaries
 

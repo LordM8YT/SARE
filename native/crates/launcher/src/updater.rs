@@ -19,6 +19,8 @@ const OLD_REPO: &str = "LordM8YT/GTA-San-Andreas-Rust-Edition";
 const BUILD: &str = "sare-build.json";
 const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
 const MAX_CONTENT: u64 = 512 * 1024 * 1024;
+/// Twenty releases with their full notes are about 2 MB.
+const MAX_RELEASE_LIST: u64 = 8 * 1024 * 1024;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
@@ -39,6 +41,8 @@ struct Release {
     tag_name: String,
     draft: bool,
     prerelease: bool,
+    #[serde(default)]
+    published_at: Option<String>,
     assets: Vec<Asset>,
 }
 #[derive(Deserialize)]
@@ -438,8 +442,26 @@ fn agent() -> ureq::Agent {
         .build()
         .into()
 }
-fn select_asset(data: &[u8], current: &str) -> Result<Option<(String, Asset, String)>> {
-    let release: Release = serde_json::from_slice(data)?;
+fn package_name() -> String {
+    format!("SARE-{}-test.zip", platform())
+}
+fn has_package(release: &Release) -> bool {
+    let name = package_name();
+    release.assets.iter().any(|a| a.name == name)
+}
+/// The newest client release that has a package for this platform. Mac packages
+/// are built after the release is out, so the latest one may not have its yet.
+fn newest_with_package(releases: Vec<Release>) -> Option<Release> {
+    releases
+        .into_iter()
+        .filter(|r| {
+            !r.draft && !r.prerelease && r.tag_name.starts_with("client-") && has_package(r)
+        })
+        // GitHub does not list releases in the order they were published. The
+        // times are ISO 8601 in UTC, so they sort as text.
+        .max_by(|a, b| a.published_at.cmp(&b.published_at))
+}
+fn select_asset(release: Release, current: &str) -> Result<Option<(String, Asset, String)>> {
     ensure!(
         !release.draft && !release.prerelease,
         "Release is not published/stable"
@@ -453,7 +475,7 @@ fn select_asset(data: &[u8], current: &str) -> Result<Option<(String, Asset, Str
     if current == commit {
         return Ok(None);
     }
-    let name = format!("SARE-{}-test.zip", platform());
+    let name = package_name();
     let mut assets = release.assets.into_iter().filter(|a| a.name == name);
     let asset = assets
         .next()
@@ -482,16 +504,16 @@ fn select_asset(data: &[u8], current: &str) -> Result<Option<(String, Asset, Str
 fn prepare(root: &Path, tx: &mpsc::Sender<Event>, found: &mut bool) -> Result<Option<PathBuf>> {
     let current = read_build(root)?;
     let http = agent();
-    let latest = |repo: &str| {
+    let releases = |repo: &str, query: &str| {
         http.get(&format!(
-            "https://api.github.com/repos/{repo}/releases/latest"
+            "https://api.github.com/repos/{repo}/releases{query}"
         ))
         .header("User-Agent", "SARE-launcher")
         .header("Accept", "application/vnd.github+json")
         .call()
     };
-    let mut response = match latest(REPO).or_else(|e| match e {
-        ureq::Error::StatusCode(404) => latest(OLD_REPO),
+    let mut response = match releases(REPO, "/latest").or_else(|e| match e {
+        ureq::Error::StatusCode(404) => releases(OLD_REPO, "/latest"),
         e => Err(e),
     }) {
         Ok(r) => r,
@@ -507,7 +529,24 @@ fn prepare(root: &Path, tx: &mpsc::Sender<Event>, found: &mut bool) -> Result<Op
         .take(1024 * 1024 + 1)
         .read_to_end(&mut metadata)?;
     ensure!(metadata.len() <= 1024 * 1024, "Release metadata too large");
-    let Some((commit, asset, digest)) = select_asset(&metadata, &current.commit)? else {
+    let mut release: Release = serde_json::from_slice(&metadata)?;
+    if !has_package(&release) {
+        let mut list = Vec::new();
+        releases(REPO, "?per_page=20")?
+            .body_mut()
+            .as_reader()
+            .take(MAX_RELEASE_LIST + 1)
+            .read_to_end(&mut list)?;
+        ensure!(
+            list.len() as u64 <= MAX_RELEASE_LIST,
+            "Release list too large"
+        );
+        let Some(older) = newest_with_package(serde_json::from_slice(&list)?) else {
+            return Ok(None);
+        };
+        release = older;
+    }
+    let Some((commit, asset, digest)) = select_asset(release, &current.commit)? else {
         return Ok(None);
     };
     *found = true;
@@ -971,27 +1010,48 @@ mod tests {
         let name = format!("SARE-{}-test.zip", platform());
         let mut release = serde_json::json!({"tag_name":format!("client-{commit}"),"draft":false,"prerelease":false,"assets":[{"name":name,"size":123,"digest":format!("sha256:{}","b".repeat(64)),"browser_download_url":format!("https://github.com/{REPO}/releases/download/client-{commit}/{name}")}]});
         assert!(
-            select_asset(&serde_json::to_vec(&release).unwrap(), &commit)
+            select_asset(serde_json::from_value(release.clone()).unwrap(), &commit)
                 .unwrap()
                 .is_none()
         );
-        assert!(
-            select_asset(&serde_json::to_vec(&release).unwrap(), &"c".repeat(40))
-                .unwrap()
-                .is_some()
-        );
+        assert!(select_asset(
+            serde_json::from_value(release.clone()).unwrap(),
+            &"c".repeat(40)
+        )
+        .unwrap()
+        .is_some());
         release["assets"][0]["browser_download_url"] =
             format!("https://github.com/{OLD_REPO}/releases/download/client-{commit}/{name}")
                 .into();
-        assert!(
-            select_asset(&serde_json::to_vec(&release).unwrap(), &"c".repeat(40))
-                .unwrap()
-                .is_some()
-        );
+        assert!(select_asset(
+            serde_json::from_value(release.clone()).unwrap(),
+            &"c".repeat(40)
+        )
+        .unwrap()
+        .is_some());
         release["assets"][0]["browser_download_url"] = "https://evil.example/client.zip".into();
-        assert!(select_asset(&serde_json::to_vec(&release).unwrap(), "old").is_err());
+        assert!(select_asset(serde_json::from_value(release.clone()).unwrap(), "old").is_err());
         release["draft"] = true.into();
-        assert!(select_asset(&serde_json::to_vec(&release).unwrap(), "old").is_err());
+        assert!(select_asset(serde_json::from_value(release.clone()).unwrap(), "old").is_err());
+    }
+    #[test]
+    fn a_release_without_this_platform_yet_falls_back_to_the_newest_that_has_it() {
+        let release = |tag: &str, day: u32, asset: &str| {
+            serde_json::json!({"tag_name": tag, "draft": false, "prerelease": false,
+                "published_at": format!("2026-12-{day:02}T10:00:00Z"),
+                "assets": [{"name": asset, "size": 1, "digest": null, "browser_download_url": ""}]})
+        };
+        let ours = package_name();
+        let list: Vec<Release> = serde_json::from_value(serde_json::json!([
+            release("client-latest", 30, "SARE-Setup.exe"),
+            release("client-old", 27, &ours),
+            release("client-newer", 29, &ours),
+            release("community-world", 30, &ours),
+        ]))
+        .unwrap();
+        assert!(!has_package(&list[0]));
+        assert_eq!(newest_with_package(list).unwrap().tag_name, "client-newer");
+        assert!(newest_with_package(Vec::new()).is_none());
     }
     #[test]
     fn zip_rejects_escape_unknown_paths_duplicates_and_changed_files() {
