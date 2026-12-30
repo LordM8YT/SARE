@@ -5,6 +5,7 @@ from roomkit import *
 NAVY, OAK, CREAM, WHITE = '#1b3150', 'wood:#c9955c', '#efe8d8', '#f1efe8'
 BRASS, STEEL, IRON, DARK = 'metal:#d9b36a:.8', 'metal:#cfd3d6:1', 'steel:#3b4046:1', 'smooth:#17191c:.8'
 GLOW = 'glow:#fff4e0'
+SHELL, RUBBER = 'smooth:#eef0ec:1', 'smooth:#2b3034:1'
 OPEN = []  # every hole in a wall: axis, where, from, to, bottom, top
 
 
@@ -564,3 +565,49 @@ def nameplate(name, x, y, face, z=2.62, w=0.92):
     with at(x, y, z, FACE[face]):
         box((0, -0.02, 0), (w + 0.04, 0.04, w / shape(name) + 0.04), 'smooth:#142342:1', 0.006)
         pic(name, (0, -0.0415, 0), w, glow=1)
+
+
+def counter(x, y, turn=0, wide=2.4, deep=0.6, colour='#2f8387', sink=None, high=0.86, top='smooth:#e9ebe6:1', uppers=False):
+    """Low cupboards under a worktop, their back towards +y."""
+    with at(x, y, 0, turn):
+        box((0, 0.02, high / 2 + 0.04), (wide, deep - 0.05, high - 0.08), SHELL, 0.004)
+        box((0, 0.05, 0.05), (wide - 0.02, deep - 0.1, 0.1), RUBBER, 0)
+        n = max(1, round(wide / 0.55))
+        for k in range(n):
+            u, w = -wide / 2 + (k + 0.5) * wide / n, wide / n - 0.012
+            if k % 3 == 1:
+                for j in range(3):
+                    h = (high - 0.16) / 3
+                    box((u, -deep / 2 + 0.036, 0.125 + (j + 0.5) * h), (w, 0.018, h - 0.012), f'smooth:{colour}:1', 0.004)
+                    box((u, -deep / 2 + 0.018, 0.125 + (j + 0.82) * h), (w * 0.4, 0.018, 0.012), STEEL, 0.003)
+            else:
+                box((u, -deep / 2 + 0.036, high / 2 + 0.045), (w, 0.018, high - 0.17), f'smooth:{colour}:1', 0.004)
+                box((u + w * 0.36, -deep / 2 + 0.018, high - 0.2), (0.014, 0.018, 0.16), STEEL, 0.003)
+        box((0, 0, high + 0.015), (wide + 0.02, deep, 0.035), top, 0.006)
+        box((0, deep / 2 - 0.008, high + 0.12), (wide, 0.016, 0.18), top, 0.003)
+        solid((0, 0, (high + 0.03) / 2), (wide, deep, high + 0.03))
+        if sink is not None:
+            z = high + 0.034
+            box((sink, -0.02, z), (0.5, 0.38, 0.006), STEEL, 0.002)
+            box((sink, -0.02, z + 0.0035), (0.42, 0.3, 0.003), 'steel:#7f898d:1', 0.001)
+            cyl((sink, -0.02, z + 0.006), 0.03, 0.003, DARK, seg=12, bevel=0)
+            tube([(sink, 0.2, z), (sink, 0.2, z + 0.24), (sink, 0.12, z + 0.29), (sink, 0.02, z + 0.26), (sink, 0.02, z + 0.22)], 0.011, STEEL, 8)
+            box((sink + 0.08, 0.2, z + 0.05), (0.08, 0.016, 0.014), STEEL, 0.004)
+        if uppers:
+            box((0, deep / 2 - 0.17, 1.85), (wide, 0.33, 0.66), SHELL, 0.004)
+            for k in range(n):
+                u, w = -wide / 2 + (k + 0.5) * wide / n, wide / n - 0.012
+                box((u, deep / 2 - 0.344, 1.85), (w, 0.018, 0.64), f'smooth:{colour}:1', 0.004)
+                box((u + w * 0.36, deep / 2 - 0.36, 1.62), (0.014, 0.018, 0.12), STEEL, 0.003)
+            box((0, deep / 2 - 0.2, 1.512), (wide - 0.1, 0.05, 0.012), GLOW, 0)
+            light((0, deep / 2 - 0.25, 1.49), 10, (wide - 0.2, 0.05))
+
+
+def panels(high, name, xs, ys, turn=0, power=62, lamps=()):
+    """Light panels in a grid in the ceiling. lamps: the few that are lamps in the game too."""
+    with into(name + '_lights'):
+        for x in xs:
+            for y in ys:
+                panel(x, y, high, turn, power=power, bevel=0)
+        for k, (x, y) in enumerate(lamps):
+            lamp(f'{name}_{k}', (x, y, high - 0.3), '#fff2dc', 7, 0.5, 0)

@@ -1,0 +1,871 @@
+{
+ "at": [
+  -0.0,
+  6.0,
+  0.0
+ ],
+ "triangles": [
+  194792,
+  21350,
+  12
+ ],
+ "wings": {
+  "wing_glass": 352,
+  "wing_steel": 2236,
+  "wing_wood": 380
+ },
+ "pictures": [
+  "rm_block-colour.jpg",
+  "rm_block-normal.png",
+  "rm_block-rough.png",
+  "rm_card-colour.png",
+  "rm_card-normal.png",
+  "rm_card-rough.png",
+  "rm_carpet-colour.jpg",
+  "rm_carpet-normal.png",
+  "rm_carpet-rough.png",
+  "rm_ceiling-colour.jpg",
+  "rm_ceiling-normal.png",
+  "rm_ceiling-rough.png",
+  "rm_concrete-colour.jpg",
+  "rm_concrete-normal.png",
+  "rm_concrete-rough.png",
+  "rm_gloss-colour.png",
+  "rm_gloss-normal.png",
+  "rm_gloss-rough.png",
+  "rm_metal-colour.png",
+  "rm_metal-normal.png",
+  "rm_metal-rough.png",
+  "rm_paper-colour.png",
+  "rm_paper-normal.png",
+  "rm_paper-rough.png",
+  "rm_plaster-colour.jpg",
+  "rm_plaster-normal.png",
+  "rm_plaster-rough.png",
+  "rm_smooth-colour.png",
+  "rm_smooth-normal.png",
+  "rm_smooth-rough.png",
+  "rm_steel-colour.png",
+  "rm_steel-normal.png",
+  "rm_steel-rough.png",
+  "rm_terrazzo-colour.jpg",
+  "rm_terrazzo-normal.png",
+  "rm_terrazzo-rough.png",
+  "rm_tile-colour.jpg",
+  "rm_tile-normal.png",
+  "rm_tile-rough.png",
+  "rm_wood-colour.jpg",
+  "rm_wood-normal.png",
+  "rm_wood-rough.png",
+  "shop_signs.png"
+ ],
+ "doors": [
+  {
+   "name": "front_a",
+   "model": "wing_glass",
+   "hinge": [
+    -1.2,
+    -1.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "front_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.19
+  },
+  {
+   "name": "front_b",
+   "model": "wing_glass",
+   "hinge": [
+    1.2,
+    -1.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.19
+  },
+  {
+   "name": "office",
+   "model": "wing_wood",
+   "hinge": [
+    -9.775,
+    9.5,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.94
+  },
+  {
+   "name": "toilet",
+   "model": "wing_wood",
+   "hinge": [
+    -7.325,
+    9.5,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.94
+  },
+  {
+   "name": "stock_a",
+   "model": "wing_steel",
+   "hinge": [
+    7.1,
+    9.5,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "stock_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "stock_b",
+   "model": "wing_steel",
+   "hinge": [
+    8.7,
+    9.5,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "back_a",
+   "model": "wing_steel",
+   "hinge": [
+    8.2,
+    13.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the doors",
+   "pair": "back_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "back_b",
+   "model": "wing_steel",
+   "hinge": [
+    9.8,
+    13.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the doors",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  }
+ ],
+ "lamps": [
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -11.0,
+    -3.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -7.5,
+    1.9,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -3.9,
+    -3.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -0.5,
+    -0.8,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    2.9,
+    -3.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    6.4,
+    -0.8,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    10.2,
+    -3.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    10.2,
+    -0.8,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -11.4,
+    5.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -6.85,
+    4.8,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.448,
+    0.332
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    -3.2,
+    5.6,
+    2.7
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.448,
+    0.332
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    3.6,
+    5.6,
+    2.7
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.55,
+    0.448,
+    0.332
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    7.2,
+    5.6,
+    2.7
+   ],
+   "always": true
+  }
+ ],
+ "things": [
+  [
+   "telephone",
+   -12.3,
+   -0.9,
+   0.896,
+   80.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -10.9,
+   0.0,
+   0.0,
+   70.0,
+   1.0
+  ],
+  [
+   "croissant",
+   -10.48,
+   5.64,
+   1.03,
+   200.0,
+   0.9
+  ],
+  [
+   "croissant",
+   -10.66,
+   5.64,
+   1.03,
+   207.0,
+   0.9
+  ],
+  [
+   "croissant",
+   -10.84,
+   5.64,
+   1.03,
+   214.0,
+   0.9
+  ],
+  [
+   "croissant",
+   -11.02,
+   5.64,
+   1.03,
+   221.0,
+   0.9
+  ],
+  [
+   "croissant",
+   -10.48,
+   5.46,
+   1.03,
+   228.0,
+   0.9
+  ],
+  [
+   "croissant",
+   -10.66,
+   5.46,
+   1.03,
+   235.0,
+   0.9
+  ],
+  [
+   "croissant",
+   -10.84,
+   5.46,
+   1.03,
+   242.0,
+   0.9
+  ],
+  [
+   "croissant",
+   -11.02,
+   5.46,
+   1.03,
+   249.0,
+   0.9
+  ],
+  [
+   "wet-floor-sign",
+   4.2,
+   0.0,
+   0.0,
+   25.0,
+   1.0
+  ],
+  [
+   "wall-clock",
+   -8.05,
+   9.4,
+   2.85,
+   0.0,
+   1.1
+  ],
+  [
+   "keyboard",
+   -11.302,
+   12.6,
+   0.752,
+   1.2,
+   1.0
+  ],
+  [
+   "telephone",
+   -10.5,
+   12.92,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -11.341,
+   12.02,
+   0.0,
+   192.9,
+   1.0
+  ],
+  [
+   "filing-cabinet",
+   -9.5,
+   13.35,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -8.75,
+   11.5,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "toilet",
+   -7.5,
+   13.28,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "cardboard-box",
+   -4.92,
+   13.43,
+   0.683,
+   4.2,
+   0.965
+  ],
+  [
+   "cardboard-box",
+   -4.4,
+   13.43,
+   0.683,
+   359.9,
+   0.917
+  ],
+  [
+   "cardboard-box",
+   -4.46,
+   13.43,
+   1.25,
+   358.3,
+   0.875
+  ],
+  [
+   "cardboard-box",
+   -4.92,
+   13.43,
+   1.817,
+   0.5,
+   0.905
+  ],
+  [
+   "cardboard-box",
+   -2.6,
+   13.43,
+   0.683,
+   354.2,
+   0.919
+  ],
+  [
+   "cardboard-box",
+   -2.08,
+   13.43,
+   0.683,
+   357.3,
+   0.972
+  ],
+  [
+   "cardboard-box",
+   -3.06,
+   13.43,
+   1.25,
+   0.7,
+   0.989
+  ],
+  [
+   "cardboard-box",
+   -2.54,
+   13.43,
+   1.25,
+   0.1,
+   0.938
+  ],
+  [
+   "cardboard-box",
+   -2.02,
+   13.43,
+   1.25,
+   0.1,
+   0.944
+  ],
+  [
+   "cardboard-box",
+   -3.06,
+   13.43,
+   1.817,
+   1.9,
+   0.95
+  ],
+  [
+   "cardboard-box",
+   -2.54,
+   13.43,
+   1.817,
+   354.1,
+   0.906
+  ],
+  [
+   "cardboard-box",
+   -2.02,
+   13.43,
+   1.817,
+   3.7,
+   0.954
+  ],
+  [
+   "cardboard-box",
+   -0.74,
+   13.43,
+   0.683,
+   356.4,
+   0.902
+  ],
+  [
+   "cardboard-box",
+   -0.22,
+   13.43,
+   0.683,
+   1.0,
+   0.939
+  ],
+  [
+   "cardboard-box",
+   -0.28,
+   13.43,
+   1.25,
+   1.6,
+   0.986
+  ],
+  [
+   "cardboard-box",
+   -1.2,
+   13.43,
+   1.817,
+   2.3,
+   0.945
+  ],
+  [
+   "cardboard-box",
+   -0.68,
+   13.43,
+   1.817,
+   356.6,
+   0.969
+  ],
+  [
+   "cardboard-box",
+   0.66,
+   13.43,
+   0.683,
+   355.6,
+   0.94
+  ],
+  [
+   "cardboard-box",
+   1.18,
+   13.43,
+   0.683,
+   355.6,
+   0.92
+  ],
+  [
+   "cardboard-box",
+   1.7,
+   13.43,
+   0.683,
+   356.6,
+   0.909
+  ],
+  [
+   "cardboard-box",
+   0.66,
+   13.43,
+   1.25,
+   358.1,
+   0.977
+  ],
+  [
+   "cardboard-box",
+   1.18,
+   13.43,
+   1.25,
+   0.1,
+   0.902
+  ],
+  [
+   "cardboard-box",
+   1.7,
+   13.43,
+   1.25,
+   5.7,
+   0.866
+  ],
+  [
+   "cardboard-box",
+   0.66,
+   13.43,
+   1.817,
+   357.5,
+   0.855
+  ],
+  [
+   "cardboard-box",
+   3.44,
+   13.43,
+   1.25,
+   2.4,
+   0.906
+  ],
+  [
+   "cardboard-box",
+   2.52,
+   13.43,
+   1.817,
+   358.6,
+   0.879
+  ],
+  [
+   "cardboard-box",
+   3.04,
+   13.43,
+   1.817,
+   0.8,
+   0.947
+  ],
+  [
+   "cardboard-box",
+   3.56,
+   13.43,
+   1.817,
+   358.3,
+   0.877
+  ],
+  [
+   "cardboard-box",
+   0.44,
+   9.85,
+   0.683,
+   1.0,
+   0.983
+  ],
+  [
+   "cardboard-box",
+   -0.02,
+   9.85,
+   1.25,
+   359.2,
+   0.918
+  ],
+  [
+   "cardboard-box",
+   0.5,
+   9.85,
+   1.25,
+   0.1,
+   0.909
+  ],
+  [
+   "cardboard-box",
+   1.02,
+   9.85,
+   1.25,
+   359.0,
+   0.854
+  ],
+  [
+   "cardboard-box",
+   -0.02,
+   9.85,
+   1.817,
+   355.6,
+   0.957
+  ],
+  [
+   "cardboard-box",
+   0.5,
+   9.85,
+   1.817,
+   5.3,
+   0.879
+  ],
+  [
+   "cardboard-box",
+   1.84,
+   9.85,
+   0.683,
+   5.4,
+   0.872
+  ],
+  [
+   "cardboard-box",
+   2.3,
+   9.85,
+   1.25,
+   1.8,
+   0.895
+  ],
+  [
+   "cardboard-box",
+   2.82,
+   9.85,
+   1.25,
+   5.2,
+   0.956
+  ],
+  [
+   "cardboard-box",
+   1.84,
+   9.85,
+   1.817,
+   1.1,
+   0.853
+  ],
+  [
+   "cardboard-box",
+   2.36,
+   9.85,
+   1.817,
+   5.7,
+   0.894
+  ],
+  [
+   "mop-bucket",
+   12.2,
+   11.0,
+   0.0,
+   200.0,
+   1.0
+  ]
+ ]
+}

@@ -467,15 +467,14 @@ def clothes(world):
 
 def shop(world):
     s = Site(world, 'shop_247', 'Quickmoon 24/7')
-    m, i = s.shell, s.inside
+    m = s.shell
     navy, yellow = '#28206a', '#ffe14d'
-    paint = ('pl_stucco', '#f5f3ea', '#c9c4dc')
     s.pave(box(-20, -17, 20, 17), '#b5b3ae')
     s.approach(-6, 6)
-    x0, y0, x1, y1, H = -13, -2, 13, 14, 3.3
+    x0, y0, x1, y1 = -13, -2, 13, 14
     s.yard.box('pl_concrete', (0, y0 - 1.0, -0.4), (27, 2.0, 0.4 + YARD + 0.05), colour='#bdb8ac')
-    shell(m, x0, y0, x1, y1, 4.6, out=('pl_stucco', '#f0ead9'), inn=paint, ceiling=H, frame='#2a2733', foot=('pl_brick', '#ffffff', 0.7),
-          front=[(0.8, 11.2, 0.7, 2.8, 'shop'), (11.7, 14.3, FLOOR, 2.6, 'double'), (14.8, 25.2, 0.7, 2.8, 'shop')], back=[door(4, 1.6)])
+    shell(m, x0, y0, x1, y1, 4.6, out=('pl_stucco', '#f0ead9'), inn=None, frame='#2a2733', foot=('pl_brick', '#ffffff', 0.7),
+          front=[(0.8, 11.2, 0.7, 2.8, 'shop'), door(13, 2.4, kind='open'), (14.8, 25.2, 0.7, 2.8, 'shop')], back=[door(4, 1.6, kind='open')])
     flat_roof(m, box(x0, y0, x1, y1), 4.6, 0.5, ('pl_stucco', '#f0ead9'))
     m.box('plain', (0, y0 - 0.5, 3.05), (26.6, 1.3, 1.5), colour=navy, role=NOCOL)
     m.box('plain', (0, y0 - 1.17, 2.95), (26.8, 0.06, 0.16), colour=yellow, role=NOCOL)
@@ -486,41 +485,8 @@ def shop(world):
     for k in range(2):
         m.box('plain', (-8.2 + (k - 0.5) * 0.9, y0 - 0.95, 4.5), (0.08, 0.08, 1.2), colour=DARK, role=NOCOL)
     m.add(roof_unit(3), (4, 8, 4.6))
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, x1 - 0.3, b, H, ('pl_tile', '#dcd9d2'), lamps=(5, 4))
-    for k, x in enumerate((-4.2, -0.9, 2.4, 5.7)):
-        i.add(gondola(7.2, 'shelf_a' if k % 2 else 'shelf_b', 'shelf_b' if k % 2 else 'shelf_a'), (x, 6.0, FLOOR), 90)
-    for k, x in enumerate((-2.55, 0.75, 4.05)):     # numbered boards over the aisles
-        c = (navy, '#c8452f', '#1f7a5a')[k]
-        i.box('plain', (x, 4.2, 2.55), (1.7, 0.08, 0.5), colour=c, role=NOCOL)
-        for d in (-0.7, 0.7):
-            i.box('plain', (x + d, 4.2, 3.05), (0.02, 0.02, 0.25), colour=DARK, role=NOCOL)
-        poster(i, '123'[k], x - 0.55, 4.15, 2.8, 0.42, 0, SIGNS)
-        i.box('plain', (x + 0.25, 4.15, 2.74), (0.8, 0.02, 0.1), colour='#f4f1e6', role=NOCOL)
-    for k, x in enumerate((-4.2, -0.9, 2.4, 5.7)):  # stacked offers at the ends of the shelves
-        i.box('plain', (x, 1.9, FLOOR), (0.95, 0.75, 0.12), colour=DARK, role=NOCOL)
-        for j in range(4):
-            i.box('plain', (x, 1.9, FLOOR + 0.12 + j * 0.25), (0.9 - 0.13 * j, 0.7 - 0.1 * j, 0.24), 6 * (j % 2), (yellow, '#c8452f', '#2f8f96', '#e8894a')[(k + j) % 4], NOCOL)
-    for line_ in (((x1 - 0.31, a), (x1 - 0.31, b)), ((x0 + 0.31, b), (x0 + 0.31, a)), ((x1 - 0.3, b - 0.01), (x0 + 0.3, b - 0.01))):
-        i.wall('plain', *line_, 2.72, 3.0, colour=navy, role=NOCOL)
-        i.wall('plain', *line_, 2.62, 2.70, colour=yellow, role=NOCOL)
-    for x in (-10, 9.5):                            # mats inside the doors, an island of baskets
-        i.box('plain', (x, 0.4, FLOOR), (0.6, 0.45, 0.55), colour='#c8452f', role=NOCOL)
-    i.poly('plain', box(-1.4, a, 1.4, a + 1.6), FLOOR + 0.03, '#3a3f45', NOCOL)
-    i.add(cabinet('fridge', 16, 2.2, 0.8, '#3a4048'), (1.5, b - 0.45, FLOOR))
-    i.box('plain', (1.5, b - 0.5, 2.36), (16, 0.75, 0.4), colour=navy, role=NOCOL)
-    i.add(wall_shelf(11, 'shelf_a', 2.0), (x1 - 0.58, 6.2, FLOOR), -90)
-    i.add(counter(4.6, navy, yellow), (-9.2, 2.6, FLOOR), 90)
-    i.add(cabinet('screen', 0.5, 0.4, 0.12, DARK), (-9.2, 2.0, FLOOR + 1.06), 90)
-    i.add(cabinet('screen', 0.5, 0.4, 0.12, DARK), (-9.2, 3.6, FLOOR + 1.06), 90)
-    i.add(wall_shelf(4.4, 'bottles', 2.1), (x0 + 0.58, 2.6, FLOOR), 90)
-    i.add(cabinet('vending', 0.98, 1.95, 0.8), (-11.8, 8.2, FLOOR), 90)
-    i.add(cabinet('vending', 0.98, 1.95, 0.8), (-11.8, 9.4, FLOOR), 90)
-    i.add(cash_machine(), (-12.0, 11.4, FLOOR), 90)
-    i.add(counter(2.6, '#d9d5cb', DARK), (-8.8, 12.6, FLOOR))
-    i.add(cabinet('bottles', 1.2, 0.6, 0.4), (-8.8, 12.7, FLOOR + 1.05))
-    poster(i, 'menu', x0 + 0.35, 10.6 - 4.3, 1.9, 0.9, 90)
-    poster(i, 'notices', 9, a + 0.03, 1.9, 0.1, 180)
+    # --- rooms: rooms/shop.py
+    s.rooms('shop')
     # outside: parking, ice, trolleys, the pole sign
     y = s.yard
     stalls(y, -12.6, -9.6, 9)
@@ -539,10 +505,8 @@ def shop(world):
     y.add(planter(4, 0.9), (17, -4, 0), 90)
     s.mark('shop_247', -7.9, 2.6, 270)
     s.mark('atm.shop', -11.8, y0 - 1.6, 0, YARD + 0.05)
-    s.lamp(-5, 5, H, '#f2f4ff')
-    s.lamp(6, 5, H, '#f2f4ff')
     s.camera('shop_night', (10, -20, 1.7), (-2, 0, 2.8), 20)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish(box(x0, y0, x1, y1), '#8f86c9')
 
 
