@@ -27,7 +27,7 @@ SARE includes its own Rust runtime, client, server infrastructure, world editor,
 
 You can try SARE's standalone worlds without installing or supplying files from another game.
 
-Windows may display a SmartScreen warning because the installer is not currently code-signed. Linux and macOS packages are available from the [latest release](https://github.com/LordM8YT/SARE/releases/latest).
+Windows may display a SmartScreen warning because the installer is not currently code-signed. The Linux package is in the [latest release](https://github.com/LordM8YT/SARE/releases/latest). Mac packages come a little later than the others: take the newest [release](https://github.com/LordM8YT/SARE/releases) that has one.
 
 ## What you can do with SARE
 

@@ -137,7 +137,9 @@ impl Wardrobe {
                     animated: true,
                     uv_animation: None,
                     base: Vec::new(),
+                    place: None,
                     piece: None,
+                    level: 0,
                     map_door: None,
                 };
                 match batches.get_mut(used) {
