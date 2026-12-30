@@ -6,7 +6,7 @@ IN = 0.08                            # half an inside wall
 FAR = ('stands', 'desk', 'islands', 'bay')
 HIDDEN = ('finance', 'keys', 'staff', 'studio', 'lounge')
 COAL, SIGNAL, SNOW, SEA, SAND, SLATE = '#17191d', '#c8452f', '#f4f3ee', '#2e5f7d', '#e0a93a', '#5a6066'
-BLACK, RED, WHITE_GLOSS, CHROME = f'steel:{COAL}:1', f'gloss:{SIGNAL}:1', 'gloss:#f1efe9:1', 'metal:#e4e0d8:1'
+BLACK, RED, WHITE_GLOSS = f'steel:{COAL}:1', f'gloss:{SIGNAL}:1', 'gloss:#f1efe9:1'
 ASH = 'wood:#c9a57a'
 SHOW = [(H, 'plaster:#efece4')]
 ROOM = [(1.0, f'plaster:{SLATE}'), (LOW, 'plaster:#eeebe3')]
@@ -130,53 +130,11 @@ def track(x0, y0, x1, y1, count, z=H - 0.12, power=26):
 
 def engine(x, y, turn=0):
     """An engine on a stand, polished for show."""
-    grey, dark = 'metal:#aab0b5:1', 'steel:#33383d:1'
     with at(x, y, 0, turn):
         box((0, 0, 0.25), (1.5, 1.0, 0.5), WHITE_GLOSS, 0.02, col=True)
         box((0, 0, 0.51), (1.54, 1.04, 0.03), RED, 0.008)
-        for s in (-1, 1):
-            box((s * 0.36, 0, 0.6), (0.06, 0.4, 0.16), dark, 0.006)
-        box((0, 0, 0.86), (0.82, 0.34, 0.4), grey, 0.03)
-        box((0, 0, 0.7), (0.76, 0.42, 0.1), dark, 0.02)
-        for s in (-1, 1):                                    # two banks, leaning out
-            with at(m=Matrix.Translation((0, 0, 0.9)) @ Matrix.Rotation(math.radians(s * 42), 4, 'X')):
-                box((0, 0, 0.27), (0.78, 0.22, 0.26), grey, 0.02)
-                box((0, 0, 0.43), (0.76, 0.2, 0.1), RED, 0.03)
-                for k in range(5):
-                    box((0, -0.08 + 0.04 * k, 0.484), (0.62, 0.012, 0.014), grey, 0.003)
-                for k in range(4):
-                    cyl((-0.28 + 0.187 * k, 0, 0.5), 0.02, 0.05, DARK, seg=10)
-            for k in range(4):                               # exhaust pipes to one collector
-                u = -0.28 + 0.187 * k
-                tube([(u, s * 0.3, 1.02), (u, s * 0.44, 0.98), (u + 0.02, s * 0.46, 0.84), (0.2 + 0.05 * k, s * 0.4, 0.74), (0.5, s * 0.36, 0.7)], 0.026, 'metal:#c9a06a:1', 8)
-        for k in range(4):                                   # intake trumpets
-            for s in (-1, 1):
-                u = -0.28 + 0.187 * k
-                lathe([(0.03, 0), (0.032, 0.1), (0.052, 0.17), (0.044, 0.17), (0.026, 0.1), (0.024, 0)], CHROME, 14, (u, s * 0.055, 1.12))
-        for u, z, r in ((0, 0.76, 0.1), (0.13, 1.02, 0.06), (-0.14, 1.0, 0.07)):
-            cyl((-0.46, u, z), r, 0.04, dark, 'x', 24)
-            cyl((-0.485, u, z), r * 0.6, 0.012, CHROME, 'x', 20)
-        ring = [(-0.462, r * math.cos(a) + cy, r * math.sin(a) + cz) for cy, cz, r, a0, a1 in ((0, 0.76, 0.104, 200, 340), (0.13, 1.02, 0.064, -20, 80), (-0.14, 1.0, 0.074, 100, 200)) for a in np.radians(np.linspace(a0, a1, 7))]
-        tube(ring + ring[:1], 0.009, DARK, 6)
-        cyl((0.52, 0, 0.82), 0.19, 0.12, grey, 'x', 28, 0.02)
+        engine_block()
         solid((0, 0, 0.9), (1.1, 0.8, 0.8))
-
-
-def rim(c, r, style, face='-y', tyre=True):
-    """A wheel hanging on a wall."""
-    with at(m=Matrix.Translation(c) @ Matrix.Rotation(math.radians(FACE[face]), 4, 'Z')):
-        mat = (CHROME, 'metal:#8a9096:1', BLACK, 'metal:#d9b36a:1')[style % 4]
-        if tyre:
-            lathe([(r * 0.78, 0.02), (r * 0.8, -0.2), (r * 0.97, -0.21), (r, -0.17), (r, -0.02), (r * 0.95, 0.0)][::-1], RUBBER, 36, axis='y')
-        lathe([(r * 0.8, -0.2), (r * 0.76, -0.215), (r * 0.72, -0.19), (r * 0.7, -0.03)][::-1], mat, 36, axis='y')
-        lathe([(r * 0.7, -0.03), (0, -0.03)][::-1], DARK, 24, axis='y')
-        n = (5, 10, 7, 6)[style % 4]
-        for k in range(n):
-            with at(m=Matrix.Rotation(math.tau * k / n, 4, 'Y')):
-                wide = (0.09, 0.03, 0.055, 0.075)[style % 4] * r / 0.33
-                box((0, -0.17, r * 0.41), (wide, 0.035, r * 0.66), mat, 0.008)
-        cyl((0, -0.18, 0), r * 0.17, 0.06, mat, 'y', 20, 0.01)
-        cyl((0, -0.213, 0), r * 0.09, 0.012, RED, 'y', 16)
 
 
 def little_car(x, y, z, turn, colour, s=1.0):
@@ -294,12 +252,6 @@ def showroom():
         camera(W + 0.05, S + 0.3, 4.2, '+x', 40)
         camera(E - 0.05, S + 0.3, 4.2, '-x', -40)
         bin_(-2.6, -15.2, 0.17, 0.6, CHROME)
-
-
-def pot(x, y, s=1.5):
-    lathe([(0.2, 0), (0.31, 0.45), (0.33, 0.47), (0.3, 0.48), (0.27, 0.45), (0, 0.42)], 'smooth:#e9e6de:1', 24, (x, y, 0))
-    thing('plant', x, y, 0.34, 50 * x + 20 * y, s)
-    solid((x, y, 0.5), (0.55, 0.55, 1.0))
 
 
 def desk():
@@ -546,12 +498,6 @@ def delivery():
         extinguisher(x0, 0.7, 0.75, '+x')
         nameplate('s_exit', 4.6, y0, '+y', 2.62, 0.45)
         pic('number', (-1.5, 6.03, 0.42), 0.4, face='+y')
-
-
-def tyre_pile(x, y, count):
-    for k in range(count):
-        lathe([(0.2, 0.01), (0.31, 0.0), (0.335, 0.03), (0.335, 0.19), (0.31, 0.22), (0.2, 0.21), (0.19, 0.11), (0.2, 0.01)], RUBBER, 28, (x + 0.02 * (k % 2), y + 0.015 * (k % 3), 0.222 * k))
-    solid((x, y, 0.111 * count), (0.62, 0.62, 0.222 * count))
 
 
 def studio():
