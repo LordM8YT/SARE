@@ -1151,7 +1151,13 @@ impl Animator {
                     _ => self.clock,
                 };
                 Play {
-                    clip,
+                    // Only cars seat people this way; older files have no
+                    // clip for the wheel.
+                    clip: if clip == "sit" && model.clip_duration("drive").is_some() {
+                        "drive"
+                    } else {
+                        clip
+                    },
                     time,
                     weight,
                     over: Over::Mixed,
@@ -1496,7 +1502,7 @@ mod tests {
             },
             1.0 / 30.0,
         );
-        assert_eq!(clips(&anim), ["sit"]);
+        assert_eq!(clips(&anim), ["drive"]);
         for _ in 0..30 {
             anim.update(
                 Motion {
