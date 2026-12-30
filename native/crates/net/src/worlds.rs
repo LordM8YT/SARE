@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 
 const SIGN_DOMAIN: &str = "sare-worlds-v1";
 const OWNER_DOMAIN: &str = "sare-worlds-owner-v1";
-/// Discover's limits; the client refuses bigger worlds.
+/// The largest ZIP Discover takes; the client refuses bigger ones.
 pub const MAX_ZIP_BYTES: u64 = 256 * 1024 * 1024;
 /// The signed part of a request, before the ZIP.
 pub const MAX_REQUEST: usize = 16 * 1024;
@@ -203,6 +203,7 @@ pub(crate) mod service {
     use super::*;
     use crate::directory::friend_code;
     use crate::identity::unhex;
+    use crate::resources::{MAX_WORLD_BYTES, MAX_WORLD_FILES};
     use ed25519_dalek::{Signature, Verifier};
     use std::{
         collections::{HashMap, HashSet},
@@ -213,8 +214,6 @@ pub(crate) mod service {
 
     /// Signed requests more than this far from the directory's clock are refused.
     const CLOCK_SLACK: u64 = 300;
-    const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
-    const MAX_ENTRIES: usize = 4096;
     const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
     /// One creator may publish or unpublish this often.
     const PUBLISH_EVERY: u64 = 30;
@@ -623,8 +622,8 @@ pub(crate) mod service {
         let file = std::fs::File::open(zip).map_err(|e| format!("Could not read the ZIP: {e}"))?;
         let mut archive =
             zip::ZipArchive::new(file).map_err(|_| "The upload is not a valid ZIP".to_string())?;
-        if archive.len() > MAX_ENTRIES {
-            return Err(format!("The world has more than {MAX_ENTRIES} files"));
+        if archive.len() > MAX_WORLD_FILES {
+            return Err(format!("The world has more than {MAX_WORLD_FILES} files"));
         }
         let mut unpacked = 0_u64;
         let mut manifests = Vec::new();
@@ -640,8 +639,11 @@ pub(crate) mod service {
                 }
             }
         }
-        if unpacked > MAX_UNPACKED_BYTES {
-            return Err("The world is over 256 MiB unpacked".into());
+        if unpacked > MAX_WORLD_BYTES as u64 {
+            return Err(format!(
+                "The world is over {} MiB unpacked",
+                MAX_WORLD_BYTES / (1024 * 1024)
+            ));
         }
         let root = match manifests.as_slice() {
             [root] => root.clone(),

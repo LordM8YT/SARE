@@ -476,6 +476,8 @@ struct State {
     /// Car paths for the GPS line; None without the game's path files.
     roads: Option<sa_scene::roads::RoadGraph>,
     gps: gps::Gps,
+    /// The roads the GPS follows in a SARE world; traffic does not use them.
+    world_roads: gps::WorldRoads,
     menu: menu::Menu,
     applied_settings: settings::Settings,
     /// The graphics adapter is integrated, virtual or a software renderer: the
@@ -1501,6 +1503,7 @@ impl State {
             _radar_textures: radar_texture_handles,
             roads: None,
             gps: gps::Gps::default(),
+            world_roads: gps::WorldRoads::default(),
             menu,
             applied_settings,
             integrated_gpu,
@@ -1983,6 +1986,11 @@ impl State {
         }
         if self.uploading.is_none() && self.retired.is_empty() {
             let center = [ORIGIN[0] + self.position.x, ORIGIN[1] - self.position.z];
+            let speed = (self.car.as_ref())
+                .filter(|_| self.driving)
+                .map_or(0.0, |(car, _)| car.speed);
+            // Nobody walks into a building from a car at speed.
+            let rooms = speed.abs() < 8.0 && streamer.rooms_missing(center, self.region);
             if let Some(destination) = self.destination {
                 streamer.request_region(streaming::Region {
                     center: destination,
@@ -1992,7 +2000,7 @@ impl State {
                 && self.trailer_camera.is_none()
                 // Build Mode worlds are loaded whole and edited in place.
                 && self.build.is_none()
-                && streaming::distance(center, self.region) > 140.0
+                && (rooms || streaming::distance(center, self.region) > 140.0)
             {
                 // Centre the next region ahead of a moving car. Loading takes a
                 // few seconds; at speed the car otherwise reaches the edge of the
@@ -2000,7 +2008,7 @@ impl State {
                 let ahead = self
                     .car
                     .as_ref()
-                    .filter(|_| self.driving)
+                    .filter(|_| self.driving && !rooms)
                     .map_or(Vec3::ZERO, |(car, _)| {
                         car.forward() * (car.speed * 3.0).clamp(-120.0, 120.0)
                     });
@@ -4510,6 +4518,7 @@ impl ApplicationHandler for App {
                 state.world_name = self.world_name.clone();
                 state.region = self.first_region;
                 if let Some((folder, layout)) = &self.pack_layout {
+                    state.world_roads = gps::WorldRoads::of(layout);
                     let play = play_logic::PlayLogic::pack(layout, folder);
                     if let Some(pose) = play.logic.spawn() {
                         // A Spawn point object wins over content.json's spawn.
@@ -5434,7 +5443,10 @@ impl ApplicationHandler for App {
                     let here = [ORIGIN[0] + state.position.x, ORIGIN[1] - state.position.z];
                     let loading = state.screens.starting()
                         || self.smoke_frames == 2
-                            && (state.loading() || streaming::distance(here, state.region) > 140.0);
+                            && (state.loading()
+                                || streaming::distance(here, state.region) > 140.0
+                                || (state.streamer.as_ref())
+                                    .is_some_and(|s| s.rooms_missing(here, state.region)));
                     if rendered && !loading {
                         self.smoke_frames += 1;
                         let view = self.smoke_views.last().expect("a view is left");

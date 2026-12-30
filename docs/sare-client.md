@@ -66,7 +66,7 @@ on their own:
    (`sets content_pack`, or a player hosting in a pack) shares that pack's
    folder: `Share::add_world` lists its files (scenes, textures, JSON, Lua,
    text; hidden files and other types are left out; up to 4096 files and
-   256 MiB). A joining player who is in another world asks with
+   512 MiB). A joining player who is in another world asks with
    `WorldQuery`, fetches the inventory by hash, checks every path and hash,
    and stores the world in `server-worlds/<id>-<hash>/` beside the mod cache,
    reusing identical files from their own copy. SARE then restarts in that
@@ -79,7 +79,7 @@ on their own:
    worlds as ZIP links with size and SHA-256 (`world_catalog.rs`,
    `SARE_WORLD_LIST` overrides the source). Discover shows them under *From
    the community*; Install downloads, checks the hash, unpacks into
-   `content/.<id>-installing` (no paths outside the folder, 256 MiB, 1024
+   `content/.<id>-installing` (no paths outside the folder, 512 MiB, 4096
    files), checks `content.json` and moves it to `content/<id>` with a
    `.sare-catalog` marker. Only marked folders are ever replaced (Update).
    **Featured:** the community list's top-level `featured` ids (people pick

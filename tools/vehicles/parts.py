@@ -298,6 +298,16 @@ def strip(skin, mesh, material, view, line, sink, radius, sides=6, flat=1.0):
     tube(mesh, material, p - skin.normal(p) * sink, radius, sides, flat=flat)
 
 
+def flare(skin, hub, arch, power, low):
+    """Even lines where a square wing rises round a wheel arch."""
+    t = np.linspace(0, np.pi, 40)
+    ring = np.stack([np.cos(t), np.sin(t)], 1)
+    ring /= (np.abs(ring) ** power).sum(1)[:, None] ** (1 / power)
+    for out in (0.055, 0.07, 0.085, 0.105, 0.125):
+        line = ring * (arch + out) + hub
+        skin.line('side', line[line[:, 1] > low])
+
+
 def ahead(end=1):
     """Turns what faces +x to face forward (or back)."""
     return np.array([[0.0, -end, 0], [end, 0, 0], [0, 0, 1]])

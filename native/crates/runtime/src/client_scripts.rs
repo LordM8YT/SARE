@@ -242,7 +242,11 @@ impl State {
             ),
             None => (self.menu.waypoint, WAYPOINT),
         };
-        self.gps.update(self.roads.as_ref(), at, target);
+        if self.world_roads.set_streets(self.scripts.streets()) {
+            self.gps = Default::default();
+        }
+        let roads = self.roads.as_ref().or(self.world_roads.graph());
+        self.gps.update(roads, at, target);
         let overlay = &mut self.menu.overlay;
         overlay.route = self.gps.line(at);
         overlay.route_color = color;
