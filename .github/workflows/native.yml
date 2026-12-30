@@ -1,4 +1,5 @@
-name: Native Windows, Linux and macOS
+# macOS has its own workflow, macos.yml, so nobody waits for a Mac runner.
+name: Native Windows and Linux
 on:
   push:
     # The directory commits the published world catalog there.
@@ -23,10 +24,6 @@ jobs:
           # was built on, and most VPS hosts offer Ubuntu 24.04.
           - os: ubuntu-24.04
             platform: linux
-          - os: macos-15
-            platform: macos-aarch64
-          - os: macos-15-intel
-            platform: macos-x86_64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -78,7 +75,6 @@ jobs:
           }
           python tools/build-installer.py --smoke-test
       - name: Package dedicated server
-        if: runner.os != 'macOS'
         working-directory: .
         run: python tools/package-server.py --platform ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
       - uses: actions/upload-artifact@v4
@@ -108,9 +104,7 @@ jobs:
           command: check ${{ matrix.checks }}
   publish-client:
     needs: native
-    # Also when a Mac job failed or got no runner: a package only exists when its
-    # own job passed, and the script below requires the Windows and Linux ones.
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -128,16 +122,19 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         shell: bash
         run: |
-          # Do not publish an older concurrent build after main has advanced.
-          test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "$GITHUB_SHA"
+          # Runs on main take turns, so main may have moved on while this one was
+          # building. Publish it all the same, but never on top of a newer release.
+          latest=$(gh release view --json tagName --jq .tagName)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/${latest#client-}...$GITHUB_SHA" --jq .status)
+          if [ "$status" != "ahead" ] && [ "$status" != "identical" ]; then
+            echo "::error::$GITHUB_SHA is not newer than the published $latest."
+            exit 1
+          fi
           test -f client-packages/SARE-windows-test.zip
           test -f client-packages/SARE-Setup.exe
           test -f client-packages/SARE-linux-test.zip
           test -f client-packages/SARE-server-windows.zip
           test -f client-packages/SARE-server-linux.zip
-          shopt -s nullglob
-          mac=(client-packages/SARE-macos-*-test.zip)
-          [ ${#mac[@]} -eq 2 ] || echo "::warning::Published without every Mac package: ${mac[*]:-none}"
           python3 tools/package-blender-addon.py client-packages
           tag="client-$GITHUB_SHA"
           # A rerun of an already-published commit must not mutate release assets.
@@ -151,7 +148,7 @@ jobs:
           fi
           gh release upload "$tag" --clobber client-packages/SARE-Setup.exe client-packages/SARE-windows-test.zip client-packages/SARE-linux-test.zip \
             client-packages/SARE-server-windows.zip client-packages/SARE-server-linux.zip \
-            client-packages/SARE-Interiors-Blender.zip "${mac[@]}"
+            client-packages/SARE-Interiors-Blender.zip
           gh release edit "$tag" --draft=false --latest
           if [ -n "$DISCORD_WEBHOOK_URL" ]; then
             base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
