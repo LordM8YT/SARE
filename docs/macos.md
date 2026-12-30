@@ -6,8 +6,11 @@ The build workflow prepares separate `SARE-macos-aarch64-test.zip` (Apple Silico
 and `SARE-macos-x86_64-test.zip` (Intel) client packages. Extract the matching ZIP
 into a writable folder and run `./sa-launcher` from Terminal. Packaged updates
 use the launcher's architecture, including under Rosetta. These executables are
-unsigned, without an app bundle or notarization. The new packaging jobs still
-need a successful macOS CI run before their packages can be published.
+unsigned, without an app bundle or notarization.
+
+Mac packages are added to a release some time after the Windows and Linux ones, so
+the latest release may not have them yet. Take the newest one that does from
+[all releases](https://github.com/LordM8YT/SARE/releases). The launcher finds it by itself.
 
 ## Building from source
 

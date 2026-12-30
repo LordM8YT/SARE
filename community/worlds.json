@@ -11,6 +11,13 @@
       "download": "https://github.com/LordM8YT/SARE/releases/download/community-sare-rp-meridian-0.1.0/sare-rp-meridian-0.1.0.zip",
       "sha256": "e989532629680e8ac7d58a99928a169ca67db2fa09d31a51b0a461a43daee7d5",
       "bytes": 68055125,
+      "newer": {
+        "sare": "0.95.0",
+        "version": "0.2.0",
+        "download": "https://github.com/LordM8YT/SARE/releases/download/community-sare-rp-meridian-0.2.0/sare-rp-meridian-0.2.0.zip",
+        "sha256": "09a42ef3317a62043bd20be2b5525eb4a21402a3422458cac656d387c85f9b53",
+        "bytes": 81183275
+      },
       "cover": "https://raw.githubusercontent.com/LordM8YT/SARE/main/tools/studio/meridian/cover.png"
     }
   ]

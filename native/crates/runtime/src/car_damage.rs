@@ -3,12 +3,13 @@
 //! cost health, bullets hurt, a car below a quarter health catches fire and
 //! blows up, and an explosion hurts everyone and every car around it.
 //!
-//! Every car is already re-posed on the CPU when it moves, so turning a few
-//! wheels and doors on the way costs next to nothing, even on weak PCs.
+//! The graphics card moves a car's vertices; each part has its own place, so
+//! turning a few wheels and doors costs next to nothing, even on weak PCs.
 use super::car_contacts::Footprint;
 use super::{GpuBatch, State};
 use glam::{Affine3A, Quat, Vec3};
 use sa_scene::vehicle::Look;
+use wgpu::util::DeviceExt;
 
 /// How far an explosion reaches, in metres.
 const BLAST_RADIUS: f32 = 9.0;
@@ -32,32 +33,93 @@ const CORNERS: [[f32; 2]; 6] = [
     [-1.0, 1.0],
 ];
 
-/// The vertices of one car batch placed in the world: its door, wheel or
-/// panel moved for `look`, then the whole car turned and moved into place.
-pub fn pose_car(batch: &GpuBatch, look: &Look, rotation: Quat, offset: Vec3) -> Vec<f32> {
-    let mut raw = batch.base.clone();
-    let local = match batch.piece {
+/// Where a car's batch is drawn and how: three rows that move its vertices
+/// into the world, then how bright it is and its paint (0 for its own). The
+/// shader does the moving, so that a detailed car costs no more than a box.
+pub type Place = [f32; 16];
+
+/// Things that stand where their vertices are.
+#[rustfmt::skip]
+pub const STILL: Place = [
+    1.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.0, 0.0,
+    0.0, 0.0, 1.0, 0.0,
+    1.0, 0.0, 0.0, 0.0,
+];
+
+/// The second vertex buffer of every pipeline that draws `sa_scene::Vertex`.
+pub fn place_layout() -> wgpu::VertexBufferLayout<'static> {
+    const ROWS: [wgpu::VertexAttribute; 4] =
+        wgpu::vertex_attr_array![3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4];
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Place>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &ROWS,
+    }
+}
+
+pub fn place_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("place"),
+        contents: bytemuck::cast_slice(&STILL),
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+    })
+}
+
+/// Let batches be moved as a whole by `place_car`.
+pub fn movable(device: &wgpu::Device, batches: &mut [GpuBatch]) {
+    for batch in batches {
+        batch.place = Some(place_buffer(device));
+        batch.base = Vec::new();
+    }
+}
+
+/// Move one car batch: its door, wheel or panel for `look`, then the whole car
+/// turned and moved into place, in `paint` if it is a pack vehicle's panels.
+pub fn place_car(
+    queue: &wgpu::Queue,
+    batch: &GpuBatch,
+    look: &Look,
+    (rotation, offset): (Quat, Vec3),
+    paint: Option<[u8; 3]>,
+) {
+    let painted = sa_scene::pack_vehicle::paint_default(&batch.texture_key).is_some();
+    let place = place(
+        batch.piece,
+        look,
+        rotation,
+        offset,
+        paint.filter(|_| painted),
+    );
+    if let Some(buffer) = &batch.place {
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(&place));
+    }
+}
+
+fn place(
+    piece: Option<sa_scene::vehicle::RigPiece>,
+    look: &Look,
+    rotation: Quat,
+    offset: Vec3,
+    paint: Option<[u8; 3]>,
+) -> Place {
+    let local = match piece {
         Some(piece) => piece.transform(look),
         None => Some(Affine3A::IDENTITY),
     };
-    let Some(local) = local else {
-        // The other look of this part is drawn; fold this one into a point.
-        for v in raw.as_chunks_mut::<9>().0.iter_mut() {
-            v[..3].copy_from_slice(&offset.to_array());
-        }
-        return raw;
-    };
-    for v in raw.as_chunks_mut::<9>().0.iter_mut() {
-        let point = rotation * local.transform_point3(Vec3::new(v[0], v[1], v[2])) + offset;
-        v[..3].copy_from_slice(&point.to_array());
-        if look.burnt {
-            // A burnt-out shell is charred black.
-            for channel in &mut v[5..8] {
-                *channel *= 0.15;
-            }
-        }
-    }
-    raw
+    // Without one the other look of this part is drawn: fold this into a point.
+    let nowhere = Affine3A::from_scale(Vec3::ZERO);
+    let whole = Affine3A::from_rotation_translation(rotation, offset) * local.unwrap_or(nowhere);
+    let [x, y, z] = glam::Mat3::from(whole.matrix3)
+        .transpose()
+        .to_cols_array_2d();
+    let t = whole.translation;
+    // A burnt-out shell is charred black.
+    let bright = if look.burnt { 0.15 } else { 1.0 };
+    let coat = paint.map_or(0.0, sa_scene::pack_vehicle::coat);
+    [
+        x[0], x[1], x[2], t.x, y[0], y[1], y[2], t.y, z[0], z[1], z[2], t.z, bright, coat, 0.0, 0.0,
+    ]
 }
 
 /// Re-pose a named map-door batch around its world-space hinge.
@@ -371,6 +433,22 @@ mod tests {
         );
         let closed = pose_map_door(&base, Vec3::ZERO, 0, 0.0);
         assert_eq!(closed, base);
+    }
+
+    #[test]
+    fn a_place_moves_a_point_like_the_car() {
+        let (turn, at) = (Quat::from_rotation_y(0.7), Vec3::new(3.0, 1.0, -2.0));
+        let look = Look {
+            burnt: true,
+            ..Default::default()
+        };
+        let place = place(None, &look, turn, at, Some([1, 2, 3]));
+        let p = Vec3::new(0.5, 0.25, -1.5);
+        let moved = [0, 4, 8].map(|i| Vec3::from_slice(&place[i..]).dot(p) + place[i + 3]);
+        assert!(Vec3::from(moved).abs_diff_eq(turn * p + at, 1e-5));
+        assert!(place[12] < 0.5 && place[13] < 0.0);
+        let still = super::place(None, &Look::default(), Quat::IDENTITY, Vec3::ZERO, None);
+        assert_eq!(still, STILL);
     }
 
     #[test]
