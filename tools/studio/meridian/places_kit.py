@@ -472,26 +472,6 @@ def block(wide, deep, high, colour):
 
 
 @piece
-def gondola(length, goods='shelf_a', other='shelf_b', high=1.6):
-    """A shop shelf with goods on both sides."""
-    m = _solid(Mesh(), length, 0.9, high)
-    _b(m, 0, 0, 0, length, 0.9, 0.14, '#5a6066')
-    _b(m, 0, 0, high, length, 0.36, 0.05, '#d9dcdc')
-    for s in (-1, 1):
-        _b(m, s * length / 2, 0, 0.14, 0.05, 0.86, high - 0.1, '#d9dcdc')
-    n = max(1, round(length / 1.9))
-    for turn, name in ((0, goods), (180, other)):
-        side = Mesh()
-        for k in range(n):
-            a, b = -length / 2 + length * k / n, -length / 2 + length * (k + 1) / n
-            picture(side, GOODS, name, (a, -0.27), (b, -0.27), 0.14, high)
-        for j in range(4):                          # shelf boards stand out in front of the goods
-            _b(side, 0, -0.33, 0.13 + j * (high - 0.14) / 4, length, 0.2, 0.035, '#e4e6e4', k=(0.7, 1))
-        m.add(side, turn=turn)
-    return m
-
-
-@piece
 def wall_shelf(length, goods='shelf_b', high=2.1, colour='#d9dcdc', depth=0.45):
     """Shelving with its back to a wall."""
     m = _solid(Mesh(), length, depth, high)
@@ -964,7 +944,7 @@ class Site:
         for file in os.listdir(folder):
             if file.endswith('.glb'):
                 shutil.copy(os.path.join(folder, file), os.path.join(models, f'{name}_{file}'))
-        world.prop_models[name] = (len(world.prop_models), [f'models/{name}_inside-{k}.glb' for k in range(3)], made['triangles'])
+        world.prop_models.setdefault(name, (len(world.prop_models), [f'models/{name}_inside-{k}.glb' for k in range(3)], made['triangles']))
         world.prop_lights[name] = made['lamps']
         u, v, _ = made['at']
         world.prop(name, *self.at(u, v, FLOOR), self.turn)

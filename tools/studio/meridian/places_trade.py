@@ -583,22 +583,21 @@ def taxi(world):
     s.finish(box(x0, y0, x1, y1), '#f0c94f')
 
 
-def fuel(world, key, title, brand, colour, second, prices, pitched):
+def fuel(world, key, title, brand, colour, prices, pitched):
     """A fuel station: canopy, four pumps on two islands, and a shop."""
     s = Site(world, key, title)
-    m, i = s.shell, s.inside
-    paint = ('pl_stucco', '#f4f0e4', second)
+    m = s.shell
     W, D = s.w / 2, s.d / 2
     s.pave(box(-W, -D, W, D), '#b7b5b0')
     s.approach(-W + 4, -W + 16)
     s.approach(W - 16, W - 4)
     # --- shop at the back
-    x0, y0, x1, y1, H = -13, 9, 9, 22, 3.2
+    x0, y0, x1, y1 = -13, 9, 9, 22
     s.yard.box('pl_concrete', (-2, y0 - 1.0, -0.4), (23, 2.0, 0.4 + YARD + 0.05), colour='#c2bcae')
     out = ('pl_stucco', '#f1ead8') if pitched else ('pl_brick', '#ffffff')
-    shell(m, x0, y0, x1, y1, 4.2, out=out, inn=paint, ceiling=H, frame='#2e3236', foot=('pl_stone', '#c9bda8', 0.6),
-          front=[(0.8, 8.6, 0.7, 2.7, 'shop'), door(11, 2.0, 2.6, 'double'), (13.4, 21.2, 0.7, 2.7, 'shop')], back=[door(4, 1.6)],
-          right=row(2, 11, 2, 1.8, 1.0, 2.6))
+    shell(m, x0, y0, x1, y1, 4.2, out=out, inn=None, frame='#2e3236', foot=('pl_stone', '#c9bda8', 0.6),
+          front=[(0.8, 8.6, 0.7, 2.7, 'shop'), door(11, 2.0, kind='open'), (13.4, 21.2, 0.7, 2.7, 'shop')], back=[door(9, 1.6, kind='open')],
+          right=[(9.7, 11.5, 1.0, 2.6, 'window')])
     if pitched:
         hip_roof(m, x0, y0, x1, y1, 4.2, 2.8, 0.8)
     else:
@@ -606,18 +605,7 @@ def fuel(world, key, title, brand, colour, second, prices, pitched):
         m.add(roof_unit(2), (3, 16, 4.2))
     m.box('plain', (-2, y0 - 0.25, 2.95), (22.3, 0.5, 0.95), colour=colour, role=NOCOL)
     sign(m, 'shop_word', -2, y0 - 0.55, 3.42, 3.4, back=colour)
-    a, b = y0 + 0.3, y1 - 0.3
-    room(i, x0 + 0.3, a, x1 - 0.3, b, H, ('pl_tile', '#d6d2c8'), lamps=(4, 3))
-    i.add(counter(4, colour, '#f4f0e4'), (4.8, 12.2, FLOOR), -90)
-    i.add(cabinet('screen', 0.5, 0.4, 0.12, DARK), (4.8, 11.6, FLOOR + 1.06), -90)
-    i.add(wall_shelf(4.6, 'bottles', 2.1), (x1 - 0.58, 12.4, FLOOR), -90)
-    for k, v in enumerate((13.2, 16.2)):
-        i.add(gondola(6.4, 'shelf_a' if k else 'shelf_b', 'shelf_b' if k else 'shelf_a'), (-6.6, v, FLOOR))
-    i.add(cabinet('fridge', 10, 2.1, 0.8, '#3a4048'), (-7.4, b - 0.45, FLOOR))
-    i.add(wall_shelf(6, 'shelf_a', 2.0), (x0 + 0.58, 14.6, FLOOR), 90)
-    i.add(counter(2.0, '#d9d5cb', DARK), (7.7, b - 0.45, FLOOR))
-    i.add(cabinet('bottles', 1.2, 0.6, 0.4), (7.7, b - 0.4, FLOOR + 1.05))
-    i.add(cabinet('vending', 0.98, 1.95, 0.8), (1.6, b - 0.5, FLOOR))
+    s.rooms('fuel')
     # --- canopy over two islands
     y, high = s.yard, 5.2
     cx0, cx1, cy0, cy1 = -16, 14, -16, 0
@@ -663,7 +651,7 @@ def fuel(world, key, title, brand, colour, second, prices, pitched):
     stalls(y, W - 11.6, 20, 4)
     y.add(cabinet('pump', 0.7, 1.4, 0.5, colour), (W - 1.2, 2, YARD), -90)
     y.add(cash_machine(), (x1 - 0.9, y0 - 0.42, YARD + 0.05))
-    y.add(cabinet('fridge', 2.4, 1.7, 0.8, '#d6e4ea'), (x0 + 1.6, y0 - 0.45, YARD + 0.05))
+    y.add(cabinet('fridge', 2.4, 1.7, 0.8, '#d6e4ea'), (x0 - 0.45, 11.5, YARD), -90)
     y.add(bin_box('#4a5a50'), (-W + 3, 16, YARD), 90)
     for u in (-W + 24, W - 24):
         y.add(planter(6, 1.0), (u, -D + 1.6, 0))
@@ -671,10 +659,10 @@ def fuel(world, key, title, brand, colour, second, prices, pitched):
     wear(s, [(-W + 10, -D + 1), (-W + 12, -D + 9), (-12, -8), (-11, 0), (0, 6), (14, 5), (W - 9, -D + 12), (W - 10, -D + 1)], [(-W + 9, -D + 1), (-6, -17), (3, -12), (3, -2)], [(W - 9, -D + 1), (12, -14), (9.6, -8), (10, 2)])
     s.mark('shop_gas' if key == 'fuel_south' else 'shop_gas.east', 3.5, 12.2, 90)
     s.mark(f'atm.{key}', x1 - 0.9, y0 - 1.6, 0, YARD + 0.05)
-    for u, v, h in ((-2, -12, high), (-2, -4, high), (-2, 15, H)):
+    for u, v, h in ((-2, -12, high), (-2, -4, high)):
         s.lamp(u, v, h, '#fff2d6', 12)
     s.camera(key, (-W + 6, -D - 12, 1.8), (2, 0, 4.2), 17 if pitched else 19)
-    lighten(s.yard), lighten(s.inside)
+    lighten(s.yard)
     s.finish([box(x0, y0, x1, y1), box(cx0, cy0, cx1, cy1)], colour)
 
 

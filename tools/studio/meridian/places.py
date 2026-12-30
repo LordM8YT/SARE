@@ -13,8 +13,8 @@ def build(world):
     for make in (civic.police, civic.hospital, civic.city_hall, civic.bank, civic.fire, trade.garage, trade.dealer,
                  trade.clothes, trade.shop, trade.club, trade.mechanic, trade.courier, trade.taxi, trade.square):
         make(world)
-    trade.fuel(world, 'fuel_south', 'Octavo fuel', 'fuel_a', '#d9331f', '#d9b3a2', 'prices_a', True)
-    trade.fuel(world, 'fuel_east', 'Mesa Fuel', 'fuel_b', '#1f6a5a', '#a9bfae', 'prices_b', False)
+    trade.fuel(world, 'fuel_south', 'Octavo fuel', 'fuel_a', '#d9331f', 'prices_a', True)
+    trade.fuel(world, 'fuel_east', 'Mesa Fuel', 'fuel_b', '#1f6a5a', 'prices_b', False)
     pier_spawns(world)
 
 
