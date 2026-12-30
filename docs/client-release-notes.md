@@ -3,6 +3,7 @@ SARE free-roam test client, built and tested from the linked commit.
 Version 0.97.0 — Room for bigger worlds:
 - A world can now be 512 MB unpacked (was 256) and have 512 different props (was 256), in Studio, in Discover and on servers. The ZIP you share is still at most 256 MB.
 - Studio exports worlds with up to 4096 files, the same number Discover and servers take. It stopped at 1024 before.
+- Furnished rooms are always complete when you walk in. A building between 60 and 140 metres from where you started could stay half empty.
 - For servers: players need SARE 0.97.0 or newer to join a server whose world is larger than the old limits.
 
 Version 0.96.0 — Cars that look like cars:

@@ -36,6 +36,8 @@ use std::path::Path;
 pub const MAX_MODELS: usize = 512;
 /// Most levels of detail per prop.
 pub const MAX_LODS: usize = 4;
+/// A prop with more vertices than this is a building's furnished rooms.
+const ROOMS: usize = 60_000;
 /// Most placed copies in one pack.
 pub const MAX_INSTANCES: usize = 1_000_000;
 
@@ -210,6 +212,17 @@ impl Props {
             lights
                 .iter()
                 .filter_map(|light| Lamp::of(light, instance.matrix))
+        })
+    }
+
+    /// Copies of props as big as furnished rooms (glTF x, z), and how near
+    /// the world must have been loaded for all of them to be drawn.
+    pub fn detailed_places(&self) -> impl Iterator<Item = ([f32; 2], f32)> + '_ {
+        let reach = self.lod_distances.first().copied();
+        self.instances.iter().filter_map(move |instance| {
+            let lods = &self.props[instance.model as usize].lods;
+            let vertices: usize = lods[0].iter().map(|b| b.vertices.len()).sum();
+            (lods.len() > 1 && vertices > ROOMS).then_some((instance.at, reach?))
         })
     }
 
@@ -413,6 +426,8 @@ mod tests {
             "copy spans {}",
             hi - lo
         );
+        // a lamp is no furnished building
+        assert_eq!(props.detailed_places().count(), 0);
         // a small world loads every copy at full detail
         let (all, _) = props.around(None, f32::MAX, f32::MAX, 250.0);
         assert_eq!(all.iter().map(|b| b.vertices.len()).sum::<usize>(), 3 * 6);

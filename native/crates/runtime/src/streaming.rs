@@ -32,6 +32,13 @@ pub enum Retired {
     },
     Upload(Box<crate::upload::Upload>),
 }
+/// See [`Streamer::rooms_missing`]. The player comes a good way inside the
+/// distance of full detail first, so one reload is enough.
+fn rooms_missing(detailed: &[([f32; 2], f32)], player: [f32; 2], region: [f32; 2]) -> bool {
+    detailed
+        .iter()
+        .any(|&(at, reach)| distance(player, at) < reach * 0.8 && distance(region, at) >= reach)
+}
 enum Work {
     Load(Region),
     Retire(Retired),
@@ -43,6 +50,7 @@ pub struct Streamer {
     retry_after: Option<Instant>,
     connected: bool,
     portals: Vec<InteriorPortal>,
+    detailed: Vec<([f32; 2], f32)>,
     // Definitions are retained for per-frame room and portal visibility checks.
     mlos: Vec<MloDefinition>,
 }
@@ -51,6 +59,7 @@ impl Streamer {
     /// installation or the built-in SARE Testbed.
     pub fn new(mut loader: Box<dyn WorldSource + Send>) -> Self {
         let portals = loader.interior_portals();
+        let detailed = loader.detailed_places();
         let mlos = loader.mlo_definitions();
         let (requests, receiver) = mpsc::sync_channel::<Work>(1);
         let (sender, results) = mpsc::sync_channel(1);
@@ -93,8 +102,14 @@ impl Streamer {
             retry_after: None,
             connected: true,
             portals,
+            detailed,
             mlos,
         }
+    }
+    /// Is the player near furnished rooms that `region` only holds the simple
+    /// level of?
+    pub fn rooms_missing(&self, player: [f32; 2], region: [f32; 2]) -> bool {
+        rooms_missing(&self.detailed, player, region)
     }
     /// MLO metadata loaded from resource manifests. Coordinates passed to the
     /// room helpers below are in the MLO's local space, before any instance transform.
@@ -248,6 +263,15 @@ mod tests {
         assert!(!outside_world(ORIGIN, None, None));
     }
     #[test]
+    fn walking_up_to_furnished_rooms_loads_them_once() {
+        let bank = [([100.0, 0.0], 60.0)];
+        // Loaded 114 m away and still far off, then close by, then reloaded.
+        assert!(!rooms_missing(&bank, [40.0, 0.0], [-14.0, 0.0]));
+        assert!(rooms_missing(&bank, [55.0, 0.0], [-14.0, 0.0]));
+        assert!(!rooms_missing(&bank, [55.0, 0.0], [55.0, 0.0]));
+        assert!(!rooms_missing(&[], [55.0, 0.0], [-14.0, 0.0]));
+    }
+    #[test]
     fn sa_enex_headings_face_the_correct_runtime_direction() {
         let close = |actual: f32, expected: f32| {
             assert!((actual - expected).abs() < 0.0001);
@@ -287,6 +311,7 @@ mod tests {
             retry_after: None,
             connected: true,
             portals: vec![portal.clone(), reverse.clone()],
+            detailed: Vec::new(),
             mlos: Vec::new(),
         };
         assert_eq!(stream.portal_at(portal.source, 0), Some(portal));
@@ -339,6 +364,7 @@ mod tests {
             retry_after: None,
             connected: true,
             portals: Vec::new(),
+            detailed: Vec::new(),
             mlos: vec![mlo],
         };
         assert_eq!(
@@ -362,6 +388,7 @@ mod tests {
             retry_after: None,
             connected: true,
             portals: Vec::new(),
+            detailed: Vec::new(),
             mlos: Vec::new(),
         };
         let empty = || Retired::Scene {
@@ -399,6 +426,7 @@ mod tests {
             retry_after: None,
             connected: true,
             portals: Vec::new(),
+            detailed: Vec::new(),
             mlos: Vec::new(),
         };
         stream.request(ORIGIN);
