@@ -7,7 +7,7 @@ FAR = ('engines', 'hall_marks')
 HIDDEN = ('lobby', 'watch', 'gear', 'day')
 FLAME, COAL, CHALK, SMOKE, SAND = '#a3231d', '#1c1e22', '#f4ead2', '#48525c', '#c9a03c'
 BLACK, RED, PAINT, SILVER = f'steel:{COAL}:1', f'gloss:{FLAME}:1', 'gloss:#b81f18:1', 'metal:#c6cbd0:1'
-WINDOW, LINE = 'gloss:#141b21:1', 'smooth:#e8d23c:1'
+LINE = 'smooth:#e8d23c:1'
 HALL = [(1.5, f'tile:{FLAME}'), (1.75, 'tile:#f1ead6'), (H, 'block:#efe6d2')]
 ROOM = [(1.05, 'wood:#8a5a38'), (LOW, 'plaster:#efe8d6')]
 W, S, E, N = -25.6, -17.6, 3.6, 7.6                  # the hall
@@ -59,37 +59,6 @@ def doorways():
 
 
 # --- The engines --------------------------------------------------------------------------------------------------------------------
-
-def side_shape(profile, half, mat):
-    """A body as wide as 2 * half, its outline (y, z) seen from the side, its edges softened."""
-    q = np.array(profile, float)
-    mid = (q.min(0) + q.max(0)) / 2
-    inner = mid + (q - mid) * (1 - 0.09 / (q.max(0) - q.min(0)))
-    n = len(q)
-    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(q, np.roll(q, -1, 0)))
-    for s in (-1, 1):
-        f = list(range(n))
-        emit([(s * half, y, z) for y, z in inner], [(s, 0, 0)] * n, [f if (area > 0) == (s > 0) else f[::-1]], mat)
-    for k in range(n):
-        a, b = q[k], q[(k + 1) % n]
-        c, d = inner[k], inner[(k + 1) % n]
-        nv = np.array([b[1] - a[1], a[0] - b[0]]) * (1 if area > 0 else -1)
-        nv /= np.linalg.norm(nv)
-        e = half - 0.045
-        for (p0, p1, w0), (r0, r1, w1), m in (((a, b, -e), (a, b, e), (0, nv[0], nv[1])),
-                                              ((c, d, -half), (a, b, -e), (-0.7, nv[0] * 0.7, nv[1] * 0.7)),
-                                              ((a, b, e), (c, d, half), (0.7, nv[0] * 0.7, nv[1] * 0.7))):
-            P = [(w0, *p0), (w0, *p1), (w1, *r1), (w1, *r0)]
-            m3 = Vector(m)
-            g = (Vector(P[1]) - Vector(P[0])).cross(Vector(P[2]) - Vector(P[0]))
-            emit(P, [m] * 4, [[0, 1, 2, 3] if g.dot(m3) > 0 else [3, 2, 1, 0]], mat)
-
-
-def pane_side(s, pts, x=1.262):
-    """A dark window on the side s of a cab, its corners (y, z) counter-clockwise from the right-hand side."""
-    f = list(range(len(pts)))
-    emit([(s * x, y, z) for y, z in pts], [(s, 0, 0)] * len(pts), [f if s > 0 else f[::-1]], WINDOW)
-
 
 def shutter(s, y, wide, z0, z1):
     """A rolled shutter of bright slats."""
@@ -666,25 +635,6 @@ def day():
                 lathe([(0.022, 0), (0, 0.045)], 'cloth:#c8843c', 6, (0.13 + s * 0.03, -0.08 + s * 0.012, 0.19))
             tube([(-0.1, 0.1, 0.1), (-0.17, 0.0, 0.1), (-0.12, -0.12, 0.1), (0.0, -0.17, 0.1)], 0.022, 'cloth:#b87432', 8)
     thing('wall-clock', x0 + 0.03, 0.6, 2.2, 90)
-
-
-def table_football(x, y, turn=0):
-    with at(x, y, 0, turn):
-        box((0, 0, 0.78), (1.4, 0.76, 0.26), WALNUT, 0.012)
-        box((0, 0, 0.915), (1.28, 0.64, 0.01), 'smooth:#3f8a4a:1', 0)
-        for s in (-1, 1):
-            box((0, s * 0.35, 0.94), (1.4, 0.06, 0.08), WALNUT, 0.008)
-            box((s * 0.67, 0, 0.94), (0.06, 0.76, 0.08), WALNUT, 0.008)
-            for v in (-0.3, 0.3):
-                box((s * 0.6, v, 0.33), (0.09, 0.09, 0.66), WALNUT, 0.01)
-        for k in range(6):
-            u = -0.5 + 0.2 * k
-            s = 1 if k % 2 else -1
-            cyl((u, s * 0.1, 0.99), 0.008, 1.12, CHROME, 'y', 8)
-            cyl((u, s * 0.7, 0.99), 0.018, 0.12, BLACK, 'y', 10)
-            for j in range(3):
-                box((u, -0.2 + 0.2 * j, 0.965), (0.025, 0.03, 0.09), (RED, 'gloss:#f1ede2:1')[k % 2], 0.008)
-        solid((0, 0, 0.5), (1.4, 0.8, 1.0))
 
 
 def everything():

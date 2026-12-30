@@ -975,3 +975,56 @@ def engine_block(red='gloss:#c8452f:1'):
     ring = [(-0.462, r * math.cos(a) + cy, r * math.sin(a) + cz) for cy, cz, r, a0, a1 in ((0, 0.76, 0.104, 200, 340), (0.13, 1.02, 0.064, -20, 80), (-0.14, 1.0, 0.074, 100, 200)) for a in np.radians(np.linspace(a0, a1, 7))]
     tube(ring + ring[:1], 0.009, DARK, 6)
     cyl((0.52, 0, 0.82), 0.19, 0.12, grey, 'x', 28, 0.02)
+
+
+def side_shape(profile, half, mat):
+    """A body as wide as 2 * half, its outline (y, z) seen from the side, its edges softened."""
+    q = np.array(profile, float)
+    mid = (q.min(0) + q.max(0)) / 2
+    inner = mid + (q - mid) * (1 - 0.09 / (q.max(0) - q.min(0)))
+    n = len(q)
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(q, np.roll(q, -1, 0)))
+    for s in (-1, 1):
+        f = list(range(n))
+        emit([(s * half, y, z) for y, z in inner], [(s, 0, 0)] * n, [f if (area > 0) == (s > 0) else f[::-1]], mat)
+    for k in range(n):
+        a, b = q[k], q[(k + 1) % n]
+        c, d = inner[k], inner[(k + 1) % n]
+        nv = np.array([b[1] - a[1], a[0] - b[0]]) * (1 if area > 0 else -1)
+        nv /= np.linalg.norm(nv)
+        e = half - 0.045
+        for (p0, p1, w0), (r0, r1, w1), m in (((a, b, -e), (a, b, e), (0, nv[0], nv[1])),
+                                              ((c, d, -half), (a, b, -e), (-0.7, nv[0] * 0.7, nv[1] * 0.7)),
+                                              ((a, b, e), (c, d, half), (0.7, nv[0] * 0.7, nv[1] * 0.7))):
+            P = [(w0, *p0), (w0, *p1), (w1, *r1), (w1, *r0)]
+            m3 = Vector(m)
+            g = (Vector(P[1]) - Vector(P[0])).cross(Vector(P[2]) - Vector(P[0]))
+            emit(P, [m] * 4, [[0, 1, 2, 3] if g.dot(m3) > 0 else [3, 2, 1, 0]], mat)
+
+
+WINDOW = 'gloss:#141b21:1'
+
+
+def pane_side(s, pts, x=1.262):
+    """A dark window on the side s of a cab, its corners (y, z) counter-clockwise from the right-hand side."""
+    f = list(range(len(pts)))
+    emit([(s * x, y, z) for y, z in pts], [(s, 0, 0)] * len(pts), [f if s > 0 else f[::-1]], WINDOW)
+
+
+def table_football(x, y, turn=0):
+    with at(x, y, 0, turn):
+        box((0, 0, 0.78), (1.4, 0.76, 0.26), WALNUT, 0.012)
+        box((0, 0, 0.915), (1.28, 0.64, 0.01), 'smooth:#3f8a4a:1', 0)
+        for s in (-1, 1):
+            box((0, s * 0.35, 0.94), (1.4, 0.06, 0.08), WALNUT, 0.008)
+            box((s * 0.67, 0, 0.94), (0.06, 0.76, 0.08), WALNUT, 0.008)
+            for v in (-0.3, 0.3):
+                box((s * 0.6, v, 0.33), (0.09, 0.09, 0.66), WALNUT, 0.01)
+        for k in range(6):
+            u = -0.5 + 0.2 * k
+            s = 1 if k % 2 else -1
+            cyl((u, s * 0.1, 0.99), 0.008, 1.12, CHROME, 'y', 8)
+            cyl((u, s * 0.7, 0.99), 0.018, 0.12, RUBBER, 'y', 10)
+            for j in range(3):
+                box((u, -0.2 + 0.2 * j, 0.965), (0.025, 0.03, 0.09), ('gloss:#a3231d:1', 'gloss:#f1ede2:1')[k % 2], 0.008)
+        solid((0, 0, 0.5), (1.4, 0.8, 1.0))
