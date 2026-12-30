@@ -1,0 +1,1789 @@
+{
+ "at": [
+  -24.0,
+  -18.0,
+  0.0
+ ],
+ "triangles": [
+  188906,
+  75004,
+  12
+ ],
+ "wings": {
+  "wing_back": 2236,
+  "wing_bars": 680,
+  "wing_glass": 352,
+  "wing_steel": 2236,
+  "wing_wood": 876
+ },
+ "pictures": [
+  "police_signs.png",
+  "rm_block-colour.jpg",
+  "rm_block-normal.png",
+  "rm_block-rough.png",
+  "rm_card-colour.png",
+  "rm_card-normal.png",
+  "rm_card-rough.png",
+  "rm_carpet-colour.jpg",
+  "rm_carpet-normal.png",
+  "rm_carpet-rough.png",
+  "rm_ceiling-colour.jpg",
+  "rm_ceiling-normal.png",
+  "rm_ceiling-rough.png",
+  "rm_cloth-colour.png",
+  "rm_cloth-normal.png",
+  "rm_cloth-rough.png",
+  "rm_concrete-colour.jpg",
+  "rm_concrete-normal.png",
+  "rm_concrete-rough.png",
+  "rm_gloss-colour.png",
+  "rm_gloss-normal.png",
+  "rm_gloss-rough.png",
+  "rm_metal-colour.png",
+  "rm_metal-normal.png",
+  "rm_metal-rough.png",
+  "rm_paper-colour.png",
+  "rm_paper-normal.png",
+  "rm_paper-rough.png",
+  "rm_plaster-colour.jpg",
+  "rm_plaster-normal.png",
+  "rm_plaster-rough.png",
+  "rm_smooth-colour.png",
+  "rm_smooth-normal.png",
+  "rm_smooth-rough.png",
+  "rm_steel-colour.png",
+  "rm_steel-normal.png",
+  "rm_steel-rough.png",
+  "rm_terrazzo-colour.jpg",
+  "rm_terrazzo-normal.png",
+  "rm_terrazzo-rough.png",
+  "rm_wood-colour.jpg",
+  "rm_wood-normal.png",
+  "rm_wood-rough.png"
+ ],
+ "doors": [
+  {
+   "name": "front_a",
+   "model": "wing_glass",
+   "hinge": [
+    -23.2,
+    -29.85,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the door",
+   "pair": "front_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.19
+  },
+  {
+   "name": "front_b",
+   "model": "wing_glass",
+   "hinge": [
+    -20.8,
+    -29.85,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.19
+  },
+  {
+   "name": "rec_cor_w",
+   "model": "wing_wood",
+   "hinge": [
+    -27.25,
+    -16.0,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "rec_cor_e",
+   "model": "wing_wood",
+   "hinge": [
+    -18.25,
+    -16.0,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "off_cor",
+   "model": "wing_wood",
+   "hinge": [
+    -38.85,
+    -16.0,
+    0.0
+   ],
+   "turn": 0,
+   "swing": -92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "int_cor",
+   "model": "wing_wood",
+   "hinge": [
+    -10.25,
+    -16.0,
+    0.0
+   ],
+   "turn": 0,
+   "swing": -92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "watch_cor",
+   "model": "wing_wood",
+   "hinge": [
+    -4.75,
+    -16.0,
+    0.0
+   ],
+   "turn": 0,
+   "swing": -92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "rec_off",
+   "model": "wing_wood",
+   "hinge": [
+    -30.0,
+    -24.25,
+    0.0
+   ],
+   "turn": 90,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "rec_brief",
+   "model": "wing_wood",
+   "hinge": [
+    -14.0,
+    -27.25,
+    0.0
+   ],
+   "turn": 90,
+   "swing": -92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "cor_arm",
+   "model": "wing_steel",
+   "hinge": [
+    -41.25,
+    -13.4,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "cor_gar",
+   "model": "wing_steel",
+   "hinge": [
+    -11.95,
+    -13.4,
+    0.0
+   ],
+   "turn": 0,
+   "swing": -92,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 1.09
+  },
+  {
+   "name": "back_a",
+   "model": "wing_back",
+   "hinge": [
+    -21.5,
+    -6.15,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 88,
+   "prompt": "Open / close the door",
+   "pair": "back_b",
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "back_b",
+   "model": "wing_back",
+   "hinge": [
+    -19.9,
+    -6.15,
+    0.0
+   ],
+   "turn": 180,
+   "swing": -88,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.79
+  },
+  {
+   "name": "cell_0",
+   "model": "wing_bars",
+   "hinge": [
+    -34.45,
+    -13.4,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 95,
+   "prompt": "Open / close the cell",
+   "pair": null,
+   "reach": [
+    -2.6,
+    -0.25
+   ],
+   "wide": 1.1
+  },
+  {
+   "name": "cell_1",
+   "model": "wing_bars",
+   "hinge": [
+    -30.25,
+    -13.4,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 95,
+   "prompt": "Open / close the cell",
+   "pair": null,
+   "reach": [
+    -2.6,
+    -0.25
+   ],
+   "wide": 1.1
+  },
+  {
+   "name": "cell_2",
+   "model": "wing_bars",
+   "hinge": [
+    -26.05,
+    -13.4,
+    0.0
+   ],
+   "turn": 0,
+   "swing": 95,
+   "prompt": "Open / close the cell",
+   "pair": null,
+   "reach": [
+    -2.6,
+    -0.25
+   ],
+   "wide": 1.1
+  }
+ ],
+ "lamps": [
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -3.4,
+    -8.8,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    7.4,
+    -8.8,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -3.4,
+    -3.2,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    7.4,
+    -3.2,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -16.0,
+    -7.0,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -9.0,
+    -7.0,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -19.4,
+    -0.6,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -8.0,
+    -0.8,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    12.4,
+    -7.6,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.407,
+    0.302
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    19.4,
+    -7.6,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.6,
+    0.489,
+    0.362
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    14.2,
+    -1.6,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.119,
+    0.173,
+    0.3
+   ],
+   "size": 0.1,
+   "radius": 4.5,
+   "offset": [
+    20.4,
+    -3.2,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.42,
+    0.342,
+    0.254
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    -19.7,
+    3.3,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.42,
+    0.342,
+    0.254
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    -11.9,
+    3.3,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.42,
+    0.342,
+    0.254
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    -0.2,
+    3.3,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.42,
+    0.342,
+    0.254
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    7.6,
+    3.3,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.42,
+    0.342,
+    0.254
+   ],
+   "size": 0.1,
+   "radius": 5,
+   "offset": [
+    15.4,
+    3.3,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.403,
+    0.407,
+    0.37
+   ],
+   "size": 0.1,
+   "radius": 5.5,
+   "offset": [
+    -9.9,
+    9.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.403,
+    0.407,
+    0.37
+   ],
+   "size": 0.1,
+   "radius": 5.5,
+   "offset": [
+    -5.7,
+    9.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.403,
+    0.407,
+    0.37
+   ],
+   "size": 0.1,
+   "radius": 5.5,
+   "offset": [
+    -1.5,
+    9.6,
+    3.1
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.52,
+    0.424,
+    0.314
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    3.3,
+    9.8,
+    3.2
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.427,
+    0.448,
+    0.5
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -19.6,
+    9.4,
+    2.85
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.427,
+    0.448,
+    0.5
+   ],
+   "size": 0.1,
+   "radius": 6,
+   "offset": [
+    -15.6,
+    9.4,
+    2.85
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.484,
+    0.502,
+    0.55
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    8.8,
+    6.6,
+    2.9
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.484,
+    0.502,
+    0.55
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    18.6,
+    6.6,
+    2.9
+   ],
+   "always": true
+  }
+ ],
+ "things": [
+  [
+   "keyboard",
+   -24.4,
+   -19.73,
+   0.757,
+   180.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -24.3,
+   -18.95,
+   0.0,
+   12.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   -22.0,
+   -19.73,
+   0.757,
+   180.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -21.9,
+   -18.95,
+   0.0,
+   12.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   -19.8,
+   -19.73,
+   0.757,
+   180.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -19.7,
+   -18.95,
+   0.0,
+   12.0,
+   1.0
+  ],
+  [
+   "telephone",
+   -23.2,
+   -19.8,
+   0.757,
+   170.0,
+   1.0
+  ],
+  [
+   "telephone",
+   -20.7,
+   -19.8,
+   0.757,
+   190.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.84,
+   -26.3,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.26,
+   -26.3,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.84,
+   -25.74,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.26,
+   -25.74,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.84,
+   -25.18,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.26,
+   -25.18,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.84,
+   -24.62,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -27.26,
+   -24.62,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.74,
+   -26.3,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.16,
+   -26.3,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.74,
+   -25.74,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.16,
+   -25.74,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.74,
+   -25.18,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.16,
+   -25.18,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.74,
+   -24.62,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -16.16,
+   -24.62,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "plant",
+   -29.35,
+   -29.1,
+   0.0,
+   20.0,
+   1.35
+  ],
+  [
+   "plant",
+   -14.7,
+   -29.05,
+   0.0,
+   160.0,
+   1.3
+  ],
+  [
+   "plant",
+   -29.35,
+   -16.7,
+   0.0,
+   80.0,
+   1.5
+  ],
+  [
+   "vending-machine",
+   -14.54,
+   -20.2,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "plant",
+   -14.68,
+   -24.6,
+   0.0,
+   40.0,
+   1.35
+  ],
+  [
+   "wall-clock",
+   -22.0,
+   -29.68,
+   2.75,
+   180.0,
+   1.3
+  ],
+  [
+   "keyboard",
+   -43.023,
+   -27.15,
+   0.752,
+   0.6,
+   1.0
+  ],
+  [
+   "telephone",
+   -42.4,
+   -26.83,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -43.025,
+   -27.73,
+   0.0,
+   150.3,
+   1.0
+  ],
+  [
+   "keyboard",
+   -42.957,
+   -24.7,
+   0.752,
+   183.4,
+   1.0
+  ],
+  [
+   "telephone",
+   -43.6,
+   -25.02,
+   0.752,
+   165.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -42.952,
+   -24.12,
+   0.0,
+   8.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   -43.039,
+   -21.7,
+   0.752,
+   1.3,
+   1.0
+  ],
+  [
+   "telephone",
+   -42.4,
+   -21.38,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -43.047,
+   -22.28,
+   0.0,
+   205.5,
+   1.0
+  ],
+  [
+   "keyboard",
+   -39.676,
+   -27.15,
+   0.752,
+   1.5,
+   1.0
+  ],
+  [
+   "telephone",
+   -39.0,
+   -26.83,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -39.67,
+   -27.73,
+   0.0,
+   160.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   -39.498,
+   -24.7,
+   0.752,
+   181.2,
+   1.0
+  ],
+  [
+   "telephone",
+   -40.2,
+   -25.02,
+   0.752,
+   165.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -39.459,
+   -24.12,
+   0.0,
+   12.9,
+   1.0
+  ],
+  [
+   "keyboard",
+   -39.556,
+   -21.7,
+   0.752,
+   1.9,
+   1.0
+  ],
+  [
+   "telephone",
+   -39.0,
+   -21.38,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -39.456,
+   -22.28,
+   0.0,
+   161.8,
+   1.0
+  ],
+  [
+   "keyboard",
+   -34.718,
+   -27.15,
+   0.752,
+   359.1,
+   1.0
+  ],
+  [
+   "telephone",
+   -34.0,
+   -26.83,
+   0.752,
+   345.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -34.67,
+   -27.73,
+   0.0,
+   191.4,
+   1.0
+  ],
+  [
+   "keyboard",
+   -34.493,
+   -24.7,
+   0.752,
+   178.4,
+   1.0
+  ],
+  [
+   "telephone",
+   -35.2,
+   -25.02,
+   0.752,
+   165.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -34.562,
+   -24.12,
+   0.0,
+   1.6,
+   1.0
+  ],
+  [
+   "wall-clock",
+   -45.68,
+   -20.0,
+   2.35,
+   90.0,
+   1.2
+  ],
+  [
+   "filing-cabinet",
+   -45.35,
+   -28.95,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "filing-cabinet",
+   -45.35,
+   -28.47,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "filing-cabinet",
+   -45.35,
+   -27.99,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "filing-cabinet",
+   -45.35,
+   -24.24,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "filing-cabinet",
+   -45.35,
+   -23.76,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "plant",
+   -45.0,
+   -16.9,
+   0.0,
+   10.0,
+   1.35
+  ],
+  [
+   "plant",
+   -30.6,
+   -29.1,
+   0.0,
+   200.0,
+   1.3
+  ],
+  [
+   "keyboard",
+   -31.45,
+   -20.251,
+   0.752,
+   92.9,
+   1.0
+  ],
+  [
+   "telephone",
+   -31.77,
+   -19.45,
+   0.752,
+   75.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -30.87,
+   -20.331,
+   0.0,
+   289.2,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -32.75,
+   -20.65,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair-blue",
+   -32.75,
+   -19.75,
+   0.0,
+   270.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -12.0,
+   -25.6,
+   0.0,
+   187.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -11.28,
+   -25.6,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -10.56,
+   -25.6,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -9.84,
+   -25.6,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.92,
+   -25.6,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.2,
+   -25.6,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -6.48,
+   -25.6,
+   0.0,
+   187.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -5.76,
+   -25.6,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -12.0,
+   -26.55,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -11.28,
+   -26.55,
+   0.0,
+   187.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -10.56,
+   -26.55,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -9.84,
+   -26.55,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.92,
+   -26.55,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.2,
+   -26.55,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -6.48,
+   -26.55,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -5.76,
+   -26.55,
+   0.0,
+   187.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -12.0,
+   -27.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -11.28,
+   -27.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -10.56,
+   -27.5,
+   0.0,
+   187.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -9.84,
+   -27.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.92,
+   -27.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.2,
+   -27.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -6.48,
+   -27.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -5.76,
+   -27.5,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -12.0,
+   -28.45,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -11.28,
+   -28.45,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -10.56,
+   -28.45,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -9.84,
+   -28.45,
+   0.0,
+   187.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.92,
+   -28.45,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -7.2,
+   -28.45,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -6.48,
+   -28.45,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -5.76,
+   -28.45,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "plant",
+   -2.95,
+   -23.75,
+   0.0,
+   0.0,
+   1.4
+  ],
+  [
+   "wall-clock",
+   -13.9,
+   -28.5,
+   2.3,
+   90.0,
+   1.2
+  ],
+  [
+   "waiting-chair",
+   -9.75,
+   -18.75,
+   0.0,
+   4.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -10.3,
+   -20.5,
+   0.0,
+   186.0,
+   1.0
+  ],
+  [
+   "waiting-chair",
+   -9.35,
+   -20.52,
+   0.0,
+   174.0,
+   1.0
+  ],
+  [
+   "wall-clock",
+   -11.4,
+   -16.1,
+   2.4,
+   0.0,
+   1.1
+  ],
+  [
+   "keyboard",
+   -5.1,
+   -20.4,
+   0.78,
+   90.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -4.4,
+   -20.4,
+   0.0,
+   280.0,
+   1.0
+  ],
+  [
+   "office-chair",
+   -4.35,
+   -18.5,
+   0.0,
+   250.0,
+   1.0
+  ],
+  [
+   "shelves",
+   -4.2,
+   -22.68,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "plant",
+   -45.15,
+   -15.4,
+   0.0,
+   30.0,
+   1.3
+  ],
+  [
+   "plant",
+   -2.85,
+   -14.0,
+   0.0,
+   70.0,
+   1.3
+  ],
+  [
+   "wall-clock",
+   -7.5,
+   -13.5,
+   2.4,
+   0.0,
+   1.2
+  ],
+  [
+   "toilet",
+   -32.63,
+   -6.68,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "toilet",
+   -30.97,
+   -6.68,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "toilet",
+   -24.23,
+   -6.68,
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   "keyboard",
+   -18.8,
+   -11.164,
+   0.752,
+   272.5,
+   1.0
+  ],
+  [
+   "telephone",
+   -18.48,
+   -11.9,
+   0.752,
+   255.0,
+   1.0
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -12.92,
+   1.1,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -12.51,
+   1.1,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -12.1,
+   1.1,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -11.69,
+   1.1,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -8.82,
+   0.608,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -8.41,
+   0.608,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -8.0,
+   0.608,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -45.45,
+   -7.59,
+   0.608,
+   90.0,
+   0.78
+  ],
+  [
+   "cardboard-box",
+   -2.65,
+   -10.6,
+   0.93,
+   282.0,
+   0.7
+  ],
+  [
+   "cardboard-box",
+   -15.2,
+   -13.04,
+   0.115,
+   0.0,
+   0.95
+  ],
+  [
+   "cardboard-box",
+   -13.61,
+   -13.04,
+   0.115,
+   12.0,
+   0.95
+  ],
+  [
+   "cardboard-box",
+   -14.14,
+   -13.04,
+   0.632,
+   8.0,
+   0.95
+  ],
+  [
+   "cardboard-box",
+   -14.67,
+   -13.04,
+   1.15,
+   4.0,
+   0.95
+  ],
+  [
+   "cardboard-box",
+   -15.2,
+   -13.04,
+   1.668,
+   0.0,
+   0.95
+  ],
+  [
+   "cardboard-box",
+   -13.61,
+   -13.04,
+   1.668,
+   12.0,
+   0.95
+  ]
+ ]
+}

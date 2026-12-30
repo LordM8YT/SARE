@@ -6,11 +6,15 @@ Colours at corners, ceilings and wall feet are darkened here, because the
 engine has one flat sky light indoors.
 """
 import functools
+import json
+import os
+import shutil
 import struct
 
 from shapely.affinity import rotate, translate
 from shapely.geometry import Point
 
+import kit
 import plan
 from kit import *
 from places_tex import GOODS, SIGNS
@@ -1051,6 +1055,8 @@ SIMPLE = {
     'table': block(1.4, 0.8, 0.75, '#8d6b45'), 'vending-machine': block(0.98, 0.8, 1.86, '#a32420'),
     'monitor': block(0.54, 0.05, 0.45, '#1d1f21'), 'keyboard': block(0.44, 0.16, 0.02, '#1d1f21'),
     'telephone': block(0.18, 0.2, 0.08, '#1d1f21'), 'papers': block(0.22, 0.3, 0.02, '#e8e4d8'),
+    'filing-cabinet': block(0.46, 0.65, 1.32, '#8d9498'), 'shelves': block(1.2, 0.42, 1.9, '#8d9498'),
+    'cardboard-box': block(0.46, 0.36, 0.3, '#b08a5c'), 'wall-clock': block(0.32, 0.04, 0.32, '#e8e4d8'),
 }
 
 
@@ -1112,6 +1118,50 @@ class Site:
             return plan.height(q[:, 0] + self.x, q[:, 1] + self.y) + 0.15 + YARD - self.z
         self.yard.poly('pl_concrete', local, z, colour, cell=2.0)
         return local
+
+    def rooms(self, key):
+        """Put in the detailed rooms of rooms/<key>.py: one prop with its lamps, doors that swing, and furniture."""
+        folder = os.path.join(kit.HERE, 'rooms', key)
+        with open(os.path.join(folder, 'nodes.json'), encoding='utf-8') as f:
+            made = json.load(f)
+        models = os.path.join(kit.OUT, 'models')
+        os.makedirs(os.path.join(models, 'tex'), exist_ok=True)
+        for file in made['pictures']:
+            shutil.copy(os.path.join(kit.HERE, 'rooms', 'tex', file), os.path.join(models, 'tex'))
+        world, name = self.world, f'rooms_{key}'
+        for file in os.listdir(folder):
+            if file.endswith('.glb'):
+                shutil.copy(os.path.join(folder, file), os.path.join(models, f'{name}_{file}'))
+        world.prop_models[name] = (len(world.prop_models), [f'models/{name}_inside-{k}.glb' for k in range(3)], made['triangles'])
+        world.prop_lights[name] = made['lamps']
+        u, v, _ = made['at']
+        world.prop(name, *self.at(u, v, FLOOR), self.turn)
+        for thing, x, y, z, turn, scale in made['things']:
+            world.prop(world.furniture(thing, calm(SIMPLE[thing]())), *self.at(x, y, z + FLOOR), self.turn + turn, scale)
+        for wing, count in made['wings'].items():
+            world.models[f'{name}_{wing}'], world.far[f'{name}_{wing}'] = count, 0
+        wings = {}
+        for d in made['doors']:
+            x, y, z = d['hinge']
+            wings[d['name']] = [
+                world._node(f"{self.title} {d['name']}{label}", self.group, asset=f"self:models/{name}_{d['model']}.glb", **shown, transform={
+                    'position': [round(float(q), 3) for q in self.at(x, y, z + FLOOR)], 'rotation': [0, 0, round(self.turn + d['turn'] + swing, 2)], 'scale': [1, 1, 1]})
+                for label, swing, shown in (('', 0, {}), (' open', d['swing'], {'visible': False}))]
+        seconds = {d['pair'] for d in made['doors']}
+        for d in made['doors']:                         # one place to press E for each door, both wings together
+            if d['name'] in seconds:
+                continue
+            both = [d['name']] + ([d['pair']] if d['pair'] else [])
+            wide = d['wide'] * len(both)
+            turn = math.radians(d['turn'])
+            x, y, z = d['hinge']
+            low, high = d['reach']
+            across = (low + high) / 2
+            at = self.at(x + math.cos(turn) * wide / 2 - math.sin(turn) * across, y + math.sin(turn) * wide / 2 + math.cos(turn) * across, z + FLOOR + 0.1)
+            world._node(f"{self.title} {d['name']} (press E)", self.group, transform={
+                'position': [round(float(q), 3) for q in at], 'rotation': [0, 0, round(self.turn + d['turn'], 2)], 'scale': [1, 1, 1]},
+                gameplay={'kind': 'interact', 'size': [round(wide + 0.3, 2), round(high - low, 2), 2.6], 'prompt': d['prompt'],
+                          'actions': [{'do': 'toggle', 'node': n} for w in both for n in wings[w]]})
 
     def finish(self, footprint, colour):
         """Save and place the meshes, and draw the buildings on the radar."""
