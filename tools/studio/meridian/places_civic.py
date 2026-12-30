@@ -1,7 +1,5 @@
 """Police, hospital, City Hall, bank and fire station."""
-import random
 
-import downtown as dt
 import places_kit
 from places_kit import *
 
@@ -35,13 +33,6 @@ def bed_of(s, u0, v0, u1, v1, trees=(), low=('bush', 'flowers_red', 'agave'), ri
         t = (k + 0.5) / len(trees)
         q = (u0 + (u1 - u0) * t, (v0 + v1) / 2) if long else ((u0 + u1) / 2, v0 + (v1 - v0) * t)
         grow(s, name, *q, 0.95 - 0.08 * (k % 2), high - 0.15)
-
-
-def wall_painting(m, a, b, z0, z1, design, seed=1):
-    """One of Downtown's murals on an inside wall, seen with a on the left, framed."""
-    F = dt.Face(m, a, b)
-    F.box('plain', -0.08, F.length + 0.08, z0 - 0.08, z1 + 0.08, 0, 0.04, '#4a3a2c', 'fudlr')
-    dt.mural(F, 'pl_stucco', 0, F.length, z0, z1, random.Random(seed), 0.07, design)
 
 
 def lamp_post(m, x, y, colour='#fff3d0', high=3.2, iron='#2b3438'):
@@ -494,19 +485,14 @@ def bank(world):
 
 def fire(world):
     s = Site(world, 'fire', 'Fire station')
-    paint = ('pl_stucco', '#f1ead9', '#b98a7c')
-    inner = functools.partial(partition, s.inside, finish=paint, back=paint)
-    brick, red, cream, brass = ('pl_brick', '#ffffff'), '#a3231d', '#efe3c8', '#c9a64e'
-    hose = Mesh()                                   # one rolled hose, its coupling in the middle
-    hose.box('plain', (0, 0, -0.38), (0.76, 0.1, 0.76), colour='#d8c48e', role=NOCOL, grade=(0.75, 1))
-    hose.box('plain', (0, 0, -0.12), (0.24, 0.16, 0.24), colour=brass, role=NOCOL)
+    brick, red, cream = ('pl_brick', '#ffffff'), '#a3231d', '#efe3c8'
     s.pave(box(-42, -42, 42, 42), '#bcb8b0')
     s.approach(-24, 6)
-    m, i = s.shell, s.inside
+    m = s.shell
     # --- three engine bays
-    x0, y0, x1, y1, H = -26, -18, 4, 8, 5.6
+    x0, y0, x1, y1 = -26, -18, 4, 8
     gates = [(1.6 + k * 9.6, 9.2 + k * 9.6, FLOOR, 4.6, 'roller') for k in range(3)]
-    shell(m, x0, y0, x1, y1, 7.6, t=0.4, out=brick, inn=paint, ceiling=H, front=gates, frame=red,
+    shell(m, x0, y0, x1, y1, 7.6, t=0.4, out=brick, inn=None, front=gates, frame=red,
           back=row(2, 28, 5, 2.4, 2.2, 4.2), left=row(3, 23, 4, 2.0, 2.0, 4.0), right=[door(22.6, 1.6, kind='open')])
     for k in range(3):                              # cream surrounds and bay numbers
         c = x0 + 5.4 + k * 9.6
@@ -518,9 +504,9 @@ def fire(world):
     flat_roof(m, box(x0, y0, x1, y1), 7.6, 0.8, brick, cornice=cream)
     # --- house on the right: gear room, day room; sleeping floor above
     hx0, hx1, hy0, hy1 = 4, 20, -15, 8
-    shell(m, hx0, hy0, hx1, hy1, 3.9, out=brick, inn=paint, ceiling=3.5, foot=('pl_stone', cream, 0.6), frame=WHITE,
-          front=[(1.2, 3.8, 0.9, 2.8, 'window'), door(6.2, 1.7), *row(8.5, 15.5, 2, 2.2, 0.9, 2.8)], right=row(2, 21, 5, 1.8, 0.9, 2.8), back=[*row(1, 9, 2, 1.8, 0.9, 2.8), door(13.5, 1.6)],
-          left=[door(3.4, 1.6)])                    # straight from the day room to the engines
+    shell(m, hx0, hy0, hx1, hy1, 3.9, out=brick, inn=None, foot=('pl_stone', cream, 0.6), frame=WHITE,
+          front=[(1.2, 3.8, 0.9, 2.8, 'window'), door(6.2, 1.6, kind='open'), *row(9, 16, 2, 2.2, 0.9, 2.8)], right=row(2, 21, 5, 1.8, 0.9, 2.8), back=[*row(1, 9, 2, 1.8, 0.9, 2.8), door(13.5, 1.6, kind='open')],
+          left=[door(3.4, 1.6, kind='open')])      # straight from the day room to the engines
     blinds = lambda n, a, b: row(a, b, n, 1.6, 4.9, 6.8, 'blind')
     shell(m, hx0, hy0, hx1, hy1, 7.8, z0=3.9, out=brick, inn=None, front=blinds(5, 0.5, 15.5), right=blinds(6, 1, 22), back=blinds(5, 0.5, 15.5))
     m.prism('pl_stone', ring(box(hx0, hy0, hx1, hy1), 0.12, 0), 3.8, 4.15, 'pl_stone', cream, cream, NOCOL)
@@ -536,55 +522,7 @@ def fire(world):
         poster(side, '7', 0, -2.79, 11.3, 1.8, atlas=SIGNS)
         m.add(side, (1.25, 10.75, 0), 90 * k)
     hip_roof(m, -1.5, 8, 4, 13.5, 16, 2.4, 0.5, colour='#a8b0b0')
-    # --- inside
-    room(i, x0 + 0.4, y0 + 0.4, x1 - 0.4, y1 - 0.4, H, ('pl_concrete', '#a7a7a2'), lamps=(6, 4))
-    a, b = hy0 + 0.3, hy1 - 0.3
-    room(i, hx0 + 0.3, a, hx1 - 0.3, -5, 3.5, ('pl_tile', '#c9b8a0'), lamps=(3, 2))
-    room(i, hx0 + 0.3, -5, hx1 - 0.3, b, 3.5, ('pl_wood', '#a98f76'), lamps=(3, 3))
-    inner((hx0 + 0.3, -5), (hx1 - 0.3, -5), 3.5, [door(5, 1.8, kind='open')])
-    for k in range(3):
-        c = x0 + 5.4 + k * 9.6
-        for d in (-3.9, 3.9):
-            i.poly('plain', box(c + d - 0.06, y0 + 0.5, c + d + 0.06, y1 - 1.8), FLOOR + MARK, '#f2c51d', NOCOL)
-    i.add(fire_engine(), (x0 + 5.4, -5, FLOOR), 180)
-    i.add(fire_engine(), (x0 + 15.0, -5, FLOOR), 180)
-    i.add(cabinet('lockers', 9, 2.1), (x0 + 15, y1 - 0.75, FLOOR))
-    sign(i, 'gear', x0 + 15, y1 - 0.5, 3.2, 2.0, back=red)
-    i.add(workbench(4), (x0 + 24.6, y1 - 0.85, FLOOR))
-    for k in range(7):                              # turnout coats on hooks
-        i.box('pl_stucco', (x0 + 0.62, -12 + k * 0.6, 1.0), (0.3, 0.45, 0.95), colour='#c99a3c' if k % 3 else '#3a3a3c', role=NOCOL, grade=(0.7, 1))
-        i.box('plain', (x0 + 0.62, -12 + k * 0.6, 2.05), (0.3, 0.3, 0.2), colour=red, role=NOCOL)
-    i.box('plain', (x0 + 0.46, -5, 4.45), (0.05, 24.5, 0.45), colour=red, role=NOCOL)
-    i.box('plain', (x1 - 0.46, -5, 4.45), (0.05, 24.5, 0.45), colour=red, role=NOCOL)
-    for v in (-11.5, -4.5, 2.5):                    # rolled hoses on racks
-        for k in range(3):
-            i.add(hose, (x1 - 0.62, v + (k - 1) * 0.95, 1.75), 90)
-        i.box('plain', (x1 - 0.6, v, 1.0), (0.3, 3.0, 0.08), colour=STEEL, role=NOCOL)
-    wall_painting(i, (x1 - 0.42, 0.9), (x1 - 0.42, -2.9), 1.15, 2.75, dt.mural_whale, 3)
-    for k in range(3):                              # which engine stands where
-        c = x0 + 5.4 + k * 9.6
-        i.box('plain', (c, y1 - 0.47, 4.35), (1.3, 0.08, 1.1), colour=red, role=NOCOL)
-        poster(i, '123'[k], c, y1 - 0.54, 4.5, 0.75, atlas=SIGNS)
-    keep = box(x0 + 21.9, -15.0, x0 + 27.3, y1 - 2.4)   # the empty bay: a red frame and a hatched end
-    i.poly('plain', keep.difference(keep.buffer(-0.3, join_style='mitre')), FLOOR + 0.02, red, NOCOL)
-    for k in range(6):
-        i.poly('plain', box(x0 + 22.4 + k * 0.8, 3.4, x0 + 22.8 + k * 0.8, 5.0), FLOOR + 0.02, red, NOCOL)
-    i.tube('plain', [(x1 - 1.6, -15.2, FLOOR), (x1 - 1.6, -15.2, H)], 0.05, 8, brass)
-    i.poly('plain', Point(x1 - 1.6, -15.2).buffer(0.8, quad_segs=4), FLOOR + 0.04, '#2f3336', NOCOL)
-    i.poly('plain', Point(x1 - 1.6, -15.2).buffer(0.55, quad_segs=4), H - 0.03, '#23282b', NOCOL)
-    i.add(counter(3.4, red, cream), (10.5, -9.5, FLOOR))
-    i.add(desk(), (10.5, -7.6, FLOOR), 180)
-    i.add(chairs(3, '#8e2f2a'), (17.6, -14.2, FLOOR), 180)
-    poster(i, 'map', 19.66, -9, 1.9, 2.0, -90)
-    i.add(table(3.0, 1.1), (12, 0.5, FLOOR))
-    for x in (10.9, 12, 13.1):
-        i.add(chair('#8e2f2a'), (x, -0.5, FLOOR), 180)
-        i.add(chair('#8e2f2a'), (x, 1.5, FLOOR))
-    i.add(sofa('#6b3a30', 2.6), (18.9, 1, FLOOR), -90)
-    i.add(counter(5, cream, DARK), (17, 7.2, FLOOR))
-    i.add(cabinet('fridge', 1.4, 2.0), (13.2, 7.25, FLOOR))
-    poster(i, 'art0', 4.36, 2, 1.9, 1.3, 90)
-    poster(i, 'notices', 4.36, -2.5, 1.9, 1.8, 90)
+    s.rooms('fire')
     # --- apron
     for k in range(4):
         s.yard.poly('plain', box(x0 + 0.6 + k * 9.6 - 0.1, -40, x0 + 0.6 + k * 9.6 + 0.1, y0 - 0.3), YARD + MARK, '#e2b52c', NOCOL)
@@ -601,7 +539,5 @@ def fire(world):
     s.yard.add(bench(), (7.2, -16.2, YARD))
     fence(s.yard, [(20, 7.8), (41.6, 7.8), (41.6, 41.6), (-41.6, 41.6), (-41.6, 7.8), (-26, 7.8)], 2.0)
     s.yard.add(bin_box('#8e2f2a'), (24, 11, YARD))
-    for u, v in ((-20, -5), (-11, -5), (-2, -5), (12, 0)):
-        s.lamp(u, v, H if u < 4 else 3.5, '#ffe9c4', 12)
     s.camera('fire_station', (10, -50, 1.8), (-8, -16, 5), 10)
     s.finish([box(x0, y0, x1, y1), box(hx0, hy0, hx1, hy1), t], '#c96a55')
