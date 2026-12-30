@@ -38,13 +38,15 @@ class Hand:
 
 class Pose:
     def __init__(self, left=None, right=None, hips=(0, 0, 0), turn=(0, 0, 0), spine=(0, 0, 0), head=(0, 0, 0),
-                 left_foot=None, right_foot=None):
-        """Hands that are None hang down. `hips` moves them from where they
+                 left_foot=None, right_foot=None, seat=None):
+        """Hands that are None hang down. `seat` is how high the hips are when a
+        chair decides it. `hips` moves them from where they
         rest and `turn`, `spine` and `head` bend, in degrees, forwards, to the
         left and sideways. A foot is its place, how far its heel is up in
         degrees and which way the knee points."""
         self.hands = {'Left': left, 'Right': right}
         self.hips, self.turn, self.spine, self.head = (np.array(v, float) for v in (hips, turn, spine, head))
+        self.seat = seat
         self.feet = {'Left': left_foot, 'Right': right_foot}
 
 
@@ -72,6 +74,8 @@ class Body:
     def world(self, pose):
         at = self.at
         hips = at['Hips'] + [0, -0.012, 0] + pose.hips
+        if pose.seat:
+            hips[1] = pose.seat
         world = {'Hips': R.from_euler('xyz', pose.turn, degrees=True)}
         whole = R.from_euler('xyz', pose.turn + pose.spine, degrees=True)
         for k, bone in enumerate(('Spine', 'Spine1', 'Spine2')):
@@ -342,6 +346,16 @@ def clap(t):
                 head=(4, 0, 0))
 
 
+def drive(t):
+    """At the wheel of a car, leaning back. The wheel's middle is 0.88 up and
+    0.47 ahead (tools/vehicles puts it there); the feet are over its floor."""
+    s = 0.004 * wave(t)
+    hands = [Hand((out * 0.165, 0.90 + s * out, 0.425), (-out * 0.15, 0.45, 1), (-out, -0.15, 0.1), 2.6, (out * 0.5, -1, -0.1))
+             for _, out in SIDES]
+    return Pose(*hands, hips=(0, 0, -0.02), seat=0.63, turn=(-23, 0, 0), spine=(-3 + wave(t, 2) * 0.4, 0, 0), head=(22, 3 * wave(t), 0),
+                left_foot=((0.13, 0.41, 0.76), -28, (0.25, 1, 0)), right_foot=((-0.09, 0.41, 0.80), -28, (-0.12, 1, 0)))
+
+
 # Name: what it is and how many seconds it takes.
 GESTURES = {
     'idle': (idle, 6.0),
@@ -349,7 +363,7 @@ GESTURES = {
     'pickup': (lift, 1.6), 'give': (give, 1.6), 'kneel': (kneel, 4.0), 'cpr': (pump, 2.2), 'write': (write, 4.0),
     'phone': (text, 4.0), 'call': (call, 5.0), 'drink': (drink, 5.0), 'handsup': (hands_up, 4.0),
     'cuffed': (cuffed, 4.0), 'wave': (hello, 2.0), 'point': (point, 3.0), 'hammer': (hammer, 2.4),
-    'armscrossed': (crossed, 5.0), 'knock': (knock, 1.6), 'salute': (salute, 2.0), 'clap': (clap, 2.0),
+    'armscrossed': (crossed, 5.0), 'knock': (knock, 1.6), 'salute': (salute, 2.0), 'clap': (clap, 2.0), 'drive': (drive, 6.0),
 }
 
 
