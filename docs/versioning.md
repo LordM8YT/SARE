@@ -24,11 +24,11 @@ Changes that only touch documentation, tests, tools or CI need no release.
 
 | | Example | What it is for |
 |---|---|---|
-| Product version | `0.99.1` | What players and creators talk about. Set once, in `native/Cargo.toml`. |
+| Product version | `0.100.0` | What players and creators talk about. Set once, in `native/Cargo.toml`. |
 | Build | `f8978f94f2f0` | The exact source commit. Every push to `main` makes a build. |
-| Version tag | `v0.99.1` | Fixed name for the commit that was released. Never moved or deleted. |
+| Version tag | `v0.100.0` | Fixed name for the commit that was released. Never moved or deleted. |
 | Update tag | `client-<full commit>` | The tag of the GitHub release. Installed copies need it, see below. |
-| GitHub release | "SARE 0.99.1" | Notes and downloads. One for each product version. |
+| GitHub release | "SARE 0.100.0" | Notes and downloads. One for each product version. |
 
 **Do not rename the update tag.** Every installed client and server accepts
 only releases tagged `client-<commit>` and reads the commit from the tag. A
@@ -36,7 +36,7 @@ release tagged only `v0.99.1` would leave all of them unable to update. For the
 same reason, a new field in `sare-build.json` or a new kind of file in the
 packages needs care: older updaters refuse what they do not know.
 
-Releases from before this policy (up to 0.99.0) were made for every push, so
+Releases from before this policy (up to 0.99.1) were made for every push, so
 several share one version. They stay as they are. Tell them apart by commit.
 
 ### Which build do I have?

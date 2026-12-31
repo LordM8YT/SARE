@@ -45,6 +45,11 @@ const RETRY: Duration = Duration::from_secs(30);
 /// How long the host may take to answer a request.
 const ANSWER: Duration = Duration::from_secs(5);
 
+/// The most pixels across or down in a picture. It is meant to be 1920 x 1080,
+/// but Windows can make the player's window a few points larger (seen: 1924 x
+/// 1086). Every graphics card takes textures of this size.
+const LARGEST: u32 = 2048;
+
 const PLAYER: &str = include_str!("screens/player.js");
 const PRELOAD: &str = include_str!("screens/preload.js");
 const VISUALS: &str = include_str!("screens/visuals.html");
@@ -185,7 +190,7 @@ fn receive(stream: &mut TcpStream, latest: &Mutex<Option<Frame>>) -> Result<()> 
         return Ok(());
     }
     ensure!(
-        (1..=1920).contains(&width) && (1..=1080).contains(&height),
+        (1..=LARGEST).contains(&width) && (1..=LARGEST).contains(&height),
         "a {width} x {height} picture"
     );
     let mut pixels = vec![0; (width * height * 4) as usize];
@@ -1017,5 +1022,29 @@ mod tests {
         let frame = latest.lock().unwrap().take().unwrap();
         assert_eq!((frame.width, frame.height), (2, 1));
         assert_eq!(frame.pixels, [7; 8]);
+    }
+
+    #[test]
+    fn a_picture_a_little_larger_than_asked_for_is_shown() {
+        // What the player sends on some Windows computers.
+        let (width, height) = (1924u32, 1086u32);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut player = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let mut stream = listener.accept().unwrap().0;
+        let sender = std::thread::spawn(move || {
+            player.write_all(&width.to_le_bytes()).unwrap();
+            player.write_all(&height.to_le_bytes()).unwrap();
+            player
+                .write_all(&vec![7; (width * height * 4) as usize])
+                .unwrap();
+            // A size no player sends is still refused.
+            player.write_all(&[255; 8]).unwrap();
+        });
+        let latest = Mutex::new(None);
+        receive(&mut stream, &latest).unwrap();
+        let frame = latest.lock().unwrap().take().unwrap();
+        assert_eq!((frame.width, frame.height), (width, height));
+        assert!(receive(&mut stream, &latest).is_err());
+        sender.join().unwrap();
     }
 }
