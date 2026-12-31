@@ -235,8 +235,9 @@ to test different outfits and model changes using copies of our own demo
 resources; add `-Passenger` to board, ride in and exit another player's car;
 add `-Relay` and/or `-Dedicated` for those hosting modes.
 
-Appearance replication uses network protocol **6**. Update the runtime,
-dedicated server and relay together; older protocol versions are rejected.
+Appearance replication came with network protocol 6. The runtime, dedicated
+server and relay must have the same protocol; others are rejected. See
+[which versions fit together](versioning.md#compatibility).
 
 For a GPU integration check, launch two runtime instances with `--smoke-network`
 and complementary `--host 127.0.0.1:17777` / `--join 127.0.0.1:17777` arguments.
@@ -276,7 +277,7 @@ The native launcher selects direct IP or a relay browser/join code and starts th
 runtime with `--play`. The runtime still performs resource preflight, verification,
 model upload and inventory-pinned admission before entering gameplay. Direct
 runtime starts can use the same flags. Update runtime, headless server and relay
-together: protocol 8 adds client script downloads; protocol 7 added script events (chat, commands, server teleports); protocol 6 added matched Ping/Pong messages. The displayed RTT measures
+together: protocol 9 encrypts the connection; protocol 8 added client script downloads; protocol 7 added script events (chat, commands, server teleports); protocol 6 added matched Ping/Pong messages. The displayed RTT measures
 the gameplay connection, including relay hops and host scheduling; it is not a
 one-way delay or the directory request duration. Hosting locally has no remote RTT.
 

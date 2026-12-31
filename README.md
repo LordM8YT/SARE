@@ -7,7 +7,7 @@
 <p align="center"><strong>An open-source creator platform for multiplayer worlds, built from scratch in Rust.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/LordM8YT/SARE/releases/latest"><img src="https://img.shields.io/github/v/release/LordM8YT/SARE?display_name=tag&label=latest%20release" alt="Latest release"></a>
+  <a href="https://github.com/LordM8YT/SARE/releases/latest"><img src="https://img.shields.io/github/v/release/LordM8YT/SARE?display_name=release&label=latest%20release" alt="Latest release"></a>
   <a href="https://github.com/LordM8YT/SARE/actions/workflows/native.yml"><img src="https://img.shields.io/github/actions/workflow/status/LordM8YT/SARE/native.yml?branch=main&style=flat&label=build" alt="Build status"></a>
   <a href="https://discord.gg/F8KwXJqw6D"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
   <a href="https://github.com/LordM8YT/SARE/releases/latest"><img src="https://img.shields.io/badge/Download-SARE-2ea44f" alt="Download SARE"></a>
@@ -118,4 +118,4 @@ Contributions, bug reports, and technical discussions are welcome. Please read t
 
 SARE is actively developed. The client, Studio, scripting, world discovery, server runtime, and multiplayer systems are functional and continue to evolve. Some services and multiplayer workflows are still experimental, and not every planned platform feature is complete.
 
-For the latest changes, see [GitHub Releases](https://github.com/LordM8YT/SARE/releases) and the [project roadmap](docs/PLATFORM.md).
+For the latest changes, see [GitHub Releases](https://github.com/LordM8YT/SARE/releases), [what the version numbers mean](docs/versioning.md) and the [project roadmap](docs/PLATFORM.md).

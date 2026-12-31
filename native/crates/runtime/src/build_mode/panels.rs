@@ -1868,7 +1868,8 @@ fn paste(build: &mut BuildMode) {
 
 fn status_bar(build: &mut BuildMode, ui: &mut Ui) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("SARE {}", env!("CARGO_PKG_VERSION"))).color(MUTED));
+        ui.label(RichText::new(format!("SARE {}", sa_client::VERSION)).color(MUTED))
+            .on_hover_text(format!("Build {}", sa_client::BUILD_ID));
         ui.separator();
         let objects = build
             .doc

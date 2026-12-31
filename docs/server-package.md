@@ -48,7 +48,7 @@ Download the server once. When started with `start-server.cmd` / `start-server.s
 the server checks this repository's latest GitHub release at startup and every
 30 minutes. A newer server ZIP is downloaded and verified (size and SHA-256 from
 GitHub, then every file against `server/sare-build.json`) in the background.
-As soon as no players are online, it replaces the files in `server/`, stops
+As soon as no players are online, or at the next planned restart, it replaces the files in `server/`, stops
 cleanly and the start script starts the new version. `server-data/`, the start
 scripts and your resources are never changed. A failed check or download leaves
 the running server untouched; a failed install restores the previous files.

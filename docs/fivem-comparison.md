@@ -50,8 +50,8 @@ SARE does not depend on GTA, RAGE or any game's files here.
 | --- | --- | --- | --- |
 | Web administration | One password, simple tabs | txAdmin, a separate program | **Done:** [admin panel](server-hosting.md#admin-panel) with accounts, roles, audit log, history, settings and cfg editing, inside the server |
 | History and crashes | None | In txAdmin | **Done:** 7 days |
-| Scheduled restarts | `restart_in` | Daily schedule in txAdmin | Roadmap 2 |
-| Log files | Console only | Files | Roadmap 2 |
+| Scheduled restarts | `restart_in` | Daily schedule in txAdmin | **Done:** `sv_restartTimes` |
+| Log files | Console only | Files | **Done:** `logs/`, also in the panel |
 | Metrics for other tools | None | Prometheus endpoint | Roadmap 6 |
 | Web requests from scripts | None | `PerformHttpRequest` | **Done**, with a host list (`sv_httpAllow`) |
 | Database | SQLite built in | Community resources | SARE is ahead |
@@ -88,7 +88,7 @@ changes, only with `sv_devMode` on. Warn about file patterns that match nothing.
   restart; a script with an error starts again after the fix; nothing happens
   with the setting off.
 
-### 2. Servers that look after themselves (M)
+### 2. Servers that look after themselves (M): done
 
 Daily restart times in the panel, using `restart_in` and its warnings. Console
 output in dated files that are deleted after a set number of days.

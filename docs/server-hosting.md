@@ -74,6 +74,9 @@ For deployment, copy `sa-server.exe` and your `server-data` folder. Running
 | `set sv_queueSize 16` | Players who may wait in line while the server is full, 0–64 (default 16, 0 = no queue). They join in order when a slot frees. |
 | `set sv_whitelist true` | Only licenses in `whitelist.json` may join (add them with `whitelist_add`). Can be changed live. |
 | `set sv_requireIdentity true` | Only players who pass the signed identity check can join (default). Can be changed live. |
+| `set sv_restartTimes "00:00 12:00 18:00"` | Restart every day at these times (default none), see [Restarts](#restarts). Can be changed live. |
+| `set sv_timeZone Europe/Oslo` | The time zone of those times and of the log files. Default: the computer's own; rented servers are often in UTC. |
+| `set sv_logDays 14` | Days to keep [log files](#log-files), 0–365 (default 14, 0 = no files). |
 | `ensure name` / `ensure [category]` | Start a resource, or every resource in a bracket folder. |
 | `set` / `sets` / `setr` | Convars; `sets` marks server information (`sv_projectName`, `tags`, `locale`). |
 | `exec file.cfg` | Run another cfg file. |
@@ -373,7 +376,8 @@ discarded and the console says who sent them.
 ### Needs a SARE version
 
 `dependency '/sare:0.63'` in `fxmanifest.lua` stops a resource from starting on
-an older server, with a message that says so. FiveM's own constraints
+an older server, with a message that says so. See
+[which versions fit together](versioning.md#compatibility). FiveM's own constraints
 (`/server:5181`, `/onesync`) are ignored.
 
 ### Not supported yet
@@ -490,6 +494,7 @@ set adminpanel_password "choose-a-long-password"
 | --- | --- |
 | Dashboard | Players, processor, memory, server frame, network and ping now and for up to 7 days; why players left; starts, stops and crashes; announce, restart with chat warnings, stop. |
 | Live console | Output as it happens, with filters for resource and errors; run commands. |
+| Log files | Earlier console output, also from before a restart or a crash: search it, show only errors, download it. |
 | Resources | State, processor time, memory and errors; start, stop, restart; why one did not start and what it needs. |
 | Players, Reports, Bans, Whitelist | Details, warn, mute, kick, ban, unban, close reports. |
 | Settings | The common settings, checked and saved on the line where they already are. Most apply at once; the page says which need a restart. |
@@ -538,10 +543,48 @@ in your backups.
 
 ### Restarts
 
-`restart_in <minutes> [reason]` warns players at 15, 10, 5 and 1 minutes and
-30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the
+`restart_in <minutes> [reason]` warns players at 30, 15, 10, 5, 2 and 1 minutes
+and 30 and 10 seconds, then restarts. Started with `start-server.cmd`/`.sh` the
 server comes back by itself; run by hand it just stops. `restart_cancel`
 calls it off.
+
+`set sv_restartTimes "00:00 12:00 18:00"` does the same every day at those
+times, also on the days when the clocks change. In the panel it is under
+**Settings**, with the time zone. Good to know:
+
+- `restart_cancel`, or *Cancel* on the dashboard, skips only the next one.
+- A server that started less than 10 minutes before a time skips it, and so does
+  one where staff planned a restart that comes at most an hour after it.
+- It needs `start-server.cmd`/`.sh`, or something else that sets
+  `SARE_SERVER_SUPERVISED=1` and starts the server again on exit code 42.
+  Otherwise the times are ignored, so that the server does not stay down.
+- A server update that waits for the server to be empty is installed at the
+  next planned restart.
+
+Scripts can save what they need to before a restart. The event has the name that
+FiveM scripts already use:
+
+```lua
+AddEventHandler('txAdmin:events:scheduledRestart', function(data)
+    if data.secondsRemaining == 60 then SaveEverything() end
+end)
+```
+
+### Log files
+
+Everything the console shows is also in `server-data/logs/`, a file for each day:
+
+```text
+2026-12-31 19:04:12 INFO  Player Ola (3) joined, license:0123abcd.
+2026-12-31 19:04:40 ERROR [bank] Error in server.lua:12: attempt to index a nil value
+```
+
+Find what went wrong under **Log files** in the panel, or search for `ERROR`. A
+crash of the server itself is there too, as `CRASH`, with where it happened. A
+file larger than 8 MB goes on in `2026-12-31-2.log`, and all of them together
+take at most about 512 MB: then the oldest go first.
+
+The files have the licenses of players. Read a file before you share it.
 
 ## Moderation
 
