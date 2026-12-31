@@ -233,7 +233,7 @@ pages.dashboard = {
     const players = s.players.length;
     keep(this.tiles, [now, players, s.max_players, Math.floor(s.uptime / 60), s.resources], () => [
       ['Players', `${players} / ${s.max_players}`, players ? `${Math.round(now.ping)} ms ping on average` : 'Nobody is playing'],
-      ['Uptime', span(s.uptime), `SARE ${s.version}`],
+      ['Uptime', span(s.uptime), `SARE ${s.version}, build ${s.build.slice(0, 7)}`],
       ['Processor', `${round(now.cpu)} %`, 'of one core'],
       ['Memory', `${Math.round(now.memory)} MB`, 'the whole server'],
       ['Server frame', `${round(now.frame)} ms`, `slowest ${round(now.slowest)} ms`],

@@ -373,7 +373,8 @@ discarded and the console says who sent them.
 ### Needs a SARE version
 
 `dependency '/sare:0.63'` in `fxmanifest.lua` stops a resource from starting on
-an older server, with a message that says so. FiveM's own constraints
+an older server, with a message that says so. See
+[which versions fit together](versioning.md#compatibility). FiveM's own constraints
 (`/server:5181`, `/onesync`) are ignored.
 
 ### Not supported yet

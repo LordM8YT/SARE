@@ -102,63 +102,41 @@ jobs:
         with:
           manifest-path: native/Cargo.toml
           command: check ${{ matrix.checks }}
+  # The rules of docs/versioning.md: one step at a time, with release notes.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # A pull request is checked out merged; the first parent is what it changes.
+      - run: python3 tools/release.py check ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '' }}
+  # Every push to main is built and tested. It becomes a release only when the
+  # version in native/Cargo.toml is newer than the released one.
   publish-client:
-    needs: native
+    needs: [native, version]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Is this a new version?
+        id: plan
+        run: tools/publish-release.sh plan
       - uses: actions/download-artifact@v4
+        if: steps.plan.outputs.publish == 'true'
         with:
           pattern: SARE-*-test
           merge-multiple: true
           path: client-packages
       - name: Publish tested client packages
+        if: steps.plan.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           # Optional: a Discord channel webhook (repository secret) announces each new release.
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        shell: bash
         run: |
-          # Runs on main take turns, so main may have moved on while this one was
-          # building. Publish it all the same, but never on top of a newer release.
-          latest=$(gh release view --json tagName --jq .tagName)
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/${latest#client-}...$GITHUB_SHA" --jq .status)
-          if [ "$status" != "ahead" ] && [ "$status" != "identical" ]; then
-            echo "::error::$GITHUB_SHA is not newer than the published $latest."
-            exit 1
-          fi
-          test -f client-packages/SARE-windows-test.zip
-          test -f client-packages/SARE-Setup.exe
-          test -f client-packages/SARE-linux-test.zip
-          test -f client-packages/SARE-server-windows.zip
-          test -f client-packages/SARE-server-linux.zip
           python3 tools/package-blender-addon.py client-packages
-          tag="client-$GITHUB_SHA"
-          # A rerun of an already-published commit must not mutate release assets.
-          existing=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
-          if [ "$existing" = "false" ]; then
-            echo "Client release already exists. Keeping its original packages."
-            exit 0
-          fi
-          if [ "$existing" != "true" ]; then
-            gh release create "$tag" --target "$GITHUB_SHA" --title "SARE client ${GITHUB_SHA:0:12}" --draft --notes-file docs/client-release-notes.md
-          fi
-          gh release upload "$tag" --clobber client-packages/SARE-Setup.exe client-packages/SARE-windows-test.zip client-packages/SARE-linux-test.zip \
-            client-packages/SARE-server-windows.zip client-packages/SARE-server-linux.zip \
-            client-packages/SARE-Interiors-Blender.zip
-          gh release edit "$tag" --draft=false --latest
-          if [ -n "$DISCORD_WEBHOOK_URL" ]; then
-            base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
-            message=$(printf '%s\n' \
-              "**New SARE build \`${GITHUB_SHA:0:12}\`**" \
-              "Client: [Windows installer]($base/SARE-Setup.exe) · [Windows ZIP]($base/SARE-windows-test.zip) · [Linux]($base/SARE-linux-test.zip)" \
-              "Server: [Windows]($base/SARE-server-windows.zip) · [Linux]($base/SARE-server-linux.zip)" \
-              "Release notes: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag")
-            # An announcement failure must not fail an already-published release.
-            jq -n --arg content "$message" '{content: $content, flags: 4}' |
-              curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$DISCORD_WEBHOOK_URL" ||
-              echo "::warning::Discord announcement failed"
-          fi
+          tools/publish-release.sh publish client-packages
