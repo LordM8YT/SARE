@@ -3,7 +3,8 @@
 //! open, and shows the friends who are online and have added the player
 //! back. Without a directory the page still shows the friend code and the
 //! list, so codes can be swapped before a directory exists.
-use sa_net::directory::{self, Heartbeat, Playing, Reply};
+use sa_client::LauncherConfig;
+use sa_net::directory::{self, AddedBy, Heartbeat, Playing, Reply};
 use std::{
     sync::mpsc,
     time::{Duration, Instant},
@@ -21,6 +22,10 @@ pub struct Friends {
     pub code: Result<String, String>,
     /// The last answer: friends online now, keyed by code.
     pub online: Vec<directory::Friend>,
+    /// Players who added this one, from the last answer.
+    pub added_by: Vec<AddedBy>,
+    /// Who the player was just told about, until they close the notice.
+    pub notices: Vec<AddedBy>,
     pub error: Option<String>,
     pub last: Option<Instant>,
     worker: Option<mpsc::Receiver<Result<Reply, String>>>,
@@ -40,6 +45,8 @@ impl Friends {
                 .map(|k| sa_net::worlds::owner_of(&k.verifying_key())),
             key,
             online: Vec::new(),
+            added_by: Vec::new(),
+            notices: Vec::new(),
             error: None,
             last: None,
             worker: None,
@@ -49,24 +56,73 @@ impl Friends {
     pub fn busy(&self) -> bool {
         self.worker.is_some()
     }
-    /// Collect a finished heartbeat.
-    pub fn poll(&mut self) {
-        let Some(worker) = &self.worker else { return };
+    /// Collect a finished heartbeat. True when the directory answered.
+    pub fn poll(&mut self) -> bool {
+        let Some(worker) = &self.worker else {
+            return false;
+        };
         let outcome = match worker.try_recv() {
             Ok(outcome) => outcome,
-            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Empty) => return false,
             Err(mpsc::TryRecvError::Disconnected) => Err("Heartbeat task stopped.".into()),
         };
         self.worker = None;
         match outcome {
             Ok(reply) => {
                 self.online = reply.online;
+                self.added_by = reply.added_by;
                 self.error = None;
+                true
             }
             Err(error) => {
                 self.online.clear();
                 self.error = Some(error);
+                false
             }
+        }
+    }
+    /// Add a notice for everyone in the last answer the player was not told
+    /// about before. True when there is one; then `config` needs saving.
+    pub fn notice_adders(&mut self, config: &mut LauncherConfig) -> bool {
+        // On the first answer ever, friends who already added each other
+        // are old news.
+        let first = config.known_adders.is_none();
+        let known = config.known_adders.get_or_insert_default();
+        let mut changed = first;
+        for adder in &self.added_by {
+            if known.contains(&adder.code) {
+                continue;
+            }
+            changed = true;
+            known.push(adder.code.clone());
+            let friend = config.friends.iter().any(|f| f.code == adder.code);
+            if !(first && friend || config.ignored_adders.contains(&adder.code)) {
+                self.notices.push(adder.clone());
+            }
+        }
+        keep_newest(known);
+        changed
+    }
+    /// Players who added this one and wait for an answer.
+    pub fn requests(&self, config: &LauncherConfig) -> Vec<AddedBy> {
+        self.added_by
+            .iter()
+            .filter(|a| {
+                !config.friends.iter().any(|f| f.code == a.code)
+                    && !config.ignored_adders.contains(&a.code)
+            })
+            .cloned()
+            .collect()
+    }
+    pub fn has_added_me(&self, code: &str) -> bool {
+        self.added_by.iter().any(|a| a.code == code)
+    }
+    /// Do not show this player as a request again.
+    pub fn ignore(&mut self, code: &str, config: &mut LauncherConfig) {
+        self.notices.retain(|n| n.code != code);
+        if !config.ignored_adders.iter().any(|c| c == code) {
+            config.ignored_adders.push(code.to_owned());
+            keep_newest(&mut config.ignored_adders);
         }
     }
     /// Send a heartbeat when one is due (or `now`), in the background.
@@ -97,6 +153,11 @@ impl Friends {
             let _ = tx.send(send(&url, &signed));
         });
     }
+}
+
+/// Keep the code lists small: `launcher.json` may be 64 KiB at most.
+fn keep_newest(codes: &mut Vec<String>) {
+    codes.drain(..codes.len().saturating_sub(500));
 }
 
 fn send(url: &str, signed: &directory::Signed) -> Result<Reply, String> {
@@ -169,10 +230,12 @@ mod tests {
         bob.tick(&url, "Bob", vec![a.clone()], true);
         wait(&mut bob);
         assert!(bob.error.is_none(), "{:?}", bob.error);
+        assert!(bob.added_by.is_empty());
         alice.tick(&url, "Alice", vec![b.clone()], true);
         wait(&mut alice);
         assert_eq!(alice.online.len(), 1);
         assert_eq!(alice.online[0].name, "Bob");
+        assert!(alice.has_added_me(&b));
         assert_eq!(
             alice.online[0].playing.as_ref().unwrap().server.as_deref(),
             Some("127.0.0.1:7777")
@@ -180,6 +243,45 @@ mod tests {
         // Not due again yet, so nothing is sent.
         alice.tick(&url, "Alice", vec![b], false);
         assert!(!alice.busy());
+    }
+
+    #[test]
+    fn being_added_is_told_once_and_can_be_ignored() {
+        let adder = |code: &str| AddedBy {
+            code: code.into(),
+            name: code.to_lowercase(),
+        };
+        let mut config = LauncherConfig::default();
+        config.friends.push(sa_client::FriendEntry {
+            code: "OLD".into(),
+            name: String::new(),
+        });
+        let mut me = Friends::new(Ok("me".into()));
+        // The first answer: an old friend is no news, a stranger is.
+        me.added_by = vec![adder("OLD"), adder("NEW")];
+        assert!(me.notice_adders(&mut config));
+        assert_eq!(me.notices, [adder("NEW")]);
+        assert_eq!(me.requests(&config), [adder("NEW")]);
+        // The same answer a minute later, or after a restart of SARE or of
+        // the directory, says nothing new.
+        assert!(!me.notice_adders(&mut config));
+        me.notices.clear();
+        me.added_by.clear();
+        assert!(!me.notice_adders(&mut config));
+        me.added_by = vec![adder("OLD"), adder("NEW")];
+        assert!(!me.notice_adders(&mut config));
+        assert!(me.notices.is_empty());
+        me.ignore("NEW", &mut config);
+        assert!(me.requests(&config).is_empty());
+        // A friend who adds the player back later is news, not a request.
+        config.friends.push(sa_client::FriendEntry {
+            code: "BACK".into(),
+            name: String::new(),
+        });
+        me.added_by.push(adder("BACK"));
+        assert!(me.notice_adders(&mut config));
+        assert_eq!(me.notices, [adder("BACK")]);
+        assert!(me.requests(&config).is_empty());
     }
 
     #[test]

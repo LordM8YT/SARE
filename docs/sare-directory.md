@@ -18,15 +18,24 @@ player sets another under **Settings › Friends**, or `SARE_DIRECTORY`.
   and the friend codes it has added.
 - The directory answers with the friends who are online **and have added the
   player back**. Adding a stranger's code shows nothing until they add yours.
-- Everything is kept **in memory only**. Nothing is written to disk; a player
-  disappears 150 seconds after their last heartbeat, and a restart forgets
-  everyone. There are no logs of who was online.
+- It also tells a player **who added them** (`added_by`), so SARE Client can
+  show a notice with *Add back* and *Ignore*. Whoever adds a code shows their
+  own name and code to that player, but not whether they are online or what
+  they play. The one who adds learns nothing until they are added back.
+- Everything is kept **in memory only**. Nothing is written to disk. A player
+  shows as offline 150 seconds after their last heartbeat, and what they
+  played is dropped. Their name and the codes they added are kept in memory
+  for up to 30 days, so someone who was offline still hears of it (offline
+  players are forgotten sooner when more than 10 000 are remembered). A
+  restart forgets everyone until they open SARE Client again. There are no
+  logs of who was online.
 - Heartbeats with a bad signature, a clock more than five minutes off, more
   than 200 friends or more than 16 KiB are refused. At most 64 requests are
   handled at once.
 
 API: `POST /v1/heartbeat` with `{"payload": "<heartbeat JSON>", "signature":
-"<hex>"}`, answered with `{"online": [{"code", "name", "playing"}]}`, and
+"<hex>"}`, answered with `{"online": [{"code", "name", "playing"}],
+"added_by": [{"code", "name"}]}` (`added_by` is left out when empty), and
 `GET /health` with `{"online": <count>, "publishing": <true when world
 publishing is set up>, "market": <true when the marketplace is set up>}`.
 World publishing is described in [Publish to Discover](#publish-to-discover),
