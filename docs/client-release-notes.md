@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Unreleased:
+- Port Meridian: three furnished homes behind the doors of the town, for scripts to use: a flat, a family's house and a villa with a pool table, a safe and a dressing room. A television, a microwave and a toaster are loose, so a burglar can carry them out.
 
 Version 0.100.0 — Servers that look after themselves:
 - Releases have a version now, such as "SARE 0.100.0", and say only what is new since the last one. A new one comes when there is something to tell, not for every change to the code. Updates arrive by themselves as before.

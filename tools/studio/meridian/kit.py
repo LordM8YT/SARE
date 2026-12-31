@@ -505,6 +505,7 @@ class World:
         self.nodes, self.groups, self.models, self.far = [], {}, {}, {}
         self.prop_models, self.instances = {}, []
         self.prop_lights = {}
+        self.on_call = set()            # props with no copy in the map, for scripts
         self.footprints = []            # (shapely polygon, sRGB hex): buildings on the radar map
         self.markers = {}               # 'duty.police': (x, y, z, heading) for the RP scripts
         self.cameras = {}               # name: (eye, target, hour)
@@ -548,6 +549,7 @@ class World:
         for name, (_, files, triangles) in other.prop_models.items():
             self.prop_models[name] = (len(self.prop_models), files, triangles)
         self.prop_lights.update(other.prop_lights)
+        self.on_call |= other.on_call
         self.instances += other.instances
         self.footprints += other.footprints
         self.markers.update(other.markers)
@@ -621,7 +623,7 @@ class World:
         self.instances.append((name, float(x), float(y), float(z), math.radians(turn), float(scale)))
 
     def write(self, settings, spawn, scene=None, lod=(60, 160)):
-        used = [n for n in self.prop_models if any(i[0] == n for i in self.instances)]
+        used = [n for n in self.prop_models if n in self.on_call or any(i[0] == n for i in self.instances)]
         index = {n: k for k, n in enumerate(used)}
         with open(os.path.join(OUT, 'props.json'), 'w', encoding='utf-8') as f:
             json.dump({'lod_distances': list(lod), 'models': [{'name': n, 'lods': self.prop_models[n][1],

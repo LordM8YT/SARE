@@ -29,6 +29,7 @@ you want to keep your own changes.
 | `street.py` | Trees, lamps, parked cars and street furniture |
 | `places*.py` | Roleplay places with interiors: police, hospital, bank, garage, shops |
 | `rooms/` | Detailed rooms with swinging doors, made in Blender: `police.py`, `hospital.py`, `shop.py`, `clothes.py`, `bank.py`, `city.py`, `dealer.py`, `mechanic.py`, `fire.py`, `courier.py`, `taxi.py`, `club.py` and `fuel.py` (both stations) are the plans, `*_signs.py` draw their signs (`signkit.py`), `bake.py` works out the light and writes a folder for each, which the build copies |
+| `inside.py` | Homes that no building holds: `rooms/flat.py`, `rooms/family.py` and `rooms/villa.py` (furniture in `rooms/homeparts.py`) lie under Southside, and scripts lead players there from doors all over town, each party in a routing bucket of its own. The markers `flat.exit`, `flat.tv`, `flat.loot_*` and so on say where things are |
 | `showcars.py` | A vehicle of the town as a prop in any paint, for showrooms and forecourts: `kind#paint` among the things of a room, or `World.show_car` |
 | `radar.py`, `server.py` | The map players see, and the places in the SARE RP scripts |
 | `settle.py` | Moves plants and small things onto the ground that was really built |
