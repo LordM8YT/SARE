@@ -1,0 +1,269 @@
+{
+ "at": [
+  -0.07,
+  0.06,
+  0.0
+ ],
+ "triangles": [
+  44474,
+  6784,
+  12
+ ],
+ "wings": {
+  "wing": 380
+ },
+ "pictures": [
+  "home_signs.png",
+  "rm_card-colour.png",
+  "rm_card-normal.png",
+  "rm_card-rough.png",
+  "rm_cloth-colour.png",
+  "rm_cloth-normal.png",
+  "rm_cloth-rough.png",
+  "rm_gloss-colour.png",
+  "rm_gloss-normal.png",
+  "rm_gloss-rough.png",
+  "rm_metal-colour.png",
+  "rm_metal-normal.png",
+  "rm_metal-rough.png",
+  "rm_paper-colour.png",
+  "rm_paper-normal.png",
+  "rm_paper-rough.png",
+  "rm_plaster-colour.jpg",
+  "rm_plaster-normal.png",
+  "rm_plaster-rough.png",
+  "rm_smooth-colour.png",
+  "rm_smooth-normal.png",
+  "rm_smooth-rough.png",
+  "rm_steel-colour.png",
+  "rm_steel-normal.png",
+  "rm_steel-rough.png",
+  "rm_tile-colour.jpg",
+  "rm_tile-normal.png",
+  "rm_tile-rough.png",
+  "rm_wood-colour.jpg",
+  "rm_wood-normal.png",
+  "rm_wood-rough.png"
+ ],
+ "doors": [
+  {
+   "name": "bedroom",
+   "model": "wing",
+   "hinge": [
+    1.08,
+    -0.23,
+    0.0
+   ],
+   "turn": 90,
+   "swing": 88,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.85
+  },
+  {
+   "name": "bathroom",
+   "model": "wing",
+   "hinge": [
+    1.08,
+    -3.03,
+    0.0
+   ],
+   "turn": 90,
+   "swing": 88,
+   "prompt": "Open / close the door",
+   "pair": null,
+   "reach": [
+    -1.4,
+    1.4
+   ],
+   "wide": 0.85
+  }
+ ],
+ "lamps": [
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.264
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -1.93,
+    -1.66,
+    2.63
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.264
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    -2.53,
+    2.34,
+    2.63
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.396,
+    0.264
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    3.07,
+    1.24,
+    2.63
+   ],
+   "always": true
+  },
+  {
+   "color": [
+    0.5,
+    0.444,
+    0.358
+   ],
+   "size": 0.1,
+   "radius": 7,
+   "offset": [
+    2.97,
+    -2.66,
+    2.63
+   ],
+   "always": true
+  }
+ ],
+ "things": [
+  [
+   "plant",
+   -4.6,
+   0.95,
+   0.0,
+   40.0,
+   1.0
+  ],
+  [
+   "wall-clock",
+   0.97,
+   2.6,
+   1.95,
+   270.0,
+   1.0
+  ],
+  [
+   "toilet",
+   3.05,
+   -3.62,
+   0.0,
+   180.0,
+   1.0
+  ],
+  [
+   "washing-machine",
+   1.5,
+   -3.64,
+   0.0,
+   90.0,
+   1.0
+  ],
+  [
+   "laundry-basket",
+   4.68,
+   -3.68,
+   0.0,
+   10.0,
+   1.0
+  ]
+ ],
+ "loose": {
+  "home_tv": 220,
+  "home_microwave": 888,
+  "home_toaster": 336
+ },
+ "marks": {
+  "exit": [
+   -0.4,
+   -3.05,
+   0.0,
+   180.0
+  ],
+  "tv": [
+   -4.72,
+   -2.55,
+   0.475,
+   90.0
+  ],
+  "loot_tv_bench": [
+   -4.0,
+   -2.2,
+   0.0,
+   90.0
+  ],
+  "loot_books": [
+   0.3,
+   -0.9,
+   0.0,
+   270.0
+  ],
+  "microwave": [
+   -4.7,
+   3.7,
+   0.9,
+   0.0
+  ],
+  "toaster": [
+   -1.95,
+   3.74,
+   0.9,
+   0.0
+  ],
+  "loot_kitchen": [
+   -3.2,
+   3.05,
+   0.0,
+   0.0
+  ],
+  "loot_fridge": [
+   -1.22,
+   2.95,
+   0.0,
+   0.0
+  ],
+  "loot_nightstand": [
+   1.75,
+   3.05,
+   0.0,
+   0.0
+  ],
+  "loot_wardrobe": [
+   4.0,
+   0.35,
+   0.0,
+   270.0
+  ],
+  "loot_drawers": [
+   2.75,
+   -0.17,
+   0.0,
+   180.0
+  ],
+  "loot_bathroom": [
+   4.05,
+   -2.95,
+   0.0,
+   270.0
+  ]
+ }
+}

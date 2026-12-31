@@ -868,6 +868,7 @@ SIMPLE = {
     'armchair': block(0.8, 0.95, 0.75, '#6b7f7c'), 'croissant': block(0.2, 0.08, 0.05, '#b9773a'),
     'mop-bucket': block(0.4, 0.5, 0.6, '#d9b43a'),
     'wet-floor-sign': block(0.3, 0.3, 0.62, '#e0b526'),
+    'washing-machine': block(0.6, 0.6, 0.85, '#e4e6e4'), 'laundry-basket': block(0.5, 0.38, 0.45, '#d9cdb4'),
     'cardboard-box': block(0.46, 0.36, 0.3, '#b08a5c'), 'wall-clock': block(0.32, 0.04, 0.32, '#e8e4d8'),
 }
 
@@ -953,6 +954,11 @@ class Site:
             world.prop(world.show_car(kind, *paint) if paint else world.furniture(thing, calm(SIMPLE[thing]())), *self.at(x, y, z + FLOOR), self.turn + turn, scale)
         for wing, count in made['wings'].items():
             world.models[f'{name}_{wing}'], world.far[f'{name}_{wing}'] = count, 0
+        for thing, count in made.get('loose', {}).items():   # not in the map itself: scripts make copies by this name
+            world.prop_models.setdefault(thing, (len(world.prop_models), [f'models/{name}_loose_{thing}.glb'], [count]))
+            world.on_call.add(thing)
+        for spot, (x, y, z, turn) in made.get('marks', {}).items():
+            self.mark(f'{key}.{spot}', x, y, -turn, z + FLOOR)
         wings = {}
         for d in made['doors']:
             x, y, z = d['hinge']

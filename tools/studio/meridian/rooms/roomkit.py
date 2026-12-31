@@ -559,3 +559,12 @@ def thing(name, x, y, z=0, turn=0, scale=1.0):
     p = T[-1] @ Vector((x, y, z))
     q = math.degrees(T[-1].to_euler().z)
     THINGS.append((name, tuple(p), turn + q, scale))
+
+
+MARKS = {}
+
+
+def mark(name, x, y, turn=0, z=0.0):
+    """A place for scripts, with somebody who stands there looking at a piece turned `turn` (0 is +y)."""
+    p = T[-1] @ Vector((x, y, z))
+    MARKS[name] = (*p, turn + math.degrees(T[-1].to_euler().z))

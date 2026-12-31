@@ -4,6 +4,7 @@ furniture in places_kit.py, textures in places_tex.py. server.py turns the
 markers set here into the RP scripts' Lua files."""
 import math
 
+import inside
 import places_civic as civic
 import places_trade as trade
 import plan
@@ -15,6 +16,7 @@ def build(world):
         make(world)
     trade.fuel(world, 'fuel_south', 'Octavo fuel', 'fuel_a', '#d9331f', 'prices_a', True)
     trade.fuel(world, 'fuel_east', 'Mesa Fuel', 'fuel_b', '#1f6a5a', 'prices_b', False)
+    inside.build(world)
     pier_spawns(world)
 
 

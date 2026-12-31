@@ -19,7 +19,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 import roomkit as kit
-from roomkit import COL, DOORS, GLIM, HERE, LAMPS, SMALL, TEX, THINGS, tint
+from roomkit import COL, DOORS, GLIM, HERE, LAMPS, MARKS, SMALL, TEX, THINGS, tint
 
 SAMPLES = int(os.environ.get('SAMPLES', '96'))
 ONE = Matrix()
@@ -66,6 +66,8 @@ def bake(groups):
         objs[name] = g.object()
         if first:
             objs[name].matrix_world = hinge(first)
+        elif name.startswith('loose_'):                      # up in the open, away from the rooms
+            objs[name].matrix_world = Matrix.Translation((0, 0, 50 + 5 * len(objs)))
         for d in DOORS:
             if d['model'] == name and d is not first:
                 new('shadow', objs[name].data, hinge(d))
@@ -294,7 +296,8 @@ def main(building):
     print(f'baked in {time.time() - start:.0f} s')
     out = os.path.join(HERE, building)
     os.makedirs(out, exist_ok=True)
-    still = {n: g for n, g in groups.items() if n not in wings}
+    loose = {n: g for n, g in groups.items() if n.startswith('loose_')}
+    still = {n: g for n, g in groups.items() if n not in wings and n not in loose}
     # The prop stands in the middle of the rooms: how far off it is decides how much of it is drawn.
     P = np.vstack([np.array(g.v) for g in still.values()])
     mid = [round(float(v), 2) for v in (P.min(0) + P.max(0)) / 2][:2] + [0.0]
@@ -317,6 +320,11 @@ def main(building):
         f = File()
         wing_count[w] = f.groups({w: groups[w]}, light, 'SOLID_' + w, np.zeros(3))
         f.save(f'{out}/{w}.glb')
+    loose_count = {}
+    for n, g in loose.items():                              # things scripts put out and take away again
+        f = File()
+        loose_count[n[6:]] = f.groups({n: g}, light, 'NOCOL_' + n[6:], np.zeros(3))
+        f.save(f'{out}/{n}.glb')
     r = lambda v: [round(float(q), 3) + 0.0 for q in v]
     with open(f'{out}/nodes.json', 'w') as file:
         json.dump({
@@ -327,6 +335,8 @@ def main(building):
             'doors': [{**d, 'hinge': r(d['hinge']), 'wide': round(max(v.x for v in groups[d['model']].v), 2)} for d in DOORS],
             'lamps': [{'color': r(c * l['strength'] for c in l['colour']), 'size': 0.1, 'radius': l['radius'], 'offset': r(snap(l) + shift), 'always': True} for l in LAMPS],
             'things': [[n, *r(p), round(t % 360, 1), round(s, 3)] for n, p, t, s in THINGS],
+            **({'loose': loose_count} if loose else {}),
+            **({'marks': {n: [*r(p), round(t % 360, 1)] for n, (*p, t) in MARKS.items()}} if MARKS else {}),
         }, file, indent=1)
     print('triangles', count, 'boxes', len(COL), 'lamps', len(LAMPS), 'doors', len(DOORS), 'things', len(THINGS), f'{time.time() - start:.0f} s')
 
