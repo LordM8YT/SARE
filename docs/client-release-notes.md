@@ -1,5 +1,8 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Version 0.99.1 — Video screens on Windows:
+- YouTube and Twitch show on video screens, such as the one at Meridian Square, on Windows computers where the screen stayed off. The video player sent a picture a few pixels larger than the game accepted.
+
 Version 0.99.0 — Smoother on weak PCs:
 - Detailed worlds like Port Meridian ask much less of the graphics card and look the same. It works out about 40% fewer corners of the town, its cars and its people, and shadows skip most of the work that nobody sees.
 - Being inside a detailed building is cheaper: walls and furniture hidden behind something are no longer lit and shaded.
