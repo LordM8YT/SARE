@@ -233,7 +233,7 @@ pages.dashboard = {
     const players = s.players.length;
     keep(this.tiles, [now, players, s.max_players, Math.floor(s.uptime / 60), s.resources], () => [
       ['Players', `${players} / ${s.max_players}`, players ? `${Math.round(now.ping)} ms ping on average` : 'Nobody is playing'],
-      ['Uptime', span(s.uptime), `SARE ${s.version}, build ${s.build.slice(0, 7)}`],
+      ['Uptime', span(s.uptime), `SARE ${s.version}, build ${s.build.slice(0, 7)}${s.next_restart ? `, restarts ${clock(s.next_restart).slice(0, 5)}` : ''}`],
       ['Processor', `${round(now.cpu)} %`, 'of one core'],
       ['Memory', `${Math.round(now.memory)} MB`, 'the whole server'],
       ['Server frame', `${round(now.frame)} ms`, `slowest ${round(now.slowest)} ms`],
@@ -454,6 +454,41 @@ async function readLog() {
   log.lines = log.lines.concat(answer.lines).slice(-5000);
   if (page === pages.console) page.add(answer.lines);
 }
+
+// What the console said before, also before a restart or a crash.
+pages.logs = {
+  name: 'Log files', group: 'Server', needs: 'log',
+  async open(view) {
+    const { files } = await call('/api/logs');
+    if (page !== this) return;
+    this.file = el('select.filter', { 'aria-label': 'Log file', onchange: () => this.read(true) }, files.map((f) => el('option', { value: f.name }, `${f.name.replace('.log', '')} (${f.size < 104858 ? `${Math.ceil(f.size / 1024)} KB` : megabytes(f.size)})`)));
+    this.level = el('select.filter', { 'aria-label': 'Level', onchange: () => this.read(true) }, [['all', 'All lines'], ['warning', 'Warnings and errors'], ['error', 'Only errors']].map(([value, text]) => el('option', { value }, text)));
+    this.search = el('input.filter', { type: 'search', placeholder: 'Search the whole file', 'aria-label': 'Search the log file', oninput: () => { clearTimeout(this.typing); this.typing = setTimeout(() => this.read(true), 300); } });
+    this.note = el('p.dim', {}, 'Times are in the time zone of the server.');
+    this.out = el('.log', { tabIndex: 0, role: 'log', 'aria-label': 'Log file' });
+    view.append(el('.head', {}, el('h1', {}, 'Log files'), files.length > 0 && [this.file, this.level, this.search, button('Download', () => this.download())]),
+      ...(files.length ? [this.note, el('div', { id: 'console' }, this.out)] : [empty('There are no log files. Set how many days to keep them under Settings.')]));
+    if (files.length) this.read(true);
+  },
+  async read(end) {
+    const asked = this.asked = {};
+    const answer = await load('/api/log', { name: this.file.value, level: this.level.value, search: this.search.value }).catch((error) => { toast(error.message, true); });
+    if (!answer || page !== this || this.asked !== asked) return;
+    this.note.textContent = `Times are in the time zone of the server.${answer.more ? ` Only the last ${answer.lines.length} lines are shown: search, or download the file.` : ''}`;
+    const kinds = { ERROR: 'error', WARN: 'warning' };
+    this.out.replaceChildren(...(answer.lines.length ? answer.lines.map((l) => el('div', { className: kinds[l.slice(20, 25).trim()] || 'info' }, el('time', {}, l.slice(11, 19)), l.slice(26))) : [el('.dim', {}, 'No line matches.')]));
+    if (end) this.out.scrollTop = this.out.scrollHeight;
+  },
+  async download() {
+    const name = this.file.value;
+    const answer = await load('/api/log', { name, whole: 1 }).catch((error) => { toast(error.message, true); });
+    if (!answer) return;
+    const link = el('a', { href: URL.createObjectURL(new Blob([answer.text], { type: 'text/plain' })), download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  },
+  live() {},
+};
 
 pages.resources = {
   name: 'Resources', group: 'Server',

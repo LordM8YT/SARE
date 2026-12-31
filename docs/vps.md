@@ -72,6 +72,7 @@ to the [community server list](../community/README.md).
 | Do | Command |
 | --- | --- |
 | Follow the log | `journalctl -u sare -f` |
+| Look back at the log | **Log files** in the admin panel, or `/opt/sare/server-data/logs/` |
 | Stop / start | `sudo systemctl stop sare` / `start` |
 | Back up now | `sudo sare-backup` |
 | Repair, or fetch a newer world | run `install-vps.sh` again (restarts the server) |

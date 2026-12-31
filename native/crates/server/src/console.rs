@@ -25,6 +25,9 @@ test_ace <principal> <object>, list_aces
 status, clientkick <id> <reason>, cmdlist, quit [reason]
 ban <id|license> [reason], unban <license>, banlist
 restart_in <minutes> [reason], restart_cancel
+sv_restartTimes \"00:00 12:00\"  restart at these times every day (default none)
+sv_timeZone <Europe/Oslo>   zone of those times and the logs (default the computer's)
+sv_logDays <0-365>          days to keep files in logs/ (default 14, 0 = no files)
 sv_requireIdentity <true|false>  only signed players may join (default true)
 sv_movementChecks <off|warn|enforce|kick>  catch speed hacks (default warn)
 sv_reconnectGrace <0-300>   seconds to come back after a lost connection (default 30)
@@ -290,6 +293,7 @@ impl Console {
                                 + std::time::Duration::from_secs(minutes * 60),
                             reason: reason.clone(),
                             announced: Vec::new(),
+                            scheduled: false,
                         });
                         self.say(format!("Server restart in {minutes} min: {reason}. Cancel with restart_cancel."));
                     }
@@ -481,6 +485,12 @@ impl Console {
         }
     }
     fn convar_changed(&self, name: &str) {
+        if ["sv_restartTimes", "sv_timeZone"]
+            .iter()
+            .any(|c| name.eq_ignore_ascii_case(c))
+        {
+            crate::schedule::changed(&self.shared);
+        }
         if name.eq_ignore_ascii_case("sv_whitelist") {
             crate::apply_whitelist(&self.shared);
         }
@@ -671,16 +681,19 @@ pub fn announce(shared: &Shared, text: &str) {
         let _ = session.trigger(None, "chat:addMessage", &payload.to_string());
     }
 }
-/// Warns players before a `restart_in` restart; returns its reason once due.
+/// Warns players before a planned restart; returns its reason once due.
+/// Scripts hear it too, under the name that FiveM's already listen to: Qbox
+/// saves the cars that stand around when 60 seconds are left.
 pub fn restart_due(shared: &Shared) -> Option<String> {
-    const MARKS: [u64; 6] = [900, 600, 300, 60, 30, 10];
+    const MARKS: [u64; 8] = [1800, 900, 600, 300, 120, 60, 30, 10];
     let (left, reason, mark) = {
         let mut state = shared.borrow_mut();
         let restart = state.restart.as_mut()?;
         let left = restart
             .at
-            .saturating_duration_since(std::time::Instant::now())
-            .as_secs();
+            .saturating_duration_since(std::time::Instant::now());
+        // Rounded up, so that it does not happen a moment too early.
+        let left = left.as_secs() + u64::from(left.subsec_nanos() > 0);
         if left == 0 {
             let reason = restart.reason.clone();
             state.restart = None;
@@ -701,13 +714,22 @@ pub fn restart_due(shared: &Shared) -> Option<String> {
         }
         (left, restart.reason.clone(), mark)
     };
-    if mark.is_some() {
-        let when = if left >= 60 {
-            format!("{} minutes", left.div_ceil(60))
-        } else {
-            format!("{left} seconds")
+    if let Some(mark) = mark {
+        let when = match left {
+            0..60 => format!("{left} seconds"),
+            60 => "1 minute".into(),
+            _ => format!("{} minutes", left.div_ceil(60)),
         };
-        announce(shared, &format!("Server restart in {when}: {reason}"));
+        let text = format!("Server restart in {when}: {reason}");
+        announce(shared, &text);
+        let event = serde_json::json!({ "secondsRemaining": mark, "translatedMessage": text });
+        script::dispatch(
+            shared,
+            "txAdmin:events:scheduledRestart",
+            0,
+            &[event],
+            false,
+        );
         out(shared, format!("Restart in {when}."));
     }
     None
