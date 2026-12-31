@@ -377,6 +377,22 @@ def pickaxe(detail=0):
     return m
 
 
+def load(detail=0):
+    """What a haul truck carries: fills the bed of tools/vehicles/dumper.py, from its floor up."""
+    m, nx, ny = Mesh(), (6, 3)[detail], (10, 5)[detail]
+    u, v = np.meshgrid(np.linspace(-1, 1, nx + 1), np.linspace(-1, 1, ny + 1), indexing='ij')
+    x, y = u * 1.06, v * 2.0
+    z = 0.52 + 0.55 * (1 - u ** 2) * (1 - v ** 4) + 0.16 * (P.fbm(x * 3 + 9, y * 3, 2, 91, 2) - 0.5)
+    p = np.stack([x, y, z], -1)
+    a, b, c, d = p[:-1, :-1], p[1:, :-1], p[1:, 1:], p[:-1, 1:]
+    t = np.stack([a, b, c, a, c, d], 2).reshape(-1, 3)
+    tone = 0.75 + 0.5 * P.fbm(t[:, 0] * 4, t[:, 1] * 4, 2, 92, 2)
+    m.tris('gr_gravel', t, t[:, :2] / 1.4, rgb('#a58a74') * tone[:, None], role=NOCOL)
+    for x, y, size, colour in ((-0.4, 0.9, 0.30, '#8b8078'), (0.5, -0.4, 0.34, '#a08a70'), (-0.3, -1.1, 0.26, '#77706c'), (0.3, 1.3, 0.22, '#b3a088')):
+        m.add(lump(int(size * 100), size, colour, sides=6 - 2 * detail, rows=2, role=NOCOL), (x, y, 0.85))
+    return m
+
+
 def ingots(detail=0):
     """Bars of metal stacked crosswise on a pallet."""
     m = Mesh()
@@ -402,6 +418,7 @@ def make_props(world):
     add('lamp', mine_lamp, lights=[world.light('#ffcf87', 0.16, 11.5, (0, 0, -0.5), always=True)])
     add('pickaxe', pickaxe)
     add('ingots', ingots)
+    add('load', load)
 
 
 # --- The works ------------------------------------------------------------------------------
@@ -630,6 +647,9 @@ def build(world):
         world.prop('qu_lamp', 620 + v, 752 - u, z + 6.5)
     for x, y, t in ((618, 743.5, 0), (621, 743.5, 0), (626, 743, 90)):
         world.prop('qu_ingots', x, y, z + 0.02, t)
+    world.prop('qu_load', 588, 826, z - 0.45, 30)           # on the ground too, or the world has no such prop
+    for x, y, t in ((468.5, 804.2, 20), (600.8, 685.5, 80)):  # planted in the gravel
+        world.prop('qu_pickaxe', x, y, z + 0.05, t)
     s.put('qu_truck_shed', truck_shed(), 545, 716, 0, z=z, foot=(21, 10), colour='#a08672', light=W.lamp('#fff0cc', 1.2, 12, (0, -5.6, 4.4)))
     s.put('qu_scale', weighbridge(), 584, 704, z=z, foot=(3.6, 13), colour='#a9aaa4')
     world.prop('wo_cabin_white', 591.5, 704, z, 270)
