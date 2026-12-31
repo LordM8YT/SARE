@@ -8,9 +8,13 @@
 
 # Versioning
 
-- Small bugfix releases increment the patch number, for example `0.33.1` → `0.33.2`.
-- Larger feature updates increment the minor number and reset the patch number, for example `0.33.2` → `0.34.0`, then `0.35.0`.
-- Assign versions per release, not per commit. Set the shared version in `native/Cargo.toml` and keep local package versions in `native/Cargo.lock` and current-version documentation in sync.
+Full rules: `docs/versioning.md`.
+
+- PATCH for fixes (`0.99.0` → `0.99.1`), MINOR for new functionality (`0.99.0` → `0.100.0`), MAJOR for breaking changes. Before 1.0, MAJOR stays 0 and breaking changes raise MINOR.
+- Versions belong to releases, not to commits or pull requests. A normal pull request leaves the version alone and adds a line under `Unreleased:` in `docs/client-release-notes.md` if users or creators will notice the change. Start it with `- **Breaking:**` if it breaks something.
+- Merging to `main` does not ship. To release, run `python tools/release.py prepare patch|minor|major --title "..."` in a pull request of its own.
+- Never change the `client-<commit>` tag of releases, add fields to `sare-build.json` or put new kinds of files in the packages without checking `updater.rs` and `update.rs`: installed copies would stop updating.
+- Do not rewrite the notes of released versions, and do not delete or move tags.
 
 # Clean-room rules
 

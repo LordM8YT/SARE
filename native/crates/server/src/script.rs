@@ -107,6 +107,10 @@ pub struct State {
     pub departures: VecDeque<Departure>,
     /// A server restart announced with `restart_in`.
     pub restart: Option<Restart>,
+    /// The restarts of `sv_restartTimes`.
+    pub schedule: crate::schedule::Schedule,
+    /// The console in files, `logs/` next to server.cfg.
+    pub logs: crate::logs::Logs,
     /// Recent speed strikes per player, for `sv_movementChecks kick`.
     pub movement_strikes: BTreeMap<u32, Vec<Instant>>,
     /// Where the world lets players start, world coordinates.
@@ -147,6 +151,8 @@ pub struct Restart {
     pub reason: String,
     /// Seconds-before marks already announced in chat.
     pub announced: Vec<u64>,
+    /// From `sv_restartTimes`, not from somebody.
+    pub scheduled: bool,
 }
 impl State {
     pub fn new(resources_dir: PathBuf) -> Self {
@@ -168,6 +174,8 @@ impl State {
             leaving: BTreeMap::new(),
             departures: VecDeque::new(),
             restart: None,
+            schedule: Default::default(),
+            logs: crate::logs::Logs::new(&resources_dir),
             movement_strikes: BTreeMap::new(),
             spawns: Vec::new(),
             requests: Default::default(),
@@ -266,12 +274,14 @@ pub fn unix_now() -> u64 {
 fn write_line(shared: &Shared, resource: Option<&str>, text: &str) {
     println!("{text}");
     let mut state = shared.borrow_mut();
+    let level = level(text);
+    crate::logs::write(&mut state, level, resource, text);
     state.console_seq += 1;
     let seq = state.console_seq;
     state.console_log.push_back(Line {
         seq,
         at: unix_now(),
-        level: level(text),
+        level,
         resource: resource.map(str::to_string),
         text: text.chars().take(2000).collect(),
     });

@@ -288,7 +288,7 @@ impl Updater {
             if !self.announced {
                 self.announced = true;
                 log.push(
-                    "The update installs and the server restarts when no players are online."
+                    "The update installs when no players are online, or at the next planned restart."
                         .into(),
                 );
             }
@@ -297,6 +297,10 @@ impl Updater {
         Some(commit)
     }
 
+    /// Whether a downloaded update waits for the server to be empty.
+    pub fn waiting(&self) -> bool {
+        self.supervised && self.staged.is_some()
+    }
     /// Replace the server files with the staged update. On failure every
     /// changed file is restored and the staged update is discarded.
     pub fn install(&mut self) -> Result<()> {

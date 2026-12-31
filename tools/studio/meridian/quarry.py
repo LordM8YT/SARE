@@ -690,7 +690,7 @@ def build(world):
         if x < 600 and y > 735 and abs(y - MY) > 7 and min(math.dist((x, y), v[1:]) for v in VEINS) > 3:
             world.prop(f'wo_rock{k % 3}', x, y, z - 0.05, r.uniform(0, 360), r.uniform(0.4, 1.3))
     world.markers.update({
-        'mine.shop': (599.5, 681, z, 90), 'mine.smelter': (612.4, 752, z, 90), 'mine.sale': (599.5, 690, z, 90),
+        'mine.shop': (599.5, 681, z, 90), 'mine.smelter': (621.3, 750.4, z, 90), 'mine.sale': (599.5, 690, z, 90),
         'mine.trucks': (545, 704, z, 180), 'mine.loading': (601, 802, z, 90), 'mine.mouth': (PORTAL + 6, MY, z, 270)})
     for kind in ORES:
         for k, (_, x, y) in enumerate((v for v in VEINS if v[0] == kind), 1):
