@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Unreleased:
+- Choose where SARE is installed: the Windows installer now asks for the folder, so SARE can be on another drive. Already have SARE? Run the new `SARE-Setup.exe` and pick another folder, and it moves there with your worlds and mods. Updates keep working in the folder you pick.
 
 Version 0.100.0 — Servers that look after themselves:
 - Releases have a version now, such as "SARE 0.100.0", and say only what is new since the last one. A new one comes when there is something to tell, not for every change to the code. Updates arrive by themselves as before.
