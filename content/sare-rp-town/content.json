@@ -192,6 +192,27 @@
         "acceleration": 5.0,
         "drive": 1.0
       }
+    },
+    {
+      "model": "dumper",
+      "name": "Haul truck",
+      "scene": "vehicles/dumper.glb",
+      "color": [
+        235,
+        165,
+        40
+      ],
+      "seat": [
+        -0.38,
+        1.72,
+        -0.02
+      ],
+      "handling": {
+        "top_speed": 30.0,
+        "acceleration": 3.6,
+        "drive": 1.0,
+        "cg_offset": 0.2
+      }
     }
   ]
 }

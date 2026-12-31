@@ -107,7 +107,7 @@ class RpTownPackTests(unittest.TestCase):
         manifest = json.loads((PACK / 'content.json').read_text(encoding='utf-8'))
         models = [v['model'] for v in manifest['vehicles']]
         self.assertEqual(models, ['sedan', 'compact', 'suv', 'pickup', 'sports', 'police', 'taxi',
-                                  'ambulance', 'towtruck'])
+                                  'ambulance', 'towtruck', 'dumper'])
         for vehicle in manifest['vehicles']:
             document, size = glb_document(PACK / vehicle['scene'])
             self.assertLess(size, 5_000_000, vehicle['model'])

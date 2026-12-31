@@ -155,7 +155,7 @@ class Skin:
         if view in ('ahead', 'behind'):  # x, z of the windscreen and rear window
             sign = 1.0 if view == 'ahead' else -1.0
             # From inside the cabin, and near enough in a long car.
-            y = max(-0.35, self.front - 1.9) if view == 'ahead' else min(-0.35, self.back + 1.3)
+            y = max(-0.35, self.front - 1.9, self.back) if view == 'ahead' else min(-0.35, self.back + 1.3)
             return root(self.shape, np.stack([u, o + y, v], 1), np.array([[0, sign, 0]]))
         # 'nose', 'tail': degrees from straight ahead (or back), z
         end, sign = (self.front, 1.0) if view == 'nose' else (self.back, -1.0)

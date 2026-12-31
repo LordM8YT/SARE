@@ -30,8 +30,8 @@ Signs are `NOCOL_` (not solid); glass is see-through and not solid.
 The pack also has (version 1.2.0):
 
 - Players and pedestrians are SARE's own people (`native/assets/characters`).
-- `vehicles/*.glb`: nine cars (compact, sedan, pickup, SUV, sports, police,
-  ambulance, taxi, tow truck) with separate wheels and a paintable body,
+- `vehicles/*.glb`: ten vehicles (compact, sedan, pickup, SUV, sports, police,
+  ambulance, taxi, tow truck, haul truck) with separate wheels and a paintable body,
   listed under `vehicles` in `content.json` with name, default colour,
   driver's seat and handling. The models are made by `tools/vehicles`,
   the list by `tools/blender/make_rp_vehicles.py`.

@@ -13,7 +13,8 @@ python tools/vehicles/build.py sedan police --to content/sare-rp-town/vehicles
   `sports.py`, `pickup.py` and `ambulance.py` have bodies of their own;
   `police.py` and `taxi.py` are the sedan, and `towtruck.py` is the pickup's
   cab, with their own parts. `MORE` names further bodies, such as the
-  pickup's bed.
+  pickup's bed. `dumper.py` is the quarry's haul truck, with an open tipper that
+  scripts can put a load in.
 - `skin.py` turns such a design into triangles with exact edges.
 - `parts.py` has wheels, seats, mirrors, lettering and other parts any car can use.
 - `build.py` puts them together with materials, an interior and the two simpler

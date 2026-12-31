@@ -419,6 +419,14 @@ def sports(car, spec):
     bumpers(car, spec, 0.3, 0.12)
 
 
+def dumper(car, spec):
+    L, W = spec['length'] / 2, spec['width']
+    car.box('cab', (0, L - 0.9, 1.6), (W, 1.8, 2.1), 'paint')
+    car.box('screen', (0, L + 0.005, 1.95), (W * 0.85, 0.02, 0.75), 'glass')
+    car.box('tipper', (0, -0.95, 1.75), (W, spec['length'] - 2.1, 0.9), 'paint')
+    wheels_and_arches(car, spec)
+
+
 # id, name, builder, spec, default colour (sRGB 0-255), handling overrides
 VEHICLES = [
     ('sedan', 'Sedan', sedan, dict(length=4.6, width=1.82, wheel=0.33, axles=(1.38, -1.32), origin=0.55),
@@ -439,6 +447,8 @@ VEHICLES = [
      (240, 240, 240), {'top_speed': 42.0, 'acceleration': 5.2, 'cg_offset': 0.3}),
     ('towtruck', 'Tow truck', towtruck, dict(length=5.8, width=2.0, wheel=0.4, axles=(1.9, -1.7), origin=0.68),
      (230, 120, 30), {'top_speed': 40.0, 'acceleration': 5.0, 'drive': 1.0}),
+    ('dumper', 'Haul truck', dumper, dict(length=6.2, width=2.3, wheel=0.5, axles=(2.1, -1.65), origin=0.86),
+     (235, 165, 40), {'top_speed': 30.0, 'acceleration': 3.6, 'drive': 1.0, 'cg_offset': 0.2}),
 ]
 
 
@@ -450,6 +460,7 @@ SEATS = {
     'sedan': (-0.05, -0.05), 'police': (-0.05, -0.05), 'taxi': (-0.05, -0.05),
     'compact': (-0.2, -0.03), 'suv': (0.0, 0.29), 'pickup': (0.35, 0.4),
     'sports': (-0.35, -0.2), 'ambulance': (1.35, 0.5), 'towtruck': (0.55, 0.42),
+    'dumper': (1.72, 0.84),
 }
 
 

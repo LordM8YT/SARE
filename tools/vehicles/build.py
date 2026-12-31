@@ -16,7 +16,7 @@ import parts
 from parts import about, block, turned
 from skin import Mesh, Skin
 
-CARS = ['sedan', 'police', 'taxi', 'sports', 'compact', 'suv', 'pickup', 'towtruck', 'ambulance']
+CARS = ['sedan', 'police', 'taxi', 'sports', 'compact', 'suv', 'pickup', 'towtruck', 'ambulance', 'dumper']
 
 # Colour (sRGB), roughness, metal, opacity.
 MATERIALS = {
@@ -48,6 +48,7 @@ MATERIALS = {
     'ink': ((28, 32, 60), 0.5, 0.0, 1),
     'leather': ((34, 32, 31), 0.55, 0.0, 1),
     'cloth': ((120, 116, 110), 0.95, 0.0, 1),
+    'rust': ((118, 82, 58), 0.85, 0.2, 1),
     'carpet': ((18, 18, 19), 1.0, 0.0, 1),
     'screen': ((12, 16, 24), 0.08, 0.0, 1),
 }
@@ -56,7 +57,8 @@ MATERIALS = {
 def shell(car, near):
     """The right half of the body with what is drawn on it."""
     step, fine = [(0.05, 0.034), (0.115, 0.075), (0.27, 0.2)][near]
-    skin = Skin(car.shape, car.SPINE, car.HEIGHT, step, fine, car.LOW)
+    plain = getattr(car, 'PLAIN', 1)                        # a flat body does with fewer
+    skin = Skin(car.shape, car.SPINE, car.HEIGHT, step * plain, fine * plain, car.LOW)
     car.draw(skin, near == 0)
     skin.cut(car.BOTTOM)
     out = Mesh()
@@ -310,7 +312,7 @@ def build(car, path):
             part.extras(skin, body, near)
         nodes.append((f'body{tag}', -drop, body))
         count = body.triangles()
-        wheel = parts.wheel(car.WHEEL, near, car.RIMS)
+        wheel = turned(parts.wheel(car.WHEEL, near, car.RIMS), np.diag([getattr(car, 'TYRES', 1), 1, 1]))
         for name, side, axle in [('lf', -1, 0), ('rf', 1, 0), ('lb', -1, 1), ('rb', 1, 1)]:
             hub = np.array([side * car.TRACK, car.AXLES[axle], car.HUB]) - drop
             one = wheel if side > 0 else turned(wheel, about('z', 180))
