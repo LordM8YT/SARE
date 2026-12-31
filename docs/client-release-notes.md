@@ -1,5 +1,9 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Unreleased:
+- Port Meridian has a quarry: Ember Ridge, up Quarry Road in the hills north-east. Rock walls in steps, a mine with timbered drifts, rails, lamps and six kinds of ore, a crusher, a smelter with a furnace and a shed for the trucks. Studio's copy of the map gets it with its next version, 0.4.0.
+- A new vehicle in SARE's worlds: the haul truck (`dumper`), with an open tipper that a script can put a load in.
+
 Version 0.99.1 — Video screens on Windows:
 - YouTube and Twitch show on video screens, such as the one at Meridian Square, on Windows computers where the screen stayed off. The video player sent a picture a few pixels larger than the game accepted.
 
