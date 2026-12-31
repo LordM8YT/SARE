@@ -1,8 +1,14 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Unreleased:
+- Releases have a version now, such as "SARE 0.100.0", and say only what is new since the last one. A new one comes when there is something to tell, not for every change to the code. Updates arrive by themselves as before.
+- Servers: the console and the admin panel show which build of SARE runs, and `sa-server --version` prints it.
+- Creators: docs/versioning.md says what a version number promises, which versions can play together and how a resource or world asks for the SARE it needs.
 - Servers: `set sv_restartTimes "00:00 12:00 18:00"` restarts the server at the same times every day, in the time zone of `sv_timeZone`. Players are warned in the chat from 30 minutes before, and scripts that listen for FiveM's scheduled restart get to save. A server update that was waiting for an empty server is installed at the same time.
 - Servers: the console is saved in `logs/`, a file for each day, kept for 14 days. The admin panel has a page to search and download the files, so you can find out what went wrong after a restart or a crash.
+
+Version 0.99.1 — Video screens on Windows:
+- YouTube and Twitch show on video screens, such as the one at Meridian Square, on Windows computers where the screen stayed off. The video player sent a picture a few pixels larger than the game accepted.
 
 Version 0.99.0 — Smoother on weak PCs:
 - Detailed worlds like Port Meridian ask much less of the graphics card and look the same. It works out about 40% fewer corners of the town, its cars and its people, and shadows skip most of the work that nobody sees.

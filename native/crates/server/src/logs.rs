@@ -216,8 +216,7 @@ pub fn begin(shared: &Shared) {
     let _ = ZONE.set(zone.clone());
     let days = days(state);
     let now = Timestamp::now().to_zoned_datetime(zone.clone());
-    let version = state.convar("version").unwrap_or("").to_string();
-    let mut text = line(&now, Level::Info, None, &format!("==== {version} starts"));
+    let mut text = line(&now, Level::Info, None, &format!("==== {}", crate::about()));
     for l in &state.console_log {
         let at = Timestamp::from_second(l.at as i64).unwrap_or(now.timestamp());
         let at = at.to_zoned_datetime(zone.clone());

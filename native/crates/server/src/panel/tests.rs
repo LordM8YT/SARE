@@ -684,7 +684,7 @@ fn log_files_are_read_by_those_who_may() {
         let read = |more: &str| owner.get(&format!("/api/log?name={name}{more}"));
         // Also what was said before server.cfg had run.
         let whole = read("&whole=1")["text"].as_str().unwrap().to_string();
-        assert!(whole.contains("==== sare-server"), "{whole}");
+        assert!(whole.contains("==== SARE server"), "{whole}");
         assert!(whole.contains("Found ") && whole.contains("All is well"));
         assert_eq!(whole, std::fs::read_to_string(folder.join(&name)).unwrap());
         let found = read("&level=error&search=the%20BANK")["lines"].clone();

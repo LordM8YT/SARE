@@ -298,6 +298,7 @@ impl Api<'_> {
         json!({
             "hostname": state.convar("sv_hostname").unwrap_or("SARE server"),
             "version": env!("CARGO_PKG_VERSION"),
+            "build": env!("SARE_BUILD_ID"),
             "address": session.map(|s| s.address.to_string()),
             "invite": {
                 "home": state.reach.home,

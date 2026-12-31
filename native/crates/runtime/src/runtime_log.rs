@@ -68,8 +68,9 @@ pub fn start(args: &[String]) {
         shown.push(arg.clone());
     }
     line(format!(
-        "---- SARE runtime {} ({}) started: {}",
-        env!("CARGO_PKG_VERSION"),
+        "---- SARE runtime {} build {} ({}) started: {}",
+        sa_client::VERSION,
+        sa_client::BUILD_ID,
         std::env::consts::OS,
         shown.join(" ")
     ));

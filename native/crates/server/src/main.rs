@@ -48,6 +48,16 @@ Run in a server-data folder containing server.cfg and resources/.
 Without +exec, server.cfg runs first. When server.cfg is missing, the server
 asks which template to create (or uses +set sv_template freeroam|sarebox|sare-rp|sare-rp-fjordvik|sare-rp-meridian).";
 
+/// Which SARE this is, down to the commit it was built from.
+fn about() -> String {
+    format!(
+        "SARE server {}, build {}, network protocol {}",
+        env!("CARGO_PKG_VERSION"),
+        env!("SARE_BUILD_ID"),
+        sa_net::VERSION
+    )
+}
+
 fn main() -> Result<()> {
     // Why a server did not start or stopped working is in its log too.
     run().inspect_err(|error| {
@@ -57,6 +67,10 @@ fn main() -> Result<()> {
 }
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("{}", about());
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{USAGE}\n\nConsole commands:\n{}", console::HELP);
         return Ok(());
@@ -122,6 +136,7 @@ fn run() -> Result<()> {
         // EOF is normal under systemd/hosting panels; it must not stop a server.
     });
     let mut panel = panel::Panel::start(&shared);
+    out(&shared, about());
     out(&shared, "Server started. Type help for commands.");
     let mut updater = update::install_root()
         .filter(|_| {
