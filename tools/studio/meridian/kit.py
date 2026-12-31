@@ -574,9 +574,11 @@ class World:
                                      'scale': s}, **more)
 
     @staticmethod
-    def light(colour='#ffd9a0', size=1.0, radius=9.0, offset=(0, 0, 3)):
-        """A lamp from dusk to dawn. The 32 nearest the camera light surfaces, the others paint a pool."""
-        return {'color': [round(float(v), 3) for v in rgb(colour)], 'size': size, 'radius': radius, 'offset': list(offset)}
+    def light(colour='#ffd9a0', size=1.0, radius=9.0, offset=(0, 0, 3), always=False):
+        """A lamp from dusk to dawn, or by day too (always: for the mine). The 32
+        nearest the camera light surfaces, the others paint a pool."""
+        return {'color': [round(float(v), 3) for v in rgb(colour)], 'size': size, 'radius': radius, 'offset': list(offset),
+                **({'always': True} if always else {})}
 
     def prop_model(self, name, *levels, lights=()):
         """A small thing placed many times: 1-4 meshes, most detailed first.

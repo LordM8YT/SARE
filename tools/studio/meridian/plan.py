@@ -104,6 +104,8 @@ ROADS = [
     r('Vista Lane', 'lane', (-62, 400), (-160, 420), (-270, 415), (-380, 430), (-470, 420)),
     r('Orchard Lane', 'lane', (-270, 415), (-285, 500), (-370, 540), (-460, 520), (-470, 420), (-440, 330), (-440, 225)),
     r('Juniper Lane', 'lane', (-160, 420), (-165, 520), (-120, 560)),
+    # The quarry in the north-east
+    r('Quarry Road', 'dirt', (590, 400), (562, 450), (538, 505), (532, 560), (548, 620), (578, 662), (584, 690)),
 ]
 
 # The elevated freeway: centreline points with the deck's height above the sea.
@@ -192,11 +194,36 @@ LOTS = {
     'trailers':  (745, 345, 150, 70, 0),
     'airstrip':  (720, 585, 380, 60, 8),
     'letters':   (-300, 800, 230, 30, 0),       # hillside letters, face south
+    'quarry':    (540, 770, 240, 250, 0),       # Ember Ridge Quarry, cut into the hill: see QUARRY
 }
-FREE_LOTS = ('park', 'letters')     # these follow the land instead of being levelled
+FREE_LOTS = ('park', 'letters', 'quarry')       # these follow the land instead of being levelled
 RP_LOTS = ('police', 'hospital', 'city_hall', 'square', 'bank', 'garage', 'dealer', 'clothes', 'shop_247', 'club',
            'mechanic', 'courier', 'taxi', 'fuel_south', 'fuel_east', 'fire')
 PIER = ((-745, -20), (-1010, -52), 17.0)        # root, head, width: pier with the big wheel; deck at z 6.5
+
+# The quarry: a level floor and yard, with rock walls stepped up into the hill
+# to the west. quarry.py draws it; `dig` gives its heights.
+QUARRY = Polygon([(459, 812), (459, 788), (468, 758), (492, 738), (528, 727), (531, 682), (545, 674), (632, 672), (646, 690),
+                  (645, 730), (630, 786), (624, 846), (588, 872), (524, 868), (480, 850)])
+QUARRY_Z, BENCH, LEDGE, BENCHES = 34.0, 10.0, 9.0, 6     # floor height, a wall's height, a ledge's width, how many
+MINE = (459.0, 800.0)                                   # the tunnel's mouth in the lowest wall, facing east
+
+
+def dig(x, y, z):
+    """The land z at x, y after the quarry was dug (and its yard filled up)."""
+    x0, y0, x1, y1 = QUARRY.bounds
+    r = LEDGE * BENCHES
+    near = np.flatnonzero((x > x0 - r) & (x < x1 + r) & (y > y0 - r) & (y < y1 + r))
+    if not len(near):
+        return z
+    z = z.copy()
+    d = shapely.distance(QUARRY, shapely.points(x[near], y[near]))
+    level = QUARRY_Z + BENCH * (np.floor(np.maximum(d - 1e-6, 0) / LEDGE) + 1)
+    fill = 1 - _smooth(d / 16.0)
+    old = z[near]
+    old = np.where(old < QUARRY_Z, old * (1 - fill) + QUARRY_Z * fill, old)
+    z[near] = np.where(d <= 0, QUARRY_Z, np.minimum(old, level))
+    return z
 
 
 def lot_polygon(key, grow=0.0):
@@ -274,6 +301,8 @@ def _levelled():
         inside = shapely.contains(lot_polygon(key, 14.0), shapely.points(p))
         level = float(natural(x, y))
         goal[inside], pull[inside] = level, 1.0
+    inside = shapely.contains(QUARRY.buffer(8), shapely.points(p))
+    goal[inside], pull[inside] = QUARRY_Z, 1.0
     # One network: neighbours along a road, and roads that meet, pull each
     # other level. Solving it gives gentle climbs without steps at junctions.
     i = np.flatnonzero(ids[:-1] == ids[1:])
@@ -325,6 +354,7 @@ def height(x, y):
         out = np.hypot(np.maximum(np.abs(u) - w / 2, 0), np.maximum(np.abs(v) - d / 2, 0))
         t = 1 - _smooth(out / (4.0 if key in RP_LOTS else 16.0))
         z = z * (1 - t) + level * t
+    z = dig(x, y, z)
     # coast: d > 0 inland
     pts = shapely.points(x, y)
     d = shapely.distance(pts, LAND.exterior) * np.where(shapely.contains(LAND, pts), 1.0, -1.0)

@@ -20,6 +20,7 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import linemerge, unary_union
 
 import plan as P
+import quarry
 from kit import COL, NOCOL, SOLID, Mesh, cloud, image, material, noise, rgb
 
 CELL = 10.0
@@ -1757,7 +1758,7 @@ def far_land(world, holes):
     real ground, so it also shows through no gap between two pieces."""
     m = Mesh()
     area = box(-P.HALF, -P.HALF, P.HALF, P.HALF).intersection(P.LAND.buffer(-3))
-    streets = P.carriageways()
+    streets, mine = P.carriageways(), quarry.mine_plan()
     tone = {'Palm Shore': '#a49f84', 'Midtown': '#a59c8b', 'Vista Heights': '#94906c'}
 
     def tint(x, y):
@@ -1771,8 +1772,10 @@ def far_land(world, holes):
     for part, cell, down in ((area.intersection(box(-P.HALF, -P.HALF, P.HALF, 330)), 38, 0.8),
                              (area.intersection(box(-P.HALF, 330, P.HALF, P.HALF)), 30, 4.0)):
         def z(x, y, down=down):                             # deep where the real ground has a hollow
-            hollow = shapely.distance(holes, shapely.points(x, y)) < 1.45 * cell
-            return P.height(x, y) - down - 13 * hollow
+            p = shapely.points(x, y)
+            hollow = shapely.distance(holes, p) < 1.45 * cell
+            mined = shapely.distance(mine, p) < 1.45 * cell
+            return np.where(mined, P.QUARRY_Z - 2, P.height(x, y) - down - 13 * hollow)
         m.poly('gr_land', part, z, cell=cell, tint=tint, role=NOCOL)
     for p, _, _ in m.parts[NOCOL, 'gr_land']:
         under_ground(p)
@@ -2996,12 +2999,16 @@ def build(world):
         d, i = net.bare.query(np.column_stack([x, y]))
         k = 1 - smooth((d - net.bare_half[i] - 0.4) / 2.2)
         return mix(c, '#b0a28c', 0.85 * k)
+    pit = quarry.region().difference(streets)
+    wild = wild.difference(pit)
     before = len(m.parts[SOLID, 'gr_land'])
     m.poly('gr_land', wild.intersection(hill), heights.land, cell=CELL, tint=colour)
     m.poly('gr_land', wild.difference(hill), heights.land, cell=CELL, tint=colour)
     open_land = np.vstack([q[0] for q in m.parts[SOLID, 'gr_land'][before:]])
     rock_on_slopes(m, open_land)
+    quarry.land(m, heights, pit, colour, boulder)
     skirts(m, heights, wild, net.paved.union(view))
+    skirts(m, heights, wild, quarry.region().boundary)
     rim = LineString([(-P.HALF, P.HALF), (P.HALF, P.HALF), (P.HALF, -P.HALF)])
     skirts(m, heights, wild, rim, 5.0)
     clear = unary_union([streets, net.dirt, P.freeway(), P.ramps(), *(P.lot_polygon(k) for k in P.LOTS)])
@@ -3033,7 +3040,7 @@ def build(world):
             worn.ribbon(road, 0, road.length, -road.half - 0.8, road.half + 0.8, 'track', 0, 1.0, '#f0e0c8', step=12)
     for path in trails():
         worn.ribbon(path, 0, path.length, -1.1, 1.1, 'track', 0, 0.80, '#fff4e2', step=9)
-    worn.lay(m, Surface(m, {'gr_land'}))
+    worn.lay(m, Surface(m, {'gr_land', 'gr_gravel'}))
     tiles(world, m)
     far_land(world, unary_union([POND.buffer(4), f.band(CUTTING - 40, f.length - 10, -DECK - 4, DECK + 4)]))
     road = Mesh()

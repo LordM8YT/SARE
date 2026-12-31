@@ -20,9 +20,9 @@ import kit
 import plan
 import settle
 
-PARTS = ['backdrop', 'ground', 'downtown', 'shore', 'homes', 'works', 'street', 'places']
+PARTS = ['backdrop', 'ground', 'downtown', 'shore', 'homes', 'works', 'quarry', 'street', 'places']
 
-SLOWEST_FIRST = ['ground', 'homes', 'downtown', 'works', 'shore', 'places', 'backdrop']
+SLOWEST_FIRST = ['ground', 'homes', 'downtown', 'works', 'shore', 'places', 'quarry', 'backdrop']
 
 
 KEPT = kit.OUT.rstrip('/') + '.parts'       # every part's objects, for --update
