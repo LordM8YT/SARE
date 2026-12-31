@@ -4,7 +4,7 @@
 //! Comments and everything the panel does not understand stay as they are.
 //! The version before each change is kept in `panel/backups/`.
 use super::files;
-use crate::{cfg, console, script};
+use crate::{cfg, console, schedule, script};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -71,6 +71,9 @@ pub const SETTINGS: &[Setting] = &[
     setting("sv_voiceRange", "Server", "Voice chat range", "How many metres a player's voice carries. 0 turns voice chat off. Scripts can choose per player.", Kind::Number(0, 127), "15"),
     setting("sv_reconnectGrace", "Server", "Seconds to come back", "How long the place of a player who lost the connection is kept.", Kind::Number(0, 300), "30"),
     at_start(setting("sv_autoUpdate", "Server", "Update by itself", "Installs new SARE releases while nobody is playing.", Kind::Switch, "true")),
+    setting("sv_restartTimes", "Restarts and logs", "Restart every day at", "For example 00:00 12:00 18:00. Players are warned from 30 minutes before. Empty: no set restarts.", Kind::Text(150), ""),
+    setting("sv_timeZone", "Restarts and logs", "Time zone", "For example Europe/Oslo. Empty: the computer's own.", Kind::Text(40), ""),
+    setting("sv_logDays", "Restarts and logs", "Days to keep log files", "0 writes no log files.", Kind::Number(0, 365), "14"),
     public(setting("sv_projectDesc", "Server list", "Description", "", Kind::Text(200), "")),
     public(setting("tags", "Server list", "Tags", "Separated by commas.", Kind::Text(120), "")),
     public(setting("locale", "Server list", "Language", "For example en-US or nb-NO.", Kind::Text(16), "")),
@@ -110,6 +113,12 @@ impl Setting {
                     && !sa_net::resources::valid_pack_id(value)
                 {
                     return Err("A world id has only lowercase letters, digits, - and _.".into());
+                }
+                if self.name == "sv_restartTimes" {
+                    return schedule::parse_times(value).map(|t| schedule::write_times(&t));
+                }
+                if self.name == "sv_timeZone" {
+                    schedule::find_zone(value)?;
                 }
                 Ok(value.into())
             }
@@ -736,6 +745,12 @@ mod tests {
         assert!(check("sv_hostname", "a\" ; quit \"").is_err());
         assert!(check("sv_hostname", "a\nquit").is_err());
         assert!(check("sv_hostname", " ").is_err());
+        assert!(check("sv_restartTimes", "25:00").is_err());
+        assert_eq!(
+            check("sv_restartTimes", "18.00 0:00").unwrap(),
+            "00:00 18:00"
+        );
+        assert!(check("sv_timeZone", "Norway/Oslo").is_err());
         assert!(check("sv_movementChecks", "maybe").is_err());
         assert_eq!(check("sv_movementChecks", "Kick").unwrap(), "kick");
         for setting in SETTINGS {

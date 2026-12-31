@@ -666,7 +666,46 @@ fn the_console_and_the_power_switch_work_and_are_logged() {
     bench.server.console.execute_line(0, "restart_in 10 Soon");
     assert_eq!(crate::console::restart_due(&shared), None);
     let announced = shared.borrow().restart.as_ref().unwrap().announced.clone();
-    assert_eq!(announced, [900, 600]);
+    assert_eq!(announced, [1800, 900, 600]);
     bench.server.console.execute_line(0, "restart_in 0 Now");
     assert_eq!(crate::console::restart_due(&shared), Some("Now".into()));
+}
+
+#[test]
+fn log_files_are_read_by_those_who_may() {
+    let mut bench = Bench::new("");
+    crate::script::out(&bench.server.shared, "error: the bank is broken");
+    crate::script::out(&bench.server.shared, "All is well");
+    let folder = bench.root.join("logs");
+    bench.serve(|mut owner| {
+        assert_eq!(owner.sign_in("", PASSWORD), 200);
+        let files = owner.get("/api/logs");
+        let name = files["files"][0]["name"].as_str().unwrap().to_string();
+        let read = |more: &str| owner.get(&format!("/api/log?name={name}{more}"));
+        // Also what was said before server.cfg had run.
+        let whole = read("&whole=1")["text"].as_str().unwrap().to_string();
+        assert!(whole.contains("==== sare-server"), "{whole}");
+        assert!(whole.contains("Found ") && whole.contains("All is well"));
+        assert_eq!(whole, std::fs::read_to_string(folder.join(&name)).unwrap());
+        let found = read("&level=error&search=the%20BANK")["lines"].clone();
+        assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+        assert!(found[0]
+            .as_str()
+            .unwrap()
+            .contains(" ERROR error: the bank"));
+        for name in ["..%2Fserver.cfg", "server.cfg", "2020-01-01.log"] {
+            let answer = owner.send("GET", &format!("/api/log?name={name}"), "");
+            assert_eq!(answer.status, 404, "{name}");
+        }
+        let account = json!({ "name": "eva", "password": "a long password", "role": "viewer" });
+        owner.ok("/api/accounts/create", account);
+        let mut viewer = Web::new(owner.address);
+        assert_eq!(viewer.sign_in("eva", "a long password"), 200);
+        let body = json!({ "old": "a long password", "new": "another password" });
+        viewer.ok("/api/password", body);
+        for path in ["/api/logs", &format!("/api/log?name={name}")] {
+            assert_eq!(viewer.send("GET", path, "").status, 403, "{path}");
+            assert_eq!(Web::new(owner.address).send("GET", path, "").status, 401);
+        }
+    });
 }

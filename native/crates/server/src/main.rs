@@ -12,12 +12,14 @@ mod db;
 mod doing;
 mod entities;
 mod http;
+mod logs;
 mod manifest;
 mod monitor;
 mod mysql;
 mod natives;
 mod networking;
 mod panel;
+mod schedule;
 mod screens;
 mod script;
 mod template;
@@ -47,6 +49,13 @@ Without +exec, server.cfg runs first. When server.cfg is missing, the server
 asks which template to create (or uses +set sv_template freeroam|sarebox|sare-rp|sare-rp-fjordvik|sare-rp-meridian).";
 
 fn main() -> Result<()> {
+    // Why a server did not start or stopped working is in its log too.
+    run().inspect_err(|error| {
+        let text = format!("The server ended: {error:#}");
+        logs::note(Path::new("logs"), &text);
+    })
+}
+fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{USAGE}\n\nConsole commands:\n{}", console::HELP);
@@ -86,6 +95,7 @@ fn main() -> Result<()> {
         session,
         publication,
     } = boot(commands, PathBuf::from("resources"))?;
+    logs::note_panics(&shared);
     if publication.is_none() && !session.has_udp() {
         out(
             &shared,
@@ -162,12 +172,24 @@ fn main() -> Result<()> {
         if let Some(panel) = &mut panel {
             panel.poll(&mut console);
         }
+        let supervised = std::env::var_os(update::SUPERVISED).is_some();
+        schedule::tick(&shared, supervised);
         if let Some(reason) = console::restart_due(&shared) {
             // The packaged start scripts start the server again on this
             // exit code; run by hand, the server just stops.
-            restart = std::env::var_os(update::SUPERVISED).is_some();
+            restart = supervised;
             if !restart {
                 out(&shared, "Not started by start-server.cmd/.sh, so the server stops instead of restarting.");
+            }
+            // A busy server is never empty, so an update that waits goes in now.
+            if let Some(updater) = updater.as_mut().filter(|u| restart && u.waiting()) {
+                match updater.install() {
+                    Ok(()) => out(&shared, "Installed the server update that was waiting."),
+                    Err(error) => out(
+                        &shared,
+                        format!("Server update failed: {error:#}. The old version starts again."),
+                    ),
+                }
             }
             console.quit = Some(reason);
         }
@@ -261,6 +283,7 @@ fn boot(commands: Vec<Vec<String>>, resources_dir: PathBuf) -> Result<Server> {
         console.execute(0, words, &raw);
     }
     console.booting = false;
+    logs::begin(&shared);
     let found = script::refresh(&shared).context("Cannot scan resources/")?;
     out(&shared, format!("Found {found} resources."));
 

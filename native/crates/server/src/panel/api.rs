@@ -82,7 +82,7 @@ struct Api<'a> {
     audit: Option<String>,
 }
 /// One value of a query string. Values are resource and file names.
-fn query<'a>(query: &'a str, key: &str) -> Option<std::borrow::Cow<'a, str>> {
+pub(super) fn query<'a>(query: &'a str, key: &str) -> Option<std::borrow::Cow<'a, str>> {
     let value = query
         .split('&')
         .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))?;
@@ -264,6 +264,7 @@ impl Api<'_> {
     /// seconds.
     fn status(&self, history: &History) -> Json {
         let usage = monitor::usage(&self.shared);
+        let supervised = std::env::var_os(crate::update::SUPERVISED).is_some();
         let state = self.shared.borrow();
         let session = state.session.as_ref();
         let licenses = self.sees_licenses();
@@ -308,7 +309,7 @@ impl Api<'_> {
             "udp": session.is_some_and(|s| s.has_udp()),
             "max_players": session.map_or(0, |s| s.max_clients()),
             "uptime": state.started.elapsed().as_secs(),
-            "supervised": std::env::var_os(crate::update::SUPERVISED).is_some(),
+            "supervised": supervised,
             "players": players,
             "live": history.live,
             "resources": {
@@ -319,6 +320,10 @@ impl Api<'_> {
                 "costly": costly,
             },
             "log": { "errors": count(Level::Error), "warnings": count(Level::Warning) },
+            "next_restart": supervised
+                .then(|| crate::schedule::upcoming(&state))
+                .flatten()
+                .map(|at| at.as_second()),
             "restart": state.restart.as_ref().map(|r| json!({
                 "seconds": r.at.saturating_duration_since(Instant::now()).as_secs(),
                 "reason": r.reason,

@@ -16,13 +16,14 @@ pub mod accounts;
 mod api;
 mod audit;
 mod config;
-mod files;
+pub mod files;
 mod history;
 #[cfg(test)]
 mod tests;
 
 use crate::{
     console::Console,
+    logs,
     script::{out, unix_now, Shared},
 };
 use accounts::{Accounts, OWNER, PERMISSIONS};
@@ -34,7 +35,7 @@ use std::{
     collections::{BTreeSet, HashMap},
     io::Read,
     net::{IpAddr, SocketAddr},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{mpsc, Arc, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
@@ -58,6 +59,8 @@ const MAX_FAILURES: u32 = 5;
 const MAX_ADDRESS_FAILURES: u32 = 25;
 const LOCKOUT: Duration = Duration::from_secs(5 * 60);
 const WORKERS: usize = 4;
+/// Lines of a log file that the page shows at once.
+const LOG_LINES: usize = 2000;
 
 type Answer = (u16, Json);
 fn refuse(status: u16, text: impl Into<String>) -> Answer {
@@ -124,6 +127,8 @@ struct Gate {
     accounts: Accounts,
     sessions: HashMap<String, Session>,
     failures: HashMap<(IpAddr, String), (u32, Instant)>,
+    /// The server's log files.
+    logs: PathBuf,
     audit: Audit,
 }
 
@@ -181,6 +186,7 @@ impl Panel {
             accounts,
             sessions: HashMap::new(),
             failures: HashMap::new(),
+            logs: crate::logs::folder(&shared.borrow().resources_dir),
             audit: Audit::load(folder.join("audit.jsonl")),
         }));
         let (sender, calls) = mpsc::sync_channel::<Call>(64);
@@ -456,6 +462,10 @@ fn signed_in(
         let from = visit.from.to_string();
         lock(gate).audit.add(&who.name, &from, &what, ok);
     };
+    if method == "GET" && ["/api/logs", "/api/log"].contains(&path) {
+        let folder = lock(gate).logs.clone();
+        return log_files(&folder, path, query, &who);
+    }
     if let Some((answer, what)) = account_calls(gate, visit, method, path, &body, &who) {
         if let Some(what) = what {
             note(&what, &answer);
@@ -489,6 +499,30 @@ fn signed_in(
             answer
         }
     }
+}
+
+/// The log files, read here so that a large one does not hold up the game.
+fn log_files(folder: &Path, path: &str, query: &str, who: &Who) -> Answer {
+    if !who.can("log") {
+        return refuse(403, "You may not do that. Ask the owner of the server.");
+    }
+    if path == "/api/logs" {
+        let files = logs::list(folder).into_iter().rev();
+        let files = files.map(|(name, size)| json!({ "name": name.file(), "size": size }));
+        return (200, json!({ "files": files.collect::<Vec<_>>() }));
+    }
+    let get = |key: &str| api::query(query, key).unwrap_or_default();
+    let text = logs::Name::read(&get("name"))
+        .and_then(|name| std::fs::read(folder.join(name.file())).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    let Some(text) = text else {
+        return refuse(404, "That log file is gone.");
+    };
+    if get("whole") == "1" {
+        return (200, json!({ "text": text }));
+    }
+    let (lines, more) = logs::search(&text, &get("level"), &get("search"), LOG_LINES);
+    (200, json!({ "lines": lines, "more": more }))
 }
 
 fn text<'a>(body: &'a Json, key: &str) -> &'a str {
