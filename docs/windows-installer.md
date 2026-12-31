@@ -7,16 +7,36 @@ Always the newest: <https://github.com/LordM8YT/SARE/releases/latest/download/SA
 
 ## What it does
 
-- Installs for the current user only, without an administrator prompt, into
-  `%LOCALAPPDATA%\SARE` (open it by typing that path into Explorer).
+- Asks where to install, for example on another drive. The suggestion is
+  `%LOCALAPPDATA%\SARE` (open it by typing that path into Explorer), or the
+  folder SARE is in already.
+- Installs for the current user only, without an administrator prompt.
 - Creates a **SARE** shortcut on the desktop and in the Start menu, and offers
   to start SARE when it is done.
 - Adds SARE to *Settings › Apps* so it can be uninstalled like any program.
 - After installing, the launcher updates itself from GitHub releases exactly
   like an extracted ZIP does ([automatic updates](client-updates.md)). Running
-  a newer `SARE-Setup.exe` over an existing install also upgrades it.
+  a newer `SARE-Setup.exe` over an existing install also upgrades it. Both stay
+  in the folder you picked.
+
+## Moving SARE to another folder or drive
+
+Close SARE, run the newest `SARE-Setup.exe` and pick the new folder. Your worlds
+and mods move along, the shortcuts point to the new place and the old programs
+are removed. Settings stay where they are. A shortcut you pinned to the taskbar
+yourself has to be pinned again.
+
+Nothing of yours is overwritten: a file that cannot be moved (it is in use, it
+is a link, or it is a bundled file you changed) stays in the old folder, and the
+installer says so.
+
+The installer refuses folders where SARE could not update itself: Program Files
+and the Windows folder, folders you cannot write to, a San Andreas folder and a
+source checkout. The old and the new folder cannot lie inside each other.
 
 ## Where things are
+
+`%LOCALAPPDATA%\SARE` below is the folder you picked, if you picked another.
 
 | What | Where |
 | --- | --- |
@@ -39,8 +59,8 @@ folder. It keeps your own worlds and mods, and the settings and cache in
 CI builds the installer on the Windows runner from the tested
 `SARE-windows-test.zip`, so it holds byte for byte the same files, then
 installs it silently into a temporary folder, checks every file against
-`sare-build.json`, uninstalls it and checks that only a test world and mod are
-left. Locally, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+`sare-build.json`, moves it to another folder, uninstalls it and checks that
+only a test world and mod are left. Locally, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
     python tools/package-client.py --platform windows
     python tools/build-installer.py --smoke-test

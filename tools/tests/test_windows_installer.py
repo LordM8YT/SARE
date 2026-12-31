@@ -19,6 +19,13 @@ class WindowsInstallerTests(unittest.TestCase):
     def test_upgrade_id_never_changes(self):
         self.assertIn('AppId={{A8742781-5671-4669-AFDE-323B4BCC8EAF}', self.script)
 
+    def test_the_player_picks_the_folder(self):
+        self.assertIn('DisableDirPage=no', self.script)
+
+    def test_moving_finds_the_old_install_by_the_same_id(self):
+        app_id = re.search(r'^AppId=\{(\{[0-9A-F-]+\})', self.script, re.M)[1]
+        self.assertIn(f"Uninstall\\{app_id}_is1'", self.script)
+
     def test_uninstall_keeps_the_players_own_worlds_and_mods(self):
         for folder in ('content', 'mods'):
             self.assertIsNone(re.search(r'filesandordirs;\s*Name:\s*"\{app\}\\' + folder, self.script))
