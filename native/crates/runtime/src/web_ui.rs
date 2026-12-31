@@ -491,7 +491,8 @@ impl State {
                 body,
             } = call
             {
-                let data = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
+                // An empty body is nil to scripts, as in FiveM: ox_lib's Cancel.
+                let data = serde_json::from_str(&body).unwrap_or_default();
                 self.scripts.web_call(&resource, &name, &data, id);
             }
         }
