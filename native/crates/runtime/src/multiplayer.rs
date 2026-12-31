@@ -591,7 +591,8 @@ impl State {
     }
     /// Where the entities that hang on others are, right on what carries them
     /// instead of where the server last said.
-    fn carried(&self) -> Vec<(u32, VehiclePose)> {
+    /// The turn is that of the entity's model as cars are drawn.
+    pub(crate) fn carried(&self) -> Vec<(u32, VehiclePose, Quat)> {
         let pose_of = |handle: u32| {
             if self.driving && self.pack.server_vehicle == Some(handle) {
                 return self.local_pose().vehicle;
@@ -614,7 +615,11 @@ impl State {
                 yaw,
                 ..by
             };
-            Some((child, pose))
+            Some((
+                child,
+                pose,
+                rotation * Quat::from_rotation_y(turn.to_radians()),
+            ))
         })
         .collect()
     }
@@ -972,7 +977,7 @@ impl State {
                     (car.position, car.yaw) = (position, yaw);
                 }
             }
-            if let Some((_, pose)) = carried.iter().find(|(id, _)| *id == actor.id) {
+            if let Some((_, pose, _)) = carried.iter().find(|(id, ..)| *id == actor.id) {
                 (actor.current.position, actor.current.yaw) = (pose.position, pose.yaw);
                 if let Some(car) = &mut actor.current.vehicle {
                     *car = *pose;

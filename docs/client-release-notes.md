@@ -3,6 +3,7 @@ SARE free-roam test client, built and tested from the linked commit.
 Unreleased:
 - Port Meridian has a quarry: Ember Ridge, up Quarry Road in the hills north-east. Rock walls in steps, a mine with timbered drifts, rails, lamps and six kinds of ore, a crusher, a smelter with a furnace and a shed for the trucks. Studio's copy of the map gets it with its next version, 0.4.0.
 - A new vehicle in SARE's worlds: the haul truck (`dumper`), with an open tipper that a script can put a load in.
+- An object a script hangs on a car, such as the load on a truck, stays right on the car while it drives, and tips with it on hills. It used to trail behind.
 - Releases have a version now, such as "SARE 0.100.0", and say only what is new since the last one. A new one comes when there is something to tell, not for every change to the code. Updates arrive by themselves as before.
 - Servers: the console and the admin panel show which build of SARE runs, and `sa-server --version` prints it.
 - Creators: docs/versioning.md says what a version number promises, which versions can play together and how a resource or world asks for the SARE it needs.

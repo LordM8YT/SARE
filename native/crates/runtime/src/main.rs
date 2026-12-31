@@ -2565,6 +2565,7 @@ impl State {
             }
         }
         self.update_network();
+        self.sync_attached_objects();
         self.update_traffic(dt);
         self.update_police(dt);
         self.pose_traffic();

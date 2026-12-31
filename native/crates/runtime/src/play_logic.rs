@@ -10,15 +10,17 @@ use crate::build_mode::gpu::{render_matrix, Gpu};
 use crate::server_entities::LOCAL_ACTORS;
 use crate::ui_theme;
 use crate::{GpuBatch, State};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use sa_lua::client::LocalActor;
 use sa_net::entities::EntityState;
 use sa_scene::collision::Player;
 use sa_scene::content_pack::AssetResolver;
 use sa_scene::lights::Lamp;
-use sa_scene::world_layout::{blender_to_gltf, gltf_to_blender, Layout, NodeId, Transform};
+use sa_scene::world_layout::{
+    blender_to_gltf, euler_degrees, gltf_to_blender, Layout, NodeId, Transform, BLENDER_TO_GLTF,
+};
 use sa_scene::world_logic::{self, Effect, Logic, Pose, Weather};
-use std::collections::{btree_map::Entry, HashMap};
+use std::collections::{btree_map::Entry, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 pub struct PlayLogic {
@@ -62,6 +64,8 @@ pub struct PlayLogic {
     /// with that name, by drawn id.
     server_objects: std::collections::BTreeMap<NodeId, ServerObject>,
     server_objects_revision: Option<u64>,
+    /// Those of them that hang on a car (see [`State::sync_attached_objects`]).
+    hanging: HashSet<NodeId>,
     /// Props client scripts made in this game only, as they asked for them,
     /// and where they are.
     local_objects: std::collections::BTreeMap<u32, (LocalActor, EntityState)>,
@@ -120,6 +124,14 @@ fn object_pose(at: &Transform) -> sa_net::Pose {
         yaw: at.rotation[2].to_radians(),
         ..Default::default()
     }
+}
+
+/// The rotation in a layout of an object turned like a car's model: cars
+/// are drawn half a turn round from objects.
+fn hung_rotation(car: Quat) -> [f32; 3] {
+    let axes = Quat::from_mat3(&BLENDER_TO_GLTF);
+    let turned = car * Quat::from_rotation_y(-std::f32::consts::PI);
+    euler_degrees(axes.inverse() * turned * axes)
 }
 
 /// The pack's merged scene leaves out objects gameplay can show or hide
@@ -206,6 +218,7 @@ impl PlayLogic {
             hud: Default::default(),
             server_objects: Default::default(),
             server_objects_revision: None,
+            hanging: Default::default(),
             local_objects: Default::default(),
             colors_drawn: None,
             copies: Default::default(),
@@ -722,6 +735,9 @@ impl State {
         let now = std::time::Instant::now();
         let mut changes = Vec::new();
         for (id, object) in &mut play.server_objects {
+            if play.hanging.contains(id) {
+                continue;
+            }
             let mut to = object.now;
             let handle = (id - SERVER_OBJECTS) as u32;
             match object.track.at(&self.network_clock, now) {
@@ -754,7 +770,7 @@ impl State {
             return;
         };
         for (id, object) in &mut play.server_objects {
-            if collision.has_switchable(*id) {
+            if play.hanging.contains(id) || collision.has_switchable(*id) {
                 continue;
             }
             let Some(node) = play.known.iter().find(|n| n.id == object.source) else {
@@ -773,6 +789,39 @@ impl State {
             }
         }
         self.move_solids(&changes);
+    }
+
+    /// Server objects that hang on a car (`AttachEntityToEntity`): drawn right
+    /// on it, after it moved this frame, and not solid, or the car would drive
+    /// into its own load.
+    pub(crate) fn sync_attached_objects(&mut self) {
+        let Some(mut play) = self.play_logic.take() else {
+            return;
+        };
+        if let Some(objects) = &mut play.objects {
+            play.hanging.clear();
+            let carried = match play.server_objects.is_empty() {
+                true => Vec::new(),
+                false => self.carried(),
+            };
+            for (handle, pose, turned) in carried {
+                let id = SERVER_OBJECTS + NodeId::from(handle);
+                let Some(object) = play.server_objects.get_mut(&id) else {
+                    continue;
+                };
+                play.hanging.insert(id);
+                object.now.position = gltf_to_blender(Vec3::from_array(pose.position));
+                object.now.rotation = hung_rotation(turned);
+                if let Some(node) = objects.layout.node_mut(id) {
+                    node.transform = object.now;
+                }
+                objects.gpu.move_model(self, id, object.now);
+                if let Some(collision) = &mut self.collision {
+                    collision.remove_switchable(id);
+                }
+            }
+        }
+        self.play_logic = Some(play);
     }
 
     /// Objects scripts moved: drawn and solid where they are now. A player
@@ -1488,6 +1537,23 @@ mod heading_tests {
         assert_eq!(at.rotation[2], 90.0);
         assert_eq!(at.scale, [2.0; 3], "keeps the world object's size");
         assert!(nodes.contains_key(&(super::SERVER_OBJECTS + 2)));
+    }
+    #[test]
+    fn a_load_turns_and_tips_with_its_truck() {
+        use sa_scene::vehicle::model_rotation;
+        use sa_scene::world_layout::Transform;
+        let [x, y, z] = super::hung_rotation(model_rotation(90f32.to_radians(), 0.0, 0.0));
+        assert!(x.abs() < 0.01 && y.abs() < 0.01 && (z - 90.0).abs() < 0.01);
+        let truck = model_rotation(0.7, 0.2, -0.1);
+        let load = Transform {
+            rotation: super::hung_rotation(truck),
+            ..Default::default()
+        };
+        // Its top points where the truck's does, its front away from it.
+        for (axis, sign) in [(glam::Vec3::Y, 1.0), (glam::Vec3::Z, -1.0)] {
+            let drawn = load.matrix().transform_vector3(axis);
+            assert!(drawn.distance(truck * axis * sign) < 1e-3, "{axis} {drawn}");
+        }
     }
     #[test]
     fn heading_and_yaw_round_trip() {

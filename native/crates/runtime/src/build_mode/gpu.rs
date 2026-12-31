@@ -303,6 +303,19 @@ impl Gpu {
         }
         Some(key)
     }
+    /// Move a drawn model object at once, without waiting for [`Self::sync`].
+    pub fn move_model(&mut self, state: &State, id: NodeId, transform: Transform) {
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
+        let Some(mesh) = self.assets.get(&object.asset) else {
+            return;
+        };
+        if object.transform != transform {
+            object.transform = transform;
+            place(state, mesh, object);
+        }
+    }
     /// Draw model object `id` with `transform`, in its colour.
     fn sync_model(
         &mut self,
