@@ -1,3 +1,4 @@
+// Also the build script of sa-server, so both name their build the same way.
 fn main() {
     let git = std::process::Command::new("git")
         .args(["rev-parse", "--short=12", "HEAD"])
@@ -7,6 +8,6 @@ fn main() {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .unwrap_or_else(|| "unknown".into());
     println!("cargo:rustc-env=SARE_BUILD_ID={git}");
-    println!("cargo:rerun-if-changed=../../../.git/HEAD");
-    println!("cargo:rerun-if-changed=../../../.git/refs/heads/main");
+    // Changes with every commit and checkout, on any branch.
+    println!("cargo:rerun-if-changed=../../../.git/logs/HEAD");
 }

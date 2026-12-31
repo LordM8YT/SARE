@@ -1,5 +1,10 @@
 SARE free-roam test client, built and tested from the linked commit.
 
+Unreleased:
+- Releases have a version now, such as "SARE 0.100.0", and say only what is new since the last one. A new one comes when there is something to tell, not for every change to the code. Updates arrive by themselves as before.
+- Servers: the console and the admin panel show which build of SARE runs, and `sa-server --version` prints it.
+- Creators: docs/versioning.md says what a version number promises, which versions can play together and how a resource or world asks for the SARE it needs.
+
 Version 0.99.1 — Video screens on Windows:
 - YouTube and Twitch show on video screens, such as the one at Meridian Square, on Windows computers where the screen stayed off. The video player sent a picture a few pixels larger than the game accepted.
 

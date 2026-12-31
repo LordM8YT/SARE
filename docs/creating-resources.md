@@ -200,6 +200,7 @@ SARE's server supports a documented subset of FiveM-style server Lua APIs, and c
 
 ## Related documentation
 
+- [SARE versions and compatibility](versioning.md): ask for the SARE version your resource needs
 - [Server guide](server-guide.md)
 - [Full native resource format and limitations](native-mods.md)
 - [Dedicated server API and configuration](server-hosting.md)

@@ -18,13 +18,18 @@ download/verification progress also appears in its footer.
 ## Publishing
 
 The `native.yml` workflow builds, tests and packages Windows and Linux. A push to
-`main` publishes once both jobs have succeeded, using the narrowly scoped
+`main` publishes once both jobs have succeeded **and** the version in
+`native/Cargo.toml` is newer than the released one, using the narrowly scoped
 `contents: write` permission in the publishing job. PRs/other branches cannot publish.
+Other builds of `main` stay as artifacts of their run. When and how to raise the
+version: [SARE versions and releases](versioning.md).
 Runs on main take turns. When several commits land close together, the newest
 waiting one is built and the ones between are skipped, as it contains them.
 A build is never published on top of a newer release.
 
-Each release uses `client-<full commit SHA>` and contains the Windows and Linux ZIPs.
+Each release is called "SARE <version>", uses the tag `client-<full commit SHA>` and
+contains the Windows and Linux ZIPs. The updater needs that tag. A second tag,
+`v<version>`, names the same commit for people.
 Mac packages follow on their own: `macos.yml` starts when a release is out, builds
 that same commit and adds `SARE-macos-aarch64-test.zip` and `SARE-macos-x86_64-test.zip`
 to it. GitHub has few Mac runners, so this can take hours, and when releases come
