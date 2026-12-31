@@ -143,6 +143,8 @@ struct Launcher {
     friend_code_input: String,
     friend_name_input: String,
     friends_message: Option<String>,
+    /// Someone added the player just now: flash the taskbar once.
+    friends_attention: bool,
     connection_error: Option<String>,
     browser_initialized: bool,
     search: String,
@@ -271,6 +273,7 @@ impl Launcher {
             friend_code_input: String::new(),
             friend_name_input: String::new(),
             friends_message: None,
+            friends_attention: false,
             connection_error: None,
             browser_initialized: false,
             search: String::new(),
@@ -419,7 +422,13 @@ impl Launcher {
         self.friends.tick(&url, &name, codes, now);
     }
     fn poll(&mut self) {
-        self.friends.poll();
+        if self.friends.poll() {
+            let before = self.friends.notices.len();
+            if self.friends.notice_adders(&mut self.config) {
+                self.save_friends();
+            }
+            self.friends_attention |= self.friends.notices.len() > before;
+        }
         self.heartbeat(false);
         self.poll_join();
         if let Some(worker) = &self.world_list_worker {
@@ -1711,6 +1720,7 @@ impl Launcher {
                 && self.browser_worker.is_none()
                 && self.community_worker.is_none()
                 && self.world_list_worker.is_none()
+                && (self.page != Page::Friends || !self.friends.busy())
                 && (self.page != Page::Resources
                     || (self.resource_tab == 0 && self.mods_inspected)
                     || self.resource_tab == 1
@@ -1724,6 +1734,11 @@ impl Launcher {
             ctx.request_repaint();
         }
         self.poll();
+        if std::mem::take(&mut self.friends_attention) && !ctx.input(|i| i.focused) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
+        }
         if let Some(url) = self.open_link.take() {
             if let Err(error) = open_in_browser(&url) {
                 log_error(&error);
@@ -1793,12 +1808,17 @@ impl Launcher {
                     .id_salt("sidebar")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        if let Some(page) = shell::sidebar(ui, self.page) {
+                        let requests = self.friends.requests(&self.config).len();
+                        if let Some(page) = shell::sidebar(ui, self.page, requests) {
                             self.page = page;
+                            if page == Page::Friends {
+                                self.friends.notices.clear();
+                            }
                         }
                     });
             });
         self.update_bar(ui);
+        self.friend_bar(ui);
         egui::Panel::top("header")
             .frame(
                 egui::Frame::new()

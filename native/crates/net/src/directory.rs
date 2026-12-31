@@ -9,8 +9,10 @@
 //! what it is playing and the friend codes it has added. The directory keeps
 //! this in memory only and answers with the friends who are online **and**
 //! have added the player back, so nobody can watch a stranger by adding
-//! their code. Nothing is written to disk; a restart forgets everyone until
-//! their next heartbeat.
+//! their code. It also tells a player who added them (code and name only), so
+//! they can add that player back; whom a player added is remembered for
+//! `REMEMBER_FOR` after they go offline. Nothing is written to disk; a restart
+//! forgets everyone until their next heartbeat.
 //!
 //! The service speaks plain HTTP on a local port and is meant to sit behind
 //! a TLS reverse proxy (see docs/sare-directory.md).
@@ -35,6 +37,11 @@ const ID_DOMAIN: &str = "sare-id-v1";
 const SIGN_DOMAIN: &str = "sare-directory-v1";
 /// A heartbeat counts this long; clients send one every minute.
 pub const ONLINE_FOR: Duration = Duration::from_secs(150);
+/// Whom a player added is kept this long after their last heartbeat, so
+/// someone who was offline still hears that they were added.
+const REMEMBER_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// With more players than this in memory, those offline are forgotten.
+const MAX_REMEMBERED: usize = 10_000;
 pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(60);
 pub const MAX_FRIENDS: usize = 200;
 const MAX_BODY: usize = 16 * 1024;
@@ -122,6 +129,16 @@ pub struct Friend {
 pub struct Reply {
     /// Friends online right now who have added this player too.
     pub online: Vec<Friend>,
+    /// Players who added this player, online or not. Directories from
+    /// before this field leave it out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_by: Vec<AddedBy>,
+}
+/// Someone who added this player. Says nothing about whether they are online.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AddedBy {
+    pub code: String,
+    pub name: String,
 }
 
 fn message(payload: &str) -> Vec<u8> {
@@ -164,7 +181,10 @@ struct User {
 /// The directory's state: who is online and whom they added.
 #[derive(Default)]
 pub struct Directory {
+    /// Everyone online, and those offline who are still remembered.
     users: HashMap<String, User>,
+    /// Who added each friend code: the reverse of `User::friends`.
+    added_by: HashMap<String, HashSet<String>>,
     last_sweep: Option<Instant>,
 }
 impl Directory {
@@ -200,6 +220,13 @@ impl Directory {
         if !self.users.contains_key(&code) && self.users.len() >= MAX_USERS {
             return Err("The directory is full; try again later".into());
         }
+        self.forget(&code);
+        for friend in &friends {
+            self.added_by
+                .entry(friend.clone())
+                .or_default()
+                .insert(code.clone());
+        }
         self.users.insert(
             code.clone(),
             User {
@@ -221,9 +248,48 @@ impl Directory {
             })
             .collect();
         online.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Reply { online })
+        Ok(Reply {
+            online,
+            added_by: self.who_added(&code),
+        })
     }
-    /// Forget players who stopped sending heartbeats.
+    /// Who added `code`: the most recently seen, sorted by name.
+    fn who_added(&self, code: &str) -> Vec<AddedBy> {
+        let mut added: Vec<(&String, &User)> = self
+            .added_by
+            .get(code)
+            .into_iter()
+            .flatten()
+            .filter(|from| *from != code)
+            .filter_map(|from| self.users.get_key_value(from))
+            .collect();
+        added.sort_by_key(|(_, user)| std::cmp::Reverse(user.seen));
+        added.truncate(MAX_FRIENDS);
+        let mut added: Vec<AddedBy> = added
+            .into_iter()
+            .map(|(from, user)| AddedBy {
+                code: from.clone(),
+                name: user.name.clone(),
+            })
+            .collect();
+        added.sort_by(|a, b| (&a.name, &a.code).cmp(&(&b.name, &b.code)));
+        added
+    }
+    /// Remove a player and whom they added.
+    fn forget(&mut self, code: &str) {
+        let Some(user) = self.users.remove(code) else {
+            return;
+        };
+        for friend in &user.friends {
+            if let Some(from) = self.added_by.get_mut(friend) {
+                from.remove(code);
+                if from.is_empty() {
+                    self.added_by.remove(friend);
+                }
+            }
+        }
+    }
+    /// Forget what offline players were playing, and in time the players.
     fn sweep(&mut self) {
         if self
             .last_sweep
@@ -232,7 +298,22 @@ impl Directory {
             return;
         }
         self.last_sweep = Some(Instant::now());
-        self.users.retain(|_, u| u.seen.elapsed() < ONLINE_FOR);
+        let crowded = self.users.len() > MAX_REMEMBERED;
+        let mut gone = Vec::new();
+        for (code, user) in &mut self.users {
+            let offline = user.seen.elapsed();
+            if offline < ONLINE_FOR {
+                continue;
+            }
+            user.playing = None;
+            // Someone who added nobody has nothing to be remembered for.
+            if crowded || user.friends.is_empty() || offline >= REMEMBER_FOR {
+                gone.push(code.clone());
+            }
+        }
+        for code in gone {
+            self.forget(&code);
+        }
     }
     pub fn online(&self) -> usize {
         self.users
@@ -810,6 +891,69 @@ mod tests {
             .heartbeat(&beat(&alice, "Alice", &[&b], now), now)
             .unwrap();
         assert_eq!(reply.online[0].name, "Bob");
+    }
+
+    #[test]
+    fn players_hear_who_added_them_even_later() {
+        let mut directory = Directory::default();
+        let now = 1_800_000_000;
+        let (alice, a) = player("alice");
+        let (bob, b) = player("bob");
+        let from_alice = |list: &[&str]| beat(&alice, "Alice", list, now);
+        let from_bob = |list: &[&str]| beat(&bob, "Bob", list, now);
+        // Alice adds Bob (and herself, which counts for nothing).
+        let reply = directory.heartbeat(&from_alice(&[&b, &a]), now).unwrap();
+        assert!(reply.added_by.is_empty(), "She learns nothing about Bob");
+        // Alice goes offline; Bob still hears of it, but not that she is
+        // offline or what she played.
+        directory.users.get_mut(&a).unwrap().seen -= ONLINE_FOR;
+        directory.last_sweep = None;
+        let reply = directory.heartbeat(&from_bob(&[]), now).unwrap();
+        assert!(reply.online.is_empty());
+        assert_eq!(
+            reply.added_by,
+            [AddedBy {
+                code: a.clone(),
+                name: "Alice".into()
+            }]
+        );
+        assert_eq!(directory.online(), 1);
+        assert!(directory.users[&a].playing.is_none());
+        // Bob adds her back, and Alice hears that too.
+        directory.heartbeat(&from_bob(&[&a]), now).unwrap();
+        let reply = directory.heartbeat(&from_alice(&[&b]), now).unwrap();
+        assert_eq!(reply.added_by[0].name, "Bob");
+        // Alice removes Bob again.
+        directory.heartbeat(&from_alice(&[]), now).unwrap();
+        let reply = directory.heartbeat(&from_bob(&[&a]), now).unwrap();
+        assert!(reply.added_by.is_empty());
+        // In time an offline player is forgotten, with whom they added.
+        if let Some(long_ago) = Instant::now().checked_sub(REMEMBER_FOR) {
+            directory.users.get_mut(&b).unwrap().seen = long_ago;
+            directory.last_sweep = None;
+            let reply = directory.heartbeat(&from_alice(&[]), now).unwrap();
+            assert!(reply.added_by.is_empty());
+            assert!(directory.added_by.is_empty());
+        }
+    }
+
+    #[test]
+    fn older_directories_and_clients_still_understand_each_other() {
+        let old: Reply = serde_json::from_str("{\"online\":[]}").unwrap();
+        assert!(old.added_by.is_empty());
+        #[derive(Deserialize)]
+        struct OldReply {
+            online: Vec<Friend>,
+        }
+        let new = Reply {
+            online: vec![],
+            added_by: vec![AddedBy {
+                code: "0000-0000-0000".into(),
+                name: "A".into(),
+            }],
+        };
+        let old: OldReply = serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
+        assert!(old.online.is_empty());
     }
 
     #[test]

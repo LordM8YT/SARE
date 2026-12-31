@@ -167,7 +167,8 @@ pub fn icon(glyph: &str, color: Color32) -> RichText {
 }
 
 /// Draw the sidebar and return the page the player picked, if any.
-pub fn sidebar(ui: &mut egui::Ui, current: Page) -> Option<Page> {
+/// `requests` is how many players wait for an answer on the Friends page.
+pub fn sidebar(ui: &mut egui::Ui, current: Page, requests: usize) -> Option<Page> {
     let mut chosen = None;
     ui.spacing_mut().item_spacing.y = 2.;
     ui.add_space(6.);
@@ -193,7 +194,8 @@ pub fn sidebar(ui: &mut egui::Ui, current: Page) -> Option<Page> {
             ui.add_space(9.);
         }
         for (page, label) in pages.iter() {
-            if nav_item(ui, *page, label, current == *page).clicked() {
+            let count = if *page == Page::Friends { requests } else { 0 };
+            if nav_item(ui, *page, label, current == *page, count).clicked() {
                 chosen = Some(*page);
             }
         }
@@ -201,7 +203,13 @@ pub fn sidebar(ui: &mut egui::Ui, current: Page) -> Option<Page> {
     chosen
 }
 
-fn nav_item(ui: &mut egui::Ui, page: Page, label: &str, active: bool) -> egui::Response {
+fn nav_item(
+    ui: &mut egui::Ui,
+    page: Page,
+    label: &str,
+    active: bool,
+    count: usize,
+) -> egui::Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 36.), egui::Sense::click());
     let hovered = response.hovered() || response.has_focus();
@@ -241,7 +249,26 @@ fn nav_item(ui: &mut egui::Ui, page: Page, label: &str, active: bool) -> egui::R
         },
         color,
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let label = if count > 0 {
+        let center = rect.right_center() - egui::vec2(20., 0.);
+        painter.circle_filled(center, 10., ACCENT);
+        let text = if count > 9 {
+            "9+".into()
+        } else {
+            count.to_string()
+        };
+        painter.text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            text,
+            semibold(12.),
+            BACKGROUND,
+        );
+        format!("{label}, {count} new")
+    } else {
+        label.to_owned()
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
     response
 }
 

@@ -1283,7 +1283,17 @@ impl Launcher {
             )
             .on_hover_text(error);
         }
+        let requests = self.friends.requests(&self.config);
+        if !requests.is_empty() {
+            shell::section(ui, "Added you");
+            for request in &requests {
+                self.friend_request(ui, request);
+            }
+        }
         if self.config.friends.is_empty() {
+            if !requests.is_empty() {
+                return;
+            }
             if shell::empty_state(
                 ui,
                 glyph::USERS,
@@ -1331,6 +1341,9 @@ impl Launcher {
                                     None => "Online".into(),
                                 },
                                 None if url.is_empty() => friend.code.clone(),
+                                None if self.friends.has_added_me(&friend.code) => {
+                                    format!("Offline · {}", friend.code)
+                                }
                                 None => {
                                     format!("Offline, or has not added you yet · {}", friend.code)
                                 }
@@ -1363,7 +1376,11 @@ impl Launcher {
             ui.add_space(4.);
         }
         if let Some(index) = remove {
-            self.config.friends.remove(index);
+            let removed = self.config.friends.remove(index);
+            // They still have this player: do not turn them into a request.
+            if self.friends.has_added_me(&removed.code) {
+                self.friends.ignore(&removed.code, &mut self.config);
+            }
             self.save_friends();
         }
         if let Some(address) = join {
@@ -1386,32 +1403,123 @@ impl Launcher {
             self.friends_message = Some("That is your own code.".into());
             return;
         }
+        let name = self.friend_name_input.clone();
+        if self.save_friend(code, &name) {
+            self.friend_code_input.clear();
+            self.friend_name_input.clear();
+        }
+    }
+
+    /// Put a friend on the list. False, with a message, when that fails.
+    fn save_friend(&mut self, code: String, name: &str) -> bool {
+        self.friends.notices.retain(|n| n.code != code);
         if self.config.friends.iter().any(|f| f.code == code) {
             self.friends_message = Some("You already added this friend.".into());
-            return;
+            return false;
         }
         if self.config.friends.len() >= sa_net::directory::MAX_FRIENDS {
             self.friends_message = Some("Your friends list is full.".into());
-            return;
+            return false;
         }
-        let name: String = self
-            .friend_name_input
+        let name: String = name
             .trim()
             .chars()
             .filter(|c| !c.is_control())
             .take(24)
             .collect();
+        self.config.ignored_adders.retain(|c| *c != code);
         self.config
             .friends
             .push(sa_client::FriendEntry { code, name });
-        self.friend_code_input.clear();
-        self.friend_name_input.clear();
         self.friends_message = Some("Friend added.".into());
         self.save_friends();
         self.heartbeat(true);
+        true
     }
 
-    fn save_friends(&mut self) {
+    fn ignore_adder(&mut self, code: &str) {
+        self.friends.ignore(code, &mut self.config);
+        self.save_friends();
+    }
+
+    /// A player who added this one, with Add back and Ignore.
+    fn friend_request(&mut self, ui: &mut egui::Ui, request: &sa_net::directory::AddedBy) {
+        egui::Frame::new()
+            .fill(SURFACE)
+            .corner_radius(10)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(36., 36.), egui::Sense::hover());
+                    shell::avatar(ui.painter(), rect.center(), 18., &request.name);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(&request.name).font(shell::semibold(15.)));
+                        ui.label(
+                            RichText::new(format!("Added you as a friend · {}", request.code))
+                                .size(12.5)
+                                .color(MUTED),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Ignore").clicked() {
+                            self.ignore_adder(&request.code);
+                        }
+                        if ui.button("Add back").clicked() {
+                            self.save_friend(request.code.clone(), &request.name);
+                        }
+                    });
+                });
+            });
+        ui.add_space(4.);
+    }
+
+    /// The notice on every page when someone has just added the player.
+    pub(super) fn friend_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(first) = self.friends.notices.first().cloned() else {
+            return;
+        };
+        let count = self.friends.notices.len();
+        let mutual = self.config.friends.iter().any(|f| f.code == first.code);
+        egui::Panel::top("friend-bar")
+            .frame(
+                egui::Frame::new()
+                    .fill(shell::palette::SURFACE_HIGH)
+                    .inner_margin(egui::Margin::symmetric(28, 8)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(shell::icon(glyph::USERS, ACCENT));
+                    if count > 1 {
+                        ui.label(format!("{count} players added you as a friend."));
+                    } else {
+                        ui.label(if mutual {
+                            format!("{} added you back.", first.name)
+                        } else {
+                            format!("{} added you as a friend.", first.name)
+                        })
+                        .on_hover_text(format!("Friend code {}", first.code));
+                    }
+                    if count == 1 && !mutual {
+                        if ui.button("Add back").clicked() {
+                            self.save_friend(first.code.clone(), &first.name);
+                        }
+                        if ui.button("Ignore").clicked() {
+                            self.ignore_adder(&first.code);
+                        }
+                    } else if ui.button("Open Friends").clicked() {
+                        self.page = Page::Friends;
+                        self.friends.notices.clear();
+                    }
+                    if ui.button("Close").clicked() {
+                        self.friends.notices.clear();
+                    }
+                });
+            });
+    }
+
+    pub(super) fn save_friends(&mut self) {
         if let Err(error) = self.config.save() {
             let error = format!("Could not save friends: {error}");
             crate::log_error(&error);

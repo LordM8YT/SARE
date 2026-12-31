@@ -103,6 +103,11 @@ pub struct LauncherConfig {
     pub favorites: Vec<Favorite>,
     /// Friend codes the player added, with the name they gave each one.
     pub friends: Vec<FriendEntry>,
+    /// Friend codes of players whose adding this player was already told
+    /// here. `None` until the directory answered for the first time.
+    pub known_adders: Option<Vec<String>>,
+    /// Friend codes that added this player and that they chose to ignore.
+    pub ignored_adders: Vec<String>,
     /// SARE directory for friends and online status (`https://...`).
     /// Empty: the built-in default, if there is one.
     pub directory: String,

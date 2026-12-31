@@ -1,6 +1,7 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Unreleased:
+- SARE Client tells you when someone adds you as a friend, with their name and a button to add them back. The notice shows on every page, the taskbar icon asks for your attention, and Friends in the menu shows how many are waiting. It also works for most people who added you while you were offline, and you hear it when a friend adds you back.
 
 Version 0.100.0 — Servers that look after themselves:
 - Releases have a version now, such as "SARE 0.100.0", and say only what is new since the last one. A new one comes when there is something to tell, not for every change to the code. Updates arrive by themselves as before.
