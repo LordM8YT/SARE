@@ -874,18 +874,14 @@ impl State {
                 }
                 Ok(Err(error)) => {
                     self.resource_job = None;
-                    self.menu.message = sa_client::diagnostics::explain(&format!(
+                    let message = sa_client::diagnostics::explain(&format!(
                         "Could not prepare server resources: {error:#}"
                     ));
-                    crate::runtime_log::line(&self.menu.message);
-                    self.menu.network_status = "Offline".into();
-                    self.menu.network_active = false;
+                    self.network_failed(message);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.resource_job = None;
-                    self.menu.network_active = false;
-                    self.menu.message = "Resource worker stopped.".into();
-                    crate::runtime_log::line(&self.menu.message);
+                    self.network_failed("Resource worker stopped.");
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
@@ -931,19 +927,15 @@ impl State {
                         }
                         Err(error) => {
                             self.clear_session_resources();
-                            self.menu.network_active = false;
-                            self.menu.message = sa_client::diagnostics::explain(&format!(
+                            let message = sa_client::diagnostics::explain(&format!(
                                 "Could not start session: {error}"
                             ));
-                            crate::runtime_log::line(&self.menu.message);
+                            self.network_failed(message);
                         }
                     }
                 }
                 Err(error) => {
-                    self.menu.network_active = false;
-                    self.menu.network_status = "Offline".into();
-                    self.menu.message = format!("Could not display server resources: {error:#}");
-                    crate::runtime_log::line(&self.menu.message);
+                    self.network_failed(format!("Could not display server resources: {error:#}"));
                 }
             }
         }

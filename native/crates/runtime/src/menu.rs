@@ -327,6 +327,7 @@ fn add_radar_tile(
 pub enum Page {
     Main,
     Pause,
+    Connecting,
     Map,
     Settings,
     Controls,
@@ -336,7 +337,6 @@ pub enum Page {
     Cars,
     Peds,
     Commands,
-    Network,
     Quit,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -353,10 +353,7 @@ pub enum Action {
     Ped(usize),
     SpawnPed(usize),
     ClearPeds,
-    Host,
     Join,
-    Browse,
-    Disconnect,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 enum SettingsTab {
@@ -427,8 +424,6 @@ pub struct Menu {
     pub public_session: bool,
     pub join_code: String,
     pub session_code: String,
-    pub server_list: Vec<sa_net::relay::Listing>,
-    pub browser_status: String,
     pub network_status: String,
     /// Game clock shown in the HUD, hours and minutes.
     pub clock: (u32, u32),
@@ -758,8 +753,6 @@ impl Menu {
             public_session: false,
             join_code: String::new(),
             session_code: String::new(),
-            server_list: Vec::new(),
-            browser_status: String::new(),
             network_status: "Offline".into(),
             clock: (12, 0),
             zone: None,
@@ -802,12 +795,15 @@ impl Menu {
         match self.command.trim().to_ascii_lowercase().as_str() {
             "/cars" => self.open(Page::Cars),
             "/peds" => self.open(Page::Peds),
-            "/mp" => self.open(Page::Network),
+            "/mp" => self.message = "Find and join servers in the SARE Launcher.".into(),
             "/mods" => self.open(Page::Mods),
             _ => self.message = "Unknown command. Use /cars, /peds, /mp or /mods.".into(),
         }
     }
     pub fn open(&mut self, page: Page) {
+        if self.page == Some(Page::Connecting) && page != Page::Connecting {
+            return;
+        }
         // There is no game to pause before you have entered it.
         let page = if page == Page::Pause && !self.has_played {
             Page::Main
@@ -835,13 +831,6 @@ impl Menu {
         let item_count = match self.page {
             Some(Page::Main) => front::ITEMS,
             Some(Page::Pause) => pause_tabs::PAUSE_ITEMS.len(),
-            Some(Page::Network) => {
-                if self.relay_mode {
-                    5
-                } else {
-                    4
-                }
-            }
             Some(Page::Cars) => self.cars.len().max(1),
             Some(Page::Peds) => self.peds.len().max(1),
             Some(Page::Map) => DESTINATIONS.len(),
@@ -909,15 +898,6 @@ impl Menu {
                 Some(Page::Peds) if self.selected < self.peds.len() => {
                     return Some(Action::Ped(self.selected))
                 }
-                Some(Page::Network) => {
-                    return Some(match self.selected {
-                        0 => Action::Host,
-                        1 => Action::Join,
-                        2 => Action::Disconnect,
-                        4 => Action::Browse,
-                        _ => Action::Play,
-                    })
-                }
                 Some(Page::Quit) => return Some(Action::Quit),
                 _ => {}
             }
@@ -935,6 +915,7 @@ impl Menu {
     }
     pub fn back(&mut self) {
         match self.page {
+            Some(Page::Connecting) => {}
             Some(Page::Main) => {}
             Some(Page::Pause) => self.page = None,
             _ => self.open(if self.has_played {
@@ -1065,6 +1046,47 @@ impl Menu {
             WHITE,
         );
     }
+    fn draw_connecting(&self, ctx: &egui::Context) {
+        let screen = ctx.content_rect();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("server-loading-screen"),
+        ));
+        ui_theme::horizon(&painter, screen);
+        painter.rect_filled(screen, 0.0, Color32::from_black_alpha(170));
+
+        let scale = (screen.height() / 900.0).clamp(0.8, 1.5);
+        painter.text(
+            Pos2::new(screen.left() + 44.0 * scale, screen.top() + 36.0 * scale),
+            egui::Align2::LEFT_TOP,
+            "SARE",
+            ui_theme::title(30.0 * scale),
+            WHITE,
+        );
+        painter.text(
+            screen.center() - Vec2::new(0.0, 25.0 * scale),
+            egui::Align2::CENTER_CENTER,
+            "Connecting to server",
+            ui_theme::semibold(24.0 * scale),
+            WHITE,
+        );
+        let status = if self.network_status.is_empty() || self.network_status == "Offline" {
+            "Preparing the connection..."
+        } else {
+            &self.network_status
+        };
+        let galley = painter.layout(
+            status.to_owned(),
+            ui_theme::semibold(15.0 * scale),
+            ui_theme::MUTED,
+            (screen.width() * 0.78).min(720.0 * scale),
+        );
+        painter.galley(
+            screen.center() + Vec2::new(-galley.size().x / 2.0, 20.0 * scale),
+            galley,
+            ui_theme::MUTED,
+        );
+    }
     // This frame-level UI entry point intentionally accepts the complete set of live game inputs.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
@@ -1077,6 +1099,10 @@ impl Menu {
         yaw: f32,
         radar_tiles: &[RadarTile],
     ) -> Option<Action> {
+        if self.page == Some(Page::Connecting) {
+            self.draw_connecting(ctx);
+            return None;
+        }
         let mut action = None;
         let screen = ctx.content_rect();
         let scale = (screen.height() / 900.0).clamp(0.8, 1.5);
@@ -1265,43 +1291,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn multiplayer_menu_opens_and_controller_can_host_join_disconnect() {
+    fn online_menu_is_removed_in_favor_of_launcher_server_list() {
         let ctx = egui::Context::default();
         let mut menu = Menu::new(&ctx, Vec::new());
-        menu.controller_input(true, false, false, false, false, false);
-        menu.controller_input(false, false, false, false, true, false);
-        assert_eq!(menu.page, Some(Page::Network));
-        assert_eq!(
-            menu.controller_input(false, false, false, false, true, false),
-            Some(Action::Host)
-        );
-        assert_eq!(
-            menu.controller_input(false, true, false, false, true, false),
-            Some(Action::Join)
-        );
-        assert_eq!(
-            menu.controller_input(false, true, false, false, true, false),
-            Some(Action::Disconnect)
-        );
+        assert!(pause_tabs::TABS.iter().all(|(_, label)| *label != "Online"));
+        assert!(pause_tabs::PAUSE_ITEMS
+            .iter()
+            .all(|(label, _)| *label != "Multiplayer"));
         menu.command = "/mp".into();
         menu.submit_command();
-        assert_eq!(menu.page, Some(Page::Network));
+        assert_eq!(menu.message, "Find and join servers in the SARE Launcher.");
     }
     #[test]
-    fn relay_browser_is_reachable_and_direct_mode_has_no_hidden_browser_action() {
+    fn connecting_screen_cannot_be_closed_or_navigated_away() {
         let ctx = egui::Context::default();
         let mut menu = Menu::new(&ctx, Vec::new());
-        menu.open(Page::Network);
-        assert_eq!(
-            menu.controller_input(true, false, false, false, true, false),
-            Some(Action::Play)
-        );
-        menu.relay_mode = true;
-        menu.open(Page::Network);
-        assert_eq!(
-            menu.controller_input(true, false, false, false, true, false),
-            Some(Action::Browse)
-        );
+        menu.open(Page::Connecting);
+        menu.switch_tab(1);
+        menu.controller_input(false, false, false, false, false, true);
+        assert_eq!(menu.page, Some(Page::Connecting));
     }
 
     #[test]
@@ -1482,7 +1490,7 @@ mod tests {
         let mut menu = Menu::new(&ctx, Vec::new());
         assert_eq!(menu.selected, 0);
         menu.controller_input(true, false, false, false, false, false);
-        assert_eq!(menu.selected, 10);
+        assert_eq!(menu.selected, 9);
         menu.controller_input(false, true, false, false, false, false);
         assert_eq!(menu.selected, 0);
         assert_eq!(
@@ -1526,12 +1534,16 @@ mod tests {
         let ctx = egui::Context::default();
         let mut menu = Menu::new(&ctx, Vec::new());
         menu.has_played = true;
-        for (index, page) in [(4, Page::Network), (3, Page::Controls)] {
-            menu.open(Page::Pause);
-            menu.selected = index;
-            menu.controller_input(false, false, false, false, true, false);
-            assert_eq!(menu.page, Some(page));
-        }
+        menu.open(Page::Pause);
+        menu.selected = 3;
+        menu.controller_input(false, false, false, false, true, false);
+        assert_eq!(menu.page, Some(Page::Controls));
+        menu.open(Page::Pause);
+        menu.selected = 4;
+        assert_eq!(
+            menu.controller_input(false, false, false, false, true, false),
+            Some(Action::Main)
+        );
         menu.open(Page::Pause);
         menu.controller_input(true, false, false, false, false, false);
         assert_eq!(
@@ -1600,10 +1612,7 @@ mod tests {
             for _ in 0..3 {
                 draw(&mut menu, Vec::new());
             }
-            for (id, indices) in [
-                ("front-play", vec![0usize, 1, 10]),
-                ("nav", (2..10).collect()),
-            ] {
+            for (id, indices) in [("front-play", vec![0usize, 1]), ("nav", (2..10).collect())] {
                 for index in indices {
                     let rect = ctx
                         .read_response(egui::Id::new((id, index)))

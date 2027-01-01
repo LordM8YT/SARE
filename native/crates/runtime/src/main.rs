@@ -557,7 +557,6 @@ struct State {
     ride_sequence: u32,
     ride_reply: Option<sa_net::RideReply>,
     network_publication: Option<sa_net::relay::Publication>,
-    network_browser: Option<multiplayer::BrowserRequest>,
     resource_game_dir: PathBuf,
     resource_local_mods: Option<PathBuf>,
     resource_cache_dir: PathBuf,
@@ -1553,7 +1552,6 @@ impl State {
             ride_sequence: 0,
             ride_reply: None,
             network_publication: None,
-            network_browser: None,
             resource_game_dir: PathBuf::new(),
             resource_local_mods: None,
             resource_cache_dir: session_resources::cache_directory(),
@@ -2157,6 +2155,9 @@ impl State {
         }
         self.daycycle.fixed_weather = self.menu.settings.fixed_weather.map(usize::from);
         self.play_logic_update();
+        if self.network_session.is_some() && self.network_clock.now(now).is_some() {
+            self.daycycle.sync_to_server(self.network_clock.latest());
+        }
         self.daycycle
             .set_position(ORIGIN[0] + self.position.x, ORIGIN[1] - self.position.z);
         let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
@@ -3323,10 +3324,7 @@ impl State {
             self.play_menu_sound(sa_audio::MenuSound::Select);
         }
         match action {
-            Some(menu::Action::Host) => self.network_action(true),
             Some(menu::Action::Join) => self.network_action(false),
-            Some(menu::Action::Browse) => self.browse_network(),
-            Some(menu::Action::Disconnect) => self.disconnect_network(),
             Some(menu::Action::Play) => {
                 if self.menu.network_active && !self.menu.network_ready {
                     self.menu.message =
@@ -3685,7 +3683,9 @@ impl State {
             if self.menu.page.is_none() {
                 script_actions = script_ui::draw(ui.ctx(), &self.scripts, scale);
             }
-            if self.menu.page.is_none() || self.chat.console_open {
+            if self.menu.page != Some(menu::Page::Connecting)
+                && (self.menu.page.is_none() || self.chat.console_open)
+            {
                 self.chat.draw(ui.ctx(), scale);
             }
         });
@@ -4743,22 +4743,18 @@ impl ApplicationHandler for App {
                 state.menu.public_session = launch_args.iter().any(|a| a == "--public-session");
                 if launch_args.iter().any(|a| a == "--relay-host") {
                     state.menu.relay_mode = true;
-                    state.menu.open(menu::Page::Network);
                     state.network_action(true);
                 } else if let Some(pair) = launch_args.windows(2).find(|a| a[0] == "--join-code") {
                     state.menu.relay_mode = true;
                     state.menu.join_code = pair[1].clone();
-                    state.menu.open(menu::Page::Network);
                     state.network_action(false);
                 } else if let Some(pair) = launch_args.windows(2).find(|a| a[0] == "--host") {
                     state.menu.relay_mode = false;
                     state.menu.host_address = pair[1].clone();
-                    state.menu.open(menu::Page::Network);
                     state.network_action(true);
                 } else if let Some(pair) = launch_args.windows(2).find(|a| a[0] == "--join") {
                     state.menu.relay_mode = false;
                     state.menu.join_address = pair[1].clone();
-                    state.menu.open(menu::Page::Network);
                     state.network_action(false);
                 }
                 // The launcher always asks to enter play (--play); Build Mode
@@ -6068,7 +6064,7 @@ impl ApplicationHandler for App {
                             menu::Page::Cars,
                             menu::Page::Peds,
                             menu::Page::Commands,
-                            menu::Page::Network,
+                            menu::Page::Connecting,
                             menu::Page::Quit,
                         ];
                         if self.smoke_region >= pages.len() {
@@ -6184,11 +6180,6 @@ impl ApplicationHandler for App {
                             }
                             KeyCode::F9 if !event.repeat => {
                                 state.place_car();
-                            }
-                            KeyCode::F5 if !event.repeat => {
-                                state.menu.open(menu::Page::Network);
-                                state.keys.clear();
-                                state.capture(false);
                             }
                             KeyCode::F10 if !event.repeat => {
                                 if let (Some(audio), Some(tone)) =

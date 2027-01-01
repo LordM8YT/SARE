@@ -1,6 +1,6 @@
 //! The pause menu's list and form pages.
 use super::*;
-use look::{button, field, heading, label, list_row, note, panel};
+use look::{button, field, heading, list_row, note, panel};
 
 /// The keys that do something, and what they do.
 type Binding = (&'static [&'static str], &'static str);
@@ -121,7 +121,6 @@ impl Menu {
             }
             Page::Interiors => self.interiors_page(ui, scale),
             Page::Wardrobe => self.wardrobe_page(ui, scale),
-            Page::Network => self.network_page(ui, scale),
             Page::Commands => {
                 self.commands_page(ui, scale);
                 None
@@ -132,7 +131,7 @@ impl Menu {
                 None
             }
             Page::Quit => self.quit_page(ui, scale),
-            Page::Main | Page::Pause | Page::Map | Page::Settings => None,
+            Page::Connecting | Page::Main | Page::Pause | Page::Map | Page::Settings => None,
         };
         if !self.message.is_empty() {
             ui.add_space(12.0 * scale);
@@ -286,188 +285,11 @@ impl Menu {
         action
     }
 
-    fn network_page(&mut self, ui: &mut egui::Ui, scale: f32) -> Option<Action> {
-        let ctx = ui.ctx().clone();
-        let mut action = None;
-        let (_, enter) = self.list_keys(&ctx, if self.relay_mode { 5 } else { 4 });
-        let wide = ui.available_width() >= 760.0 * scale;
-        ui.spacing_mut().item_spacing.x = 16.0 * scale;
-        ui.columns(if wide { 2 } else { 1 }, |columns| {
-            panel(&mut columns[0], scale, |ui| {
-                action = self.join_form(ui, enter, scale);
-            });
-            let side = columns.len() - 1;
-            panel(&mut columns[side], scale, |ui| {
-                if let Some(chosen) = self.session_panel(ui, enter, scale) {
-                    action = Some(chosen);
-                }
-            });
-        });
-        action
-    }
-
-    /// Your name, how to connect, and the buttons to host or join.
-    fn join_form(&mut self, ui: &mut egui::Ui, enter: bool, scale: f32) -> Option<Action> {
-        ui.spacing_mut().item_spacing.y = 8.0 * scale;
-        heading(
-            ui,
-            "Play together",
-            "Host from here or join a server.",
-            scale,
-        );
-        field(ui, "Your name", &mut self.player_name, 24, scale);
-        ui.add_enabled_ui(!self.network_active, |ui| {
-            ui.add_space(4.0 * scale);
-            ui.horizontal(|ui| {
-                for (relay, text) in [(false, "By address"), (true, "By join code")] {
-                    let chosen = self.relay_mode == relay;
-                    let text = RichText::new(text).font(ui_theme::semibold(14.0 * scale));
-                    let tab = egui::Button::new(text.color(WHITE))
-                        .fill(if chosen {
-                            look::SELECTED
-                        } else {
-                            ui_theme::SURFACE_HIGH
-                        })
-                        .stroke(egui::Stroke::NONE);
-                    if ui.add(tab).clicked() && !chosen {
-                        self.relay_mode = relay;
-                        self.selected = 0;
-                        self.server_list.clear();
-                        self.browser_status.clear();
-                    }
-                }
-            });
-            if self.relay_mode {
-                field(ui, "Join code", &mut self.join_code, 12, scale);
-                if field(ui, "Relay address", &mut self.relay_address, 256, scale).changed() {
-                    self.server_list.clear();
-                }
-                ui.checkbox(
-                    &mut self.public_session,
-                    "Show my session in the server browser",
-                );
-            } else {
-                field(ui, "Address to join", &mut self.join_address, 256, scale);
-                field(ui, "Address to host on", &mut self.host_address, 256, scale);
-                note(
-                    ui,
-                    "Friends on your network join your PC's IP address. Over the internet, \
-                     forward TCP and UDP port 7777 or make a playit.gg TCP tunnel to it, and share \
-                     the address it shows.",
-                    scale,
-                );
-            }
-            ui.checkbox(
-                &mut self.settings.auto_mod_downloads,
-                "Download the server's resources automatically",
-            );
-        });
-        ui.add_space(6.0 * scale);
-        let mut action = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0 * scale;
-            for (index, text, event, enabled) in [
-                (0, "Host", Action::Host, !self.network_active),
-                (1, "Join", Action::Join, !self.network_active),
-                (3, "Enter game", Action::Play, self.network_ready),
-                (2, "Disconnect", Action::Disconnect, self.network_active),
-            ] {
-                // Only what can be done now: host or join, or play or leave.
-                if !enabled && (index == 3 || (index == 2) != self.network_active) {
-                    continue;
-                }
-                let selected = self.selected == index;
-                let primary = matches!(event, Action::Join | Action::Play);
-                if ui
-                    .add_enabled_ui(enabled, |ui| button(ui, text, primary, selected, scale))
-                    .inner
-                    .clicked()
-                    || (enabled && selected && enter)
-                {
-                    action = Some(event);
-                }
-            }
-        });
-        action
-    }
-
-    /// The session you are in, or the servers a relay knows.
-    fn session_panel(&mut self, ui: &mut egui::Ui, enter: bool, scale: f32) -> Option<Action> {
-        ui.spacing_mut().item_spacing.y = 8.0 * scale;
-        let mut action = None;
-        heading(ui, "Session", &self.network_status, scale);
-        if !self.session_code.is_empty() {
-            label(ui, "Join code to share", scale);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(&self.session_code)
-                        .font(ui_theme::display(24.0 * scale))
-                        .color(GOLD),
-                );
-                if button(ui, "Copy", false, false, scale).clicked() {
-                    ui.ctx().copy_text(self.session_code.clone());
-                }
-            });
-        }
-        if self.network_active {
-            label(
-                ui,
-                &format!("Players ({})", self.network_players.len()),
-                scale,
-            );
-            for name in &self.network_players {
-                ui.label(name);
-            }
-        } else if !self.relay_mode {
-            note(ui, "Up to 20 players. Cars and outfits are shared.", scale);
-        }
-        if self.relay_mode && !self.network_active {
-            let selected = self.selected == 4;
-            if button(ui, "Refresh servers", false, selected, scale).clicked()
-                || (selected && enter)
-            {
-                action = Some(Action::Browse);
-            }
-            if !self.browser_status.is_empty() {
-                note(ui, &self.browser_status, scale);
-            }
-            if self.server_list.is_empty() {
-                note(
-                    ui,
-                    "Refresh to find public servers. For a private one, use your friend's join code.",
-                    scale,
-                );
-            }
-            let width = ui.available_width();
-            for (index, server) in self.server_list.iter().enumerate() {
-                let same = server.version == sa_net::VERSION;
-                let players = format!("{} / {}", server.players, server.capacity);
-                let detail = if same {
-                    ""
-                } else {
-                    "Needs another SARE version"
-                };
-                let text = [server.name.as_str(), detail, players.as_str()];
-                let open = same && server.players < server.capacity;
-                let row = ui
-                    .add_enabled_ui(open, |ui| {
-                        list_row(ui, width, ("server", index), text, false, scale)
-                    })
-                    .inner;
-                if row.clicked() {
-                    self.join_code = server.code.clone();
-                    action = Some(Action::Join);
-                }
-            }
-        }
-        action
-    }
-
     fn commands_page(&mut self, ui: &mut egui::Ui, scale: f32) {
         heading(
             ui,
             "Commands",
-            "/cars, /peds, /mp or /mods opens that page.",
+            "/cars, /peds or /mods opens that page. Find servers in the SARE Launcher; use /disconnect to leave.",
             scale,
         );
         let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));

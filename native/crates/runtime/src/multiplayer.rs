@@ -6,11 +6,6 @@ use sa_scene::character::Worn;
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 
-pub(super) struct BrowserRequest {
-    address: std::net::SocketAddr,
-    receiver: std::sync::mpsc::Receiver<Result<Vec<sa_net::relay::Listing>, String>>,
-}
-
 #[cfg(test)]
 mod parked_tests {
     use super::*;
@@ -218,6 +213,12 @@ fn blend_angle(a: f32, b: f32, t: f32) -> f32 {
     let delta = (b - a).sin().atan2((b - a).cos());
     a + delta * t
 }
+fn passenger_camera_position(center: Vec3, yaw: f32, pitch: f32) -> Vec3 {
+    let elevation = (0.45 - pitch).clamp(-0.1, 1.4);
+    let behind = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+    let offset = (-behind * elevation.cos() + Vec3::Y * elevation.sin()) * 7.8;
+    center + offset
+}
 pub(super) fn car_changed(previous: Option<VehiclePose>, current: VehiclePose) -> bool {
     previous.is_none_or(|previous| {
         previous.interior != current.interior
@@ -369,10 +370,33 @@ impl State {
         self.leave_passenger();
     }
     pub(super) fn network_action(&mut self, host: bool) {
-        if let Err(error) = self.prepare_network(host) {
-            self.menu.message = format!("Could not prepare multiplayer: {error:#}");
-            crate::runtime_log::line(&self.menu.message);
+        match self.prepare_network(host) {
+            Ok(()) => {
+                self.menu.page = Some(crate::menu::Page::Connecting);
+                self.menu.network_status = "Preparing server resources...".into();
+            }
+            Err(error) => self.network_failed(format!("Could not prepare multiplayer: {error:#}")),
         }
+    }
+    pub(super) fn network_failed(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        self.menu.message = message.clone();
+        if self.network_session.is_none() {
+            self.menu.network_status = "Offline".into();
+            self.menu.network_active = false;
+            self.menu.network_ready = false;
+        }
+        if self.menu.page == Some(crate::menu::Page::Connecting) {
+            self.menu.page = if self.menu.has_played {
+                None
+            } else {
+                Some(crate::menu::Page::Main)
+            };
+        }
+        self.chat.log(message.clone());
+        self.chat
+            .add_message("", &message, egui::Color32::from_rgb(240, 110, 110));
+        crate::runtime_log::line(message);
     }
     pub(super) fn disconnect_network(&mut self) {
         // Player IDs belong to one session.
@@ -411,29 +435,6 @@ impl State {
         self.entity_prompt = None;
         self.release_script_cursor();
         self.chat.reset_server_state();
-    }
-    pub(super) fn browse_network(&mut self) {
-        if self.network_browser.is_some() {
-            return;
-        }
-        let Ok(address) = self.menu.relay_address.trim().parse() else {
-            self.menu.browser_status = "Enter the relay's IP and port first.".into();
-            return;
-        };
-        let (sender, receiver) = std::sync::mpsc::channel();
-        match std::thread::Builder::new()
-            .name("server-browser".into())
-            .spawn(move || {
-                let result = sa_net::relay::browse(address).map_err(|e| e.to_string());
-                let _ = sender.send(result);
-            }) {
-            Ok(_) => {
-                self.network_browser = Some(BrowserRequest { address, receiver });
-                self.menu.server_list.clear();
-                self.menu.browser_status = "Refreshing sessions...".into();
-            }
-            Err(e) => self.menu.browser_status = e.to_string(),
-        }
     }
     pub(super) fn local_pose(&self) -> Pose {
         let vehicle = self
@@ -698,42 +699,6 @@ impl State {
         self.update_voice();
         self.process_chat();
         self.apply_pending_coords();
-        if let Some(request) = &self.network_browser {
-            match request.receiver.try_recv() {
-                Ok(result) => {
-                    if self.menu.relay_mode
-                        && self
-                            .menu
-                            .relay_address
-                            .trim()
-                            .parse::<std::net::SocketAddr>()
-                            .ok()
-                            == Some(request.address)
-                    {
-                        match result {
-                            Ok(servers) => {
-                                self.menu.browser_status =
-                                    format!("{} public sessions", servers.len());
-                                self.menu.server_list = servers;
-                            }
-                            Err(e) => {
-                                self.menu.browser_status = format!("Server list unavailable: {e}")
-                            }
-                        }
-                    } else {
-                        self.menu.server_list.clear();
-                        self.menu.browser_status =
-                            "Relay changed. Refresh the server browser.".into();
-                    }
-                    self.network_browser = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.menu.browser_status = "Server list request ended.".into();
-                    self.network_browser = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
         let now = Instant::now();
         let dt = now
             .duration_since(self.network_last)
@@ -769,6 +734,7 @@ impl State {
                 if self.passenger.is_some() && grant.is_none() {
                     self.exit_passenger_position();
                 }
+                let just_boarded = self.passenger.is_none() && grant.is_some();
                 self.passenger = grant;
                 if grant.is_some() {
                     if let Some(owner) = report
@@ -777,6 +743,12 @@ impl State {
                         .find(|p| Some(p.id) == grant.map(|s| s.owner))
                     {
                         self.passenger_car = owner.pose.vehicle;
+                        if just_boarded {
+                            if let Some(car) = self.passenger_car {
+                                self.yaw = car.yaw;
+                                self.pitch = 0.0;
+                            }
+                        }
                     }
                     self.driving = false;
                     self.walking = false;
@@ -791,13 +763,13 @@ impl State {
                 self.auto_enter = false;
                 self.apply_menu_action(Some(crate::menu::Action::Play));
                 eprintln!("Launcher join entered prepared session");
+            } else if ready && self.menu.page == Some(crate::menu::Page::Connecting) {
+                self.menu.page = None;
             }
             if !report.connected && report.revision > 0 {
                 let status = report.status.clone();
                 self.disconnect_network();
-                self.menu.message = status;
-                crate::runtime_log::line(&self.menu.message);
-                self.menu.open(crate::menu::Page::Network);
+                self.network_failed(status);
                 return;
             }
             self.menu.network_status = match report.round_trip {
@@ -1008,8 +980,7 @@ impl State {
             {
                 self.passenger_car = Some(car);
                 let center = Vec3::from_array(car.position) + Vec3::Y;
-                let forward = Vec3::new(car.yaw.sin(), 0.0, car.yaw.cos());
-                let desired = center - forward * 7.0 + Vec3::Y * 2.5;
+                let desired = passenger_camera_position(center, self.yaw, self.pitch);
                 self.position = self
                     .collision
                     .as_ref()
@@ -1203,6 +1174,16 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn passenger_camera_orbits_with_yaw_and_pitch() {
+        let center = Vec3::new(0.0, 1.0, 0.0);
+        let behind = passenger_camera_position(center, 0.0, 0.0);
+        let side = passenger_camera_position(center, std::f32::consts::FRAC_PI_2, 0.0);
+        let above = passenger_camera_position(center, 0.0, -0.5);
+        assert!(behind.distance(side) > 5.0);
+        assert!(above.y > behind.y);
+    }
+
     #[test]
     fn interpolation_takes_short_yaw_arc_and_snaps_teleports_or_vehicle_changes() {
         let mut pose = Pose {

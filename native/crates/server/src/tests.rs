@@ -1068,8 +1068,34 @@ fn server_vehicles_reach_players_in_their_bucket_and_leave_with_their_resource()
         .unwrap();
     assert_eq!((&*plate, &*kind), ("SARE 1", "automobile"));
     let alice = shared.borrow().peers[0].id;
+    let player_at = crate::natives::world_position(
+        &shared
+            .borrow()
+            .peers
+            .iter()
+            .find(|peer| peer.id == alice)
+            .unwrap()
+            .pose,
+    );
     let enter = |checked| crate::vehicles::enter(&shared, alice, car, checked);
     assert_eq!(enter(true), Err("It is locked."));
+    lua.load(format!(
+        "SetVehicleDoorsLocked({car}, 0)
+         SetEntityCoords({car}, {}, {}, {})",
+        player_at[0] + 6.0,
+        player_at[1],
+        player_at[2]
+    ))
+    .exec()
+    .unwrap();
+    assert_eq!(enter(true), Err("Too far away."));
+    lua.load(format!(
+        "SetEntityCoords({car}, {}, {}, {})",
+        player_at[0], player_at[1], player_at[2]
+    ))
+    .exec()
+    .unwrap();
+    assert_eq!(enter(true), Ok(()));
     assert_eq!(enter(false), Ok(()));
     let say = |player: u32, change: Json| {
         let args = [car.into(), change];

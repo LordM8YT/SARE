@@ -182,6 +182,10 @@ impl DayCycle {
             ..Default::default()
         }
     }
+    /// Synchronize the shared game clock to the server's monotonic clock.
+    pub fn sync_to_server(&mut self, server_ms: u32) {
+        self.minutes = ((12.0_f64 * 60.0 + f64::from(server_ms) / 1000.0) % 1440.0) as f32;
+    }
     pub fn advance(&mut self, seconds: f32) {
         self.minutes = (self.minutes + seconds).rem_euclid(24.0 * 60.0);
         self.advance_weather(seconds);
@@ -550,6 +554,18 @@ mod tests {
         };
         cycle.advance(2.0);
         assert_eq!(cycle.clock(), (0, 1));
+    }
+    #[test]
+    fn server_clock_synchronizes_day_time_for_every_client() {
+        let mut first = DayCycle::default();
+        let mut joining_later = DayCycle {
+            minutes: 3.0 * 60.0,
+            ..Default::default()
+        };
+        first.sync_to_server(100_000);
+        joining_later.sync_to_server(100_000);
+        assert_eq!(first.clock(), (13, 40));
+        assert_eq!(joining_later.clock(), first.clock());
     }
 
     #[test]

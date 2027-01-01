@@ -267,10 +267,11 @@ impl Animator {
             // Let a one-shot such as getting into a car play out.
         } else if input.grounded {
             let was_airborne = self.airborne;
+            let was_jumped = self.jumped;
             self.airborne = 0.0;
             self.jumped = false;
             if matches!(current, Motion::Glide | Motion::Fall | Motion::Jump)
-                && was_airborne >= HARD_LANDING
+                && (was_airborne >= HARD_LANDING || was_jumped)
                 && input.speed < 0.15
             {
                 self.play(Motion::Land, 0.08, &duration);
@@ -511,6 +512,33 @@ mod tests {
             a.update(ground(0.0), DT, all);
         }
         assert_eq!(a.motion(), Motion::Idle);
+    }
+
+    #[test]
+    fn short_jump_plays_landing_recovery() {
+        let mut a = Animator::default();
+        a.update(ground(0.0), DT, all);
+        a.update(
+            Input {
+                vertical_speed: 5.0,
+                ..Input::default()
+            },
+            DT,
+            all,
+        );
+        for _ in 0..10 {
+            a.update(
+                Input {
+                    vertical_speed: -0.5,
+                    ..Input::default()
+                },
+                DT,
+                all,
+            );
+        }
+
+        a.update(ground(0.0), DT, all);
+        assert_eq!(a.motion(), Motion::Land);
     }
 
     #[test]

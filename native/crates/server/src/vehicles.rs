@@ -27,7 +27,7 @@ pub const REFUSED: &str = "__sare:vehicleRefused";
 /// Server -> client: `[handle]`, get out now (deleted or `TaskLeaveVehicle`).
 pub const REVOKED: &str = "__sare:vehicleRevoked";
 /// How close a player must be to get in, in metres.
-pub const ENTER_RANGE: f32 = 7.0;
+pub const ENTER_RANGE: f32 = 4.5;
 /// How long a driver may be out of the car before the server takes it back.
 const GRACE: Duration = Duration::from_secs(3);
 

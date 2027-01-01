@@ -5,10 +5,9 @@ use super::{Action, Menu, Page, DESTINATIONS, GOLD, MUTED, WHITE};
 use crate::ui_theme::{self, semibold, BACKGROUND, BORDER, SURFACE};
 use egui::{Color32, FontId, Pos2, Rect, Sense, Vec2};
 
-pub(super) const TABS: [(Page, &str); 10] = [
+pub(super) const TABS: [(Page, &str); 9] = [
     (Page::Pause, "Game"),
     (Page::Map, "Map"),
-    (Page::Network, "Online"),
     (Page::Cars, "Vehicles"),
     (Page::Peds, "Player"),
     (Page::Wardrobe, "Wardrobe"),
@@ -17,12 +16,11 @@ pub(super) const TABS: [(Page, &str); 10] = [
     (Page::Controls, "Controls"),
     (Page::Mods, "Resources"),
 ];
-pub(super) const PAUSE_ITEMS: [(&str, &str); 6] = [
+pub(super) const PAUSE_ITEMS: [(&str, &str); 5] = [
     ("Resume", "Return to the game"),
     ("Map", "Look around and set a waypoint"),
     ("Settings", "Display, graphics, gameplay and sound"),
     ("Controls", "Keyboard, mouse and controller"),
-    ("Multiplayer", "Host a session or join your friends"),
     ("Main menu", "Leave the game"),
 ];
 
@@ -35,6 +33,9 @@ impl Menu {
     }
     /// Open the tab `step` places from this one, wrapping around.
     pub fn switch_tab(&mut self, step: isize) {
+        if self.page == Some(Page::Connecting) {
+            return;
+        }
         let tabs: Vec<Page> = self.tabs().map(|(page, _)| page).collect();
         let current = tabs.iter().position(|page| Some(*page) == self.page);
         let next = current.unwrap_or(0) as isize + step;
@@ -183,7 +184,6 @@ impl Menu {
             1 => self.open(Page::Map),
             2 => self.open(Page::Settings),
             3 => self.open(Page::Controls),
-            4 => self.open(Page::Network),
             _ => return Some(Action::Main),
         }
         None

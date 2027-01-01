@@ -1,8 +1,8 @@
 //! The title screen: the wordmark and one column of choices over the artwork.
 use super::*;
 
-/// Entries of the title screen: three large ones and eight small ones.
-pub(super) const ITEMS: usize = 11;
+/// Entries of the title screen: two large ones and eight small ones.
+pub(super) const ITEMS: usize = 10;
 const INTERIORS_ITEM: usize = 6;
 
 impl Menu {
@@ -13,7 +13,7 @@ impl Menu {
     }
     /// What choosing the selected title screen entry does.
     pub(super) fn choose_front_item(&mut self) -> Option<Action> {
-        self.open(match self.selected {
+        let page = match self.selected {
             0 => return Some(Action::Play),
             1 => Page::Map,
             2 => Page::Settings,
@@ -24,8 +24,9 @@ impl Menu {
             7 => Page::Cars,
             8 => Page::Peds,
             9 => Page::Quit,
-            _ => Page::Network,
-        });
+            _ => return None,
+        };
+        self.open(page);
         None
     }
 
@@ -54,7 +55,7 @@ impl Menu {
         let gap = 8.0 * scale;
         let small = 42.0 * scale;
         let large = 58.0 * scale;
-        let column = 118.0 * scale + 3.0 * (large + gap) + 4.0 * (small + gap);
+        let column = 118.0 * scale + 2.0 * (large + gap) + 4.0 * (small + gap);
         let footer = screen.bottom() - 34.0 * scale;
         let top = screen.top() + ((footer - 20.0 * scale - screen.top() - column) / 2.0).max(8.0);
 
@@ -82,7 +83,6 @@ impl Menu {
         };
         for (index, (title, detail)) in [
             (0, play),
-            (10, ("Multiplayer", "Host a session or join your friends")),
             (1, ("Map", "See the world and choose where to go")),
         ] {
             let rect = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, large));
