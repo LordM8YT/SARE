@@ -1,6 +1,8 @@
 SARE free-roam test client, built and tested from the linked commit.
 
 Unreleased:
+
+Version 0.100.1 — Multiplayer and loading improvements:
 - Players on the same server now share the same day and night clock, even when they join at different times.
 - Passengers can look around freely while their camera follows the car.
 - Getting into a server vehicle now requires being within the same 4.5-metre range as the in-game prompt.
