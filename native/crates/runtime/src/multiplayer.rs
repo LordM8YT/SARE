@@ -990,11 +990,14 @@ impl State {
         // Vehicle transforms are cheap GPU-buffer writes and must follow the
         // interpolated network pose every render frame. Keep the 30 Hz limit
         // below for character animation and other more expensive model work.
-        for actor in self.remote_actors.iter_mut().filter(|a| a.visible && a.car_visible) {
+        for actor in self
+            .remote_actors
+            .iter_mut()
+            .filter(|a| a.visible && a.car_visible)
+        {
             let pose = actor.current;
             if let Some(car) = pose.vehicle.filter(|car| {
-                car_changed(actor.car_render_pose, *car)
-                    || actor.paint_rendered != pose.paint
+                car_changed(actor.car_render_pose, *car) || actor.paint_rendered != pose.paint
             }) {
                 let feet = Vec3::from_array(car.position);
                 let rotation = sa_scene::vehicle::model_rotation(car.yaw, car.pitch, car.roll);
