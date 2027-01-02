@@ -1,0 +1,59 @@
+name: Bug report
+description: Report a reproducible problem in SARE
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Please search existing issues first. Do not include passwords, access tokens, private keys or personal data."
+  - type: input
+    id: version
+    attributes:
+      label: SARE version or commit
+      description: Include the release version or commit hash.
+      placeholder: "e.g. 0.x.y"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and hardware
+      description: Include OS version and relevant GPU/CPU details for client or rendering issues.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest reliable sequence of steps.
+      placeholder: "1. Open…\n2. Select…\n3. Observe…"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or recordings
+      description: Remove personal data and secrets before attaching files.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched for an existing report.
+          required: true
+        - label: I can reproduce this on the stated version.
+          required: false

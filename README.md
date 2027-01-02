@@ -91,6 +91,7 @@ A dedicated SARE server runs separately from the game client and does not need a
 ## For creators and developers
 
 - [Creator handbook](docs/MODDING.md)
+- [Technical developer guide](docs/developer-guide.md)
 - [Build Mode / SARE Studio guide](docs/build-mode.md)
 - [World scripting](docs/world-scripts.md)
 - [Creating server resources](docs/creating-resources.md)
@@ -108,7 +109,7 @@ Build the native workspace:
 
 Run the local Windows development launcher with **start-sare.cmd**, or launch the built binary from **native/target/release/**. Packaged users do not need Cargo or a Rust toolchain.
 
-Contributions, bug reports, and technical discussions are welcome. Please read the relevant guides and project instructions before changing shared systems such as networking, world formats, or server APIs.
+Contributions, bug reports, and technical discussions are welcome. Start with the [contribution guide](CONTRIBUTING.md) and [technical developer guide](docs/developer-guide.md). Security-sensitive reports should follow [SECURITY.md](SECURITY.md).
 
 - [Open issues](https://github.com/LordM8YT/SARE/issues)
 - [Pull requests](https://github.com/LordM8YT/SARE/pulls)
