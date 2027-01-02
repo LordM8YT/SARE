@@ -90,6 +90,22 @@ with only the download link left to fill in.
    }
    ```
 
+   Optional age metadata can be added to the entry:
+
+   ```json
+   {
+     "age_rating": 16,
+     "content_descriptors": ["violence", "bad-language", "user-interaction"]
+   }
+   ```
+
+   `age_rating` accepts 3, 7, 12, 16 or 18. Descriptors accept
+   `violence`, `fear`, `bad-language`, `sex-nudity`, `drugs`,
+   `gambling`, `discrimination`, `user-interaction` and
+   `in-game-purchases`. The client shows an explicit **Not yet rated**
+   label when the field is missing. These are creator-declared SARE age
+   bands aligned with PEGI, not official PEGI classifications or certificates.
+
    `id` must match the `id` in the world's `content.json`. For an update,
    change `version`, `download`, `sha256` and `bytes` together.
 

@@ -677,7 +677,25 @@ impl Launcher {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(text);
-                        ui.label(RichText::new(&world.name).font(shell::semibold(16.)));
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&world.name).font(shell::semibold(16.)));
+                            if let Some(rating) = world.age_rating {
+                                let badge = ui.label(
+                                    RichText::new(format!("{rating}+"))
+                                        .font(shell::semibold(11.))
+                                        .color(ACCENT),
+                                );
+                                badge.on_hover_text(format!(
+                                    "SARE age rating aligned with PEGI {rating}. This is a creator declaration, not an official PEGI classification."
+                                ));
+                            } else {
+                                ui.label(
+                                    RichText::new("Not yet rated")
+                                        .size(11.)
+                                        .color(MUTED),
+                                );
+                            }
+                        });
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.;
                             if let Some(creator) = crate::world_catalog::creator(world) {
@@ -703,6 +721,16 @@ impl Launcher {
                                 RichText::new(price.label())
                                     .font(shell::semibold(14.))
                                     .color(ACCENT),
+                            );
+                        }
+                        if !world.content_descriptors.is_empty() {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Content: {}",
+                                    world.content_descriptors.iter().map(|d| d.replace('-', " ")).collect::<Vec<_>>().join(" · ")
+                                ))
+                                .size(11.5)
+                                .color(MUTED),
                             );
                         }
                         if !world.description.is_empty() {
