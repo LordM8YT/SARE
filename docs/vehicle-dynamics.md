@@ -13,8 +13,12 @@ not the GTA IV or GTA V physics engine.
   so rear-drive cars step out under power and front-heavy braking pushes wide.
 - Steering into a slide wins back steering lock, so slides can be caught at speed.
 - Four ground probes use each wheel's expected height on the tilted body.
-  Damped suspension follows road height and grade; body pitch and roll respond
-  to slopes, acceleration and cornering. Local and remote rendering converts
+  Their longitudinal and lateral spacing is derived from the measured vehicle
+  model bounds, so small karts no longer inherit a passenger car's fixed
+  2.7 m wheelbase and 1.44 m track. The same dimensions drive suspension grade,
+  load transfer and axle yaw leverage. Damped suspension follows road height
+  and grade; body pitch and roll respond to slopes, acceleration and cornering.
+  Local and remote rendering converts
   independent forward/side grade angles into one rotation, avoiding excess
   side tilt on roads that are both sloped and banked.
 - Suspension only pushes against the road; it cannot pull a rising car down.
@@ -30,8 +34,9 @@ W / RT accelerates. S / LT brakes, then reverses. Space / LB is the handbrake.
 The existing Vehicle handling setting adjusts tire grip, not engine power.
 Exiting the car or reaching the streamed map boundary clears sideways momentum.
 
-Suspension and body pitch/roll are approximations with fixed contact spacing,
-not independent simulated wheel bodies. This model does not yet simulate wheel
+Suspension and body pitch/roll are approximations with model-scaled contact
+spacing, not independent simulated wheel bodies. The contact points are
+estimated from the measured body bounds rather than the imported wheel hubs. This model does not yet simulate wheel
 articulation/animation, gear changes, deformation, different road surfaces or physical collision
 impulses. Solid obstacles still stop the car rather than producing a crash response.
 
@@ -74,7 +79,7 @@ resource instead of silently ignoring typos. Restart after editing a resource.
 | `brake_front` | 1 | 0–1 | Share of braking taken by the front tyres |
 | `engine_lag` | 0 | 0–1.5 | Seconds the engine takes to answer the throttle |
 | `yaw_inertia` | 1 | 0.5–4 | How slowly the body starts and stops turning |
-| `front_weight` | 0.5 | 0.35–0.65 | Share of weight on the front axle; it also sets each axle's distance from the centre of mass on a 2.7 m wheelbase, so a nose-heavy car runs wide |
+| `front_weight` | 0.5 | 0.35–0.65 | Share of weight on the front axle; it also sets each axle's distance from the centre of mass relative to the model-derived wheelbase, so a nose-heavy car runs wide |
 | `cg_offset` | 0 | −0.5–0.5 | Metres added to the centre-of-gravity height |
 | `handbrake` | 1 | 0–1 | 0 disables the handbrake |
 | `air_control` | 0 | 0–4 | Mid-air turning from the steering, rad/s² |
@@ -82,8 +87,9 @@ resource instead of silently ignoring typos. Restart after editing a resource.
 Engine and brake force are capped at 2.7 × `tire_grip`, because tyres can't
 push harder than they grip; a profile that raises braking past that needs more
 `tire_grip` too. The existing Vehicle handling setting multiplies the resource's tire grip.
-Tuning does not change wheelbase, tire spacing or collision shape. Ground
-support cancels gravity before suspension damping, avoiding an artificial
+Tuning does not directly set wheelbase or tire spacing; those are estimated
+from the imported model bounds. The collision footprint is also scaled to the
+measured body size. Ground support cancels gravity before suspension damping, avoiding an artificial
 ride-height offset that previously depended on the integration interval.
 
 Handling travels in the server's immutable native resource manifest, so clients
