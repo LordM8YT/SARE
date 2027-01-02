@@ -1,0 +1,13 @@
+$schema: https://api.gitbook.com/gitbook-docs.yaml
+version: 1
+site:
+  title: SARE
+  structure:
+    - type: space
+      key: sare-documentation
+      title: SARE Documentation
+      path: docs
+      default: true
+      content:
+        directory: ./docs
+        language: en
