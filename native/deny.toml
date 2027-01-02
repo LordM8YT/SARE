@@ -25,11 +25,6 @@ ignore = [
   # on stable with no target-cpu flags, so it uses the unaffected backends.
   # ed25519-dalek 2.x pins curve25519-dalek ^4; remove this when it allows 5.x.
   "RUSTSEC-2026-0620",
-  # zbus 5 (via accesskit_unix, egui's screen reader support): a message with
-  # an unknown header field makes it stop reading from D-Bus. Only the Linux
-  # launcher and client use it, and only screen reader support is lost until a
-  # restart. The fix is in zbus 6; remove this when accesskit_unix allows it.
-  "RUSTSEC-2026-0724",
 ]
 
 [licenses]

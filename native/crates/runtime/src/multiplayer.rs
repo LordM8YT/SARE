@@ -987,6 +987,32 @@ impl State {
                     .map_or(desired, |world| world.clip_camera(center, desired));
             }
         }
+        // Vehicle transforms are cheap GPU-buffer writes and must follow the
+        // interpolated network pose every render frame. Keep the 30 Hz limit
+        // below for character animation and other more expensive model work.
+        for actor in self
+            .remote_actors
+            .iter_mut()
+            .filter(|a| a.visible && a.car_visible)
+        {
+            let pose = actor.current;
+            if let Some(car) = pose.vehicle.filter(|car| {
+                car_changed(actor.car_render_pose, *car) || actor.paint_rendered != pose.paint
+            }) {
+                let feet = Vec3::from_array(car.position);
+                let rotation = sa_scene::vehicle::model_rotation(car.yaw, car.pitch, car.roll);
+                let place = (rotation, feet + Vec3::Y * actor.clearance);
+                crate::car_damage::place_car(
+                    &self.queue,
+                    &actor.car,
+                    &Default::default(),
+                    place,
+                    pose.paint,
+                );
+                actor.car_render_pose = Some(car);
+                actor.paint_rendered = pose.paint;
+            }
+        }
         if now.duration_since(self.network_pose_last) < Duration::from_millis(33) {
             return;
         }
@@ -1009,20 +1035,6 @@ impl State {
             let far = |car: VehiclePose| self.position.distance(car.position.into());
             let level = crate::pack_actors::car_level(&actor.car, pose.vehicle.map_or(0.0, far));
             actor.car_level = level;
-            if let Some(car) = pose.vehicle.filter(|car| {
-                actor.car_visible
-                    && (car_changed(actor.car_render_pose, *car)
-                        || actor.paint_rendered != pose.paint)
-            }) {
-                let feet = Vec3::from_array(car.position);
-                let rotation = sa_scene::vehicle::model_rotation(car.yaw, car.pitch, car.roll);
-                let place = (rotation, feet + Vec3::Y * actor.clearance);
-                let queue = &self.queue;
-                let look = Default::default();
-                crate::car_damage::place_car(queue, &actor.car, &look, place, pose.paint);
-                actor.car_render_pose = Some(car);
-                actor.paint_rendered = pose.paint;
-            }
             if let (Some(animator), Some(model)) =
                 (actor.character.as_mut(), self.pack.characters.as_ref())
             {

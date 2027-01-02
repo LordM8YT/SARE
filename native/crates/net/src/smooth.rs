@@ -290,16 +290,15 @@ fn blend(a: &Pose, b: &Pose, t: f32) -> Pose {
         ..*b
     }
 }
-/// `ahead` steps on from `b`, as it went from `a` to `b`. Turning is not
-/// carried on: a wrong guess there looks worse than none.
+/// `ahead` steps on from `b`, as it went from `a` to `b`.
 fn carry(a: &Pose, b: &Pose, ahead: f32) -> Pose {
     let moved = blend(a, b, 1.0 + ahead);
     Pose {
         position: moved.position,
-        vehicle: b.vehicle.map(|car| VehiclePose {
-            position: moved.vehicle.map_or(car.position, |m| m.position),
-            ..car
-        }),
+        // Extrapolate the car's orientation as well as its position. Keeping
+        // the last yaw/pitch/roll during a short packet gap makes turns visibly
+        // stutter even when the translational prediction is smooth.
+        vehicle: moved.vehicle,
         ..*b
     }
 }
@@ -307,6 +306,38 @@ fn carry(a: &Pose, b: &Pose, ahead: f32) -> Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_packet_gap_carries_vehicle_position_and_rotation() {
+        let a = Pose {
+            vehicle: Some(VehiclePose {
+                position: [0.0, 0.0, 0.0],
+                yaw: 0.0,
+                pitch: 0.0,
+                roll: 0.0,
+                speed: 10.0,
+                interior: 0,
+            }),
+            ..Pose::default()
+        };
+        let b = Pose {
+            vehicle: Some(VehiclePose {
+                position: [1.0, 0.0, 0.0],
+                yaw: 0.5,
+                pitch: 0.1,
+                roll: -0.1,
+                speed: 10.0,
+                interior: 0,
+            }),
+            ..Pose::default()
+        };
+
+        let predicted = carry(&a, &b, 0.5).vehicle.unwrap();
+        assert!((predicted.position[0] - 1.5).abs() < 0.001);
+        assert!((predicted.yaw - 0.75).abs() < 0.001);
+        assert!((predicted.pitch - 0.15).abs() < 0.001);
+        assert!((predicted.roll + 0.15).abs() < 0.001);
+    }
 
     fn pose(x: f32) -> Pose {
         Pose {
