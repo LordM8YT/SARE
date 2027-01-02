@@ -79,7 +79,7 @@ resource instead of silently ignoring typos. Restart after editing a resource.
 | `brake_front` | 1 | 0–1 | Share of braking taken by the front tyres |
 | `engine_lag` | 0 | 0–1.5 | Seconds the engine takes to answer the throttle |
 | `yaw_inertia` | 1 | 0.5–4 | How slowly the body starts and stops turning |
-| `front_weight` | 0.5 | 0.35–0.65 | Share of weight on the front axle; it also sets each axle's distance from the centre of mass on a 2.7 m wheelbase, so a nose-heavy car runs wide |
+| `front_weight` | 0.5 | 0.35–0.65 | Share of weight on the front axle; it also sets each axle's distance from the centre of mass relative to the model-derived wheelbase, so a nose-heavy car runs wide |
 | `cg_offset` | 0 | −0.5–0.5 | Metres added to the centre-of-gravity height |
 | `handbrake` | 1 | 0–1 | 0 disables the handbrake |
 | `air_control` | 0 | 0–4 | Mid-air turning from the steering, rad/s² |
@@ -87,8 +87,9 @@ resource instead of silently ignoring typos. Restart after editing a resource.
 Engine and brake force are capped at 2.7 × `tire_grip`, because tyres can't
 push harder than they grip; a profile that raises braking past that needs more
 `tire_grip` too. The existing Vehicle handling setting multiplies the resource's tire grip.
-Tuning does not change wheelbase, tire spacing or collision shape. Ground
-support cancels gravity before suspension damping, avoiding an artificial
+Tuning does not directly set wheelbase or tire spacing; those are estimated
+from the imported model bounds. The collision footprint is also scaled to the
+measured body size. Ground support cancels gravity before suspension damping, avoiding an artificial
 ride-height offset that previously depended on the integration interval.
 
 Handling travels in the server's immutable native resource manifest, so clients
