@@ -6,7 +6,7 @@ use packets::{Input, Offer, Resume};
 use replication::{codec, Kind, Replicas};
 
 /// Without a word from the host over any path for this long, the
-/// connection is broken (the host sends 20 times a second).
+/// connection is broken (the host sends about 30 times a second).
 const SILENCE: Duration = Duration::from_secs(4);
 const PROBE_EVERY: Duration = Duration::from_millis(300);
 /// UDP works while probes came back this recently: four tries.
