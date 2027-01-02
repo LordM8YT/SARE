@@ -473,4 +473,5 @@ Still stuck? Ask on the SARE Discord with your log and your manifest.
 - [Client scripts](client-scripts.md)
 - [AI assistants (sa-mcp)](ai-creators.md): let an AI build worlds and scripts through MCP
 - [GTA SA importer](gta-sa-conversion.md) and [GTA V converter](gta5-conversion.md)
+- [Building a standalone game on SARE](BUILDING_A_GAME_ON_SARE.md): guide for independent game teams
 - [Standalone plan](STANDALONE.md) and [platform roadmap](PLATFORM.md): what comes next
