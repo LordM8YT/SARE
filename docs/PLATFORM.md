@@ -173,6 +173,26 @@ need. See [STANDALONE.md](STANDALONE.md).
 2. Wider FiveM asset conversion (more YDR/YFT/YTD variants, MLO interiors).
 3. A stable, versioned SARE API so resources written today keep working.
 
+## Phase 7 — Trust, age ratings and discovery
+
+1. **Age ratings aligned with PEGI.** Games declare an age band and content
+   descriptors. Discover keeps older-audience games visible and labels them;
+   optional player filters and parental controls affect what an account sees
+   or can launch, not the game's public visibility. See
+   [CONTENT_RATINGS.md](CONTENT_RATINGS.md).
+2. **Creator-side publishing checks.** Validate required metadata, show
+   creators why a rating is needed, and preserve signed metadata through the
+   directory and public catalog.
+3. **Reports and human review.** Add rating-dispute reports, a review queue,
+   audit history and clear takedown rules. Automation may flag obvious issues,
+   but uncertain cases go to a person.
+4. **Discover quality.** Add useful filters, favorites and recently played
+   without turning age rating into a recommendation penalty. Keep featured
+   placement curated and explain why a game is featured.
+5. **Platform reliability audit.** Reconcile multiplayer limits and test
+   claims across README, guides and implementation; publish separate results
+   for loopback/simulated tests and real multi-network sessions.
+
 ## How to help
 
 Pick an item above, open an issue describing the design first for anything in
