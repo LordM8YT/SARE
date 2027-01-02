@@ -53,6 +53,12 @@ pub struct Entry {
     pub cover: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Creator-declared SARE age band aligned with PEGI (not an official PEGI rating).
+    #[serde(default)]
+    pub age_rating: Option<u8>,
+    /// Content descriptors explaining the declared age band.
+    #[serde(default)]
+    pub content_descriptors: Vec<String>,
     /// The SARE ID that published it ([`sa_net::worlds::owner_of`]), only
     /// for worlds from the published catalog, where the directory checked
     /// the signature. Empty for the community list, which cannot prove it.
@@ -145,6 +151,11 @@ fn valid(e: &Entry) -> bool {
             .is_none_or(|c| c.starts_with("https://") && c.len() <= 300)
         && e.tags.len() <= 5
         && e.tags.iter().all(|t| short(t, 20))
+        && e.age_rating.is_none_or(|rating| matches!(rating, 3 | 7 | 12 | 16 | 18))
+        && e.content_descriptors.len() <= 9
+        && e.content_descriptors.iter().all(|d| {
+            matches!(d.as_str(), "violence" | "fear" | "bad-language" | "sex-nudity" | "drugs" | "gambling" | "discrimination" | "user-interaction" | "in-game-purchases")
+        })
 }
 
 /// The worlds in a list, with its own `featured` picks marked.
