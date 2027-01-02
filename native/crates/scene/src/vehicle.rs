@@ -321,9 +321,9 @@ fn wheel_normal_loads(
     lateral_acceleration: f32,
     front_weight: f32,
     cg_height: f32,
+    wheelbase: f32,
+    track: f32,
 ) -> [f32; 4] {
-    const WHEELBASE: f32 = 2.7;
-    const TRACK: f32 = 1.44;
     const GRAVITY: f32 = 9.81;
     let count = supported
         .iter()
@@ -354,7 +354,7 @@ fn wheel_normal_loads(
         let front_load = transfer(front, &loads);
         let rear_load = transfer(rear, &loads);
         // A centre of mass ahead of the middle rests more weight on the nose.
-        let moved = (longitudinal_acceleration * cg_height / (GRAVITY * WHEELBASE)
+        let moved = (longitudinal_acceleration * cg_height / (GRAVITY * wheelbase)
             - (front_weight - 0.5))
             .clamp(-rear_load, front_load);
         for i in front {
@@ -374,7 +374,7 @@ fn wheel_normal_loads(
         let left_load = transfer(left, &loads);
         let right_load = transfer(right, &loads);
         let moved =
-            (lateral_acceleration * cg_height / (GRAVITY * TRACK)).clamp(-left_load, right_load);
+            (lateral_acceleration * cg_height / (GRAVITY * track)).clamp(-left_load, right_load);
         for i in left {
             if supported[i] {
                 loads[i] += moved / left_count as f32;
@@ -594,7 +594,8 @@ impl Car {
     }
     fn body_clear(&self, world: &CollisionWorld, position: Vec3) -> bool {
         let feet = position - Vec3::Y * self.clearance;
-        [-1.3, 0.0, 1.3].into_iter().all(|offset| {
+        let half_length = (self.size[1] * 0.56).clamp(0.42, 1.35);
+        [-half_length, 0.0, half_length].into_iter().all(|offset| {
             let probe = feet + self.forward() * offset;
             world.resolve_body(probe, 0.9, 1.5).distance_squared(probe) < 0.0001
         })
@@ -662,8 +663,10 @@ impl Car {
             let mut low = f32::INFINITY;
             let mut high = f32::NEG_INFINITY;
             let mut supported = true;
-            for x in [-0.7, 0.0, 0.7] {
-                for z in [-1.3, 0.0, 1.3] {
+            let half_width = (self.size[0] * 0.76).clamp(0.22, 0.72);
+            let half_length = (self.size[1] * 0.56).clamp(0.42, 1.35);
+            for x in [-half_width, 0.0, half_width] {
+                for z in [-half_length, 0.0, half_length] {
                     if let Some(ground) =
                         world.ground_below(target + side * x + forward * z, eye.y - 1.2)
                     {
@@ -680,7 +683,8 @@ impl Car {
             let mut car = Self::new(Vec3::new(target.x, high + clearance, target.z), clearance);
             car.yaw = yaw;
             let feet = car.position - Vec3::Y * clearance;
-            let roof_clear = [-1.3, 0.0, 1.3].into_iter().all(|z| {
+            let half_length = (car.size[1] * 0.56).clamp(0.42, 1.35);
+            let roof_clear = [-half_length, 0.0, half_length].into_iter().all(|z| {
                 world
                     .ceiling_above(feet + forward * z, high + 0.05)
                     .is_none_or(|roof| roof >= high + 1.5)
@@ -776,10 +780,21 @@ impl Car {
         };
         // Four tire contact points avoid losing all traction at the centre of a ledge.
         // Order: rear-left, front-left, rear-right, front-right.
-        const WHEELS: [(f32, f32); 4] =
-            [(-0.72, -1.35), (-0.72, 1.35), (0.72, -1.35), (0.72, 1.35)];
+        // Derive the contact footprint from the measured model bounds. The
+        // previous fixed 2.7 m wheelbase / 1.44 m track made small karts use
+        // passenger-car geometry and badly distorted their load transfer.
+        let half_track = (self.size[0] * 0.76).clamp(0.22, 0.72);
+        let half_wheelbase = (self.size[1] * 0.56).clamp(0.42, 1.35);
+        let wheelbase = half_wheelbase * 2.0;
+        let track = half_track * 2.0;
+        let wheels = [
+            (-half_track, -half_wheelbase),
+            (-half_track, half_wheelbase),
+            (half_track, -half_wheelbase),
+            (half_track, half_wheelbase),
+        ];
         let forward = self.forward();
-        let contacts = WHEELS.map(|(x, z)| {
+        let contacts = wheels.map(|(x, z)| {
             world.ground_below(
                 self.position + side * x + forward * z,
                 expected_height(x, z) + TRAVEL,
@@ -787,7 +802,7 @@ impl Car {
         });
         // Ground heights under the wheels carrying the car.
         let mut supports = [None; 4];
-        for (support, (&(x, z), ground)) in supports.iter_mut().zip(WHEELS.iter().zip(contacts)) {
+        for (support, (&(x, z), ground)) in supports.iter_mut().zip(wheels.iter().zip(contacts)) {
             *support = ground.filter(|g| expected_height(x, z) - g <= TRAVEL);
         }
         let support_count = supports.iter().flatten().count();
@@ -796,15 +811,15 @@ impl Car {
         // pitched the nose down and made the damper cancel the climb, so the
         // car dropped at the lip instead of jumping.
         const REACH: f32 = 1.0;
-        let over_air = WHEELS
+        let over_air = wheels
             .iter()
             .zip(contacts)
             .any(|(&(x, z), ground)| ground.is_none_or(|g| expected_height(x, z) - g > REACH));
         let height = |index: usize| contacts[index].unwrap_or(self.position.y - self.clearance);
         let measured_pitch =
-            (((height(1) + height(3)) - (height(0) + height(2))) * 0.5 / 2.7).atan();
+            (((height(1) + height(3)) - (height(0) + height(2))) * 0.5 / wheelbase).atan();
         let measured_roll =
-            (((height(2) + height(3)) - (height(0) + height(1))) * 0.5 / 1.44).atan();
+            (((height(2) + height(3)) - (height(0) + height(1))) * 0.5 / track).atan();
         // With a wheel over open air keep the grade of the road being left; after
         // a flight that grade is stale, so level out until all wheels find ground.
         let (slope_pitch, slope_roll) = if !over_air {
@@ -822,7 +837,7 @@ impl Car {
         } else {
             (0.0, 0.0)
         };
-        let ground = WHEELS
+        let ground = wheels
             .iter()
             .zip(supports)
             .filter_map(|(&(x, z), ground)| Some(ground? - z * grade.0 - x * grade.1))
@@ -920,7 +935,9 @@ impl Car {
             acceleration,
             approximate_lateral_acceleration,
             tuning.front_weight,
-            (self.clearance * 0.8 + tuning.cg_offset).clamp(0.25, 0.8),
+            (self.clearance * 0.8 + tuning.cg_offset).clamp(0.18, 0.8),
+            wheelbase,
+            track,
         );
         // Tire capacity is load-sensitive: two equally loaded wheels sum to one
         // axle's baseline capacity; unloading a wheel reduces that axle's grip.
@@ -953,8 +970,8 @@ impl Car {
         }
         // The axle nearer the centre of mass carries more weight and has the
         // shorter lever, so a nose-heavy car runs wide instead of spinning.
-        let front_arm = 2.7 * (1.0 - tuning.front_weight);
-        let rear_arm = 2.7 * tuning.front_weight;
+        let front_arm = wheelbase * (1.0 - tuning.front_weight);
+        let rear_arm = wheelbase * tuning.front_weight;
         let front_slip =
             self.lateral_speed + front_arm * self.yaw_rate - self.speed * self.steering_angle.tan();
         let rear_slip = self.lateral_speed - rear_arm * self.yaw_rate;
@@ -1124,10 +1141,10 @@ mod tests {
 
     #[test]
     fn wheel_loads_transfer_under_acceleration() {
-        let loads = wheel_normal_loads([true; 4], 6.0, 0.0, 0.5, 0.5);
+        let loads = wheel_normal_loads([true; 4], 6.0, 0.0, 0.5, 0.5, 2.7, 1.44);
         assert!((loads.iter().sum::<f32>() - 1.0).abs() < 1e-5);
         assert!(loads[0] + loads[2] > loads[1] + loads[3]);
-        assert_eq!(wheel_normal_loads([false; 4], 0.0, 0.0, 0.5, 0.5), [0.0; 4]);
+        assert_eq!(wheel_normal_loads([false; 4], 0.0, 0.0, 0.5, 0.5, 2.7, 1.44), [0.0; 4]);
     }
 
     #[test]
