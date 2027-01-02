@@ -13,8 +13,12 @@ not the GTA IV or GTA V physics engine.
   so rear-drive cars step out under power and front-heavy braking pushes wide.
 - Steering into a slide wins back steering lock, so slides can be caught at speed.
 - Four ground probes use each wheel's expected height on the tilted body.
-  Damped suspension follows road height and grade; body pitch and roll respond
-  to slopes, acceleration and cornering. Local and remote rendering converts
+  Their longitudinal and lateral spacing is derived from the measured vehicle
+  model bounds, so small karts no longer inherit a passenger car's fixed
+  2.7 m wheelbase and 1.44 m track. The same dimensions drive suspension grade,
+  load transfer and axle yaw leverage. Damped suspension follows road height
+  and grade; body pitch and roll respond to slopes, acceleration and cornering.
+  Local and remote rendering converts
   independent forward/side grade angles into one rotation, avoiding excess
   side tilt on roads that are both sloped and banked.
 - Suspension only pushes against the road; it cannot pull a rising car down.
@@ -30,8 +34,9 @@ W / RT accelerates. S / LT brakes, then reverses. Space / LB is the handbrake.
 The existing Vehicle handling setting adjusts tire grip, not engine power.
 Exiting the car or reaching the streamed map boundary clears sideways momentum.
 
-Suspension and body pitch/roll are approximations with fixed contact spacing,
-not independent simulated wheel bodies. This model does not yet simulate wheel
+Suspension and body pitch/roll are approximations with model-scaled contact
+spacing, not independent simulated wheel bodies. The contact points are
+estimated from the measured body bounds rather than the imported wheel hubs. This model does not yet simulate wheel
 articulation/animation, gear changes, deformation, different road surfaces or physical collision
 impulses. Solid obstacles still stop the car rather than producing a crash response.
 
