@@ -597,7 +597,14 @@ impl Car {
         let half_length = (self.size[1] * 0.56).clamp(0.42, 1.35);
         [-half_length, 0.0, half_length].into_iter().all(|offset| {
             let probe = feet + self.forward() * offset;
-            world.resolve_body(probe, 0.9, 1.5).distance_squared(probe) < 0.0001
+            world
+                .resolve_body(
+                    probe,
+                    self.size[0].clamp(0.3, 2.5),
+                    self.size[2].clamp(0.5, 5.0),
+                )
+                .distance_squared(probe)
+                < 0.0001
         })
     }
     /// Find a nearby supported footprint, with walls and roof clearance.
