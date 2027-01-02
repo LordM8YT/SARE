@@ -1,4 +1,4 @@
-//! Smooth movement out of updates that come 20 times a second, sometimes
+//! Smooth movement out of updates that come about 30 times a second, sometimes
 //! late and sometimes not at all.
 //!
 //! Everything is shown a moment in the past ([`Clock`]), so there usually is
@@ -12,7 +12,7 @@ use std::{
 };
 
 /// The server's tick, milliseconds.
-const TICK: f32 = 50.0;
+const TICK: f32 = 33.333_333;
 /// Shown at least this far in the past, plus what the connection varies: a
 /// tick, and the rest is for the screen: it only looks for updates once a frame.
 const MIN_DELAY: f32 = 70.0;
