@@ -296,10 +296,10 @@ fn carry(a: &Pose, b: &Pose, ahead: f32) -> Pose {
     let moved = blend(a, b, 1.0 + ahead);
     Pose {
         position: moved.position,
-        vehicle: b.vehicle.map(|car| VehiclePose {
-            position: moved.vehicle.map_or(car.position, |m| m.position),
-            ..car
-        }),
+        // Extrapolate the car's orientation as well as its position. Keeping
+        // the last yaw/pitch/roll during a short packet gap makes turns visibly
+        // stutter even when the translational prediction is smooth.
+        vehicle: moved.vehicle,
         ..*b
     }
 }
