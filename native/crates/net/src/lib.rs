@@ -74,7 +74,8 @@ const EVENT_RATE: f32 = 30.0;
 const EVENT_BURST: f32 = 150.0;
 /// Discarded events are reported this often.
 const DROP_REPORT: Duration = Duration::from_secs(5);
-const TICK: Duration = Duration::from_millis(50);
+// 30 Hz network simulation baseline (33.333 ms).
+const TICK: Duration = Duration::from_nanos(33_333_333);
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Seconds a lost player's place is kept when a host does not say.
 /// Seconds a lost player may come back in, unless the server sets it.
