@@ -1145,6 +1145,20 @@ mod tests {
         assert!((loads.iter().sum::<f32>() - 1.0).abs() < 1e-5);
         assert!(loads[0] + loads[2] > loads[1] + loads[3]);
         assert_eq!(wheel_normal_loads([false; 4], 0.0, 0.0, 0.5, 0.5, 2.7, 1.44), [0.0; 4]);
+
+        // A short kart wheelbase transfers more load under the same
+        // acceleration than a full-size car wheelbase.
+        let kart = wheel_normal_loads([true; 4], 6.0, 0.0, 0.5, 0.5, 1.0, 0.55);
+        assert!(kart[0] + kart[2] > loads[0] + loads[2]);
+
+        // A narrow kart also transfers more load across its track.
+        let car_cornering = wheel_normal_loads([true; 4], 0.0, 6.0, 0.5, 0.5, 2.7, 1.44);
+        let kart_cornering = wheel_normal_loads([true; 4], 0.0, 6.0, 0.5, 0.5, 1.0, 0.55);
+        let car_left = car_cornering[0] + car_cornering[1];
+        let car_right = car_cornering[2] + car_cornering[3];
+        let kart_left = kart_cornering[0] + kart_cornering[1];
+        let kart_right = kart_cornering[2] + kart_cornering[3];
+        assert!((kart_left - kart_right).abs() > (car_left - car_right).abs());
     }
 
     #[test]
