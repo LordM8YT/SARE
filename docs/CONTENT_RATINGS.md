@@ -91,7 +91,9 @@ provider or classification workflow before claiming official PEGI status.
 4. Add player filters and parental controls; filters must not alter public
    visibility.
 5. Add reliable age assurance and enforce access at launch/join for restricted
-   bands. Do not ship a fake age gate based only on a local preference.
+   bands. Use the provider-neutral, privacy-preserving design in
+   [AGE_ASSURANCE.md](AGE_ASSURANCE.md). Do not ship a fake age gate based only
+   on a local preference.
 6. Add reporting, review queues, audit history and repeat-offender handling.
 
 This is a platform feature, not only a Discover badge: the manifest, Studio,
